@@ -1,0 +1,224 @@
+import { ConduitError } from "./errors.js";
+import type { AuthSession } from "./auth.js";
+import type { Logger } from "./logger.js";
+import type { RateLimiter } from "./rate-limit.js";
+
+export interface HttpClientOptions {
+  readonly baseUrl: string;
+  readonly adapterId: string;
+  readonly limiter: RateLimiter;
+  readonly logger: Logger;
+  readonly defaultHeaders?: Readonly<Record<string, string>>;
+  readonly timeoutMs?: number;
+  readonly maxRetries?: number;
+  /**
+   * Attach one and every request carries fresh auth headers, and a rejected
+   * token is recovered once before the failure reaches the adapter. Omit it
+   * for endpoints that need no credentials at all.
+   */
+  readonly auth?: AuthSession<unknown>;
+}
+
+export interface RequestOptions {
+  readonly method?: "GET" | "POST";
+  readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+}
+
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/** Ceiling on an upstream-supplied wait, so a hostile or buggy value cannot park a tool call for hours. */
+const MAX_RETRY_AFTER_MS = 60_000;
+
+/**
+ * Reads `Retry-After`, which is either a delay in seconds or an HTTP date.
+ *
+ * Ignoring it means backing off on our own schedule while the upstream has
+ * already said what it wants — the opposite of the politeness this project
+ * claims — so the value is parsed, sanity-checked and capped.
+ */
+function readRetryAfter(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after");
+  if (raw === null) return undefined;
+
+  const seconds = Number(raw);
+  const ms = Number.isFinite(seconds) ? seconds * 1_000 : Date.parse(raw) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
+
+/**
+ * Rate-limited HTTP client with bounded retries.
+ *
+ * Every adapter goes through this instead of calling fetch directly, so the
+ * limiter, timeouts and retry ceiling apply uniformly and a single misbehaving
+ * connector cannot hammer an upstream.
+ */
+export class HttpClient {
+  readonly #options: Required<Pick<HttpClientOptions, "timeoutMs" | "maxRetries">> & HttpClientOptions;
+
+  constructor(options: HttpClientOptions) {
+    this.#options = { timeoutMs: 15_000, maxRetries: 2, ...options };
+  }
+
+  async requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const response = await this.request(path, options);
+    try {
+      return (await response.json()) as T;
+    } catch (cause) {
+      throw new ConduitError("upstream_changed", `Response from ${path} was not valid JSON`, {
+        adapterId: this.#options.adapterId,
+        cause,
+      });
+    }
+  }
+
+  /**
+   * Sends a request, recovering once from a rejected token.
+   *
+   * The retry ceiling for flaky upstreams and the single re-authentication are
+   * deliberately separate budgets: a 503 storm must not consume the one attempt
+   * that an expired token is entitled to, and vice versa.
+   */
+  async request(path: string, options: RequestOptions = {}): Promise<Response> {
+    const auth = this.#options.auth;
+    if (auth === undefined) return await this.#sendWithRetries(path, options, {});
+
+    try {
+      return await this.#sendWithRetries(path, options, await auth.headers());
+    } catch (error) {
+      if (!(error instanceof ConduitError) || error.code !== "auth_failed") throw error;
+
+      this.#options.logger.warn("upstream rejected the token; re-authenticating once", {
+        adapterId: this.#options.adapterId,
+        path,
+      });
+      auth.invalidate();
+
+      try {
+        return await this.#sendWithRetries(path, options, await auth.headers());
+      } catch (retryError) {
+        if (!(retryError instanceof ConduitError) || retryError.code !== "auth_failed") {
+          throw retryError;
+        }
+        // A freshly minted token was rejected too, so staleness was never the
+        // problem. This is the operator's to fix, not something to retry.
+        throw new ConduitError(
+          "auth_required",
+          `Upstream rejected a freshly issued token for ${path}. Check the credentials in your environment.`,
+          { adapterId: this.#options.adapterId, cause: retryError },
+        );
+      }
+    }
+  }
+
+  async #sendWithRetries(
+    path: string,
+    options: RequestOptions,
+    authHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    const url = this.#buildUrl(path, options.query);
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt <= this.#options.maxRetries; attempt += 1) {
+      await this.#options.limiter.acquire();
+      let hintedDelayMs: number | undefined;
+
+      try {
+        const response = await this.#send(url, options, authHeaders);
+        if (response.ok) return response;
+        hintedDelayMs = readRetryAfter(response);
+
+        if (response.status === 401 || response.status === 403) {
+          throw new ConduitError("auth_failed", `Upstream rejected the credentials (${response.status})`, {
+            adapterId: this.#options.adapterId,
+          });
+        }
+
+        if (!RETRYABLE_STATUS.has(response.status) || attempt === this.#options.maxRetries) {
+          const code = response.status === 429 ? "rate_limited" : "upstream_unavailable";
+          throw new ConduitError(code, `Upstream responded ${response.status} for ${path}`, {
+            adapterId: this.#options.adapterId,
+            // Pass the upstream's own instruction on to the caller.
+            ...(hintedDelayMs === undefined ? {} : { retryAfterMs: hintedDelayMs }),
+          });
+        }
+
+        lastError = new Error(`status ${response.status}`);
+      } catch (error) {
+        if (error instanceof ConduitError && error.code === "auth_failed") throw error;
+        if (attempt === this.#options.maxRetries) {
+          if (error instanceof ConduitError) throw error;
+          throw new ConduitError("upstream_unavailable", `Request to ${path} failed`, {
+            adapterId: this.#options.adapterId,
+            cause: error,
+          });
+        }
+        lastError = error;
+      }
+
+      // The upstream's own instruction beats our exponential guess.
+      const backoffMs = hintedDelayMs ?? 500 * 2 ** attempt;
+      this.#options.logger.warn("retrying upstream request", {
+        adapterId: this.#options.adapterId,
+        path,
+        attempt: attempt + 1,
+        backoffMs,
+        honouredRetryAfter: hintedDelayMs !== undefined,
+      });
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    }
+
+    throw new ConduitError("upstream_unavailable", `Request to ${path} exhausted retries`, {
+      adapterId: this.#options.adapterId,
+      cause: lastError,
+    });
+  }
+
+  async #send(
+    url: string,
+    options: RequestOptions,
+    authHeaders: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.#options.timeoutMs);
+    try {
+      const headers: Record<string, string> = {
+        ...this.#options.defaultHeaders,
+        ...authHeaders,
+        ...options.headers,
+      };
+      if (options.body !== undefined) {
+        // The body is always JSON-encoded here, so declare it. A caller that
+        // needs something else can still override it via `options.headers`.
+        headers["content-type"] = options.headers?.["content-type"] ?? "application/json";
+      }
+
+      const init: RequestInit = {
+        method: options.method ?? "GET",
+        headers,
+        signal: controller.signal,
+      };
+      if (options.body !== undefined) init.body = JSON.stringify(options.body);
+      return await fetch(url, init);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #buildUrl(path: string, query: RequestOptions["query"]): string {
+    // `new URL("/a", "https://host/api")` silently drops `/api`, and so does
+    // the version without the leading slash — the last base segment is treated
+    // as a file. Any base with a path prefix would 404 on every request with
+    // no hint as to why, so normalise both sides before resolving.
+    const base = this.#options.baseUrl.endsWith("/")
+      ? this.#options.baseUrl
+      : `${this.#options.baseUrl}/`;
+    const url = new URL(path.replace(/^\/+/, ""), base);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+    return url.toString();
+  }
+}

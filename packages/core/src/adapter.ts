@@ -1,0 +1,73 @@
+import type { z } from "zod";
+import type { CredentialSpec, ResolvedCredentials } from "./credentials.js";
+import type { Logger } from "./logger.js";
+import type { RateLimiter } from "./rate-limit.js";
+
+/**
+ * The contract every connector implements.
+ *
+ * An adapter describes *what* it can do; it never imports the MCP SDK and
+ * never speaks the protocol. `@conduit/mcp-runtime` turns this declaration
+ * into a server. That separation is the whole point of the project: upstream
+ * services break often, and when one does, only its adapter changes.
+ */
+export interface Adapter<TSession extends AdapterSession = AdapterSession> {
+  /** Stable identifier, lowercase. Becomes the MCP tool prefix: `wallapop.search_listings`. */
+  readonly id: string;
+  readonly displayName: string;
+  /** Link to the service, so users can check its terms before enabling the adapter. */
+  readonly homepage: string;
+  /** Where the data comes from. Declared, not hidden — it sets the maintenance expectation. */
+  readonly sourceKind: AdapterSourceKind;
+  readonly credentials: CredentialSpec;
+  readonly tools: readonly ToolDefinition<TSession, z.ZodTypeAny>[];
+
+  /** Builds an authenticated session. Called once per server start. */
+  createSession(context: AdapterContext): Promise<TSession>;
+}
+
+/**
+ * How an adapter obtains data, from most to least stable. Anything below
+ * `official_api` can break without warning and must be labelled as such.
+ */
+export type AdapterSourceKind = "official_api" | "authorized_export" | "private_api" | "browser_automation";
+
+export interface AdapterContext {
+  readonly credentials: ResolvedCredentials;
+  readonly logger: Logger;
+  readonly limiter: RateLimiter;
+}
+
+export interface AdapterSession {
+  /** Cheap call that proves the credentials still work. */
+  healthcheck(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * A single capability exposed to the model.
+ *
+ * `readOnly` is not documentation — the runtime refuses to register a
+ * write-capable tool unless the operator explicitly opted in.
+ */
+export interface ToolDefinition<TSession extends AdapterSession, TInput extends z.ZodTypeAny> {
+  /** Unqualified name, e.g. `search_listings`. The adapter id is prefixed by the runtime. */
+  readonly name: string;
+  readonly description: string;
+  readonly input: TInput;
+  readonly readOnly: boolean;
+  /** Optional response cache lifetime. Omit for data that must always be fresh. */
+  readonly cacheTtlMs?: number;
+  execute(session: TSession, input: z.infer<TInput>, context: AdapterContext): Promise<unknown>;
+}
+
+/** Identity helper that keeps `TInput` inferred at the call site. */
+export function defineTool<TSession extends AdapterSession, TInput extends z.ZodTypeAny>(
+  definition: ToolDefinition<TSession, TInput>,
+): ToolDefinition<TSession, TInput> {
+  return definition;
+}
+
+export function defineAdapter<TSession extends AdapterSession>(adapter: Adapter<TSession>): Adapter<TSession> {
+  return adapter;
+}

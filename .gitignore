@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Credentials never belong in the repository.
+.env
+.env.*
+!.env.example
+credentials.json
+*.session.json
+.conduit/

@@ -1,0 +1,26 @@
+{
+  "name": "@conduit/cli",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": {
+    "conduit": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@conduit/core": "workspace:*",
+    "@conduit/mcp-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@conduit/adapter-mercadona": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@conduit/adapter-playtomic": "workspace:*"
+  },
+  "license": "AGPL-3.0-only"
+}

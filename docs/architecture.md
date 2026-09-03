@@ -1,0 +1,109 @@
+# Architecture
+
+## The problem this shape solves
+
+Connectors to undocumented services break. Not occasionally — routinely, on
+someone else's deploy schedule. Any design that couples "how we reach the
+service" to "how we speak MCP" turns each of those breakages into a change in
+shared code, and in a community project that is how the whole thing dies.
+
+So the two concerns are separated at the package boundary.
+
+## Layers
+
+### `@conduit/core` — the contract
+
+Defines `Adapter`, `ToolDefinition`, `AdapterSession`, plus the shared
+machinery every connector must use: `HttpClient`, `RateLimiter`, `TtlCache`,
+credential resolution, the authentication lifecycle, and the error taxonomy.
+
+Core has no MCP dependency. It could back a CLI or an HTTP service tomorrow.
+
+#### Staying authenticated
+
+The *lifecycle* of a session is the same for every service, so `AuthSession`
+owns it. The *flow* differs for all of them, so the adapter owns that by
+implementing `AuthFlow`: `login`, an optional cheaper `renew`, and `authorize`
+to say how the token reaches the wire.
+
+Two lifecycles exist among the services this project targets, and both are
+supported:
+
+- **Published expiry and a refresh endpoint.** Renewal happens *before* a
+  request would fail. Renewal being rejected is ordinary — services rotate and
+  expire refresh tokens — so it falls back to a full login rather than erroring.
+  `adapters/playtomic` is the worked example.
+- **No expiry, no refresh.** The only signal is a rejected request, so
+  `HttpClient` recovers once on a 401/403 and retries with the new token.
+  `adapters/mercadona` is the worked example.
+
+Three properties are not negotiable, because each one is a failure we can
+predict:
+
+| Property | The failure it prevents |
+| --- | --- |
+| Single flight | A model fires tool calls in parallel; ten dead tokens must cause one re-authentication, not ten |
+| Separate retry budgets | A 503 storm consuming the one attempt an expired token is owed |
+| A terminal `auth_required` state | Hammering someone else's login endpoint forever with a password that is simply wrong |
+
+That last one is why `auth_required` and `auth_failed` are distinct codes.
+`auth_failed` means the upstream rejected a token and recovery is worth trying.
+`auth_required` means only the operator can fix it — wrong credentials, a locked
+account, or a flow that needs a browser — and the session stops trying until
+the server is restarted.
+
+Flows that cannot recover without a human (OAuth authorization codes, for
+instance) are **not supported yet**: an adapter needing one has nothing to
+declare as `login`. The terminal state above is already the right answer for
+them, so adding them later means adding an interactive path, not reshaping the
+contract.
+
+### `@conduit/mcp-runtime` — the protocol
+
+Consumes an `Adapter` and produces a running MCP server. It owns:
+
+- tool naming (`<adapterId>.<toolName>`)
+- input validation from the adapter's Zod schemas
+- response caching when `cacheTtlMs` is declared
+- the write gate (`readOnly: false` tools are skipped unless `allowWrites`)
+- error mapping, so raw upstream payloads and credentials never reach the model
+
+Adapter authors never edit this package.
+
+### `adapters/*` — the fragile part
+
+One package per service. Each owns its endpoints, its auth flow, its response
+mappers, and its fixtures. Versioned independently: a broken adapter is a
+broken adapter, not a broken project.
+
+### `@conduit/cli` — the entry point
+
+Loads adapters dynamically by package name (`@conduit/adapter-<id>`), so
+installing a connector never requires rebuilding the CLI.
+
+That resolution is by bare package name, which means an adapter has to be
+installed *next to* the CLI to be found — including inside this repo. Adapters
+under development are therefore listed as `devDependencies` of `@conduit/cli`
+so `conduit inspect <id>` works locally. They stay out of `dependencies`: the
+published CLI ships with no connector, and the boundary above still holds.
+
+## Key decisions
+
+| Decision | Reason |
+| --- | --- |
+| Adapters declare tools, runtime registers them | Protocol changes touch one package, not every connector |
+| Zod schemas on both input and upstream responses | An upstream shape change fails loudly instead of returning garbage |
+| Rate limiter lives in core, not in adapters | Politeness cannot be opted out of |
+| Credentials resolved from env only, per adapter | No shared secret store, no cross-adapter leakage |
+| `readOnly` enforced by the runtime | A wrong write against a real account is not undoable |
+| Auth lifecycle in core, auth flow in the adapter | Every service authenticates differently, but they all expire, recover and give up the same way |
+| A rejected login latches instead of retrying | Retry-forever hides a wrong password and abuses an endpoint we do not own |
+| `sourceKind` declared per adapter | Sets the maintenance expectation honestly |
+| Logs go to stderr | stdout belongs to the MCP stdio transport |
+
+## Data normalisation
+
+Deliberately **not** in the first cut. Adapters return their own normalised
+shapes. Cross-service features — price comparison, history, alerts — need a
+shared vocabulary and a store, and that is a separate layer to design once two
+or three adapters actually exist and their real shapes are known.

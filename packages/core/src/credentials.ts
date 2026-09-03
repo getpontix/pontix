@@ -1,0 +1,60 @@
+import { ConduitError } from "./errors.js";
+
+export interface CredentialField {
+  /** Key used in the resolved credential object. */
+  readonly name: string;
+  /** Environment variable that provides it, e.g. CONDUIT_WALLAPOP_EMAIL. */
+  readonly env: string;
+  readonly description: string;
+  readonly secret: boolean;
+  readonly required: boolean;
+}
+
+export interface CredentialSpec {
+  readonly fields: readonly CredentialField[];
+}
+
+export type ResolvedCredentials = Readonly<Record<string, string>>;
+
+/**
+ * Resolves credentials from the process environment only.
+ *
+ * Credentials are never read from the repository, never bundled with an
+ * adapter, and never shared between adapters: each connector sees exactly the
+ * fields it declared and nothing else.
+ */
+export function resolveCredentials(
+  spec: CredentialSpec,
+  env: NodeJS.ProcessEnv = process.env,
+  adapterId?: string,
+): ResolvedCredentials {
+  const resolved: Record<string, string> = {};
+  const missing: string[] = [];
+
+  for (const field of spec.fields) {
+    const value = env[field.env];
+    if (value === undefined || value === "") {
+      if (field.required) missing.push(field.env);
+      continue;
+    }
+    resolved[field.name] = value;
+  }
+
+  if (missing.length > 0) {
+    throw new ConduitError(
+      "auth_required",
+      `Missing required credentials: ${missing.join(", ")}`,
+      adapterId === undefined ? {} : { adapterId },
+    );
+  }
+
+  return Object.freeze(resolved);
+}
+
+/** Redacts secret fields so credentials never reach logs or error payloads. */
+export function redact(spec: CredentialSpec, credentials: ResolvedCredentials): Record<string, string> {
+  const secretNames = new Set(spec.fields.filter((f) => f.secret).map((f) => f.name));
+  return Object.fromEntries(
+    Object.entries(credentials).map(([key, value]) => [key, secretNames.has(key) ? "***" : value]),
+  );
+}

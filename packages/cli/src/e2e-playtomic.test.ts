@@ -1,0 +1,203 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+/**
+ * End-to-end proof of the *proactive* half of the authentication lifecycle,
+ * which nothing else exercises against a running server.
+ *
+ * The stub issues a login token already inside the renewal skew, and its data
+ * endpoint accepts **only** the renewed one. That alone does not prove renewal
+ * happened *first*: `HttpClient` recovers from a 401 once for every adapter, so
+ * a stale token would also end up succeeding on a retry. What separates the two
+ * is whether a stale token ever reached the data endpoint at all, so the stub
+ * records the token on every request and the test asserts none carried it.
+ */
+
+const CLI = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/index.js");
+
+let upstream: Server;
+let baseUrl: string;
+let client: Client | undefined;
+/** Transports are tracked separately: a handshake that rejects never sets `client`. */
+const transports: StdioClientTransport[] = [];
+
+interface Hit {
+  readonly path: string;
+  readonly token: string | undefined;
+  readonly userId: string | null;
+  readonly rejected: boolean;
+}
+let hits: Hit[] = [];
+
+function startUpstream(): Promise<void> {
+  hits = [];
+  upstream = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const token = request.headers.authorization?.replace(/^Bearer /, "");
+    const send = (status: number, body: unknown): void => {
+      hits.push({
+        path: url.pathname,
+        token,
+        userId: url.searchParams.get("user_id"),
+        rejected: status === 401,
+      });
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(body));
+    };
+
+    if (url.pathname === "/v3/auth/login") {
+      // Twenty seconds out, inside core's thirty-second renewal skew: usable
+      // upstream, but not worth risking, so core must renew before spending it.
+      send(200, {
+        access_token: "access-stale",
+        refresh_token: "refresh-1",
+        access_expiration: new Date(Date.now() + 20_000).toISOString(),
+        user: { id: "player-42" },
+      });
+      return;
+    }
+
+    if (url.pathname === "/v3/auth/token") {
+      send(200, {
+        access_token: "access-fresh",
+        refresh_token: "refresh-2",
+        access_expiration: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      return;
+    }
+
+    // Only the renewed token opens the data endpoints.
+    if (request.headers.authorization !== "Bearer access-fresh") {
+      send(401, { detail: "unauthorized" });
+      return;
+    }
+
+    if (url.pathname === "/v2/users/me") {
+      send(200, { id: "player-42", full_name: "Someone Example", level_value: 3.42 });
+      return;
+    }
+
+    if (url.pathname === "/v1/matches") {
+      send(200, [
+        {
+          match_id: "m-1",
+          start_date: "2026-09-12T19:00:00",
+          sport_id: "PADEL",
+          tenant: { tenant_name: "Padel Indoor Centre" },
+          resource: { name: "Court 3" },
+          players: [{ user_id: "a" }, { user_id: "b" }],
+        },
+      ]);
+      return;
+    }
+
+    send(404, { detail: "not found" });
+  });
+
+  return new Promise((ready) => {
+    upstream.listen(0, "127.0.0.1", () => {
+      baseUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+      ready();
+    });
+  });
+}
+
+async function serve(): Promise<Client> {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [CLI, "serve", "playtomic"],
+    env: {
+      CONDUIT_PLAYTOMIC_EMAIL: "me@example.test",
+      CONDUIT_PLAYTOMIC_PASSWORD: "hunter2",
+      CONDUIT_PLAYTOMIC_BASE_URL: baseUrl,
+      CONDUIT_RATE_LIMIT_RPM: "600",
+    },
+  });
+
+  transports.push(transport);
+  const connected = new Client({ name: "e2e-playtomic", version: "0.0.0" });
+  await connected.connect(transport);
+  client = connected;
+  return connected;
+}
+
+beforeEach(startUpstream);
+
+afterEach(async () => {
+  await client?.close();
+  client = undefined;
+  // Closes the child even when the handshake rejected before `client` was set.
+  await Promise.all(transports.splice(0).map((transport) => transport.close()));
+  await new Promise((closed) => upstream.close(closed));
+});
+
+describe("conduit serve playtomic", () => {
+  it("renews the token before spending it, and only then reaches the data endpoint", async () => {
+    const connected = await serve();
+
+    const result = await connected.callTool({ name: "playtomic.get_player", arguments: {} });
+    const [block] = result.content as Array<{ type: string; text: string }>;
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(block?.text ?? "{}")).toMatchObject({
+      id: "player-42",
+      displayName: "Someone Example",
+      level: 3.42,
+    });
+    // The renewal happened, once rather than per request.
+    expect(hits.filter((hit) => hit.path === "/v3/auth/token")).toHaveLength(1);
+    expect(hits.filter((hit) => hit.path === "/v3/auth/login")).toHaveLength(1);
+    // And this is what makes it *proactive*: the stale token never went out, so
+    // nothing was recovered from a rejection. A reactive fallback would have
+    // spent it once and been refused.
+    const data = hits.filter((hit) => hit.path.startsWith("/v2/"));
+    expect(data.length).toBeGreaterThan(0);
+    expect(data.map((hit) => hit.token)).not.toContain("access-stale");
+    expect(data.filter((hit) => hit.rejected)).toHaveLength(0);
+  });
+
+  it("advertises both read-only tools", async () => {
+    const connected = await serve();
+
+    const { tools } = await connected.listTools();
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "playtomic.get_player",
+      "playtomic.list_upcoming_matches",
+    ]);
+  });
+
+  it("filters matches by the user id the login returned, not by anything the model supplied", async () => {
+    const connected = await serve();
+
+    const result = await connected.callTool({
+      name: "playtomic.list_upcoming_matches",
+      arguments: { page: 0, size: 20 },
+    });
+    const [block] = result.content as Array<{ type: string; text: string }>;
+
+    expect(result.isError).toBeFalsy();
+    // The claim is about the request, so assert on the request: the id comes
+    // from the login, and no tool input can supply or override it.
+    expect(hits.find((hit) => hit.path === "/v1/matches")?.userId).toBe("player-42");
+    expect(JSON.parse(block?.text ?? "{}")).toEqual({
+      page: 0,
+      hasMore: false,
+      matches: [
+        {
+          id: "m-1",
+          startsAt: "2026-09-12T19:00:00",
+          sport: "PADEL",
+          venue: "Padel Indoor Centre",
+          court: "Court 3",
+          playerCount: 2,
+        },
+      ],
+    });
+  });
+});

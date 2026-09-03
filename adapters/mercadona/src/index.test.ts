@@ -1,0 +1,62 @@
+import { RateLimiter, type AdapterContext } from "@conduit/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import adapter from "./index.js";
+
+/**
+ * The e2e suite always sets the base-URL override, so without this file the
+ * branch every real user takes — the hardcoded default — would be exercised by
+ * nothing, and an inverted check or an always-winning override would ship
+ * silently. `fetch` is stubbed, so no request leaves the machine.
+ */
+
+function context(credentials: Record<string, string>): AdapterContext {
+  return {
+    credentials: Object.freeze(credentials),
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    limiter: new RateLimiter(600),
+  };
+}
+
+function stubLogin(): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(JSON.stringify({ access_token: "t", customer_id: "42" }), { status: 200 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Mercadona adapter session", () => {
+  const CREDENTIALS = { email: "me@example.test", password: "hunter2" };
+
+  it("talks to the real storefront when no override is declared", async () => {
+    const fetchMock = stubLogin();
+
+    const session = await adapter.createSession(context(CREDENTIALS));
+    await session.auth.token();
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "https://tienda.mercadona.es/api/auth/tokens/",
+    );
+  });
+
+  it("honours the override when one is declared", async () => {
+    const fetchMock = stubLogin();
+
+    const session = await adapter.createSession(
+      context({ ...CREDENTIALS, baseUrl: "http://127.0.0.1:9/api" }),
+    );
+    await session.auth.token();
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://127.0.0.1:9/api/auth/tokens/");
+  });
+
+  it("keeps both tools read-only, so the write gate never has to save us", () => {
+    expect(adapter.tools.every((tool) => tool.readOnly)).toBe(true);
+    expect(adapter.sourceKind).toBe("private_api");
+  });
+});

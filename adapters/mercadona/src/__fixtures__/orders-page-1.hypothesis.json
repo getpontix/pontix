@@ -1,0 +1,21 @@
+{
+  "count": 3,
+  "next": "https://tienda.mercadona.es/api/customers/4815162342/orders/?page=2",
+  "previous": null,
+  "results": [
+    {
+      "id": 90001,
+      "order_date": "2026-08-14T10:22:00+02:00",
+      "status": "delivered",
+      "total": "84.35",
+      "item_count": 27
+    },
+    {
+      "id": 90002,
+      "order_date": "2026-08-01T18:05:00+02:00",
+      "status": "cancelled",
+      "total": 12.9,
+      "item_count": 3
+    }
+  ]
+}

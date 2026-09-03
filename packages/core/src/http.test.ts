@@ -1,0 +1,248 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AuthSession, bearer, type AuthFlow } from "./auth.js";
+import { ConduitError } from "./errors.js";
+import { HttpClient } from "./http.js";
+import { RateLimiter } from "./rate-limit.js";
+import type { AdapterContext } from "./adapter.js";
+
+function context(): AdapterContext {
+  return {
+    credentials: Object.freeze({}),
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    limiter: new RateLimiter(600),
+  };
+}
+
+function client(options: { auth?: AuthSession<unknown>; maxRetries?: number } = {}): HttpClient {
+  return new HttpClient({
+    baseUrl: "https://api.example.test",
+    adapterId: "fake",
+    limiter: new RateLimiter(600),
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    defaultHeaders: { accept: "application/json" },
+    maxRetries: options.maxRetries ?? 1,
+    ...(options.auth === undefined ? {} : { auth: options.auth }),
+  });
+}
+
+/** A session that hands out a new token every time it authenticates. */
+function rollingSession(): AuthSession<string> & { flow: AuthFlow<string> } {
+  let issued = 0;
+  const flow: AuthFlow<string> = {
+    async login() {
+      issued += 1;
+      return { token: `token-${issued}` };
+    },
+    authorize: bearer,
+  };
+  const session = new AuthSession(flow, context(), "fake");
+  return Object.assign(session, { flow });
+}
+
+function stubFetch(...responses: Array<Response | (() => Response)>): ReturnType<typeof vi.fn> {
+  const queue = [...responses];
+  const fetchMock = vi.fn(async () => {
+    const next = queue.shift();
+    if (next === undefined) throw new Error("fetch called more times than the test expected");
+    return typeof next === "function" ? next() : next;
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const ok = (): Response => new Response(JSON.stringify({ ok: true }), { status: 200 });
+const status = (code: number): Response => new Response("", { status: code });
+
+function headersOf(fetchMock: ReturnType<typeof vi.fn>, call: number): Record<string, string> {
+  const init = fetchMock.mock.calls[call]?.[1] as RequestInit | undefined;
+  return (init?.headers ?? {}) as Record<string, string>;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("HttpClient without an auth session", () => {
+  it("sends no auth headers and reports a rejection as auth_failed", async () => {
+    const fetchMock = stubFetch(status(401));
+
+    await expect(client().request("/orders")).rejects.toMatchObject({ code: "auth_failed" });
+    // No retry: without a session there is no token to refresh, so trying
+    // again would just be a second rejection.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(headersOf(fetchMock, 0)["authorization"]).toBeUndefined();
+  });
+
+  it("declares a JSON content type only when it sends a body", async () => {
+    const fetchMock = stubFetch(ok(), ok());
+
+    await client().request("/cart", { method: "POST", body: { quantity: 1 } });
+    await client().request("/orders");
+
+    expect(headersOf(fetchMock, 0)["content-type"]).toBe("application/json");
+    expect(headersOf(fetchMock, 1)["content-type"]).toBeUndefined();
+  });
+});
+
+describe("HttpClient with an auth session", () => {
+  it("attaches the session's headers to every request", async () => {
+    const fetchMock = stubFetch(ok(), ok());
+    const auth = rollingSession();
+
+    await client({ auth }).request("/customer");
+    await client({ auth }).request("/orders");
+
+    expect(headersOf(fetchMock, 0)["authorization"]).toBe("Bearer token-1");
+    expect(headersOf(fetchMock, 1)["authorization"]).toBe("Bearer token-1");
+  });
+
+  it("re-authenticates once and retries when the upstream rejects the token", async () => {
+    const fetchMock = stubFetch(status(401), ok());
+    const auth = rollingSession();
+
+    const response = await client({ auth }).request("/orders");
+
+    expect(response.status).toBe(200);
+    expect(headersOf(fetchMock, 0)["authorization"]).toBe("Bearer token-1");
+    // The point of the whole seam: the retry carries a *different* token.
+    expect(headersOf(fetchMock, 1)["authorization"]).toBe("Bearer token-2");
+  });
+
+  it("escalates to auth_required when a freshly issued token is rejected too", async () => {
+    const fetchMock = stubFetch(status(401), status(401));
+    const auth = rollingSession();
+
+    // Staleness was never the problem, so this is the operator's to fix and
+    // must not read as a transient failure the model should retry.
+    await expect(client({ auth }).request("/orders")).rejects.toMatchObject({
+      code: "auth_required",
+      adapterId: "fake",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a 403 as a rejected token, not as a dead upstream", async () => {
+    stubFetch(status(403), ok());
+    const auth = rollingSession();
+
+    await expect(client({ auth }).request("/orders")).resolves.toMatchObject({ status: 200 });
+  });
+
+  it("keeps the flaky-upstream budget separate from the re-authentication attempt", async () => {
+    vi.useFakeTimers();
+    // A 503 storm must not consume the one attempt an expired token is owed.
+    const fetchMock = stubFetch(status(503), status(401), ok());
+    const auth = rollingSession();
+
+    const pending = client({ auth, maxRetries: 1 }).request("/orders");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(headersOf(fetchMock, 2)["authorization"]).toBe("Bearer token-2");
+  });
+
+  it("surfaces a login rejection during recovery as auth_required", async () => {
+    stubFetch(status(401));
+    const auth = new AuthSession<string>(
+      {
+        async login() {
+          throw new ConduitError("auth_failed", "credentials no longer valid");
+        },
+        authorize: bearer,
+      },
+      context(),
+      "fake",
+    );
+
+    await expect(client({ auth }).request("/orders")).rejects.toMatchObject({
+      code: "auth_required",
+    });
+  });
+
+  it("lets an explicit header win over the session's", async () => {
+    const fetchMock = stubFetch(ok());
+    const auth = rollingSession();
+
+    await client({ auth }).request("/orders", { headers: { authorization: "Bearer override" } });
+
+    expect(headersOf(fetchMock, 0)["authorization"]).toBe("Bearer override");
+  });
+});
+
+describe("HttpClient rate-limit signalling", () => {
+  const throttled = (retryAfter: string): Response =>
+    new Response("", { status: 429, headers: { "retry-after": retryAfter } });
+
+  it("carries the upstream's Retry-After through on the error it raises", async () => {
+    stubFetch(throttled("2"));
+
+    // retryAfterMs exists precisely to carry this, and nothing populated it.
+    await expect(client({ maxRetries: 0 }).request("/orders")).rejects.toMatchObject({
+      code: "rate_limited",
+      retryAfterMs: 2_000,
+    });
+  });
+
+  it("waits as long as the upstream asked instead of its own backoff", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(throttled("2"), ok());
+
+    const pending = client({ maxRetries: 1 }).request("/orders");
+    await vi.advanceTimersByTimeAsync(600); // past the 500ms guess
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+  });
+
+  it("ignores an unusable Retry-After rather than stalling on NaN", async () => {
+    vi.useFakeTimers();
+    stubFetch(throttled("next tuesday"), ok());
+
+    const pending = client({ maxRetries: 1 }).request("/orders");
+    await vi.advanceTimersByTimeAsync(600);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+  });
+});
+
+describe("HttpClient URL building", () => {
+  async function urlFor(baseUrl: string, path: string, query?: Record<string, string>): Promise<string> {
+    const fetchMock = stubFetch(ok());
+    await new HttpClient({
+      baseUrl,
+      adapterId: "fake",
+      limiter: new RateLimiter(600),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    }).request(path, query === undefined ? {} : { query });
+    return String(fetchMock.mock.calls[0]?.[0]);
+  }
+
+  it("keeps a path prefix in the base url", async () => {
+    // Mercadona is served from https://tienda.mercadona.es/api — a bare
+    // `new URL(path, base)` drops the `/api` and every request 404s silently.
+    await expect(urlFor("https://tienda.mercadona.es/api", "/customers/1/")).resolves.toBe(
+      "https://tienda.mercadona.es/api/customers/1/",
+    );
+  });
+
+  it("resolves the same way whether either side carries a slash", async () => {
+    const expected = "https://host.test/api/v1/orders/";
+    for (const [base, path] of [
+      ["https://host.test/api", "/v1/orders/"],
+      ["https://host.test/api", "v1/orders/"],
+      ["https://host.test/api/", "/v1/orders/"],
+      ["https://host.test/api/", "v1/orders/"],
+    ] as const) {
+      await expect(urlFor(base, path)).resolves.toBe(expected);
+    }
+  });
+
+  it("appends query parameters and drops the undefined ones", async () => {
+    await expect(
+      urlFor("https://host.test/api", "/orders/", { page: "2" }),
+    ).resolves.toBe("https://host.test/api/orders/?page=2");
+  });
+});

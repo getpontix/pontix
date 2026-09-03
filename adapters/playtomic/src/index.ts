@@ -1,0 +1,150 @@
+import {
+  AuthSession,
+  HttpClient,
+  defineAdapter,
+  defineTool,
+  type AdapterContext,
+  type AdapterSession,
+} from "@conduit/core";
+import { createAuthFlow, type PlaytomicToken } from "./auth.js";
+import {
+  ADAPTER_ID,
+  getPlayerInput,
+  listUpcomingMatchesInput,
+  toMatchPage,
+  toPlayer,
+} from "./schema.js";
+
+/**
+ * Playtomic connector.
+ *
+ * Playtomic publishes no official API. This adapter talks to the endpoints its
+ * own app uses, on behalf of the account holder, read-only and rate limited.
+ * They are undocumented and change without notice.
+ *
+ * It is also the first connector to exercise the *proactive* half of the
+ * authentication lifecycle: the login publishes an expiry and the service
+ * offers a renewal endpoint, so `@conduit/core` renews before a request fails
+ * instead of recovering after one is rejected.
+ */
+
+const DEFAULT_BASE_URL = "https://api.app.playtomic.io";
+
+/**
+ * Now, as a naive timestamp in the machine's own timezone.
+ *
+ * The service reports match start times without an offset, so it is speaking
+ * local wall-clock time. `toISOString` would send UTC, and every hour of offset
+ * would either hide upcoming matches or report started ones as upcoming.
+ */
+function naiveLocalNow(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+}
+
+interface PlaytomicSession extends AdapterSession {
+  readonly http: HttpClient;
+  readonly auth: AuthSession<PlaytomicToken>;
+}
+
+const getPlayer = defineTool<PlaytomicSession, typeof getPlayerInput>({
+  name: "get_player",
+  description:
+    "Get the signed-in Playtomic account holder: display name, email, gender and their published level.",
+  input: getPlayerInput,
+  readOnly: true,
+  cacheTtlMs: 300_000,
+  async execute(session) {
+    return toPlayer(await session.http.requestJson<unknown>("/v2/users/me"));
+  },
+});
+
+const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatchesInput>({
+  name: "list_upcoming_matches",
+  description:
+    "List the signed-in player's upcoming padel matches, soonest first, one page at a time. Returns match id, start time, sport, venue, court and how many players are in.",
+  input: listUpcomingMatchesInput,
+  readOnly: true,
+  cacheTtlMs: 120_000,
+  async execute(session, input) {
+    const { userId } = await session.auth.token();
+    const payload = await session.http.requestJson<unknown>("/v1/matches", {
+      query: {
+        user_id: userId,
+        sport_id: "PADEL",
+        from_start_date: input.fromDate ?? naiveLocalNow(),
+        sort: "start_date,ASC",
+        size: input.size,
+        page: input.page,
+      },
+    });
+    return toMatchPage(payload, input.page, input.size);
+  },
+});
+
+export default defineAdapter<PlaytomicSession>({
+  id: ADAPTER_ID,
+  displayName: "Playtomic",
+  homepage: "https://playtomic.io",
+  sourceKind: "private_api",
+  credentials: {
+    fields: [
+      {
+        name: "email",
+        env: "CONDUIT_PLAYTOMIC_EMAIL",
+        description: "Email of your own Playtomic account",
+        secret: false,
+        required: true,
+      },
+      {
+        name: "password",
+        env: "CONDUIT_PLAYTOMIC_PASSWORD",
+        description: "Password of your own Playtomic account",
+        secret: true,
+        required: true,
+      },
+      {
+        // Declared rather than read from process.env, because an adapter must
+        // only see the environment it asked for. Exists so the connector can be
+        // driven against a stub, which is where its tests point it.
+        name: "baseUrl",
+        env: "CONDUIT_PLAYTOMIC_BASE_URL",
+        description:
+          "Override the API base URL. Testing only — it decides which host your credentials are sent to.",
+        secret: false,
+        required: false,
+      },
+    ],
+  },
+  tools: [getPlayer, listUpcomingMatches],
+
+  async createSession(context: AdapterContext): Promise<PlaytomicSession> {
+    const shared = {
+      baseUrl: context.credentials["baseUrl"] ?? DEFAULT_BASE_URL,
+      adapterId: ADAPTER_ID,
+      limiter: context.limiter,
+      logger: context.logger,
+      defaultHeaders: { accept: "application/json" },
+    } as const;
+
+    // Two clients, one limiter. The auth client carries no session — obtaining
+    // a token cannot require one — but it is rate limited all the same.
+    const auth = new AuthSession(createAuthFlow(new HttpClient(shared)), context, ADAPTER_ID);
+    const http = new HttpClient({ ...shared, auth });
+
+    return {
+      http,
+      auth,
+      async healthcheck(): Promise<void> {
+        // Proves the credentials work. Deliberately unparsed: a shape change
+        // should surface from a tool the user called, not as a server that
+        // refuses to start.
+        await auth.token();
+        await http.request("/v2/users/me");
+      },
+      async close(): Promise<void> {
+        // No persistent connection to release.
+      },
+    };
+  },
+});
