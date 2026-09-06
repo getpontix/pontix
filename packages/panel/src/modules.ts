@@ -1,0 +1,99 @@
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { ID, type PanelConfig } from "./config.js";
+
+const run = promisify(execFile);
+
+/** What the panel shows for one module. Never a credential value. */
+export interface PanelModule {
+  readonly id: string;
+  readonly displayName: string;
+  readonly homepage: string;
+  readonly sourceKind: string;
+  readonly category: string;
+  readonly enabled: boolean;
+  /** True when every required variable this module declares is present. */
+  readonly configured: boolean;
+  readonly credentials: readonly { env: string; required: boolean; secret: boolean; set: boolean }[];
+  readonly tools: readonly { name: string; readOnly: boolean }[];
+}
+
+interface InspectOutput {
+  readonly modules: readonly {
+    id: string;
+    displayName: string;
+    homepage: string;
+    sourceKind: string;
+    category: string;
+    credentials: readonly { env: string; required: boolean; secret: boolean }[];
+    tools: readonly { name: string; readOnly: boolean }[];
+  }[];
+}
+
+export interface Sources {
+  /** The `conduit` executable. Its `inspect` output is the contract we read. */
+  readonly cli: string;
+  /** The environment file `conduit serve` will be given, read for presence only. */
+  readonly envFile: string;
+  /** Where a server run publishes what it did. */
+  readonly statusFile: string;
+  /** Connector artwork, supplied by whoever runs the panel. */
+  readonly iconDir: string;
+}
+
+/**
+ * Lists the installed modules and what each still needs.
+ *
+ * The panel asks the CLI rather than importing adapters, and that is a security
+ * choice before it is a tidiness one: adapters are third-party packages, and the
+ * panel is the component exposed to a network. It should never load their code.
+ * `conduit inspect` starts nothing and touches no credential.
+ */
+export async function listModules(config: PanelConfig, sources: Sources): Promise<PanelModule[]> {
+  const { stdout } = await run(sources.cli, ["inspect"], { timeout: 15_000 });
+  const parsed = JSON.parse(stdout) as InspectOutput;
+  const present = readPresentKeys(sources.envFile);
+  const enabled = new Set(config.enabled);
+
+  return parsed.modules
+    .filter((module) => ID.test(module.id))
+    .map((module) => {
+      const credentials = module.credentials.map((field) => ({
+        ...field,
+        set: present.has(field.env),
+      }));
+      return {
+        id: module.id,
+        displayName: module.displayName,
+        homepage: module.homepage,
+        sourceKind: module.sourceKind,
+        category: module.category,
+        enabled: enabled.has(module.id),
+        configured: credentials.every((field) => !field.required || field.set),
+        credentials,
+        tools: module.tools,
+      };
+    });
+}
+
+/**
+ * The names of the variables that have a non-empty value.
+ *
+ * Names only, never values: the panel reports whether a password is set and
+ * nothing more, so a compromised panel leaks the shape of a setup rather than
+ * the accounts behind it.
+ */
+function readPresentKeys(envFile: string): Set<string> {
+  const present = new Set<string>();
+  if (!existsSync(envFile)) return present;
+
+  for (const line of readFileSync(envFile, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const separator = trimmed.indexOf("=");
+    if (separator <= 0) continue;
+    if (trimmed.slice(separator + 1).trim() !== "") present.add(trimmed.slice(0, separator).trim());
+  }
+  return present;
+}

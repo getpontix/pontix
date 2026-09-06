@@ -1,0 +1,317 @@
+/**
+ * The panel's copy, in every language it speaks.
+ *
+ * Kept in TypeScript rather than inside the page's script for one reason that
+ * matters: `Record<Locale, Strings>` makes a missing translation a compile
+ * error. The page's script lives inside a template literal, where a missing key
+ * would be a silent `undefined` rendered as text — the same blind spot that let
+ * a syntax error ship. The table is serialised into the page as JSON.
+ *
+ * English is the default because this is a public catalogue and its
+ * contributors are not all Spanish speakers. Spanish is neutral and
+ * professional rather than regional, so it reads the same to anyone.
+ */
+export const LOCALES = ["en", "es"] as const;
+export type Locale = (typeof LOCALES)[number];
+
+export interface Strings {
+  // Chrome
+  readonly title: string;
+  /** How this language names itself, for the picker. Never translated. */
+  readonly nativeName: string;
+  readonly nav: { readonly modules: string; readonly activity: string; readonly catalog: string };
+  readonly language: string;
+  readonly licence: string;
+  readonly source: string;
+
+  // Sign-in
+  readonly signIn: string;
+  readonly signInWhy: string;
+  readonly passphrase: string;
+  readonly unlock: string;
+  readonly passphraseHint: string;
+  readonly passphraseRejected: string;
+  readonly signOut: string;
+  readonly credentialsNote: string;
+
+  // Modules
+  readonly modulesTitle: string;
+  readonly modulesReadyOf: string;
+  readonly modulesEmpty: string;
+  readonly modulesSub: string;
+  readonly stateOff: string;
+  readonly stateNeedsCredentials: string;
+  readonly stateEnabled: string;
+  readonly notConfigured: string;
+  readonly environment: string;
+  readonly colVariable: string;
+  readonly colNeed: string;
+  readonly colState: string;
+  readonly required: string;
+  readonly optional: string;
+  readonly secret: string;
+  readonly isSet: string;
+  readonly notSet: string;
+  readonly tools: string;
+  readonly readOnly: string;
+  readonly writes: string;
+  readonly enableAria: string;
+  readonly switchedOn: string;
+  readonly switchedOff: string;
+  readonly switchFailed: string;
+
+  // Activity
+  readonly activityTitle: string;
+  readonly activitySub: string;
+  readonly callsOne: string;
+  readonly callsMany: string;
+  readonly nothingRecorded: string;
+  readonly noCalls: string;
+  readonly driftTitle: string;
+  readonly driftWhy: string;
+  readonly driftKeys: string;
+  readonly everyCall: string;
+  readonly colTool: string;
+  readonly colOutcome: string;
+  readonly colDetail: string;
+
+  // Catalog
+  readonly catalogTitle: string;
+  readonly catalogSub: string;
+  readonly waitingOne: string;
+  readonly waitingMany: string;
+  readonly categoryOne: string;
+  readonly categoryMany: string;
+  readonly allInstalled: string;
+  readonly catalogFoot: string;
+  /** Every member of AdapterCategory, so nothing renders as a raw slug. */
+  readonly categories: {
+    readonly supermarket: string;
+    readonly marketplace: string;
+    readonly sport: string;
+    readonly telco: string;
+    readonly delivery: string;
+    readonly utility: string;
+    readonly transport: string;
+    readonly other: string;
+  };
+  readonly statusPlanned: string;
+  readonly statusInstallable: string;
+  readonly catalogAdd: string;
+  readonly catalogRemove: string;
+  readonly catalogAdded: string;
+  readonly catalogAvailable: string;
+
+  // Failures
+  readonly noAnswer: string;
+  readonly cannotRead: string;
+
+  // Relative time
+  readonly agoSeconds: string;
+  readonly agoMinutes: string;
+  readonly agoHours: string;
+}
+
+/**
+ * Placeholders are `{n}` and `{a}`/`{b}`, substituted in the page. Named rather
+ * than positional so a translation can reorder them, which Spanish needs.
+ */
+export const STRINGS: Record<Locale, Strings> = {
+  en: {
+    title: "Conduit Switchboard",
+    nativeName: "English",
+    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog" },
+    language: "Language",
+    licence: "AGPL-3.0",
+    source: "Source code",
+
+    signIn: "Sign in",
+    signInWhy: "This panel decides which connectors run, so it asks first.",
+    passphrase: "Panel passphrase",
+    unlock: "Unlock",
+    passphraseHint: "Set with CONDUIT_PANEL_PASSPHRASE. Sessions survive a restart.",
+    passphraseRejected: "That passphrase was not accepted.",
+    signOut: "Sign out",
+    credentialsNote:
+      "Switching a module writes only which ids are enabled. Credentials stay in the environment file conduit serve reads — the panel never holds one.",
+
+    modulesTitle: "Modules",
+    modulesReadyOf: "{a} of {b} ready",
+    modulesEmpty: "Nothing added yet. Pick a connector in the Catalog.",
+    modulesSub: "restart conduit to apply a change",
+    stateOff: "off",
+    stateNeedsCredentials: "needs credentials",
+    stateEnabled: "enabled",
+    notConfigured: "Enabled but not configured. Set {a} in the environment file.",
+    environment: "Environment",
+    colVariable: "Variable",
+    colNeed: "Need",
+    colState: "State",
+    required: "required",
+    optional: "optional",
+    secret: "secret",
+    isSet: "set",
+    notSet: "not set",
+    tools: "Tools",
+    readOnly: "read-only",
+    writes: "writes",
+    enableAria: "Enable {a}",
+    switchedOn: "{a} enabled — restart conduit to apply",
+    switchedOff: "{a} disabled — restart conduit to apply",
+    switchFailed: "Could not save. Reloading.",
+
+    activityTitle: "Activity",
+    activitySub: "what the last server run recorded",
+    callsOne: "{n} call",
+    callsMany: "{n} calls",
+    nothingRecorded: "Nothing recorded yet. Run conduit serve from your MCP client and call a tool.",
+    noCalls: "The run started but recorded no calls.",
+    driftTitle: "Upstream drift",
+    driftWhy:
+      "A response no longer matches what the mapper expects. These are the keys the service actually sent — the fix is to teach the mapper those keys.",
+    driftKeys: "keys received",
+    everyCall: "Every call, most recent first",
+    colTool: "Tool",
+    colOutcome: "Outcome",
+    colDetail: "Detail",
+
+    catalogTitle: "Catalog",
+    catalogSub: "everything conduit knows about · adding one makes it appear under Modules",
+    waitingOne: "{n} waiting",
+    waitingMany: "{n} waiting",
+    categoryOne: "category",
+    categoryMany: "categories",
+    allInstalled: "Every connector this project knows about is installed.",
+    catalogFoot:
+      "The MCP entry in your client never changes, whatever you add here — one server, every connector.",
+    categories: {
+      supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
+      telco: "telco", delivery: "delivery", utility: "utility",
+      transport: "transport", other: "other",
+    },
+    statusPlanned: "requests captured, adapter not built",
+    statusInstallable: "built, not installed — add it with:",
+    catalogAdd: "Add",
+    catalogRemove: "Remove",
+    catalogAdded: "added",
+    catalogAvailable: "installed, not added",
+
+    noAnswer: "The panel did not answer.",
+    cannotRead: "The panel could not read its state.",
+
+    agoSeconds: "{n}s ago",
+    agoMinutes: "{n}m ago",
+    agoHours: "{n}h ago",
+  },
+
+  es: {
+    title: "Panel de control Conduit",
+    nativeName: "Español",
+    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo" },
+    language: "Idioma",
+    licence: "AGPL-3.0",
+    source: "Código fuente",
+
+    signIn: "Iniciar sesión",
+    signInWhy: "Este panel decide qué conectores se ejecutan, por eso pregunta primero.",
+    passphrase: "Contraseña del panel",
+    unlock: "Entrar",
+    passphraseHint: "Se define con CONDUIT_PANEL_PASSPHRASE. La sesión sobrevive a un reinicio.",
+    passphraseRejected: "No se aceptó esa contraseña.",
+    signOut: "Cerrar sesión",
+    credentialsNote:
+      "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee conduit serve — el panel nunca guarda ninguna.",
+
+    modulesTitle: "Módulos",
+    modulesReadyOf: "{a} de {b} listos",
+    modulesEmpty: "Todavía no has añadido nada. Elige un conector en el Catálogo.",
+    modulesSub: "reinicia conduit para aplicar un cambio",
+    stateOff: "inactivo",
+    stateNeedsCredentials: "faltan credenciales",
+    stateEnabled: "activo",
+    notConfigured: "Activo pero sin configurar. Define {a} en el archivo de entorno.",
+    environment: "Entorno",
+    colVariable: "Variable",
+    colNeed: "Necesidad",
+    colState: "Estado",
+    required: "obligatoria",
+    optional: "opcional",
+    secret: "secreta",
+    isSet: "definida",
+    notSet: "sin definir",
+    tools: "Herramientas",
+    readOnly: "solo lectura",
+    writes: "escribe",
+    enableAria: "Activar {a}",
+    switchedOn: "{a} activado — reinicia conduit para aplicar",
+    switchedOff: "{a} desactivado — reinicia conduit para aplicar",
+    switchFailed: "No se pudo guardar. Recargando.",
+
+    activityTitle: "Actividad",
+    activitySub: "lo que registró la última ejecución del servidor",
+    callsOne: "{n} llamada",
+    callsMany: "{n} llamadas",
+    nothingRecorded:
+      "Todavía no hay registro. Ejecuta conduit serve desde tu cliente MCP y llama a una herramienta.",
+    noCalls: "La ejecución arrancó pero no registró ninguna llamada.",
+    driftTitle: "Cambio en el servicio",
+    driftWhy:
+      "Una respuesta ya no coincide con lo que espera el mapeador. Estas son las claves que el servicio envió realmente — la solución es enseñarle al mapeador esas claves.",
+    driftKeys: "claves recibidas",
+    everyCall: "Todas las llamadas, la más reciente primero",
+    colTool: "Herramienta",
+    colOutcome: "Resultado",
+    colDetail: "Detalle",
+
+    catalogTitle: "Catálogo",
+    catalogSub: "todo lo que conduit conoce · al añadir uno aparece en Módulos",
+    waitingOne: "{n} pendiente",
+    waitingMany: "{n} pendientes",
+    categoryOne: "categoría",
+    categoryMany: "categorías",
+    allInstalled: "Todos los conectores que este proyecto conoce están instalados.",
+    catalogFoot:
+      "La entrada MCP de tu cliente no cambia nunca, añadas lo que añadas aquí — un solo servidor, todos los conectores.",
+    categories: {
+      supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
+      telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",
+      transport: "transporte", other: "otros",
+    },
+    statusPlanned: "peticiones capturadas, adaptador sin construir",
+    statusInstallable: "construido, sin instalar — añádelo con:",
+    catalogAdd: "Añadir",
+    catalogRemove: "Quitar",
+    catalogAdded: "añadido",
+    catalogAvailable: "instalado, sin añadir",
+
+    noAnswer: "El panel no respondió.",
+    cannotRead: "El panel no pudo leer su estado.",
+
+    agoSeconds: "hace {n}s",
+    agoMinutes: "hace {n}min",
+    agoHours: "hace {n}h",
+  },
+};
+
+/**
+ * Substitutes named placeholders: `fmt("{a} of {b}", {a: 1, b: 3})`.
+ *
+ * Named rather than positional so a translation may reorder them, which Spanish
+ * needs. Lives here, and is injected into the page through `${}` interpolation
+ * rather than written inside the page's template literal: literal text in a
+ * template literal has its backslashes eaten, so a regexp written there arrives
+ * in the browser stripped — `/\{(\w+)\}/` became `/{(w+)}/` and silently
+ * substituted nothing. Interpolated values are inserted verbatim, so this stays
+ * the code it was written as, and stays unit-testable.
+ */
+export function format(template: string, values: Record<string, string | number>): string {
+  return String(template).replace(/\{(\w+)\}/g, (_, key: string) =>
+    values[key] === undefined ? "" : String(values[key]),
+  );
+}
+
+/** Falls back to English for anything we do not speak. */
+export function resolveLocale(accepted: string | undefined): Locale {
+  const tag = (accepted ?? "").toLowerCase();
+  return LOCALES.find((locale) => tag.startsWith(locale)) ?? "en";
+}

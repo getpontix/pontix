@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { isLoopback, resolveAuthMode } from "./mode.js";
+import { createPanel } from "./server.js";
+
+/**
+ * Local control panel for conduit.
+ *
+ * It decides which modules run and reports what each still needs. It holds no
+ * credential: the values live in the environment file `conduit serve` reads,
+ * and the panel only ever reports whether a variable is set.
+ */
+async function main(): Promise<void> {
+  const host = process.env["CONDUIT_PANEL_HOST"] ?? "127.0.0.1";
+  const { openAccess, passphrase } = resolveAuthMode({
+    host,
+    noAuth: process.env["CONDUIT_PANEL_NO_AUTH"] === "true",
+    passphrase: process.env["CONDUIT_PANEL_PASSPHRASE"],
+  });
+
+  const port = readPort(process.env["CONDUIT_PANEL_PORT"]);
+  const configPath =
+    process.env["CONDUIT_PANEL_CONFIG"] ?? join(homedir(), ".config", "conduit", "panel.json");
+  const { listen } = createPanel({
+    ...(passphrase === undefined ? {} : { passphrase }),
+    openAccess,
+    // Beside the config, so a restart keeps you signed in. Delete it to sign
+    // every session out.
+    sessionKeyPath: `${configPath}.key`,
+    // AGPL-3.0 section 13. Set this to your own repository if you serve a
+    // modified panel to anyone but yourself.
+    ...(process.env["CONDUIT_PANEL_SOURCE_URL"] === undefined
+      ? {}
+      : { sourceUrl: process.env["CONDUIT_PANEL_SOURCE_URL"] }),
+    configPath,
+    sources: {
+      cli: process.env["CONDUIT_CLI"] ?? "conduit",
+      envFile: process.env["CONDUIT_ENV_FILE"] ?? join(homedir(), ".config", "conduit", "conduit.env"),
+      statusFile:
+        process.env["CONDUIT_STATUS_FILE"] ?? join(homedir(), ".config", "conduit", "status.json"),
+      iconDir:
+        process.env["CONDUIT_PANEL_ICONS"] ?? join(homedir(), ".config", "conduit", "icons"),
+    },
+    host,
+    port,
+    // Behind a proxy that terminates TLS, the session cookie should refuse to
+    // travel in clear. Bound to loopback there is no TLS to demand.
+    secureCookies: process.env["CONDUIT_PANEL_SECURE_COOKIES"] === "true",
+  });
+
+  const address = await listen();
+  process.stdout.write(`conduit panel listening on http://${address.host}:${address.port}\n`);
+  process.stdout.write(
+    openAccess
+      ? "No front door: CONDUIT_PANEL_NO_AUTH is set, and this panel is open to anything that can reach loopback.\n"
+      : "Sessions survive a restart. Delete the .key file beside the config to sign everyone out.\n",
+  );
+  if (!isLoopback(host)) {
+    process.stdout.write(
+      "This panel is bound to a non-loopback address. Put it behind TLS and set CONDUIT_PANEL_SECURE_COOKIES=true.\n",
+    );
+  }
+}
+
+function readPort(raw: string | undefined): number {
+  if (raw === undefined || raw === "") return 7801;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    throw new Error(`CONDUIT_PANEL_PORT must be a port number, got "${raw}"`);
+  }
+  return value;
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`${message}\n`, () => process.exit(1));
+});
