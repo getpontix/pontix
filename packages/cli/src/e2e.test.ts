@@ -165,9 +165,12 @@ describe("conduit serve mercadona", () => {
 
     const { tools } = await connected.listTools();
 
+    // conduit_status always rides along: with tolerant startup, it is how you
+    // find out which modules came up and which did not.
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "mercadona.get_customer",
-      "mercadona.list_orders",
+      "conduit_status",
+      "mercadona_get_customer",
+      "mercadona_list_orders",
     ]);
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
@@ -175,7 +178,7 @@ describe("conduit serve mercadona", () => {
   it("answers get_customer with the normalised shape, not the upstream payload", async () => {
     const connected = await serve();
 
-    const result = await connected.callTool({ name: "mercadona.get_customer", arguments: {} });
+    const result = await connected.callTool({ name: "mercadona_get_customer", arguments: {} });
     const [block] = result.content as Array<{ type: string; text: string }>;
 
     expect(result.isError).toBeFalsy();
@@ -192,7 +195,7 @@ describe("conduit serve mercadona", () => {
     const connected = await serve();
 
     const result = await connected.callTool({
-      name: "mercadona.list_orders",
+      name: "mercadona_list_orders",
       arguments: { page: 1 },
     });
     const [block] = result.content as Array<{ type: string; text: string }>;
@@ -235,8 +238,9 @@ describe("conduit serve mercadona", () => {
 
     const { tools } = await connected.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "mercadona.get_customer",
-      "mercadona.list_orders",
+      "conduit_status",
+      "mercadona_get_customer",
+      "mercadona_list_orders",
     ]);
   });
 

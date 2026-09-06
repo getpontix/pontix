@@ -1,0 +1,53 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Which modules the operator chose to run.
+ *
+ * The control panel writes this file and `conduit serve` reads it, which is the
+ * only thing that makes the panel's switches mean anything. The format is read
+ * directly rather than by importing the panel: the server must not depend on a
+ * web interface it does not need, and one small stable JSON file is a cheaper
+ * contract than a package dependency.
+ *
+ * `undefined` means "no choice has been recorded", which is different from "no
+ * module was chosen" and is treated differently by the caller.
+ */
+export function readEnabledIds(path = defaultConfigPath()): readonly string[] | undefined {
+  if (!existsSync(path)) return undefined;
+
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown };
+    if (!Array.isArray(parsed.enabled)) return undefined;
+    return parsed.enabled.filter((id): id is string => typeof id === "string" && id !== "");
+  } catch {
+    // A half-written or hand-edited file must not stop the server from
+    // starting. Falling back to "no choice recorded" serves everything
+    // installed, which is what happened before any panel existed.
+    return undefined;
+  }
+}
+
+export function defaultConfigPath(): string {
+  return (
+    process.env["CONDUIT_PANEL_CONFIG"] ?? join(homedir(), ".config", "conduit", "panel.json")
+  );
+}
+
+/**
+ * Narrows what was discovered to what was chosen.
+ *
+ * Three cases, and they are deliberately different:
+ * - no file: serve everything installed, exactly as before any panel existed;
+ * - a file listing modules: serve those, and ignore names that are not installed;
+ * - a file listing none: serve nothing, and let the caller say so.
+ */
+export function selectEnabled(
+  discovered: readonly string[],
+  enabled: readonly string[] | undefined,
+): readonly string[] {
+  if (enabled === undefined) return discovered;
+  const chosen = new Set(enabled);
+  return discovered.filter((id) => chosen.has(id));
+}

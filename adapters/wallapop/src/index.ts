@@ -56,6 +56,7 @@ export default defineAdapter<WallapopSession>({
   displayName: "Wallapop",
   homepage: "https://es.wallapop.com",
   sourceKind: "private_api",
+  category: "marketplace",
   credentials: {
     fields: [
       {

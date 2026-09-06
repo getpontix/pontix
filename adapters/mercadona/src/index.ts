@@ -66,6 +66,7 @@ export default defineAdapter<MercadonaSession>({
   displayName: "Mercadona",
   homepage: "https://tienda.mercadona.es",
   sourceKind: "private_api",
+  category: "supermarket",
   credentials: {
     fields: [
       {

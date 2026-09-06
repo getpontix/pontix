@@ -140,7 +140,7 @@ describe("conduit serve playtomic", () => {
   it("renews the token before spending it, and only then reaches the data endpoint", async () => {
     const connected = await serve();
 
-    const result = await connected.callTool({ name: "playtomic.get_player", arguments: {} });
+    const result = await connected.callTool({ name: "playtomic_get_player", arguments: {} });
     const [block] = result.content as Array<{ type: string; text: string }>;
 
     expect(result.isError).toBeFalsy();
@@ -167,8 +167,9 @@ describe("conduit serve playtomic", () => {
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "playtomic.get_player",
-      "playtomic.list_upcoming_matches",
+      "conduit_status",
+      "playtomic_get_player",
+      "playtomic_list_upcoming_matches",
     ]);
   });
 
@@ -176,7 +177,7 @@ describe("conduit serve playtomic", () => {
     const connected = await serve();
 
     const result = await connected.callTool({
-      name: "playtomic.list_upcoming_matches",
+      name: "playtomic_list_upcoming_matches",
       arguments: { page: 0, size: 20 },
     });
     const [block] = result.content as Array<{ type: string; text: string }>;

@@ -12,13 +12,21 @@ import type { RateLimiter } from "./rate-limit.js";
  * services break often, and when one does, only its adapter changes.
  */
 export interface Adapter<TSession extends AdapterSession = AdapterSession> {
-  /** Stable identifier, lowercase. Becomes the MCP tool prefix: `wallapop.search_listings`. */
+  /** Stable identifier, lowercase. Becomes the MCP tool prefix: `wallapop_search_listings`. */
   readonly id: string;
   readonly displayName: string;
   /** Link to the service, so users can check its terms before enabling the adapter. */
   readonly homepage: string;
   /** Where the data comes from. Declared, not hidden — it sets the maintenance expectation. */
   readonly sourceKind: AdapterSourceKind;
+  /**
+   * What kind of service this is, for anything that groups connectors.
+   *
+   * Declared by the adapter rather than inferred from its id, because the thing
+   * that knows a supermarket from a padel court is the module, and a catalogue
+   * that has to keep its own table of ids stops being a catalogue.
+   */
+  readonly category: AdapterCategory;
   readonly credentials: CredentialSpec;
   readonly tools: readonly ToolDefinition<TSession, z.ZodTypeAny>[];
 
@@ -31,6 +39,20 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
  * `official_api` can break without warning and must be labelled as such.
  */
 export type AdapterSourceKind = "official_api" | "authorized_export" | "private_api" | "browser_automation";
+
+/**
+ * A closed set, so every consumer can label all of them and none has to guess.
+ * Add a member here before adding a connector that needs it.
+ */
+export type AdapterCategory =
+  | "supermarket"
+  | "marketplace"
+  | "sport"
+  | "telco"
+  | "delivery"
+  | "utility"
+  | "transport"
+  | "other";
 
 export interface AdapterContext {
   readonly credentials: ResolvedCredentials;

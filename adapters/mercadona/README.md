@@ -20,8 +20,8 @@ Mercadona yet.
 
 | Tool | Read-only | Cache |
 | --- | --- | --- |
-| `mercadona.get_customer` | yes | 5 min |
-| `mercadona.list_orders` | yes | 2 min |
+| `mercadona_get_customer` | yes | 5 min |
+| `mercadona_list_orders` | yes | 2 min |
 
 ## Authentication
 

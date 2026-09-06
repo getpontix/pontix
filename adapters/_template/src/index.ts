@@ -49,6 +49,7 @@ export default defineAdapter<TemplateSession>({
   displayName: "EXAMPLE Service",
   homepage: "https://example.com",
   sourceKind: "official_api",
+  category: "other",
   credentials: {
     fields: [
       {

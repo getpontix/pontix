@@ -76,6 +76,87 @@ Never return an upstream payload straight through. Define your own shape in
 object instead of fifty irrelevant fields, and an upstream change fails loudly
 at the boundary instead of quietly corrupting an answer downstream.
 
+Two halves, split by how often they change.
+
+**Your shapes go in `schema.ts`, in code.** They are what your tools promise, so
+they are not editable from a data file. Validate every mapped result against
+them with Zod.
+
+**Where each field is read from goes in `mappers.json`, as data.** This is the
+half that breaks — a service renames `results` to `pedidos` on a Tuesday and
+says nothing — and a fact about field names should be correctable without
+releasing a package.
+
+```json
+{
+  "order": {
+    "kind": "object",
+    "describe": "An order in the response",
+    "fields": {
+      "id": { "from": ["id", "order_id", "code"], "as": "text", "required": true },
+      "totalEur": { "from": ["total", "amount"], "as": "money" },
+      "itemCount": { "from": ["item_count", "lines"], "as": "count" }
+    }
+  },
+  "orderPage": {
+    "kind": "page",
+    "describe": "The order history response",
+    "rows": { "from": ["results", "pedidos"], "of": "order", "into": "orders" },
+    "fields": { "hasMore": { "from": ["next"], "as": "present" } }
+  }
+}
+```
+
+Then in `schema.ts`:
+
+```ts
+const MAPPERS = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "mappers.json"), "utf8"),
+) as MapperSet;
+
+export function toOrderPage(payload: unknown, page: number): OrderPage {
+  return orderPage.parse(applyMapper(MAPPERS, "orderPage", payload, ADAPTER_ID, { page }));
+}
+```
+
+Notes that matter:
+
+- **`from` is a list of candidates, not one name.** These APIs are undocumented,
+  so listing the plausible spellings means a rename you could have survived does
+  not break you. One real call collapses each list to the name that hit.
+- **`as` is a closed set** — `text`, `number`, `money`, `count`, `present`. A
+  definition cannot carry an expression, because an expression in a data file is
+  a program, and a program that could arrive over the wire is a different
+  project. `number` and `money` differ only on grouped values: `money` reads
+  "1.234,56" as 1234.56, `number` refuses it, so a rating of 1.234 never becomes
+  1234.
+- **`in` descends, `or` falls back.** These APIs nest inconsistently — a venue
+  arrives as `{ tenant: { name } }` on one route and as a flat `venue_name` on
+  another:
+
+  ```json
+  "venue": {
+    "in": [["tenant", "venue", "club"]],
+    "from": ["tenant_name", "name"],
+    "as": "text",
+    "or": { "from": ["venue_name", "tenantName"], "as": "text" }
+  }
+  ```
+
+  One list per level in `in`. The `or` rule is resolved against the **original**
+  payload, not the container — that is the point: it is the flat spelling for
+  when the nested container is the thing that is missing.
+- **`required: true` makes a missing field drift**, reported with the keys the
+  service actually sent and never the values: those payloads carry names,
+  addresses and payment details.
+- **Anything computed stays in code.** If `hasMore` is "the page came back full"
+  rather than "a cursor was present", that is a calculation and belongs in
+  `schema.ts`. The line is *where a value comes from* versus *what we work out*.
+- Add `mappers.json` to your package's `files`, or it will not ship.
+
+Extend the format only when a real connector needs it — the same discipline that
+produced it. `packages/core/src/mapper.ts` is the engine, and it is tested there.
+
 ## 7. Test against fixtures
 
 Record real request/response pairs under `src/__fixtures__/` and test the
@@ -94,7 +175,9 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled
 - [ ] A static API key may go straight into `defaultHeaders` — nothing expires
 - [ ] Every tool `readOnly: true`
-- [ ] Every response parsed into a schema you own
+- [ ] Every response parsed into a schema you own, in code
+- [ ] Field resolution in `mappers.json`, and `mappers.json` in `files`
+- [ ] Nothing computed inside a mapper definition
 - [ ] Fixtures committed, mappers tested
 - [ ] No live-service calls in tests
 - [ ] README with status, credentials and tools

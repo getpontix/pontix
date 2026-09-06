@@ -60,15 +60,34 @@ contract.
 
 ### `@conduit/mcp-runtime` — the protocol
 
-Consumes an `Adapter` and produces a running MCP server. It owns:
+Consumes any number of `Adapter`s and produces one running MCP server, so a
+client needs a single entry however many connectors are installed. It owns:
 
 - tool naming (`<adapterId>.<toolName>`)
 - input validation from the adapter's Zod schemas
 - response caching when `cacheTtlMs` is declared
 - the write gate (`readOnly: false` tools are skipped unless `allowWrites`)
 - error mapping, so raw upstream payloads and credentials never reach the model
+- per-module startup boundaries, and the `conduit_status` tool that reports them
 
 Adapter authors never edit this package.
+
+#### Why one process is acceptable
+
+Serving every module from one process would normally trade away the isolation
+this project depends on: connectors to undocumented services break, and one
+misconfigured connector must not take the others down.
+
+Startup is therefore **tolerant**. Each module resolves its own credentials,
+opens its own session and runs its own healthcheck inside its own failure
+boundary; one that fails is reported as unavailable and its tools stay
+unregistered. Each module also gets **its own rate limiter**, because politeness
+is owed per upstream and one busy connector must not spend another's budget.
+
+A hub with nothing to serve is still a startup failure rather than a silent
+empty server, and server-wide misconfiguration — a malformed rate limit, say —
+is read once, outside every module's boundary, so it fails loudly instead of
+looking like every connector being broken at once.
 
 ### `adapters/*` — the fragile part
 
@@ -92,6 +111,8 @@ published CLI ships with no connector, and the boundary above still holds.
 | Decision | Reason |
 | --- | --- |
 | Adapters declare tools, runtime registers them | Protocol changes touch one package, not every connector |
+| One process serves every module | A client needs one entry, and adding a service is installing a module |
+| Startup tolerant per module, limiter per module | One process must not mean one shared fate or one shared budget |
 | Zod schemas on both input and upstream responses | An upstream shape change fails loudly instead of returning garbage |
 | Rate limiter lives in core, not in adapters | Politeness cannot be opted out of |
 | Credentials resolved from env only, per adapter | No shared secret store, no cross-adapter leakage |

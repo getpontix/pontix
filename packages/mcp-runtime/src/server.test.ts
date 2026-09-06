@@ -86,7 +86,7 @@ async function connect(
   adapter: Adapter<FakeSession>,
   options: ServeOptions = {},
 ): Promise<Client> {
-  const { server, close } = await buildServer(adapter, { env: { ...ENV }, ...options });
+  const { server, close } = await buildServer([adapter], { env: { ...ENV }, ...options });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -101,12 +101,189 @@ afterEach(async () => {
   await Promise.all(openConnections.splice(0).map((teardown) => teardown()));
 });
 
+/** A second module with its own id, so namespacing and isolation are testable. */
+function otherAdapter(overrides: { healthcheck?: () => Promise<void> } = {}): Adapter<FakeSession> {
+  const base = buildAdapter();
+  return defineAdapter<FakeSession>({
+    ...base,
+    id: "other",
+    displayName: "Other",
+    credentials: {
+      fields: [
+        {
+          name: "token",
+          env: "CONDUIT_OTHER_TOKEN",
+          description: "Token for the other service",
+          secret: true,
+          required: true,
+        },
+      ],
+    },
+    tools: base.tools.filter((tool) => tool.readOnly),
+    async createSession(context: AdapterContext): Promise<FakeSession> {
+      const session = await base.createSession(context);
+      return { ...session, healthcheck: overrides.healthcheck ?? session.healthcheck };
+    },
+  });
+}
+
+const BOTH = { ...ENV, CONDUIT_OTHER_TOKEN: "other-token" } as const;
+
+describe("buildServer as a hub", () => {
+  it("serves every module from one server, namespaced by module id", async () => {
+    const { server, close, modules } = await buildServer([buildAdapter(), otherAdapter()], {
+      env: { ...BOTH },
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const { tools } = await client.listTools();
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "conduit_status",
+      "fake_search_items",
+      "other_search_items",
+    ]);
+    expect(modules.map((module) => module.state)).toEqual(["ready", "ready"]);
+    await client.close();
+    await close();
+  });
+
+  it("keeps serving the modules that started when one cannot", async () => {
+    // The whole reason one process is acceptable: a missing password takes down
+    // its own connector and nothing else.
+    const { server, close, modules } = await buildServer([buildAdapter(), otherAdapter()], {
+      env: { ...ENV },
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const { tools } = await client.listTools();
+
+    expect(tools.map((tool) => tool.name)).not.toContain("other_search_items");
+    expect(tools.map((tool) => tool.name)).toContain("fake_search_items");
+    expect(modules.find((module) => module.id === "other")).toMatchObject({
+      state: "unavailable",
+      tools: [],
+      credentials: ["CONDUIT_OTHER_TOKEN"],
+    });
+    await client.close();
+    await close();
+  });
+
+  it("reports through conduit_status what is ready and what has to be fixed", async () => {
+    const { server, close } = await buildServer(
+      [buildAdapter(), otherAdapter({ healthcheck: async () => {
+        throw new ConduitError("auth_failed", "upstream rejected the credentials");
+      } })],
+      { env: { ...BOTH } },
+    );
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const result = await client.callTool({ name: "conduit_status", arguments: {} });
+    const [block] = result.content as Array<{ type: string; text: string }>;
+    const { modules } = JSON.parse(block?.text ?? "{}") as {
+      modules: Array<{ id: string; state: string; problem?: string; credentials: string[] }>;
+    };
+
+    expect(modules.find((module) => module.id === "fake")).toMatchObject({ state: "ready" });
+    const broken = modules.find((module) => module.id === "other");
+    expect(broken?.state).toBe("unavailable");
+    // Actionable: the mapped reason, plus which variables to go and look at.
+    expect(broken?.problem).toBe("[auth_failed] upstream rejected the credentials");
+    expect(broken?.credentials).toEqual(["CONDUIT_OTHER_TOKEN"]);
+    await client.close();
+    await close();
+  });
+
+  it("never lets a module's failure reach the client as a raw error", async () => {
+    const { modules } = await buildServer(
+      [buildAdapter(), otherAdapter({ healthcheck: async () => {
+        throw new Error(`bearer ${BOTH.CONDUIT_OTHER_TOKEN} rejected`);
+      } })],
+      { env: { ...BOTH } },
+    );
+
+    const broken = modules.find((module) => module.id === "other");
+    expect(broken?.problem).toBe("[internal_error] The adapter failed unexpectedly. Check the server logs.");
+    expect(JSON.stringify(modules)).not.toContain("other-token");
+  });
+
+  it("takes the credentials out of the environment once they are resolved", async () => {
+    // resolveCredentials is a convention an adapter can ignore; removing the
+    // variables turns "never read process.env directly" into a fact.
+    const env: Record<string, string> = { ...BOTH };
+
+    const { close } = await buildServer([buildAdapter(), otherAdapter()], { env });
+
+    expect(env["CONDUIT_FAKE_TOKEN"]).toBeUndefined();
+    expect(env["CONDUIT_OTHER_TOKEN"]).toBeUndefined();
+    await close();
+  });
+
+  it("starts modules concurrently, so slow upstreams do not add up", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    /** Counts how many modules are inside session setup at the same moment. */
+    const observed = (base: Adapter<FakeSession>): Adapter<FakeSession> =>
+      defineAdapter<FakeSession>({
+        ...base,
+        async createSession(context: AdapterContext): Promise<FakeSession> {
+          inFlight += 1;
+          peak = Math.max(peak, inFlight);
+          await new Promise((tick) => setTimeout(tick, 20));
+          inFlight -= 1;
+          return await base.createSession(context);
+        },
+      });
+
+    const { close } = await buildServer([observed(buildAdapter()), observed(otherAdapter())], {
+      env: { ...BOTH },
+    });
+
+    // Both were in their session setup at the same moment.
+    expect(peak).toBe(2);
+    await close();
+  });
+
+  it("closes every module even when one refuses to close", async () => {
+    const base = otherAdapter();
+    const stubborn = defineAdapter<FakeSession>({
+      ...base,
+      async createSession(context: AdapterContext): Promise<FakeSession> {
+        const session = await base.createSession(context);
+        return {
+          ...session,
+          async close() {
+            throw new Error("this module will not let go");
+          },
+        };
+      },
+    });
+
+    const { close } = await buildServer([buildAdapter(), stubborn], { env: { ...BOTH } });
+
+    // A module that throws on close must not keep the process from exiting.
+    await expect(close()).resolves.toBeUndefined();
+  });
+
+  it("refuses to serve nothing at all", async () => {
+    await expect(buildServer([], { env: { ...BOTH } })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+  });
+});
+
 describe("buildServer", () => {
   it("exposes a read-only tool under <adapterId>.<toolName> with the adapter's own input schema", async () => {
     const client = await connect(buildAdapter());
 
     const { tools } = await client.listTools();
-    const search = tools.find((tool) => tool.name === "fake.search_items");
+    const search = tools.find((tool) => tool.name === "fake_search_items");
 
     expect(search).toBeDefined();
     expect(search?.description).toBe("Search items by free text.");
@@ -123,7 +300,7 @@ describe("buildServer", () => {
 
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(["fake.search_items"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["conduit_status", "fake_search_items"]);
   });
 
   it("registers write-capable tools only when the operator opts in", async () => {
@@ -132,8 +309,9 @@ describe("buildServer", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "fake.erase_everything",
-      "fake.search_items",
+      "conduit_status",
+      "fake_erase_everything",
+      "fake_search_items",
     ]);
   });
 
@@ -141,7 +319,7 @@ describe("buildServer", () => {
     const search = vi.fn(async () => ({ hits: 0 }));
     const client = await connect(buildAdapter({ search }));
 
-    const result = await client.callTool({ name: "fake.search_items", arguments: { query: "" } });
+    const result = await client.callTool({ name: "fake_search_items", arguments: { query: "" } });
 
     expect(result.isError).toBe(true);
     expect(search).not.toHaveBeenCalled();
@@ -151,8 +329,8 @@ describe("buildServer", () => {
     const search = vi.fn(async () => ({ hits: 1 }));
     const client = await connect(buildAdapter({ search }));
 
-    await client.callTool({ name: "fake.search_items", arguments: { query: "bici" } });
-    await client.callTool({ name: "fake.search_items", arguments: { query: "bici" } });
+    await client.callTool({ name: "fake_search_items", arguments: { query: "bici" } });
+    await client.callTool({ name: "fake_search_items", arguments: { query: "bici" } });
 
     expect(search).toHaveBeenCalledTimes(1);
   });
@@ -166,7 +344,7 @@ describe("buildServer", () => {
       }),
     );
 
-    const result = await client.callTool({ name: "fake.search_items", arguments: { query: "x" } });
+    const result = await client.callTool({ name: "fake_search_items", arguments: { query: "x" } });
 
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([
@@ -183,7 +361,7 @@ describe("buildServer", () => {
       }),
     );
 
-    const result = await client.callTool({ name: "fake.search_items", arguments: { query: "x" } });
+    const result = await client.callTool({ name: "fake_search_items", arguments: { query: "x" } });
 
     expect(JSON.stringify(result.content)).not.toContain(ENV.CONDUIT_FAKE_TOKEN);
     expect(result.content).toEqual([
@@ -198,12 +376,14 @@ describe("buildServer", () => {
     // `??` only guards null and undefined, so Number("abc") used to reach the
     // limiter as NaN and spin the process in a hot loop with no output.
     await expect(
-      buildServer(buildAdapter(), { env: { ...ENV, CONDUIT_RATE_LIMIT_RPM: "abc" } }),
+      buildServer([buildAdapter()], { env: { ...ENV, CONDUIT_RATE_LIMIT_RPM: "abc" } }),
     ).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  it("refuses to start when a required credential is missing", async () => {
-    await expect(buildServer(buildAdapter(), { env: {} })).rejects.toMatchObject({
+  it("refuses to start when the only module cannot resolve its credentials", async () => {
+    // Tolerant per module, but a hub with nothing to serve is a startup
+    // failure: a client would otherwise connect to an empty, silent server.
+    await expect(buildServer([buildAdapter()], { env: {} })).rejects.toMatchObject({
       code: "auth_required",
     });
   });

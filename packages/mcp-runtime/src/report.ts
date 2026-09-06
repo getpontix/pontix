@@ -1,0 +1,92 @@
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { ModuleStatus } from "./server.js";
+
+/**
+ * What one tool call did.
+ *
+ * `detail` carries the *mapped* error message, which for an undocumented
+ * upstream is the useful part: the mappers report the keys a service actually
+ * sent, never their values, so this is safe to persist and is exactly what you
+ * need to see when a response shape drifts.
+ */
+export interface CallEvent {
+  readonly at: number;
+  readonly module: string;
+  readonly tool: string;
+  readonly outcome: "ok" | "error" | "cached";
+  readonly durationMs: number;
+  readonly code?: string;
+  readonly detail?: string;
+}
+
+export interface StatusReport {
+  readonly startedAt: number;
+  readonly updatedAt: number;
+  readonly pid: number;
+  readonly modules: readonly ModuleStatus[];
+  /** Most recent first. Bounded, because this file is written on every call. */
+  readonly events: readonly CallEvent[];
+}
+
+/** Enough to see a pattern; small enough to rewrite on every call without thinking. */
+const MAX_EVENTS = 250;
+
+/**
+ * Publishes what the server is doing, for anything that is not the server.
+ *
+ * A file rather than a socket, deliberately: `conduit serve` is a child process
+ * an MCP client spawns and kills, so it has no port and no lifetime of its own.
+ * A file is readable after the process is gone, which is when you most want to
+ * know why a tool call failed.
+ *
+ * The shape here is the shape an HTTP endpoint would serve later, so moving to
+ * one is a transport change rather than a redesign.
+ */
+export class StatusReporter {
+  readonly #path: string;
+  readonly #startedAt = Date.now();
+  #modules: readonly ModuleStatus[] = [];
+  #events: CallEvent[] = [];
+
+  constructor(path: string) {
+    this.#path = path;
+  }
+
+  modules(modules: readonly ModuleStatus[]): void {
+    this.#modules = modules;
+    this.#flush();
+  }
+
+  record(event: CallEvent): void {
+    this.#events.unshift(event);
+    if (this.#events.length > MAX_EVENTS) this.#events.length = MAX_EVENTS;
+    this.#flush();
+  }
+
+  /**
+   * Never throws and never blocks the caller's outcome.
+   *
+   * Reporting is a convenience; a full disk or a read-only mount must not turn
+   * a working tool call into a failed one.
+   */
+  #flush(): void {
+    const report: StatusReport = {
+      startedAt: this.#startedAt,
+      updatedAt: Date.now(),
+      pid: process.pid,
+      modules: this.#modules,
+      events: this.#events,
+    };
+
+    try {
+      mkdirSync(dirname(this.#path), { recursive: true });
+      // Written aside and renamed, so a reader never sees half a file.
+      const staging = join(dirname(this.#path), `.${process.pid}.status.tmp`);
+      writeFileSync(staging, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+      renameSync(staging, this.#path);
+    } catch {
+      /* Reporting is not the job. */
+    }
+  }
+}

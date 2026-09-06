@@ -19,8 +19,8 @@ authentication flow. Come back here once you have recorded requests.
 
 | Tool | Read-only |
 | --- | --- |
-| `wallapop.search_listings` | yes |
-| `wallapop.get_listing` | yes |
+| `wallapop_search_listings` | yes |
+| `wallapop_get_listing` | yes |
 
 ## Implementation notes
 

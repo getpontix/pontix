@@ -1,5 +1,11 @@
-import { bearer, type AdapterContext, type AuthFlow, type HttpClient } from "@conduit/core";
-import { upstreamChanged } from "./schema.js";
+import {
+  bearer,
+  upstreamChanged,
+  type AdapterContext,
+  type AuthFlow,
+  type HttpClient,
+} from "@conduit/core";
+import { ADAPTER_ID } from "./schema.js";
 
 export interface PlaytomicToken {
   readonly access: string;
@@ -114,7 +120,7 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
       if (access === undefined || refresh === undefined || userId === undefined) {
         // A 200 without a usable token is a shape change, not a credential
         // problem: wrong credentials arrive as a 401 and become auth_failed.
-        throw upstreamChanged("The login response", payload);
+        throw upstreamChanged(ADAPTER_ID, "The login response", payload);
       }
 
       const expiresAt = expiry(payload);
@@ -128,7 +134,7 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
       });
 
       const access = accessToken(payload);
-      if (access === undefined) throw upstreamChanged("The renewal response", payload);
+      if (access === undefined) throw upstreamChanged(ADAPTER_ID, "The renewal response", payload);
 
       const expiresAt = expiry(payload);
       return {

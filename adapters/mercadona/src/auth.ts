@@ -1,5 +1,11 @@
-import { bearer, type AdapterContext, type AuthFlow, type HttpClient } from "@conduit/core";
-import { upstreamChanged } from "./schema.js";
+import {
+  bearer,
+  upstreamChanged,
+  type AdapterContext,
+  type AuthFlow,
+  type HttpClient,
+} from "@conduit/core";
+import { ADAPTER_ID } from "./schema.js";
 
 export interface MercadonaToken {
   readonly access: string;
@@ -72,7 +78,7 @@ export function createAuthFlow(loginClient: HttpClient): AuthFlow<MercadonaToken
       if (access === undefined || customerId === undefined) {
         // A 200 without a usable token is a shape problem, not a credential
         // problem — wrong credentials arrive as a 401 and become auth_failed.
-        throw upstreamChanged("The login response", payload);
+        throw upstreamChanged(ADAPTER_ID, "The login response", payload);
       }
 
       return { token: { access, customerId } };

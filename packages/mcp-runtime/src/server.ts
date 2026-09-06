@@ -7,11 +7,14 @@ import {
   redact,
   resolveCredentials,
   RateLimiter,
+  type ResolvedCredentials,
   type Adapter,
   type AdapterContext,
   type AdapterSession,
   type LogLevel,
 } from "@conduit/core";
+import { z } from "zod";
+import { StatusReporter } from "./report.js";
 
 export interface ServeOptions {
   readonly requestsPerMinute?: number | undefined;
@@ -23,55 +26,215 @@ export interface ServeOptions {
    */
   readonly allowWrites?: boolean | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
+  /**
+   * Where to publish what the server is doing. Omit and nothing is written.
+   *
+   * A stdio server is a child process with no port, so a file is how anything
+   * else — a panel, a log tail, you — finds out why a call failed.
+   */
+  readonly statusFile?: string | undefined;
 }
 
+/** What became of one module at startup. Reported by the `conduit_status` tool. */
+export interface ModuleStatus {
+  readonly id: string;
+  readonly displayName: string;
+  readonly sourceKind: string;
+  readonly state: "ready" | "unavailable";
+  readonly tools: readonly string[];
+  /** Present when the module could not start. Never carries a credential. */
+  readonly problem?: string;
+  /** The environment variables this module reads, so a fix is actionable. */
+  readonly credentials: readonly string[];
+}
+
+const DEFAULT_REQUESTS_PER_MINUTE = 20;
+/** How long cleanup gets on a signal before the process exits regardless. */
+const SHUTDOWN_GRACE_MS = 3_000;
+
 /**
- * Turns an adapter declaration into a running MCP server over stdio.
+ * Serves any number of modules from one process over stdio.
  *
- * Adapter authors never touch this file: whatever they declare in `tools`
- * shows up as `<adapterId>.<toolName>` with schema validation, caching,
- * rate limiting and error mapping already applied.
+ * One MCP entry, every connector. Tools stay namespaced by module
+ * (`mercadona_list_orders`), so adding a service is installing a module rather
+ * than editing a client configuration.
+ *
+ * Startup is deliberately **tolerant**: each module resolves its own
+ * credentials, opens its own session and runs its own healthcheck inside its
+ * own failure boundary. A module with a missing password or a broken upstream
+ * is reported as unavailable and its tools stay unregistered — the others
+ * serve normally. That is what makes one process acceptable: without it, a
+ * single misconfigured connector would take every other one down with it.
  */
-export async function serveAdapter<TSession extends AdapterSession>(
-  adapter: Adapter<TSession>,
+export async function serveAdapters(
+  adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
 ): Promise<void> {
-  const { server, close } = await buildServer(adapter, options);
+  const { server, close } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
+  // Exit is not gated on cleanup succeeding. A module that hangs or throws on
+  // close must not leave the process ignoring SIGTERM with credentials resident
+  // in memory, so cleanup gets a bounded grace period and then we go.
   const shutdown = async (): Promise<void> => {
-    await close();
+    const grace = new Promise((done) => setTimeout(done, SHUTDOWN_GRACE_MS).unref());
+    await Promise.race([close().catch(() => undefined), grace]);
     process.exit(0);
   };
   process.once("SIGINT", () => void shutdown());
   process.once("SIGTERM", () => void shutdown());
 }
 
-export async function buildServer<TSession extends AdapterSession>(
-  adapter: Adapter<TSession>,
+export async function buildServer(
+  adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<{ server: McpServer; close: () => Promise<void> }> {
+): Promise<{ server: McpServer; close: () => Promise<void>; modules: readonly ModuleStatus[] }> {
+  if (adapters.length === 0) {
+    throw new ConduitError("invalid_input", "No modules to serve. Install one, or name one to serve.");
+  }
+
   const env = options.env ?? process.env;
+  // Read once, outside every module's failure boundary: a malformed rate limit
+  // is server-wide misconfiguration, not one connector being unavailable.
+  const requestsPerMinute = options.requestsPerMinute ?? readRequestsPerMinute(env);
+
+  // Resolve every module's credentials before any adapter code runs, then take
+  // them out of the environment. One process means one `process.env`, where
+  // `resolveCredentials` is a convention an adapter could simply ignore; after
+  // this, no module can read any credential from it — not another's, not its own.
+  const resolved = adapters.map((adapter) => resolve(adapter, env));
+  scrubDeclaredCredentials(adapters, env);
+
+  const server = new McpServer({ name: "conduit", version: "0.0.0" });
+  const closers: Array<() => Promise<void>> = [];
+  const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile);
+
+  // Concurrently, deliberately: each module has its own limiter and its own
+  // upstream, and sequentially two unreachable services would push startup past
+  // the client's own initialize timeout before the transport was ever connected.
+  const modules = await Promise.all(
+    resolved.map((entry) => start(entry, server, closers, requestsPerMinute, options, reporter)),
+  );
+
+  const ready = modules.filter((module) => module.state === "ready");
+  reporter?.modules(modules);
+  if (ready.length === 0) {
+    // Nothing to serve is a startup failure, not a degraded server: an MCP
+    // client would otherwise connect to a hub with no tools and no explanation.
+    // Settled, not all: a closer that rejects here must not replace the reason
+    // nothing started with an unrelated cleanup failure.
+    await Promise.allSettled(closers.map((closeOne) => closeOne()));
+    throw new ConduitError(
+      "auth_required",
+      `No module could start. ${modules.map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
+    );
+  }
+
+  registerStatusTool(server, modules);
+
+  return {
+    server,
+    modules,
+    close: async () => {
+      // Settled, so one module that refuses to close cannot keep the others
+      // from closing — nor keep the process from exiting.
+      await Promise.allSettled(closers.map((closeOne) => closeOne()));
+    },
+  };
+}
+
+interface Resolved {
+  readonly adapter: Adapter<AdapterSession>;
+  readonly credentials?: ResolvedCredentials;
+  readonly error?: unknown;
+}
+
+/** Resolves one module's declared fields, keeping its failure to itself. */
+function resolve(adapter: Adapter<AdapterSession>, env: NodeJS.ProcessEnv): Resolved {
+  try {
+    return { adapter, credentials: resolveCredentials(adapter.credentials, env, adapter.id) };
+  } catch (error) {
+    return { adapter, error };
+  }
+}
+
+/** Removes every declared credential variable, so only the resolved copies remain. */
+function scrubDeclaredCredentials(
+  adapters: readonly Adapter<AdapterSession>[],
+  env: NodeJS.ProcessEnv,
+): void {
+  for (const adapter of adapters) {
+    for (const field of adapter.credentials.fields) delete env[field.env];
+  }
+}
+
+async function start(
+  entry: Resolved,
+  server: McpServer,
+  closers: Array<() => Promise<void>>,
+  requestsPerMinute: number,
+  options: ServeOptions,
+  reporter: StatusReporter | undefined,
+): Promise<ModuleStatus> {
+  const { adapter } = entry;
   const logger = createLogger(options.logLevel ?? "info", adapter.id);
-  const limiter = new RateLimiter(options.requestsPerMinute ?? readRequestsPerMinute(env));
-  const credentials = resolveCredentials(adapter.credentials, env, adapter.id);
-  // Answers "did my .env actually load?" without printing a secret to do it.
-  // This is the call site `redact` was written for.
-  logger.debug("credentials resolved", redact(adapter.credentials, credentials));
+  const declared = adapter.credentials.fields.map((field) => field.env);
+  const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
+    id: adapter.id,
+    displayName: adapter.displayName,
+    sourceKind: adapter.sourceKind,
+    state,
+    tools,
+    credentials: declared,
+    ...(problem === undefined ? {} : { problem }),
+  });
 
-  const context: AdapterContext = { credentials, logger, limiter };
-  const session = await adapter.createSession(context);
-  await session.healthcheck();
+  try {
+    if (entry.credentials === undefined) throw entry.error;
 
-  const server = new McpServer({ name: `conduit-${adapter.id}`, version: "0.0.0" });
+    // A limiter each, not one shared: politeness is owed per upstream, and one
+    // busy module must not spend another module's budget.
+    const limiter = new RateLimiter(requestsPerMinute);
+    const credentials = entry.credentials;
+    // Which fields resolved, at --log-level debug, without printing a secret to
+    // say so. This is the call site `redact` was written for.
+    logger.debug("credentials resolved", redact(adapter.credentials, credentials));
+
+    const context: AdapterContext = { credentials, logger, limiter };
+    const session = await adapter.createSession(context);
+    closers.push(() => session.close());
+    await session.healthcheck();
+
+    const tools = registerTools(adapter, session, context, server, logger, options, reporter);
+    logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
+    return describe("ready", tools);
+  } catch (error) {
+    // Reported, not fatal. The message is the mapped one, so a wrong password
+    // never reaches the client as an upstream payload.
+    const problem = describeError(error);
+    logger.warn("module unavailable", { adapter: adapter.id, problem });
+    return describe("unavailable", [], problem);
+  }
+}
+
+function registerTools(
+  adapter: Adapter<AdapterSession>,
+  session: AdapterSession,
+  context: AdapterContext,
+  server: McpServer,
+  logger: ReturnType<typeof createLogger>,
+  options: ServeOptions,
+  reporter: StatusReporter | undefined,
+): string[] {
   const caches = new Map<string, TtlCache<unknown>>();
+  const registered: string[] = [];
 
   for (const tool of adapter.tools) {
+    const name = qualifiedToolName(adapter.id, tool.name);
+
     if (!tool.readOnly && options.allowWrites !== true) {
-      logger.warn("skipping write-capable tool; enable it explicitly with allowWrites", {
-        tool: qualifiedToolName(adapter.id, tool.name),
-      });
+      logger.warn("skipping write-capable tool; enable it explicitly with allowWrites", { tool: name });
       continue;
     }
 
@@ -84,31 +247,70 @@ export async function buildServer<TSession extends AdapterSession>(
     // throws "expected a Zod schema or ToolAnnotations" on a `z.object(...)`,
     // which took down the whole server at startup. Covered by server.test.ts.
     server.registerTool(
-      qualifiedToolName(adapter.id, tool.name),
+      name,
       { description: tool.description, inputSchema: tool.input },
       async (input: unknown) => {
         const run = async (): Promise<unknown> => tool.execute(session, input, context);
         const cache = caches.get(tool.name);
+        const key = JSON.stringify(input);
+        // Asked before the call so a served-from-cache answer is reported as
+        // such: a panel showing "12 calls" is misleading if 11 never left.
+        const wasCached = cache !== undefined && cache.get(key) !== undefined;
+        const startedAt = Date.now();
+
         try {
-          const result = cache ? await cache.wrap(JSON.stringify(input), run) : await run();
+          const result = cache ? await cache.wrap(key, run) : await run();
+          reporter?.record({
+            at: startedAt,
+            module: adapter.id,
+            tool: name,
+            outcome: wasCached ? "cached" : "ok",
+            durationMs: Date.now() - startedAt,
+          });
           return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
         } catch (error) {
-          return { isError: true, content: [{ type: "text" as const, text: describeError(error) }] };
+          const described = describeError(error);
+          reporter?.record({
+            at: startedAt,
+            module: adapter.id,
+            tool: name,
+            outcome: "error",
+            durationMs: Date.now() - startedAt,
+            ...(error instanceof ConduitError ? { code: error.code } : {}),
+            // The mapped message, which for a drifted upstream names the keys
+            // the service actually sent. That is the whole point of recording it.
+            detail: described,
+          });
+          return { isError: true, content: [{ type: "text" as const, text: described }] };
         }
       },
     );
+    registered.push(name);
   }
 
-  logger.info("adapter ready", {
-    adapter: adapter.id,
-    sourceKind: adapter.sourceKind,
-    tools: adapter.tools.length,
-  });
-
-  return { server, close: () => session.close() };
+  return registered;
 }
 
-const DEFAULT_REQUESTS_PER_MINUTE = 20;
+/**
+ * Tells the model, and the operator reading the transcript, which modules came
+ * up and why the others did not.
+ *
+ * Tolerant startup makes this necessary rather than nice: without it, a module
+ * whose password is missing simply has no tools, and nothing anywhere says so.
+ */
+function registerStatusTool(server: McpServer, modules: readonly ModuleStatus[]): void {
+  server.registerTool(
+    qualifiedToolName("conduit", "status"),
+    {
+      description:
+        "List the connector modules this server loaded, as measured at startup: which were ready, and for any that were not, what to fix and which environment variables it reads.",
+      inputSchema: z.object({}),
+    },
+    async () => ({
+      content: [{ type: "text" as const, text: JSON.stringify({ modules }, null, 2) }],
+    }),
+  );
+}
 
 /**
  * `??` treats only null and undefined as nullish, so `Number("abc")` would sail
@@ -129,9 +331,16 @@ function readRequestsPerMinute(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
-/** The name a client sees. Adapter id prefix is what keeps two connectors from colliding. */
+/**
+ * The name a client sees. The module prefix keeps two connectors from colliding.
+ *
+ * Underscore, not a dot: every MCP tool name observed in the wild uses only
+ * letters, digits, underscores and dashes, and hosts that re-prefix aggregated
+ * tools sanitise anything else. A dot buys nothing and risks being rewritten
+ * somewhere downstream, so the separator stays inside the attested charset.
+ */
 export function qualifiedToolName(adapterId: string, toolName: string): string {
-  return `${adapterId}.${toolName}`;
+  return `${adapterId}_${toolName}`;
 }
 
 /**

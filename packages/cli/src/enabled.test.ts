@@ -1,0 +1,89 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readEnabledIds, selectEnabled } from "./enabled.js";
+
+/**
+ * The file the control panel writes and the server reads.
+ *
+ * This is the only thing that makes the panel's switches mean anything: before
+ * it existed, the panel wrote a choice that nothing ever read, and toggling a
+ * module changed nothing at all.
+ */
+let dir: string;
+const write = (value: unknown) => {
+  const path = join(dir, "panel.json");
+  writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
+  return path;
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "conduit-enabled-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("reading the operator's choice", () => {
+  it("reads the ids the panel wrote", () => {
+    expect(readEnabledIds(write({ enabled: ["mercadona", "playtomic"] }))).toEqual([
+      "mercadona",
+      "playtomic",
+    ]);
+  });
+
+  it("distinguishes an empty choice from no choice", () => {
+    // These mean opposite things: one is "run nothing", the other is "nobody
+    // has decided, so run what is installed". Collapsing them would either
+    // ignore the panel or start an empty server in silence.
+    expect(readEnabledIds(write({ enabled: [] }))).toEqual([]);
+    expect(readEnabledIds(join(dir, "absent.json"))).toBeUndefined();
+  });
+
+  it("treats a damaged file as no choice, rather than refusing to start", () => {
+    // A server that will not boot because a web interface wrote half a file is
+    // worse than one that runs everything installed.
+    expect(readEnabledIds(write("{ half writ"))).toBeUndefined();
+    expect(readEnabledIds(write({}))).toBeUndefined();
+    expect(readEnabledIds(write({ enabled: "mercadona" }))).toBeUndefined();
+  });
+
+  it("ignores entries that are not usable ids", () => {
+    expect(readEnabledIds(write({ enabled: ["mercadona", "", 42, null, "playtomic"] }))).toEqual([
+      "mercadona",
+      "playtomic",
+    ]);
+  });
+});
+
+describe("narrowing what is installed to what was chosen", () => {
+  const installed = ["mercadona", "playtomic", "wallapop"];
+
+  it("runs everything installed when nobody has chosen", () => {
+    expect(selectEnabled(installed, undefined)).toEqual(installed);
+  });
+
+  it("runs only what was chosen", () => {
+    expect(selectEnabled(installed, ["playtomic"])).toEqual(["playtomic"]);
+  });
+
+  it("runs nothing when nothing was chosen", () => {
+    // The caller turns this into an error naming what *is* installed, which is
+    // the only useful thing to say at that point.
+    expect(selectEnabled(installed, [])).toEqual([]);
+  });
+
+  it("ignores a chosen module that is not installed", () => {
+    // The panel's file outlives an uninstall, so a stale id must not become a
+    // startup failure.
+    expect(selectEnabled(installed, ["playtomic", "lupa"])).toEqual(["playtomic"]);
+  });
+
+  it("keeps the discovered order, not the order they were chosen in", () => {
+    expect(selectEnabled(installed, ["wallapop", "mercadona"])).toEqual([
+      "mercadona",
+      "wallapop",
+    ]);
+  });
+});

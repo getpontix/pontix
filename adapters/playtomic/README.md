@@ -20,8 +20,8 @@ implemented and tested; nobody has run them against Playtomic yet.
 
 | Tool | Read-only | Cache |
 | --- | --- | --- |
-| `playtomic.get_player` | yes | 5 min |
-| `playtomic.list_upcoming_matches` | yes | 2 min |
+| `playtomic_get_player` | yes | 5 min |
+| `playtomic_list_upcoming_matches` | yes | 2 min |
 
 ## Authentication — the proactive lifecycle
 

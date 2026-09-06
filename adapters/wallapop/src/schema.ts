@@ -29,5 +29,5 @@ export const searchListingsInput = z.object({
 });
 
 export const getListingInput = z.object({
-  listingId: z.string().min(1).describe("Identifier returned by wallapop.search_listings"),
+  listingId: z.string().min(1).describe("Identifier returned by wallapop_search_listings"),
 });

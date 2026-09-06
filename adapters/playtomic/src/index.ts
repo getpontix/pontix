@@ -87,6 +87,7 @@ export default defineAdapter<PlaytomicSession>({
   displayName: "Playtomic",
   homepage: "https://playtomic.io",
   sourceKind: "private_api",
+  category: "sport",
   credentials: {
     fields: [
       {

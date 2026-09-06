@@ -1,52 +1,43 @@
 #!/usr/bin/env node
-import { qualifiedToolName, serveAdapter } from "@conduit/mcp-runtime";
-import type { LogLevel } from "@conduit/core";
-import { loadAdapter } from "./registry.js";
+import { qualifiedToolName, serveAdapters } from "@conduit/mcp-runtime";
+import { createLogger, type Adapter, type AdapterSession, type LogLevel } from "@conduit/core";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
+import { discoverAdapterIds, loadAdapter } from "./registry.js";
 
 const USAGE = `conduit — MCP connectors for services without an official API
 
 Usage:
-  conduit serve <adapter-id> [--allow-writes] [--rpm <n>] [--log-level <level>] [--env-file <path>]
-  conduit inspect <adapter-id>
+  conduit serve [<module>...] [--allow-writes] [--rpm <n>] [--log-level <level>]
+                [--env-file <path>] [--status-file <path>]
+  conduit inspect [<module>...]
+
+With no module named, serve loads every module installed alongside conduit and
+exposes them all through one MCP entry. Name one or more to narrow it.
 
 Credentials come from the environment, or from a file named with --env-file.
 No file is read implicitly. See .env.example.
+
+While serving, what each module did is published to --status-file, which is how
+the panel and anything else find out why a call failed.
 `;
 
 async function main(argv: readonly string[]): Promise<void> {
-  const [command, adapterId, ...rest] = argv;
+  const [command, ...rest] = argv;
 
   if (command === undefined || command === "--help" || command === "-h") {
     process.stdout.write(USAGE);
     return;
   }
 
-  if (adapterId === undefined) {
-    throw new Error(`Command "${command}" requires an adapter id.`);
-  }
+  const { named, flags } = partition(rest);
 
-  loadCredentialFile(rest);
-  const adapter = await loadAdapter(adapterId);
+  loadCredentialFile(flags);
 
   if (command === "inspect") {
     // stdout is free here: inspect does not speak MCP.
-    process.stdout.write(
-      `${JSON.stringify(
-        {
-          id: adapter.id,
-          displayName: adapter.displayName,
-          homepage: adapter.homepage,
-          sourceKind: adapter.sourceKind,
-          credentials: adapter.credentials.fields.map((f) => f.env),
-          tools: adapter.tools.map((t) => ({
-            name: qualifiedToolName(adapter.id, t.name),
-            readOnly: t.readOnly,
-          })),
-        },
-        null,
-        2,
-      )}\n`,
-    );
+    process.stdout.write(`${JSON.stringify(await inspect(named), null, 2)}\n`);
     return;
   }
 
@@ -54,11 +45,97 @@ async function main(argv: readonly string[]): Promise<void> {
     throw new Error(`Unknown command "${command}".`);
   }
 
-  await serveAdapter(adapter, {
-    allowWrites: rest.includes("--allow-writes"),
-    requestsPerMinute: readNumberFlag(rest, "--rpm"),
-    logLevel: readFlag(rest, "--log-level") as LogLevel | undefined,
+  const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "info";
+  await serveAdapters(await resolveModules(named, logLevel), {
+    allowWrites: flags.includes("--allow-writes"),
+    requestsPerMinute: readNumberFlag(flags, "--rpm"),
+    logLevel,
+    statusFile:
+      readFlag(flags, "--status-file") ??
+      process.env["CONDUIT_STATUS_FILE"] ??
+      join(homedir(), ".config", "conduit", "status.json"),
   });
+}
+
+/**
+ * Loads the modules to serve: the ones named, or the ones the operator chose.
+ *
+ * Naming modules on the command line always wins — it is the escape hatch when
+ * the panel is unavailable or wrong. Otherwise the panel's choice decides, and
+ * with no choice recorded everything installed runs, as it did before the panel
+ * existed.
+ *
+ * A module named explicitly and missing is a usage error. One that was merely
+ * discovered and fails to import is a broken install, so it is reported and
+ * skipped rather than taking the whole hub down with it.
+ */
+async function resolveModules(
+  named: readonly string[],
+  logLevel: LogLevel,
+): Promise<Adapter<AdapterSession>[]> {
+  if (named.length > 0) {
+    return await Promise.all(named.map((id) => loadAdapter(id)));
+  }
+
+  const discovered = discoverAdapterIds();
+  if (discovered.length === 0) {
+    throw new Error("No modules installed. Try: pnpm add @conduit/adapter-mercadona");
+  }
+
+  const enabled = readEnabledIds();
+  const chosen = selectEnabled(discovered, enabled);
+  if (chosen.length === 0) {
+    // Distinguished from "nothing installed" on purpose: the fix is different,
+    // and a server that starts with no modules and says nothing is how a panel
+    // switch quietly means nothing.
+    throw new Error(
+      `No module is enabled. Enable one in the control panel, name one on the command line, ` +
+        `or delete ${defaultConfigPath()} to run everything installed. ` +
+        `Installed: ${discovered.join(", ")}`,
+    );
+  }
+
+  const logger = createLogger(logLevel, "conduit");
+  const adapters: Adapter<AdapterSession>[] = [];
+  for (const id of chosen) {
+    try {
+      adapters.push(await loadAdapter(id));
+    } catch (error) {
+      logger.warn("skipping a module that could not be loaded", {
+        module: id,
+        problem: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return adapters;
+}
+
+async function inspect(named: readonly string[]): Promise<unknown> {
+  const ids = named.length > 0 ? named : discoverAdapterIds();
+  const modules = await Promise.all(
+    ids.map(async (id) => {
+      const adapter = await loadAdapter(id);
+      return {
+        id: adapter.id,
+        displayName: adapter.displayName,
+        homepage: adapter.homepage,
+        sourceKind: adapter.sourceKind,
+        category: adapter.category,
+        credentials: adapter.credentials.fields.map((field) => ({
+          env: field.env,
+          required: field.required,
+          secret: field.secret,
+          description: field.description,
+        })),
+        tools: adapter.tools.map((tool) => ({
+          name: qualifiedToolName(adapter.id, tool.name),
+          readOnly: tool.readOnly,
+          description: tool.description,
+        })),
+      };
+    }),
+  );
+  return { modules };
 }
 
 /**
@@ -72,9 +149,48 @@ function loadCredentialFile(argv: readonly string[]): void {
   if (path !== undefined) process.loadEnvFile(path);
 }
 
+/** The flags that take a value. Everything else is a switch. */
+const VALUE_FLAGS = new Set(["--env-file", "--log-level", "--rpm", "--status-file"]);
+
+/**
+ * Separates module ids from options. Splitting at the first dashed token
+ * dropped every id that came after a flag, so `serve --env-file x mercadona`
+ * silently served *every* installed module — and the recommended invocation
+ * puts the flag first. A value-taking flag consumes exactly one token.
+ */
+function partition(argv: readonly string[]): { named: string[]; flags: string[] } {
+  const named: string[] = [];
+  const flags: string[] = [];
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) continue;
+    if (!token.startsWith("--")) {
+      named.push(token);
+      continue;
+    }
+
+    flags.push(token);
+    if (!VALUE_FLAGS.has(token)) continue;
+
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith("--")) throw new Error(`${token} expects a value.`);
+    flags.push(value);
+    index += 1;
+  }
+
+  return { named, flags };
+}
+
 function readFlag(argv: readonly string[], flag: string): string | undefined {
   const index = argv.indexOf(flag);
-  return index === -1 ? undefined : argv[index + 1];
+  if (index === -1) return undefined;
+
+  // Past the end this is undefined, and when the value was forgotten it is the
+  // next flag. Taking either for a value turns a typo into a strange failure.
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) throw new Error(`${flag} expects a value.`);
+  return value;
 }
 
 function readNumberFlag(argv: readonly string[], flag: string): number | undefined {

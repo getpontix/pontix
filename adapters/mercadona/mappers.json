@@ -1,0 +1,50 @@
+{
+  "$comment": "Where each field is read from. Data, not code: this is the part that breaks when the service changes, and a fact about Mercadona can be corrected without releasing a package. The output shapes live in src/schema.ts and are NOT editable from here — a mapper may change where a value comes from, never what a tool promises. Candidate lists are unverified against a live account; one real call collapses each to the name that hit.",
+  "customer": {
+    "kind": "object",
+    "describe": "The customer response",
+    "fields": {
+      "id": { "from": ["id", "customer_id", "customerId"], "as": "text", "required": true },
+      "email": { "from": ["email", "email_address"], "as": "text" },
+      "firstName": { "from": ["first_name", "firstName", "name", "given_name"], "as": "text" },
+      "lastName": { "from": ["last_name", "lastName", "surname", "family_name"], "as": "text" },
+      "postalCode": {
+        "from": ["postal_code", "postalCode", "zip_code", "zipCode", "cp"],
+        "as": "text"
+      }
+    }
+  },
+  "order": {
+    "kind": "object",
+    "describe": "An order in the response",
+    "fields": {
+      "id": {
+        "from": ["id", "order_id", "orderId", "number", "code"],
+        "as": "text",
+        "required": true
+      },
+      "placedAt": {
+        "from": ["order_date", "orderDate", "created_at", "createdAt", "date", "placed_at"],
+        "as": "text"
+      },
+      "status": { "from": ["status", "state", "status_name"], "as": "text" },
+      "totalEur": {
+        "from": ["total", "total_price", "totalPrice", "amount", "final_price"],
+        "as": "money"
+      },
+      "itemCount": {
+        "from": ["item_count", "itemCount", "lines_count", "lines", "items"],
+        "as": "count"
+      }
+    }
+  },
+  "orderPage": {
+    "kind": "page",
+    "describe": "The order history response",
+    "$comment": "The ?page= query and trailing slashes point at Django REST Framework, whose paginated envelope is { count, next, previous, results }. A bare array is handled by the engine, in case this endpoint is not paginated at all.",
+    "rows": { "from": ["results", "orders", "items", "data"], "of": "order", "into": "orders" },
+    "fields": {
+      "hasMore": { "from": ["next", "next_page", "nextPage"], "as": "present" }
+    }
+  }
+}
