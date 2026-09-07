@@ -44,6 +44,13 @@ else under any terms. [LICENSING.md](LICENSING.md) explains the arrangement, and
 
 Issues, bug reports and suggestions need no agreement, and are just as useful.
 
+**Know what you are contributing to.** Every line here is AGPL-3.0 and stays
+free, connectors included — they are never sold. What is paid for is a
+commercial licence (the same code, different terms) and a drift feed, which is
+not a withheld feature but a dataset that only exists because installations
+report into it. LICENSING.md sets that out in full, and it is worth two minutes
+before you sign anything.
+
 ## Pull requests
 
 - One connector or one concern per PR.
