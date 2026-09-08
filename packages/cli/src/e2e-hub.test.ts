@@ -59,7 +59,9 @@ function startUpstream(): Promise<void> {
       return;
     }
     if (url.pathname === "/v2/users/me") {
-      json(200, { id: "player-42", full_name: "Someone Example", level_value: 3.4 });
+      // Real key names, captured from a live /v2/users/me: `user_id`, and no
+      // level anywhere — Playtomic publishes that on a different route.
+      json(200, { user_id: "player-42", full_name: "Someone Example", gender: "MALE" });
       return;
     }
 

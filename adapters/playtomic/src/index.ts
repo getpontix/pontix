@@ -50,7 +50,7 @@ interface PlaytomicSession extends AdapterSession {
 const getPlayer = defineTool<PlaytomicSession, typeof getPlayerInput>({
   name: "get_player",
   description:
-    "Get the signed-in Playtomic account holder: display name, email, gender and their published level.",
+    "Get the signed-in Playtomic account holder: display name, email and gender. The player's level is published on a different endpoint and is not returned here.",
   input: getPlayerInput,
   readOnly: true,
   cacheTtlMs: 300_000,

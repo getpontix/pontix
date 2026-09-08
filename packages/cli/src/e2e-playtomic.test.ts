@@ -78,7 +78,7 @@ function startUpstream(): Promise<void> {
     }
 
     if (url.pathname === "/v2/users/me") {
-      send(200, { id: "player-42", full_name: "Someone Example", level_value: 3.42 });
+      send(200, { user_id: "player-42", full_name: "Someone Example", gender: "MALE" });
       return;
     }
 
@@ -147,7 +147,6 @@ describe("conduit serve playtomic", () => {
     expect(JSON.parse(block?.text ?? "{}")).toMatchObject({
       id: "player-42",
       displayName: "Someone Example",
-      level: 3.42,
     });
     // The renewal happened, once rather than per request.
     expect(hits.filter((hit) => hit.path === "/v3/auth/token")).toHaveLength(1);

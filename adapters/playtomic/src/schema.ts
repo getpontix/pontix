@@ -29,8 +29,6 @@ export const player = z.object({
   id: z.string(),
   displayName: z.string().nullable(),
   email: z.string().nullable(),
-  /** Playtomic's own level number, whatever scale it publishes. */
-  level: z.number().nullable(),
   gender: z.string().nullable(),
 });
 

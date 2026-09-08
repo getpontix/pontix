@@ -113,6 +113,15 @@ export interface Observation {
   /** Absent when no candidate carried a value. */
   readonly key?: string;
   readonly candidates: readonly string[];
+  /**
+   * The keys the payload actually had, recorded only when nothing matched.
+   *
+   * Without this, "nothing matched" is a dead end — you know a field is wrong
+   * and not what to call it. With it, one live call turns a broken field into a
+   * one-word fix. Still key names and never values, which is what makes it safe
+   * to look at a response from somebody's real account.
+   */
+  readonly present?: readonly string[];
 }
 
 /**
@@ -226,6 +235,12 @@ function coerce(rule: FieldRule, raw: unknown): unknown {
  * test proved an early return here was unreachable in effect, and defensive
  * code no test can justify implies a hazard that does not exist.
  */
+/** The keys an object has, for saying what a field could have been called. */
+function keysOf(payload: unknown): readonly string[] {
+  if (typeof payload !== "object" || payload === null) return [];
+  return Object.keys(payload as Record<string, unknown>);
+}
+
 function descend(payload: unknown, path: readonly (readonly string[])[]): unknown {
   let current = payload;
   for (const candidates of path) {
@@ -256,7 +271,7 @@ function resolve(rule: FieldRule, payload: unknown, at?: { mapper: string; field
     observer({
       mapper: at.mapper,
       field: at.field,
-      ...(hit === undefined ? {} : { key: hit }),
+      ...(hit === undefined ? { present: keysOf(container) } : { key: hit }),
       candidates: rule.from,
     });
   }

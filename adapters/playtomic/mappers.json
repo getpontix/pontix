@@ -1,43 +1,113 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses — its own README says the matches route needs validation against a real account — so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
+  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses \u2014 its own README says the matches route needs validation against a real account \u2014 so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
   "player": {
     "kind": "object",
     "describe": "The player response",
     "fields": {
-      "id": { "from": ["id", "user_id", "userId"], "as": "text", "required": true },
+      "id": {
+        "from": [
+          "user_id"
+        ],
+        "as": "text",
+        "required": true
+      },
       "displayName": {
-        "from": ["full_name", "fullName", "name", "display_name", "nickname"],
+        "from": [
+          "full_name"
+        ],
         "as": "text"
       },
-      "email": { "from": ["email", "email_address"], "as": "text" },
-      "level": { "from": ["level_value", "levelValue", "level", "rating"], "as": "number" },
-      "gender": { "from": ["gender", "sex"], "as": "text" }
-    }
+      "email": {
+        "from": [
+          "email"
+        ],
+        "as": "text"
+      },
+      "gender": {
+        "from": [
+          "gender"
+        ],
+        "as": "text"
+      }
+    },
+    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating \u2014 Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
   },
   "match": {
     "kind": "object",
     "describe": "A match in the response",
     "fields": {
-      "id": { "from": ["match_id", "matchId", "id"], "as": "text", "required": true },
+      "id": {
+        "from": [
+          "match_id",
+          "matchId",
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
       "startsAt": {
-        "from": ["start_date", "startDate", "starts_at", "startsAt", "start"],
+        "from": [
+          "start_date",
+          "startDate",
+          "starts_at",
+          "startsAt",
+          "start"
+        ],
         "as": "text"
       },
-      "sport": { "from": ["sport_id", "sportId", "sport"], "as": "text" },
+      "sport": {
+        "from": [
+          "sport_id",
+          "sportId",
+          "sport"
+        ],
+        "as": "text"
+      },
       "venue": {
         "$comment": "A venue arrives nested on one route and flat on another, so the nested spelling is tried first and the flat one is the fallback.",
-        "in": [["tenant", "venue", "club"]],
-        "from": ["tenant_name", "tenantName", "name"],
+        "in": [
+          [
+            "tenant",
+            "venue",
+            "club"
+          ]
+        ],
+        "from": [
+          "tenant_name",
+          "tenantName",
+          "name"
+        ],
         "as": "text",
-        "or": { "from": ["tenant_name", "tenantName", "venue_name", "venueName"], "as": "text" }
+        "or": {
+          "from": [
+            "tenant_name",
+            "tenantName",
+            "venue_name",
+            "venueName"
+          ],
+          "as": "text"
+        }
       },
       "court": {
-        "in": [["resource", "court"]],
-        "from": ["name", "resource_name"],
+        "in": [
+          [
+            "resource",
+            "court"
+          ]
+        ],
+        "from": [
+          "name",
+          "resource_name"
+        ],
         "as": "text"
       },
       "playerCount": {
-        "from": ["players", "registrations", "player_count", "playerCount"],
+        "from": [
+          "players",
+          "registrations",
+          "player_count",
+          "playerCount"
+        ],
         "as": "count"
       }
     }
@@ -45,9 +115,15 @@
   "matchPage": {
     "kind": "page",
     "describe": "The match list response",
-    "$comment": "No `fields` on purpose. `hasMore` is not read from a key — no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
+    "$comment": "No `fields` on purpose. `hasMore` is not read from a key \u2014 no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
     "rows": {
-      "from": ["matches", "content", "results", "items", "data"],
+      "from": [
+        "matches",
+        "content",
+        "results",
+        "items",
+        "data"
+      ],
       "of": "match",
       "into": "matches"
     }

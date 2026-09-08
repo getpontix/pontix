@@ -32,11 +32,13 @@ export interface FieldReport {
   /** Absent when no candidate matched, which is the field needing attention. */
   readonly key?: string;
   readonly candidates: readonly string[];
+  /** What the payload did have, when nothing matched. Key names only. */
+  readonly present?: readonly string[];
 }
 
 export interface CaptureReport {
   readonly module: string;
-  readonly tools: readonly { name: string; ok: boolean; problem?: string }[];
+  readonly tools: readonly { name: string; ok: boolean; empty?: boolean; problem?: string }[];
   readonly fields: readonly FieldReport[];
 }
 
@@ -85,18 +87,21 @@ export async function capture(
         }
       });
 
+      // A call that returned nothing to map is not a failure. An account with
+      // no upcoming matches is an account behaving normally, and reporting it
+      // as FAIL would send somebody to debug a connector that works. It is
+      // reported as "nothing to learn from", which is what it is.
       const problem =
-        thrown !== undefined
-          ? thrown instanceof Error
+        thrown === undefined
+          ? undefined
+          : thrown instanceof Error
             ? thrown.message
-            : String(thrown)
-          : observed.length === 0
-            ? "the call returned, but mapped no fields — the definitions may be empty"
-            : undefined;
+            : String(thrown);
 
       tools.push({
         name: tool.name,
         ok: problem === undefined,
+        ...(problem === undefined && observed.length === 0 ? { empty: true } : {}),
         ...(problem === undefined ? {} : { problem }),
       });
 
@@ -154,7 +159,13 @@ export function formatReport(report: CaptureReport): string {
   const lines = [report.module];
 
   for (const tool of report.tools) {
-    lines.push(`  ${tool.ok ? "ok  " : "FAIL"} ${tool.name}${tool.problem === undefined ? "" : `  — ${tool.problem}`}`);
+    const state = !tool.ok ? "FAIL" : tool.empty === true ? "none" : "ok  ";
+    const note = !tool.ok
+      ? `  — ${tool.problem ?? "unknown"}`
+      : tool.empty === true
+        ? "  — returned nothing to learn from; run again when the account has data"
+        : "";
+    lines.push(`  ${state} ${tool.name}${note}`);
   }
 
   const byMapper = new Map<string, FieldReport[]>();
@@ -169,7 +180,12 @@ export function formatReport(report: CaptureReport): string {
     for (const field of fields.sort((a, b) => a.field.localeCompare(b.field))) {
       lines.push(
         field.key === undefined
-          ? `    ${field.field.padEnd(14)} —  nothing matched, tried: ${field.candidates.join(", ")}`
+          ? `    ${field.field.padEnd(14)} —  tried: ${field.candidates.join(", ")}\n` +
+            `    ${" ".repeat(14)}    it has: ${
+              field.present === undefined || field.present.length === 0
+                ? "(nothing — the container is absent or not an object)"
+                : field.present.join(", ")
+            }`
           : `    ${field.field.padEnd(14)} <- ${field.key}${
               field.candidates.length > 1 ? `   (of ${field.candidates.length})` : ""
             }`,

@@ -1,8 +1,9 @@
 # @conduit/adapter-playtomic
 
-Status: **auth verified against a stub, mappers unverified against a live
-account.** The authentication flow, the tool surface and the mappers are
-implemented and tested; nobody has run them against Playtomic yet.
+Status: **`get_player` verified against a live account** (2026-09-08).
+`list_upcoming_matches` reaches the service and returns cleanly; its mappers are
+still unverified, because the account had no upcoming matches when it was run
+and there was nothing to learn from.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
 - Access: read-only, with your own account credentials, rate limited.
@@ -59,13 +60,38 @@ only — a match document carries player names and a venue address).
 
 To finish the adapter:
 
-1. Run `conduit serve playtomic --env-file <path>` and call each tool once.
-2. If a call raises `upstream_changed`, the message names the real keys.
-3. Record the scrubbed response under `src/__fixtures__/`, drop the
-   `.hypothesis` suffix, and collapse the candidate lists in `src/schema.ts`.
+```bash
+conduit capture playtomic --env-file <path>          # what hit, what did not
+conduit capture playtomic --env-file <path> --write  # collapse to the real names
+```
+
+Run it **while you have an upcoming match booked**, or the matches route has
+nothing to learn from and its candidate lists stay as guesses. It reports key
+names and never a value, so it is safe to point at your own account.
+
+### What one live run already settled
+
+- `/v2/users/me` returns **33 keys and none is a level or a rating**. Playtomic
+  publishes that on `/v1/social/users/me/stats`, so `level` was removed from
+  `get_player` rather than left in place always returning null. A field that
+  can never be populated is worse than a missing one.
+- The player's real names are `user_id`, `full_name`, `email`, `gender` — the
+  candidate lists for those are collapsed and the tolerance is gone. If
+  Playtomic renames one, the drift report names the new key and the fix is one
+  line of `mappers.json`.
+- `venue` on a match answered from a **flat `tenant_name`** at the top level,
+  not from the nested `tenant.name` the mapper tries first. The nested spelling
+  is kept because another route may still use it.
+
+## The obvious next tool
+
+`/v1/social/users/me/stats` is captured and unimplemented, and one live run
+showed it is where the player's level lives. That makes it the next thing worth
+adding: `playtomic_get_stats`, read-only, with the level and whatever else that
+route publishes.
 
 ## Not implemented on purpose
 
-`Discovery/Tenants`, `Places autocomplete`, the player stats route and the
-experimental matches-by-created-at route exist upstream and are left out until
+`Discovery/Tenants`, `Places autocomplete` and the experimental
+matches-by-created-at route exist upstream and are left out until
 the two read paths above are proven against a real account.

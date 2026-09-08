@@ -111,12 +111,20 @@ describe("the report a person reads once and acts on", () => {
       tools: [{ name: "get_customer", ok: true }],
       fields: [
         { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"] },
-        { mapper: "customer", field: "postalCode", candidates: ["postal_code", "cp"] },
+        {
+          mapper: "customer",
+          field: "postalCode",
+          candidates: ["postal_code", "cp"],
+          present: ["cp_code", "city"],
+        },
       ],
     });
 
     expect(text).toContain("customer_id");
-    expect(text).toContain("nothing matched, tried: postal_code, cp");
+    expect(text).toContain("tried: postal_code, cp");
+    // The half that turns a dead end into a one-word fix: what the payload
+    // actually had. Key names only, which is why it is safe to print.
+    expect(text).toContain("it has: cp_code, city");
     expect(text).toContain("1 field(s) matched nothing");
   });
 
