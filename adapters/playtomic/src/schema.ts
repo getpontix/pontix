@@ -130,14 +130,24 @@ export const listMatchPlayersInput = z.object({
 });
 
 /**
- * The people in each upcoming match.
+ * The *other* people in each upcoming match.
+ *
+ * The operator is dropped, and that is not tidiness. Everything behind the
+ * third-party gate should be somebody else's data and nothing more: leaving the
+ * account holder in would put their own name behind an opt-in that exists to
+ * protect other people, and would make the tool's own description false. Their
+ * own details are `get_player`'s job.
  *
  * Read from the same response `toMatchPage` reads, because this route is the
- * only one that carries players and there is no per-match endpoint. Walked in
- * code rather than by a mapper: `teams[].players[]` is a nested collection,
- * and flattening one is something we work out.
+ * only one carrying players and there is no per-match endpoint. Walked in code
+ * rather than by a mapper: `teams[].players[]` is a nested collection, and
+ * flattening one is something we work out.
  */
-export function toMatchRosters(payload: unknown, matchId?: string): MatchRoster[] {
+export function toMatchRosters(
+  payload: unknown,
+  operatorId: string,
+  matchId?: string,
+): MatchRoster[] {
   const rosters: MatchRoster[] = [];
 
   for (const row of rawRows(payload)) {
@@ -148,10 +158,14 @@ export function toMatchRosters(payload: unknown, matchId?: string): MatchRoster[
     if (matchId !== undefined && id !== matchId) continue;
 
     const teams = Array.isArray(record["teams"]) ? record["teams"] : [];
-    const players = teams.flatMap((team) => {
-      const list = (team as { players?: unknown } | null)?.players;
-      return Array.isArray(list) ? list : [];
-    });
+    const players = teams
+      .flatMap((team) => {
+        const list = (team as { players?: unknown } | null)?.players;
+        return Array.isArray(list) ? list : [];
+      })
+      // Matched on the id the login returned, not on a name: two people can
+      // share a name and nobody should be dropped from a roster by coincidence.
+      .filter((one) => (one as { user_id?: unknown } | null)?.user_id !== operatorId);
 
     rosters.push(
       matchRoster.parse({

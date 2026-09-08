@@ -98,7 +98,7 @@ const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatc
 const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInput>({
   name: "list_match_players",
   description:
-    "List the other players in the signed-in player's upcoming matches: name, level and preferred position. Returns people other than the account holder.",
+    "List the other players in the signed-in player's upcoming matches: name and level. Returns other people's data — the account holder is not included, and neither is anyone's contact information.",
   input: listMatchPlayersInput,
   readOnly: true,
   thirdPartyData: ["names", "levels", "preferred positions"],
@@ -115,7 +115,7 @@ const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInp
         page: 0,
       },
     });
-    return { matches: toMatchRosters(payload, input.matchId) };
+    return { matches: toMatchRosters(payload, userId, input.matchId) };
   },
 });
 

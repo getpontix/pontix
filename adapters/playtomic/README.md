@@ -111,6 +111,12 @@ names and never a value, so it is safe to point at your own account.
 play today" must not cost the same decision as "who with", and folding them
 together would have made the everyday question carry three other people's names.
 
+**The account holder is not in it.** Matched on the id the login returned — not
+on a name, because two people can share one and nobody should be dropped from a
+roster by coincidence. Everything behind the third-party gate should be somebody
+else's data and nothing more: leaving the operator in would put their own name
+behind an opt-in that exists to protect other people.
+
 It reads a **name and a level**, and nothing more. The route also publishes each
 player's email, phone number, DUPR id and photographs; none of that is needed to
 answer the question, and every extra field is a third party's detail handed
