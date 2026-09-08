@@ -41,7 +41,7 @@ const report = (fields: FieldReport[]) => JSON.parse(collapse(DEFINITIONS, field
 describe("collapsing candidate lists to the name that hit", () => {
   it("keeps only the key a live call actually read from", () => {
     const after = report([
-      { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"] },
+      { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"], depth: 0 },
     ]);
 
     expect(after.customer.fields.id.from).toEqual(["customer_id"]);
@@ -52,7 +52,7 @@ describe("collapsing candidate lists to the name that hit", () => {
     // empty one that cannot be. A field the service did not send this time is
     // not a field that does not exist.
     const after = report([
-      { mapper: "customer", field: "postalCode", candidates: ["postal_code", "cp"] },
+      { mapper: "customer", field: "postalCode", candidates: ["postal_code", "cp"], depth: 0 },
     ]);
 
     expect(after.customer.fields.postalCode.from).toEqual(["postal_code", "cp"]);
@@ -63,7 +63,7 @@ describe("collapsing candidate lists to the name that hit", () => {
     // response is to change nothing rather than write a name from an unknown
     // source into a connector.
     const after = report([
-      { mapper: "customer", field: "id", key: "unexpected", candidates: ["id"] },
+      { mapper: "customer", field: "id", key: "unexpected", candidates: ["id"], depth: 0 },
     ]);
 
     expect(after.customer.fields.id.from).toEqual(["id", "customer_id", "customerId"]);
@@ -71,7 +71,7 @@ describe("collapsing candidate lists to the name that hit", () => {
 
   it("keeps everything it was not asked to change", () => {
     const after = report([
-      { mapper: "customer", field: "id", key: "id", candidates: ["id", "customer_id"] },
+      { mapper: "customer", field: "id", key: "id", candidates: ["id", "customer_id"], depth: 0 },
     ]);
 
     expect(after.$comment).toBe("kept");
@@ -83,7 +83,7 @@ describe("collapsing candidate lists to the name that hit", () => {
 
   it("collapses a field inside a page mapper's own envelope fields", () => {
     const after = report([
-      { mapper: "orderPage", field: "hasMore", key: "next_page", candidates: ["next", "next_page"] },
+      { mapper: "orderPage", field: "hasMore", key: "next_page", candidates: ["next", "next_page"], depth: 0 },
     ]);
 
     expect(after.orderPage.fields.hasMore.from).toEqual(["next_page"]);
@@ -94,11 +94,11 @@ describe("collapsing candidate lists to the name that hit", () => {
     // can disagree after an edit, and that must not throw away the file.
     expect(() =>
       report([
-        { mapper: "nope", field: "id", key: "id", candidates: ["id"] },
-        { mapper: "customer", field: "absent", key: "x", candidates: ["x"] },
+        { mapper: "nope", field: "id", key: "id", candidates: ["id"], depth: 0 },
+        { mapper: "customer", field: "absent", key: "x", candidates: ["x"], depth: 0 },
       ]),
     ).not.toThrow();
-    expect(report([{ mapper: "nope", field: "id", key: "id", candidates: ["id"] }]).$comment).toBe(
+    expect(report([{ mapper: "nope", field: "id", key: "id", candidates: ["id"], depth: 0 }]).$comment).toBe(
       "kept",
     );
   });
@@ -110,11 +110,12 @@ describe("the report a person reads once and acts on", () => {
       module: "mercadona",
       tools: [{ name: "get_customer", ok: true }],
       fields: [
-        { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"] },
+        { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"], depth: 0 },
         {
           mapper: "customer",
           field: "postalCode",
           candidates: ["postal_code", "cp"],
+          depth: 0,
           present: ["cp_code", "city"],
         },
       ],
@@ -132,7 +133,7 @@ describe("the report a person reads once and acts on", () => {
     const text = formatReport({
       module: "mercadona",
       tools: [{ name: "get_customer", ok: true }],
-      fields: [{ mapper: "customer", field: "id", key: "id", candidates: ["id"] }],
+      fields: [{ mapper: "customer", field: "id", key: "id", candidates: ["id"], depth: 0 }],
     });
 
     expect(text).toContain("every field matched");

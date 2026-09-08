@@ -4,6 +4,7 @@ export * from "./cache.js";
 export * from "./credentials.js";
 export * from "./errors.js";
 export * from "./http.js";
+export * from "./instant.js";
 export * from "./logger.js";
 export * from "./mapper.js";
 export * from "./rate-limit.js";

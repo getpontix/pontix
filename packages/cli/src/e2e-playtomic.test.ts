@@ -85,12 +85,15 @@ function startUpstream(): Promise<void> {
     if (url.pathname === "/v1/matches") {
       send(200, [
         {
+          // Shaped like a real match, captured 2026-09-08: the court name is
+          // flat, there is no `resource` object, and the players live inside
+          // `teams` rather than in a list of their own.
           match_id: "m-1",
           start_date: "2026-09-12T19:00:00",
           sport_id: "PADEL",
-          tenant: { tenant_name: "Padel Indoor Centre" },
-          resource: { name: "Court 3" },
-          players: [{ user_id: "a" }, { user_id: "b" }],
+          tenant_name: "Padel Indoor Centre",
+          resource_name: "Court 3",
+          teams: [{ players: [{ user_id: "a" }] }, { players: [{ user_id: "b" }] }],
         },
       ]);
       return;
@@ -191,7 +194,9 @@ describe("conduit serve playtomic", () => {
       matches: [
         {
           id: "m-1",
-          startsAt: "2026-09-12T19:00:00",
+          // Marked as UTC, because that is what this API publishes and an
+          // unmarked wall clock is two hours of error a reader cannot detect.
+          startsAt: "2026-09-12T19:00:00Z",
           sport: "PADEL",
           venue: "Padel Indoor Centre",
           court: "Court 3",

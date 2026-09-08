@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses \u2014 its own README says the matches route needs validation against a real account \u2014 so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
+  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses — its own README says the matches route needs validation against a real account — so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
   "player": {
     "kind": "object",
     "describe": "The player response",
@@ -30,7 +30,7 @@
         "as": "text"
       }
     },
-    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating \u2014 Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
+    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating — Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
   },
   "match": {
     "kind": "object",
@@ -38,28 +38,21 @@
     "fields": {
       "id": {
         "from": [
-          "match_id",
-          "matchId",
-          "id"
+          "match_id"
         ],
         "as": "text",
         "required": true
       },
       "startsAt": {
         "from": [
-          "start_date",
-          "startDate",
-          "starts_at",
-          "startsAt",
-          "start"
+          "start_date"
         ],
-        "as": "text"
+        "as": "instant",
+        "$comment": "Playtomic publishes a zone-less UTC wall clock: a match booked for 18:30 CEST arrives as 16:30:00. Marked as UTC so a reader is not two hours out with no way to tell."
       },
       "sport": {
         "from": [
-          "sport_id",
-          "sportId",
-          "sport"
+          "sport_id"
         ],
         "as": "text"
       },
@@ -73,9 +66,7 @@
           ]
         ],
         "from": [
-          "tenant_name",
-          "tenantName",
-          "name"
+          "tenant_name"
         ],
         "as": "text",
         "or": {
@@ -89,6 +80,7 @@
         }
       },
       "court": {
+        "$comment": "Verified 2026-09-08: this route has no `resource` object and the name is flat. The nested rule is kept for a route that may nest it; the fallback is the one that answers here.",
         "in": [
           [
             "resource",
@@ -99,23 +91,21 @@
           "name",
           "resource_name"
         ],
-        "as": "text"
-      },
-      "playerCount": {
-        "from": [
-          "players",
-          "registrations",
-          "player_count",
-          "playerCount"
-        ],
-        "as": "count"
+        "as": "text",
+        "or": {
+          "from": [
+            "resource_name"
+          ],
+          "as": "text"
+        }
       }
-    }
+    },
+    "$comment": "Captured against a real match on 2026-09-08. `playerCount` is absent on purpose: this route publishes `teams`, each with its own players, and the number is the sum across them — a computation, which lives in schema.ts. A mapper says where a value comes from, not what we work out."
   },
   "matchPage": {
     "kind": "page",
     "describe": "The match list response",
-    "$comment": "No `fields` on purpose. `hasMore` is not read from a key \u2014 no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
+    "$comment": "No `fields` on purpose. `hasMore` is not read from a key — no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
     "rows": {
       "from": [
         "matches",

@@ -3,6 +3,7 @@ import {
   HttpClient,
   defineAdapter,
   defineTool,
+  naiveUtcNow,
   type AdapterContext,
   type AdapterSession,
 } from "@conduit/core";
@@ -37,10 +38,7 @@ const DEFAULT_BASE_URL = "https://api.app.playtomic.io";
  * local wall-clock time. `toISOString` would send UTC, and every hour of offset
  * would either hide upcoming matches or report started ones as upcoming.
  */
-function naiveLocalNow(): string {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-}
+
 
 interface PlaytomicSession extends AdapterSession {
   readonly http: HttpClient;
@@ -72,7 +70,10 @@ const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatc
       query: {
         user_id: userId,
         sport_id: "PADEL",
-        from_start_date: input.fromDate ?? naiveLocalNow(),
+        // UTC, measured rather than assumed: a match booked for 18:30 arrives as
+        // `16:30:00`, so asking "from now" with a local clock excluded a match
+        // ninety minutes away and made the account look empty.
+        from_start_date: input.fromDate ?? naiveUtcNow(),
         sort: "start_date,ASC",
         size: input.size,
         page: input.page,

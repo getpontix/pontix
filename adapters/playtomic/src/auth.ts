@@ -21,6 +21,7 @@ interface AuthPayload {
   readonly token?: unknown;
   readonly refresh_token?: unknown;
   readonly refreshToken?: unknown;
+  readonly access_token_expiration?: unknown;
   readonly access_expiration?: unknown;
   readonly accessExpiration?: unknown;
   readonly expires_at?: unknown;
@@ -88,6 +89,11 @@ function refreshToken(payload: AuthPayload): string | undefined {
 
 function expiry(payload: AuthPayload): number | undefined {
   return (
+    // Verified against a live login: the key is `access_token_expiration` and
+    // the value is a zone-less UTC wall clock. Read as local it lands an hour
+    // in the past, `readExpiry` refuses a non-future value, and the renewal
+    // this connector exists to demonstrate silently never happens.
+    readExpiry(payload.access_token_expiration) ??
     readExpiry(payload.access_expiration) ??
     readExpiry(payload.accessExpiration) ??
     readExpiry(payload.expires_at) ??

@@ -68,6 +68,39 @@ export function toPlayer(payload: unknown): Player {
   return player.parse(applyMapper(MAPPERS, "player", payload, ADAPTER_ID));
 }
 
+/**
+ * How many players are in a match.
+ *
+ * Computed, not looked up: this route publishes `teams`, each with its own
+ * `players`, and the number anybody wants is the sum across them. A mapper says
+ * where a value comes from; a sum over a nested array is something we work out,
+ * so it stays here in code where it can be read.
+ */
+function playersIn(row: unknown): number | null {
+  if (typeof row !== "object" || row === null) return null;
+  const teams = (row as { teams?: unknown }).teams;
+  if (!Array.isArray(teams)) return null;
+
+  return teams.reduce<number>((total, team) => {
+    const players = (team as { players?: unknown } | null)?.players;
+    return total + (Array.isArray(players) ? players.length : 0);
+  }, 0);
+}
+
+/** The rows as the engine found them, so a computed field can line up with them. */
+function rawRows(payload: unknown): readonly unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (typeof payload !== "object" || payload === null) return [];
+  const record = payload as Record<string, unknown>;
+  // The same candidate list the definition uses, read from it rather than
+  // repeated — one envelope rename must not need fixing in two places.
+  for (const key of MAPPERS["matchPage"]?.kind === "page" ? MAPPERS["matchPage"].rows.from : []) {
+    const value = record[key];
+    if (Array.isArray(value)) return value;
+  }
+  return [];
+}
+
 export function toMatchPage(payload: unknown, page: number, size: number): MatchPage {
   const mapped = applyMapper(MAPPERS, "matchPage", payload, ADAPTER_ID, { page });
 
@@ -75,6 +108,11 @@ export function toMatchPage(payload: unknown, page: number, size: number): Match
   // No pagination envelope was ever captured for this route, so a full page is
   // the only signal another may exist. A mapper says where a value comes from;
   // what we calculate stays here, in code, where it can be reasoned about.
-  const rows = mapped["matches"] as readonly unknown[];
-  return matchPage.parse({ ...mapped, hasMore: rows.length >= size });
+  const rows = mapped["matches"] as Record<string, unknown>[];
+  // Zipped by index: the engine maps rows with `Array.prototype.map`, which
+  // preserves order, so the nth mapped match is the nth raw one.
+  const raw = rawRows(payload);
+  const matches = rows.map((match, index) => ({ ...match, playerCount: playersIn(raw[index]) }));
+
+  return matchPage.parse({ ...mapped, matches, hasMore: rows.length >= size });
 }

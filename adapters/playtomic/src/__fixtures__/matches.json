@@ -1,0 +1,30 @@
+[
+  {
+    "$comment": "Key names captured from a real GET /v1/matches on 2026-09-08 with `conduit capture playtomic`. Every VALUE is invented — the capture records key names and never contents. The route answers with a bare array at the root, no envelope, which is why hasMore is computed from page fullness. A real match carries 66 keys; these are the ones the mapper reads plus enough for shape. The other players' details are made up on purpose: they are third parties, and only their number ever leaves this adapter.",
+    "match_id": "9e8d7c6b-5a49-3827-1605-f4e3d2c1b0a9",
+    "start_date": "2026-09-12T17:00:00",
+    "end_date": "2026-09-12T18:30:00",
+    "sport_id": "PADEL",
+    "resource_name": "Padel 1",
+    "tenant": { "tenant_id": "07237a20-0000-0000-0000-000000000000", "tenant_name": "Padel Indoor Centre" },
+    "status": "PENDING",
+    "game_status": "PENDING",
+    "is_booked": true,
+    "registration_status": "OPEN",
+    "min_players_per_team": 2,
+    "max_players_per_team": 2,
+    "teams": [
+      {
+        "team_id": "t-1",
+        "players": [
+          { "user_id": "p-1", "name": "Player One", "level_value": 3.1 },
+          { "user_id": "p-2", "name": "Player Two", "level_value": 3.4 }
+        ]
+      },
+      {
+        "team_id": "t-2",
+        "players": [{ "user_id": "p-3", "name": "Player Three", "level_value": 2.9 }]
+      }
+    ]
+  }
+]

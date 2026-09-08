@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toMatchPage, toPlayer } from "./schema.js";
 import playerFixture from "./__fixtures__/player.json" with { type: "json" };
-import matchesFixture from "./__fixtures__/matches.hypothesis.json" with { type: "json" };
+import matchesFixture from "./__fixtures__/matches.json" with { type: "json" };
 
 /**
  * The fixtures are hypotheses, not recordings — see `__fixtures__/README.md`.
@@ -51,21 +51,59 @@ describe("toPlayer", () => {
 });
 
 describe("toMatchPage", () => {
-  it("maps a match, flattening the venue and the court out of their objects", () => {
+  it("maps a real match into our own shape", () => {
+    // Against a fixture whose key names came from a live GET /v1/matches. Its
+    // values are invented, the other players' included: they are third parties,
+    // and only their number ever leaves this adapter.
     const page = toMatchPage(matchesFixture, 0, 20);
 
     expect(page.matches).toEqual([
       {
         id: "9e8d7c6b-5a49-3827-1605-f4e3d2c1b0a9",
-        startsAt: "2026-09-12T19:00:00",
+        // Marked as UTC. Playtomic publishes a zone-less wall clock, so a match
+        // booked for 19:00 CEST arrives as 17:00:00, and an unmarked value is
+        // two hours of error a reader cannot detect.
+        startsAt: "2026-09-12T17:00:00Z",
         sport: "PADEL",
         venue: "Padel Indoor Centre",
-        court: "Court 3",
-        // Counted from the player array, since no explicit count was captured.
+        court: "Padel 1",
+        // Summed across `teams`, which is where this route puts players.
         playerCount: 3,
       },
     ]);
   });
+
+  it("counts players across teams, not the teams themselves", () => {
+    // `count` on `teams` would answer 2. The number anybody wants is 3.
+    const page = toMatchPage(
+      [
+        {
+          match_id: "m1",
+          teams: [{ players: [{ user_id: "a" }, { user_id: "b" }] }, { players: [{ user_id: "c" }] }],
+        },
+      ],
+      0,
+      20,
+    );
+
+    expect(page.matches[0]?.playerCount).toBe(3);
+  });
+
+  it("says nothing about players when the route sends no teams", () => {
+    expect(toMatchPage([{ match_id: "m1" }], 0, 20).matches[0]?.playerCount).toBeNull();
+  });
+
+  it("takes the court name from the flat field this route actually uses", () => {
+    // Verified 2026-09-08: there is no `resource` object here, so the fallback
+    // is what answers. The nested rule stays for a route that does nest it.
+    expect(
+      toMatchPage([{ match_id: "m1", resource_name: "Padel 3" }], 0, 20).matches[0]?.court,
+    ).toBe("Padel 3");
+    expect(
+      toMatchPage([{ match_id: "m1", resource: { name: "Court 9" } }], 0, 20).matches[0]?.court,
+    ).toBe("Court 9");
+  });
+
 
   it("reads a paginated envelope as readily as a bare array", () => {
     const page = toMatchPage({ content: [{ match_id: "m1" }] }, 0, 20);

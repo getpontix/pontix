@@ -32,6 +32,8 @@ export interface FieldReport {
   /** Absent when no candidate matched, which is the field needing attention. */
   readonly key?: string;
   readonly candidates: readonly string[];
+  /** Which rule answered: 0 the field's own, 1 its first `or`, and so on. */
+  readonly depth: number;
   /** What the payload did have, when nothing matched. Key names only. */
   readonly present?: readonly string[];
 }
@@ -140,14 +142,28 @@ export function collapse(definitions: string, fields: readonly FieldReport[]): s
 
   for (const field of fields) {
     if (field.key === undefined) continue;
-    const mapper = parsed[field.mapper] as { fields?: Record<string, { from?: string[] }> } | undefined;
-    const rule = mapper?.fields?.[field.field];
+    const mapper = parsed[field.mapper] as
+      | { fields?: Record<string, MutableRule> }
+      | undefined;
+
+    // Follow the `or` chain to the rule that actually answered. Collapsing the
+    // field's own list because a fallback found the value leaves a definition
+    // that works by accident and says the wrong thing about why — and trims a
+    // spelling that was the whole reason the primary rule existed.
+    let rule: MutableRule | undefined = mapper?.fields?.[field.field];
+    for (let step = 0; step < field.depth && rule !== undefined; step += 1) rule = rule.or;
+
     if (rule === undefined || !Array.isArray(rule.from)) continue;
     if (!rule.from.includes(field.key)) continue;
     rule.from = [field.key];
   }
 
   return `${JSON.stringify(parsed, null, 2)}\n`;
+}
+
+interface MutableRule {
+  from?: string[];
+  or?: MutableRule;
 }
 
 export function writeCollapsed(path: string, definitions: string, fields: readonly FieldReport[]): void {

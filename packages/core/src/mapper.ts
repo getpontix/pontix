@@ -1,4 +1,5 @@
 import { ConduitError } from "./errors.js";
+import { asUtcInstant } from "./instant.js";
 
 /**
  * Field resolution as data rather than code.
@@ -20,7 +21,7 @@ import { ConduitError } from "./errors.js";
  * arbitrary expression in a definition file is a program, and a program that
  * arrives over the wire is a different kind of project.
  */
-export type Coercion = "text" | "number" | "money" | "count" | "present";
+export type Coercion = "text" | "instant" | "number" | "money" | "count" | "present";
 
 export interface FieldRule {
   /**
@@ -112,6 +113,14 @@ export interface Observation {
   readonly field: string;
   /** Absent when no candidate carried a value. */
   readonly key?: string;
+  /**
+   * Which rule answered: 0 is the field's own, 1 its first `or`, and so on.
+   *
+   * Without it a caller knows a key answered and not from where — and a tool
+   * that collapses candidate lists then trims the wrong rule, leaving a
+   * definition that works by accident and lies about why.
+   */
+  readonly depth: number;
   readonly candidates: readonly string[];
   /**
    * The keys the payload actually had, recorded only when nothing matched.
@@ -215,6 +224,11 @@ function coerce(rule: FieldRule, raw: unknown): unknown {
   switch (rule.as) {
     case "text":
       return text(raw);
+    case "instant":
+      // A timestamp an API publishes with no zone. Marked as the UTC instant
+      // it was measured to be, because handing a model `16:30:00` for a match
+      // at 18:30 is two hours of error it has no way to detect.
+      return asUtcInstant(raw) ?? null;
     case "number":
       return numeric(raw);
     case "money":
@@ -256,21 +270,27 @@ function descend(payload: unknown, path: readonly (readonly string[])[]): unknow
  * container, which is what makes it useful: the flat spelling of a value that
  * is usually nested.
  */
-function resolve(rule: FieldRule, payload: unknown, at?: { mapper: string; field: string }): unknown {
+function resolve(
+  rule: FieldRule,
+  payload: unknown,
+  at?: { mapper: string; field: string },
+  depth = 0,
+): unknown {
   const container = rule.in === undefined ? payload : descend(payload, rule.in);
   const hit = rule.from.find((key) => pick(container, [key]) !== undefined);
   const value = coerce(rule, pick(container, rule.from));
 
   if ((value === null || value === undefined) && rule.or !== undefined) {
-    // The fallback reports for itself, so a field answered by `or` is recorded
-    // against the key that actually answered it.
-    return resolve(rule.or, payload, at);
+    // The fallback reports for itself, at its own depth, so a caller can tell
+    // which rule answered and not merely that something did.
+    return resolve(rule.or, payload, at, depth + 1);
   }
 
   if (observer !== undefined && at !== undefined) {
     observer({
       mapper: at.mapper,
       field: at.field,
+      depth,
       ...(hit === undefined ? { present: keysOf(container) } : { key: hit }),
       candidates: rule.from,
     });

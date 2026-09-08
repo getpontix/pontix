@@ -1,9 +1,8 @@
 # @conduit/adapter-playtomic
 
-Status: **`get_player` verified against a live account** (2026-09-08).
-`list_upcoming_matches` reaches the service and returns cleanly; its mappers are
-still unverified, because the account had no upcoming matches when it was run
-and there was nothing to learn from.
+Status: **both tools verified against a live account with a real booked match**
+(2026-09-08). Every candidate list is collapsed to the name the service actually
+sends, and both fixtures carry real key names with invented values.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
 - Access: read-only, with your own account credentials, rate limited.
@@ -69,7 +68,7 @@ Run it **while you have an upcoming match booked**, or the matches route has
 nothing to learn from and its candidate lists stay as guesses. It reports key
 names and never a value, so it is safe to point at your own account.
 
-### What one live run already settled
+### What the live runs settled
 
 - `/v2/users/me` returns **33 keys and none is a level or a rating**. Playtomic
   publishes that on `/v1/social/users/me/stats`, so `level` was removed from
@@ -79,16 +78,35 @@ names and never a value, so it is safe to point at your own account.
   candidate lists for those are collapsed and the tolerance is gone. If
   Playtomic renames one, the drift report names the new key and the fix is one
   line of `mappers.json`.
-- `venue` on a match answered from a **flat `tenant_name`** at the top level,
-  not from the nested `tenant.name` the mapper tries first. The nested spelling
-  is kept because another route may still use it.
+- `venue` answers from the **nested** `tenant.tenant_name`; `court` answers from
+  a **flat `resource_name`**, because this route has no `resource` object at
+  all. Both nested rules are kept for a route that does nest them.
+- **This API publishes a zone-less UTC wall clock**, and that cost two defects:
+  - `from_start_date` was asked with the machine's *local* clock, so a match
+    booked for 18:30 — arriving as `16:30:00` — was excluded at 16:50 while
+    still ninety minutes away. The account looked empty.
+  - The access token expiry arrived as `15:55:03` while UTC read `14:55:03`.
+    Read as local that is an hour in the *past*, `readExpiry` refuses a
+    non-future value, and the proactive renewal this connector exists to
+    demonstrate silently never happened. The key is `access_token_expiration`,
+    not `access_expiration`; fixing the name alone would have changed nothing.
+- `startsAt` is returned marked (`…16:30:00Z`) rather than raw. Handing a model
+  an unmarked wall clock is two hours of error it cannot detect.
+- The route answers with a **bare array**, no envelope, which is why `hasMore`
+  is computed from page fullness and cannot be read from a cursor.
+- `playerCount` is summed across `teams`, each with its own `players`. Only the
+  number leaves this adapter: those player objects carry names, emails, phone
+  numbers and levels belonging to other people.
 
 ## The obvious next tool
 
-`/v1/social/users/me/stats` is captured and unimplemented, and one live run
-showed it is where the player's level lives. That makes it the next thing worth
-adding: `playtomic_get_stats`, read-only, with the level and whatever else that
-route publishes.
+`/v1/social/users/me/stats` is captured and unimplemented, and a live run showed
+`/v2/users/me` has no level at all. That makes it the next thing worth adding:
+`playtomic_get_stats`, read-only.
+
+A live match also showed each player inside `teams` carries a `level_value`, so
+the level does exist on that route — but exposing another player's level means
+exposing a named third party, which this connector does not do.
 
 ## Not implemented on purpose
 

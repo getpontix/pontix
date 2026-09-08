@@ -265,6 +265,7 @@ describe("recording which key a field actually read from", () => {
     const forId = observed.find((o) => o.field === "id");
     expect(forId?.key).toBe("order_id");
     expect(forId?.candidates).toEqual(["id", "order_id", "code"]);
+    expect(forId?.depth).toBe(0);
     expect(observed.find((o) => o.field === "status")?.key).toBe("state");
   });
 
@@ -326,5 +327,48 @@ describe("recording which key a field actually read from", () => {
     const { observed } = await recordMapping(async () => undefined);
 
     expect(observed).toEqual([]);
+  });
+});
+
+describe("knowing which rule answered, not just that one did", () => {
+  const NESTED: MapperSet = {
+    match: {
+      kind: "object",
+      describe: "A match",
+      fields: {
+        venue: {
+          in: [["tenant"]],
+          from: ["tenant_name", "name"],
+          as: "text",
+          or: { from: ["tenant_name", "venue_name"], as: "text" },
+        },
+      },
+    },
+  };
+  const observe = (payload: unknown) =>
+    recordMapping(async () => applyMapper(NESTED, "match", payload, "test"));
+
+  it("reports depth 0 when the field's own rule answered", async () => {
+    const { observed } = await observe({ tenant: { name: "Nested" } });
+
+    expect(observed[0]?.depth).toBe(0);
+    expect(observed[0]?.key).toBe("name");
+  });
+
+  it("reports depth 1 when the fallback answered", async () => {
+    // The same key name appears in both rules here, deliberately: without a
+    // depth, a caller cannot tell them apart — and a tool that collapses
+    // candidate lists trims the wrong rule, leaving a definition that works by
+    // accident and says the wrong thing about why.
+    const { observed } = await observe({ tenant_name: "Flat" });
+
+    expect(observed[0]?.key).toBe("tenant_name");
+    expect(observed[0]?.depth).toBe(1);
+  });
+
+  it("reports the fallback's own candidates, not the field's", async () => {
+    const { observed } = await observe({ venue_name: "Flat" });
+
+    expect(observed[0]?.candidates).toEqual(["tenant_name", "venue_name"]);
   });
 });
