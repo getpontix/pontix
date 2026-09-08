@@ -1,0 +1,187 @@
+import { writeFileSync } from "node:fs";
+import {
+  RateLimiter,
+  createLogger,
+  recordMapping,
+  resolveCredentials,
+  type Adapter,
+  type AdapterContext,
+  type AdapterSession,
+  type LogLevel,
+  type Observation,
+} from "@conduit/core";
+
+/**
+ * Runs a connector's read-only tools against the live service and reports which
+ * candidate key each field actually read from.
+ *
+ * This is what turns `*.hypothesis.json` into a connector that works. Every
+ * field name in an undocumented API starts as a guess with a list of plausible
+ * spellings; one real call tells you which one is real, and the rest are noise
+ * that can be deleted.
+ *
+ * **Nothing here observes a value.** That is the design, not a courtesy: this
+ * runs against somebody's own account, where the response carries their name,
+ * their address and their payment details. Key names are all that is needed to
+ * collapse a candidate list, so key names are all that is recorded — the same
+ * rule the drift report follows, for the same reason.
+ */
+export interface FieldReport {
+  readonly mapper: string;
+  readonly field: string;
+  /** Absent when no candidate matched, which is the field needing attention. */
+  readonly key?: string;
+  readonly candidates: readonly string[];
+}
+
+export interface CaptureReport {
+  readonly module: string;
+  readonly tools: readonly { name: string; ok: boolean; problem?: string }[];
+  readonly fields: readonly FieldReport[];
+}
+
+export async function capture(
+  adapter: Adapter<AdapterSession>,
+  env: NodeJS.ProcessEnv,
+  logLevel: LogLevel,
+): Promise<CaptureReport> {
+  const logger = createLogger(logLevel, adapter.id);
+  const credentials = resolveCredentials(adapter.credentials, env, adapter.id);
+  const context: AdapterContext = {
+    credentials,
+    logger,
+    // Slow on purpose. A capture run is the first time a real account is
+    // touched, and being impolite on that call is how the account gets noticed.
+    limiter: new RateLimiter(10),
+  };
+
+  const session = await adapter.createSession(context);
+  const tools: { name: string; ok: boolean; problem?: string }[] = [];
+  const seen = new Map<string, FieldReport>();
+
+  try {
+    await session.healthcheck();
+
+    for (const tool of adapter.tools) {
+      // Read-only only. A capture run must not create, change or delete
+      // anything on an account it is only trying to learn the shape of.
+      if (!tool.readOnly) continue;
+
+      // Whatever the schema's own defaults are — the first page, the default
+      // size. Asking for anything else would be guessing on the operator's
+      // behalf.
+      const input = tool.input.parse({});
+      // The failure comes back from the one call, never from a second one. An
+      // earlier version re-ran the tool just to name what went wrong, which
+      // called a live service twice for every tool — a wasted request against
+      // somebody's account, and exactly the impoliteness this project is built
+      // to avoid. A test caught it by counting.
+      const { result: thrown, observed } = await recordMapping(async () => {
+        try {
+          await tool.execute(session, input, context);
+          return undefined;
+        } catch (error: unknown) {
+          return error;
+        }
+      });
+
+      const problem =
+        thrown !== undefined
+          ? thrown instanceof Error
+            ? thrown.message
+            : String(thrown)
+          : observed.length === 0
+            ? "the call returned, but mapped no fields — the definitions may be empty"
+            : undefined;
+
+      tools.push({
+        name: tool.name,
+        ok: problem === undefined,
+        ...(problem === undefined ? {} : { problem }),
+      });
+
+      for (const observation of observed) merge(seen, observation);
+    }
+  } finally {
+    await session.close();
+  }
+
+  return { module: adapter.id, tools, fields: [...seen.values()] };
+}
+
+/**
+ * A field is reported once, and a key that matched anywhere wins.
+ *
+ * A list endpoint maps the same row shape many times, and one row missing an
+ * optional field must not overwrite the answer another row gave.
+ */
+function merge(seen: Map<string, FieldReport>, observation: Observation): void {
+  const id = `${observation.mapper}.${observation.field}`;
+  const existing = seen.get(id);
+  if (existing !== undefined && existing.key !== undefined) return;
+  seen.set(id, observation);
+}
+
+
+/**
+ * Rewrites a definition file, collapsing each candidate list to the name that
+ * hit.
+ *
+ * A field nothing matched keeps its full list. Collapsing it would replace a
+ * guess that might still be right with an empty one that cannot be.
+ */
+export function collapse(definitions: string, fields: readonly FieldReport[]): string {
+  const parsed = JSON.parse(definitions) as Record<string, unknown>;
+
+  for (const field of fields) {
+    if (field.key === undefined) continue;
+    const mapper = parsed[field.mapper] as { fields?: Record<string, { from?: string[] }> } | undefined;
+    const rule = mapper?.fields?.[field.field];
+    if (rule === undefined || !Array.isArray(rule.from)) continue;
+    if (!rule.from.includes(field.key)) continue;
+    rule.from = [field.key];
+  }
+
+  return `${JSON.stringify(parsed, null, 2)}\n`;
+}
+
+export function writeCollapsed(path: string, definitions: string, fields: readonly FieldReport[]): void {
+  writeFileSync(path, collapse(definitions, fields));
+}
+
+/** Human-readable, because the output of this is read once and acted on. */
+export function formatReport(report: CaptureReport): string {
+  const lines = [report.module];
+
+  for (const tool of report.tools) {
+    lines.push(`  ${tool.ok ? "ok  " : "FAIL"} ${tool.name}${tool.problem === undefined ? "" : `  — ${tool.problem}`}`);
+  }
+
+  const byMapper = new Map<string, FieldReport[]>();
+  for (const field of report.fields) {
+    const bucket = byMapper.get(field.mapper) ?? [];
+    bucket.push(field);
+    byMapper.set(field.mapper, bucket);
+  }
+
+  for (const [mapper, fields] of [...byMapper.entries()].sort()) {
+    lines.push(`  ${mapper}`);
+    for (const field of fields.sort((a, b) => a.field.localeCompare(b.field))) {
+      lines.push(
+        field.key === undefined
+          ? `    ${field.field.padEnd(14)} —  nothing matched, tried: ${field.candidates.join(", ")}`
+          : `    ${field.field.padEnd(14)} <- ${field.key}${
+              field.candidates.length > 1 ? `   (of ${field.candidates.length})` : ""
+            }`,
+      );
+    }
+  }
+
+  const unmatched = report.fields.filter((field) => field.key === undefined).length;
+  lines.push(
+    unmatched === 0
+      ? "  every field matched. --write collapses the candidate lists."
+      : `  ${unmatched} field(s) matched nothing: those need a look before --write.`,
+  );
+  return lines.join("\n");
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ConduitError } from "./errors.js";
-import { applyMapper, type MapperSet } from "./mapper.js";
+import { applyMapper, recordMapping, type MapperSet } from "./mapper.js";
 
 /**
  * The engine that turns a mapper definition into a mapped payload.
@@ -251,5 +251,80 @@ describe("a value that is nested on one route and flat on another", () => {
     expect(map({ id: "1", level_value: "1.234,56" })["level"]).toBeNull();
     expect(map({ id: "1", level_value: "1,234.56" })["level"]).toBeNull();
     expect(map({ id: "1", level_value: "3,5" })["level"]).toBeNull();
+  });
+});
+
+describe("recording which key a field actually read from", () => {
+  it("reports the candidate that hit, so a list can be collapsed", async () => {
+    // The point of the whole exercise: after one real call you know that
+    // `customer_id` is the name, and the other four candidates are noise.
+    const { observed } = await recordMapping(async () =>
+      applyMapper(SET, "order", { order_id: "b", state: "sent" }, "test"),
+    );
+
+    const forId = observed.find((o) => o.field === "id");
+    expect(forId?.key).toBe("order_id");
+    expect(forId?.candidates).toEqual(["id", "order_id", "code"]);
+    expect(observed.find((o) => o.field === "status")?.key).toBe("state");
+  });
+
+  it("says when nothing matched, which is the field that needs attention", async () => {
+    const { observed } = await recordMapping(async () =>
+      applyMapper(SET, "order", { id: "a" }, "test"),
+    );
+
+    expect(observed.find((o) => o.field === "totalEur")?.key).toBeUndefined();
+  });
+
+  it("records key names and never a value", async () => {
+    // This runs against a live account, where a response carries a name, an
+    // address and payment details. Nothing of the sort may be observed to
+    // learn a field name.
+    const { observed } = await recordMapping(async () =>
+      applyMapper(
+        SET,
+        "order",
+        { id: "9001", state: "sent", total: "1.284,35", item_count: 27 },
+        "test",
+      ),
+    );
+
+    const serialised = JSON.stringify(observed);
+    for (const value of ["9001", "sent", "1.284,35", "27"]) {
+      expect(serialised, value).not.toContain(value);
+    }
+  });
+
+  it("reports the key that answered, even when a fallback answered", async () => {
+    const nested: MapperSet = {
+      match: {
+        kind: "object",
+        describe: "A match",
+        fields: {
+          venue: {
+            in: [["tenant"]],
+            from: ["name"],
+            as: "text",
+            or: { from: ["venue_name"], as: "text" },
+          },
+        },
+      },
+    };
+
+    const { observed } = await recordMapping(async () =>
+      applyMapper(nested, "match", { venue_name: "Padel Dos" }, "test"),
+    );
+
+    expect(observed.find((o) => o.field === "venue")?.key).toBe("venue_name");
+  });
+
+  it("switches itself off, so nothing observes a later call", async () => {
+    // Ambient state that could be left on would turn every subsequent mapping
+    // into a recording nobody asked for.
+    await recordMapping(async () => applyMapper(SET, "order", { id: "a" }, "test"));
+
+    const { observed } = await recordMapping(async () => undefined);
+
+    expect(observed).toEqual([]);
   });
 });

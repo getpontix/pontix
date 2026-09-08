@@ -157,13 +157,49 @@ Notes that matter:
 Extend the format only when a real connector needs it — the same discipline that
 produced it. `packages/core/src/mapper.ts` is the engine, and it is tested there.
 
-## 7. Test against fixtures
+## 7. Learn the real field names from one live call
+
+Every candidate list starts as a guess. One real call against your own account
+tells you which spelling is real:
+
+```bash
+conduit capture mercadona            # what hit, what did not
+conduit capture mercadona --write    # collapse the lists to the names that hit
+```
+
+```
+mercadona
+  ok   get_customer
+  customer
+    id             <- customer_id   (of 3)
+    firstName      <- given_name    (of 4)
+    postalCode     —  nothing matched, tried: postal_code, postalCode, cp
+  1 field(s) matched nothing: those need a look before --write.
+```
+
+**It records key names and never a value.** That is the design, not a courtesy:
+this runs against a real account, where a response carries a name, an address
+and payment details. Key names are all that is needed to collapse a list, so
+they are all that is observed — the same rule the drift report follows.
+
+Three other properties worth knowing:
+
+- **Read-only tools only.** A run learning a response's shape must not change
+  anything on the way, and there is no flag to make it.
+- **Each tool is called exactly once**, and hard rate limited. The first time a
+  real account is touched is not the moment to be impolite.
+- **A field nothing matched keeps its whole list.** Collapsing it would replace
+  a guess that may still be right with an empty one that cannot be.
+
+Then replace the `.hypothesis` fixtures with real ones — see below.
+
+## 8. Test against fixtures
 
 Record real request/response pairs under `src/__fixtures__/` and test the
 mappers against them. Do not write tests that hit the live service — they are
 slow, flaky, and rude to the upstream.
 
-## 8. Document it
+## 9. Document it
 
 Ship a `README.md` with the status, the source kind, the credential table, and
 the tool table. See `adapters/wallapop/README.md`.
@@ -177,6 +213,7 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] Every tool `readOnly: true`
 - [ ] Every response parsed into a schema you own, in code
 - [ ] Field resolution in `mappers.json`, and `mappers.json` in `files`
+- [ ] `conduit capture <module>` run against a real account, candidate lists collapsed
 - [ ] Nothing computed inside a mapper definition
 - [ ] Fixtures committed, mappers tested
 - [ ] No live-service calls in tests

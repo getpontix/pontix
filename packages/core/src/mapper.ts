@@ -98,6 +98,46 @@ export function upstreamChanged(adapterId: string, what: string, payload: unknow
   );
 }
 
+/**
+ * Which candidate key a field actually read from, for one run.
+ *
+ * **Key names only, never values.** That is not a limitation, it is the whole
+ * safety property: this is recorded against a live account, and a real response
+ * carries a name, an address and payment details. The names are also all that
+ * is needed — one real call collapses a candidate list to the spelling that
+ * hit, and nothing about the person is observed to learn it.
+ */
+export interface Observation {
+  readonly mapper: string;
+  readonly field: string;
+  /** Absent when no candidate carried a value. */
+  readonly key?: string;
+  readonly candidates: readonly string[];
+}
+
+/**
+ * Ambient rather than a parameter, deliberately.
+ *
+ * The call path runs through an adapter's own `toCustomer(payload)`, and an
+ * adapter has no business knowing whether something is watching. Scoped by
+ * `recordMapping` so it cannot be left switched on, and single-shot: two
+ * concurrent recordings would interleave, which is fine for the one tool that
+ * uses this and would not be fine for anything else.
+ */
+let observer: ((observation: Observation) => void) | undefined;
+
+export async function recordMapping<T>(
+  run: () => Promise<T>,
+): Promise<{ result: T; observed: Observation[] }> {
+  const observed: Observation[] = [];
+  observer = (observation) => observed.push(observation);
+  try {
+    return { result: await run(), observed };
+  } finally {
+    observer = undefined;
+  }
+}
+
 /** The first candidate key that carries a value. */
 function pick(payload: unknown, candidates: readonly string[]): unknown {
   if (typeof payload !== "object" || payload === null) return undefined;
@@ -201,24 +241,38 @@ function descend(payload: unknown, path: readonly (readonly string[])[]): unknow
  * container, which is what makes it useful: the flat spelling of a value that
  * is usually nested.
  */
-function resolve(rule: FieldRule, payload: unknown): unknown {
+function resolve(rule: FieldRule, payload: unknown, at?: { mapper: string; field: string }): unknown {
   const container = rule.in === undefined ? payload : descend(payload, rule.in);
+  const hit = rule.from.find((key) => pick(container, [key]) !== undefined);
   const value = coerce(rule, pick(container, rule.from));
+
   if ((value === null || value === undefined) && rule.or !== undefined) {
-    return resolve(rule.or, payload);
+    // The fallback reports for itself, so a field answered by `or` is recorded
+    // against the key that actually answered it.
+    return resolve(rule.or, payload, at);
+  }
+
+  if (observer !== undefined && at !== undefined) {
+    observer({
+      mapper: at.mapper,
+      field: at.field,
+      ...(hit === undefined ? {} : { key: hit }),
+      candidates: rule.from,
+    });
   }
   return value;
 }
 
 function applyFields(
   adapterId: string,
+  mapperName: string,
   mapper: Mapper,
   fields: Readonly<Record<string, FieldRule>>,
   payload: unknown,
 ): Record<string, unknown> {
   const mapped: Record<string, unknown> = {};
   for (const [name, rule] of Object.entries(fields)) {
-    const value = resolve(rule, payload);
+    const value = resolve(rule, payload, { mapper: mapperName, field: name });
     if (rule.required === true && (value === null || value === undefined)) {
       throw upstreamChanged(adapterId, mapper.describe, payload);
     }
@@ -252,7 +306,7 @@ export function applyMapper(
   }
 
   if (mapper.kind === "object") {
-    return { ...applyFields(adapterId, mapper, mapper.fields, payload), ...extra };
+    return { ...applyFields(adapterId, name, mapper, mapper.fields, payload), ...extra };
   }
 
   // A bare array is handled too: an endpoint that looks paginated is not always
@@ -262,7 +316,7 @@ export function applyMapper(
 
   return {
     [mapper.rows.into]: rows.map((row) => applyMapper(set, mapper.rows.of, row, adapterId)),
-    ...applyFields(adapterId, mapper, mapper.fields ?? {}, payload),
+    ...applyFields(adapterId, name, mapper, mapper.fields ?? {}, payload),
     ...extra,
   };
 }

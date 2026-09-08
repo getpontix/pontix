@@ -20,7 +20,8 @@
   "devDependencies": {
     "@conduit/adapter-mercadona": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "@conduit/adapter-playtomic": "workspace:*"
+    "@conduit/adapter-playtomic": "workspace:*",
+    "zod": "^3.23.0"
   },
   "license": "AGPL-3.0-only"
 }

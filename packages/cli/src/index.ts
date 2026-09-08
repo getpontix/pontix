@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtime";
 import { createLogger, type Adapter, type AdapterSession, type LogLevel } from "@conduit/core";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
 import { discoverAdapterIds, loadAdapter } from "./registry.js";
 
 const USAGE = `conduit — MCP connectors for services without an official API
 
 Usage:
+  conduit capture <module> [--write] [--mappers <path>]
   conduit serve [<module>...] [--allow-writes] [--rpm <n>] [--log-level <level>]
                 [--env-file <path>] [--status-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
@@ -39,6 +43,11 @@ async function main(argv: readonly string[]): Promise<void> {
   if (command === "inspect") {
     // stdout is free here: inspect does not speak MCP.
     process.stdout.write(`${JSON.stringify(await inspect(named), null, 2)}\n`);
+    return;
+  }
+
+  if (command === "capture") {
+    await runCapture(named, flags);
     return;
   }
 
@@ -91,6 +100,40 @@ async function main(argv: readonly string[]): Promise<void> {
       void hub.close().finally(() => process.exit(0));
     });
   }
+}
+
+/**
+ * Learns a connector's real field names from one live call.
+ *
+ * The one thing that turns `*.hypothesis.json` into a working connector, and
+ * the one command here that touches a real account — so it is read-only, it is
+ * rate limited hard, and it records key names only. A response carries the
+ * operator's name, address and payment details; none of that is observed to
+ * learn that a field is called `customer_id`.
+ */
+async function runCapture(named: readonly string[], flags: readonly string[]): Promise<void> {
+  if (named.length !== 1) {
+    throw new Error("Name exactly one module: conduit capture mercadona [--write]");
+  }
+
+  const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "warn";
+  const id = named[0] as string;
+  const adapter = await loadAdapter(id);
+  const report = await capture(adapter, process.env, logLevel);
+  process.stdout.write(`${formatReport(report)}\n`);
+
+  if (!flags.includes("--write")) return;
+
+  const path = readFlag(flags, "--mappers") ?? adapterMappersPath(id);
+  writeCollapsed(path, readFileSync(path, "utf8"), report.fields);
+  process.stdout.write(`\ncollapsed candidate lists in ${path}\n`);
+}
+
+/** Where a module keeps its definitions, resolved through the module itself. */
+function adapterMappersPath(id: string): string {
+  const entry = createRequire(import.meta.url).resolve(`@conduit/adapter-${id}`);
+  // dist/index.js -> ../mappers.json, the layout every adapter uses.
+  return join(dirname(dirname(entry)), "mappers.json");
 }
 
 /** A port from the environment, or nothing. An unusable value is an error. */
@@ -197,6 +240,7 @@ function loadCredentialFile(argv: readonly string[]): void {
 
 /** The flags that take a value. Everything else is a switch. */
 const VALUE_FLAGS = new Set([
+  "--mappers",
   "--env-file",
   "--log-level",
   "--rpm",
