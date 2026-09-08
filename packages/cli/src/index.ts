@@ -214,6 +214,9 @@ async function inspect(named: readonly string[]): Promise<unknown> {
         homepage: adapter.homepage,
         sourceKind: adapter.sourceKind,
         category: adapter.category,
+        // Absent means the field names are still guesses, which is what a
+        // person needs to know before enabling anything.
+        ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),
         credentials: adapter.credentials.fields.map((field) => ({
           env: field.env,
           required: field.required,

@@ -228,6 +228,8 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] Every response parsed into a schema you own, in code
 - [ ] Field resolution in `mappers.json`, and `mappers.json` in `files`
 - [ ] `conduit capture <module>` run against a real account, candidate lists collapsed
+- [ ] `verifiedAt` set to that run's date — and **only** if it happened
+- [ ] Listed in `docs/connectors.md`, with what it returns and what needs an opt-in
 - [ ] Nothing computed inside a mapper definition
 - [ ] Fixtures committed, mappers tested
 - [ ] No live-service calls in tests

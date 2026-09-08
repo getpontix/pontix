@@ -23,10 +23,16 @@ packages/core          Adapter contract, auth lifecycle, HTTP client, rate limit
 packages/mcp-runtime   Serves any number of modules from one process
 packages/cli           `conduit serve` / `conduit inspect`
 adapters/_template     Starting point for a new connector
-adapters/mercadona     Pilot connector (read-only; mappers unverified)
-adapters/playtomic     Second connector; the one with token renewal
+adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
+adapters/playtomic     Padel matches — field names confirmed 2026-09-08
 adapters/wallapop      Stub — no captured requests yet
 ```
+
+**[docs/connectors.md](docs/connectors.md) is the inventory**: what each
+connector returns, which tools need an opt-in, and — the column that decides
+whether to trust one — whether a live account has ever confirmed its field
+names. These services publish no schema, so an unconfirmed connector has
+plausible names and no evidence.
 
 The split is the whole design. An adapter declares **what** it can do — tools,
 inputs, credentials, source kind — and never imports the MCP SDK. The runtime

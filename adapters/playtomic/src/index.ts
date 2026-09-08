@@ -169,6 +169,9 @@ export default defineAdapter<PlaytomicSession>({
   homepage: "https://playtomic.io",
   sourceKind: "private_api",
   category: "sport",
+  // Every field name below was confirmed by a capture run against a live
+  // account with a real booked match.
+  verifiedAt: "2026-09-08",
   credentials: {
     fields: [
       {

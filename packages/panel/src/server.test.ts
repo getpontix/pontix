@@ -29,6 +29,7 @@ function fakeCli(dir: string): string {
           homepage: "https://tienda.mercadona.es",
           sourceKind: "private_api",
           category: "supermarket",
+          // No verifiedAt: this one's field names are still guesses.
           credentials: [
             { env: "CONDUIT_MERCADONA_EMAIL", required: true, secret: false, description: "" },
             { env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, description: "" },
@@ -49,6 +50,7 @@ function fakeCli(dir: string): string {
           homepage: "https://playtomic.io",
           sourceKind: "private_api",
           category: "sport",
+          verifiedAt: "2026-09-08",
           credentials: [{ env: "CONDUIT_PLAYTOMIC_EMAIL", required: true, secret: false, description: "" }],
           tools: [{ name: "playtomic_find_matches", readOnly: true, description: "" }],
         },
@@ -511,6 +513,42 @@ describe("the catalogue as the place connectors are added", () => {
       modules: { id: string; enabled: boolean }[];
     };
     expect(after.modules.find((m) => m.id === "mercadona")?.enabled).toBe(false);
+  });
+});
+
+describe("saying whether a connector's field names were ever confirmed", () => {
+  it("passes the date through, and its absence", async () => {
+    const { cookie } = await signIn();
+
+    const body = (await (await fetch(`${base}/api/modules`, { headers: { cookie } })).json()) as {
+      modules: { id: string; verifiedAt?: string }[];
+    };
+
+    expect(body.modules.find((m) => m.id === "playtomic")?.verifiedAt).toBe("2026-09-08");
+    // Absent, not "unknown" or an empty string: a connector nobody has
+    // confirmed must not read as one that was checked and found fine.
+    expect(body.modules.find((m) => m.id === "mercadona")?.verifiedAt).toBeUndefined();
+  });
+
+  it("warns on the page about the one nobody has confirmed", async () => {
+    // The thing a person needs before enabling anything: these APIs publish no
+    // schema, so an unconfirmed connector answers a first call with "the
+    // service changed shape" about as often as not.
+    const { cookie, token } = await signIn();
+    for (const id of ["mercadona", "playtomic"]) {
+      await fetch(`${base}/api/modules/${id}/enabled`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+        body: JSON.stringify({ enabled: true }),
+      });
+    }
+
+    const { views } = await renderPage(base, "en-GB");
+
+    expect(views[0]).toContain("field names unconfirmed");
+    expect(views[0]).toContain("conduit capture");
+    // And the confirmed one says so with its date rather than staying silent.
+    expect(views[0]).toContain("field names confirmed 2026-09-08");
   });
 });
 

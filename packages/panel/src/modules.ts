@@ -12,6 +12,8 @@ export interface PanelModule {
   readonly homepage: string;
   readonly sourceKind: string;
   readonly category: string;
+  /** Absent when no live account has confirmed this connector's field names. */
+  readonly verifiedAt?: string;
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
@@ -31,6 +33,7 @@ interface InspectOutput {
     homepage: string;
     sourceKind: string;
     category: string;
+    verifiedAt?: string;
     credentials: readonly { env: string; required: boolean; secret: boolean }[];
     tools: readonly { name: string; readOnly: boolean; thirdPartyData?: readonly string[] }[];
   }[];
@@ -74,6 +77,7 @@ export async function listModules(config: PanelConfig, sources: Sources): Promis
         homepage: module.homepage,
         sourceKind: module.sourceKind,
         category: module.category,
+        ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),
         credentials,

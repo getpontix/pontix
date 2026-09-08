@@ -55,6 +55,9 @@ export interface Strings {
   readonly tools: string;
   readonly readOnly: string;
   readonly writes: string;
+  readonly verified: string;
+  readonly unverified: string;
+  readonly unverifiedWhy: string;
   readonly othersData: string;
   readonly othersDataWhy: string;
   readonly enableAria: string;
@@ -157,6 +160,10 @@ export const STRINGS: Record<Locale, Strings> = {
     tools: "Tools",
     readOnly: "read-only",
     writes: "writes",
+    verified: "field names confirmed {a}",
+    unverified: "field names unconfirmed",
+    unverifiedWhy:
+      "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: conduit capture <module>",
     othersData: "other people's data",
     othersDataWhy:
       "Left out unless conduit is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
@@ -247,6 +254,10 @@ export const STRINGS: Record<Locale, Strings> = {
     tools: "Herramientas",
     readOnly: "solo lectura",
     writes: "escribe",
+    verified: "nombres de campo confirmados el {a}",
+    unverified: "nombres de campo sin confirmar",
+    unverifiedWhy:
+      "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: conduit capture <módulo>",
     othersData: "datos de otras personas",
     othersDataWhy:
       "Se excluye salvo que conduit arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",

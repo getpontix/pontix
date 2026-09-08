@@ -28,6 +28,21 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly category: AdapterCategory;
   readonly credentials: CredentialSpec;
+  /**
+   * When a live account last confirmed this connector's field names.
+   *
+   * `YYYY-MM-DD`, or absent. Absent is the honest default and it means
+   * something specific: the endpoints may be right and the **field names are
+   * still guesses**, because these APIs publish no schema and a captured
+   * request says nothing about the response. A connector in that state answers
+   * a first call with `upstream_changed` about as often as not, and the person
+   * deciding whether to enable it deserves to know before they try.
+   *
+   * Set it from a `conduit capture <module>` run against a real account, and
+   * only then. It is a claim about evidence, so a date nobody can point at is
+   * worse than none.
+   */
+  readonly verifiedAt?: string;
   readonly tools: readonly ToolDefinition<TSession, z.ZodTypeAny>[];
 
   /** Builds an authenticated session. Called once per server start. */

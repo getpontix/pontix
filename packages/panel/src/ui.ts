@@ -150,6 +150,8 @@ export function page(sourceUrl?: string): string {
   .set{color:var(--live);font-family:var(--mono)}
   .unset{color:var(--warn);font-family:var(--mono)}
   .others{color:var(--warn)}
+  .unconfirmed{font-family:var(--mono);font-size:.68rem;color:var(--warn);
+               border:1px solid var(--warn);border-radius:2px;padding:.05rem .34rem;cursor:help}
   .note{border-left:2px solid var(--warn);background:var(--warn-soft);color:var(--warn);font-family:var(--mono);font-size:.78rem;padding:.6rem .8rem;margin:.6rem 0 0}
 
   /* ── Activity ────────────────────────────────────────────────────────── */
@@ -402,7 +404,12 @@ export function page(sourceUrl?: string): string {
           '<div class="head">' +
             mark(m.id, m.displayName, m.brand) +
             '<span><span class="id">' + esc(m.id) + '</span> <span class="name">' + esc(m.displayName) + ' · ' + esc(m.sourceKind) + '</span></span>' +
-            '<span class="state"><span class="lamp ' + s.cls + '"></span>' + s.text + '</span>' +
+            '<span class="state">' +
+              (m.verifiedAt
+                ? ''
+                : '<span class="unconfirmed" title="' + esc(t.unverifiedWhy) + '">' +
+                  esc(t.unverified) + '</span> ') +
+              '<span class="lamp ' + s.cls + '"></span>' + s.text + '</span>' +
             '<label class="switch" aria-label="' + esc(fmt(t.enableAria, { a: m.id })) + '"><input type="checkbox"' + (m.enabled ? " checked" : "") + '><span class="track"></span><span class="knob"></span></label>' +
           '</div>' +
           '<div class="body">' +
@@ -411,6 +418,10 @@ export function page(sourceUrl?: string): string {
                   a: missing.map(function (f) { return f.env; }).join(", "),
                 })) + '</p>'
               : "") +
+            '<p class="' + (m.verifiedAt ? "sub" : "note") + '">' +
+              (m.verifiedAt
+                ? esc(fmt(t.verified, { a: m.verifiedAt }))
+                : esc(t.unverifiedWhy)) + '</p>' +
             '<p class="caption">' + esc(t.environment) + '</p>' +
             '<table><thead><tr><th>' + esc(t.colVariable) + '</th><th>' + esc(t.colNeed) +
             '</th><th>' + esc(t.colState) + '</th></tr></thead><tbody>' +

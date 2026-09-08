@@ -1,8 +1,13 @@
 # @conduit/adapter-mercadona
 
-Status: **pilot, unverified against a live account.** The auth flow, the tool
-surface and the mappers are implemented and tested; nobody has run them against
-Mercadona yet.
+Status: **field names unconfirmed.** The login flow came from a captured request
+that ran, so authentication works. The mappers have never met a response: both
+fixtures are `*.hypothesis.json` and every field still carries a list of
+candidate spellings, because nobody knows which one is real.
+
+One `conduit capture mercadona --env-file <path>` run against a real account
+settles it, and `--write` collapses the lists. It reports key names and never a
+value, so it is safe to point at your own account.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
 - Access: read-only, with your own account credentials, rate limited.
