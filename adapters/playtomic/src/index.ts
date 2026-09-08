@@ -87,18 +87,25 @@ const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatc
 });
 
 /**
- * Who you are playing with.
+ * Who you are playing with, or who is already in a match you might join.
  *
- * A separate tool from `list_upcoming_matches` on purpose. That one answers
- * "do I play today" and carries nobody's name, so it works without the operator
- * opting into anything. This one carries three other people's names and levels,
- * so it is declared and left out by default. Folding them together would have
- * made the everyday question cost the same decision as the sensitive one.
+ * One tool for both, because it is one call: the service scopes `/v1/matches`
+ * by `user_id` or by `tenant_id`, and the difference is which of those is sent.
+ * A club's matches carry strangers rather than the people you booked with,
+ * which is a difference in how it feels and not in what it is — either way it
+ * is somebody else's name, so either way it is behind the same gate.
+ *
+ * Separate from `list_upcoming_matches` and `search_open_matches` on purpose:
+ * those answer "do I play today" and "is there a court free", carry nobody's
+ * name, and work without the operator opting into anything. Folding them
+ * together would make an everyday question cost the sensitive decision.
+ *
+ * The account holder is never in the result, whichever scope was asked for.
  */
 const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInput>({
   name: "list_match_players",
   description:
-    "List the other players in the signed-in player's upcoming matches: name and level. Returns other people's data — the account holder is not included, and neither is anyone's contact information.",
+    "See who is signed up to matches: your own upcoming ones, or a club's if you name it. Returns each player's name and level. Returns other people's data — the account holder is never included, and no one's contact details ever are.",
   input: listMatchPlayersInput,
   readOnly: true,
   thirdPartyData: ["names", "levels", "preferred positions"],
@@ -107,7 +114,8 @@ const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInp
     const { userId } = await session.auth.token();
     const payload = await session.http.requestJson<unknown>("/v1/matches", {
       query: {
-        user_id: userId,
+        // One scope or the other; the route answers 400 with neither.
+        ...(input.venueId === undefined ? { user_id: userId } : { tenant_id: input.venueId }),
         sport_id: "PADEL",
         from_start_date: naiveUtcNow(),
         sort: "start_date,ASC",

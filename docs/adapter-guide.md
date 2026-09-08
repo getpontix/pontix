@@ -73,6 +73,9 @@ up hammering a login endpoint.
   kinds, and `conduit inspect` reports them. Nothing can detect a missing
   declaration, which is why it is a rule rather than a feature — the same as
   `sourceKind`.
+- **Never include the operator.** A result behind that gate must be about other
+  people only. Filter on the identifier the credentials belong to — not on a
+  name, since two people can share one.
 - **Then ask for less.** If the question is "who am I playing with", read a name
   and a level, not the email, phone number and photographs the route also
   publishes. A separate tool for the sensitive half keeps the everyday question

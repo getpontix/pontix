@@ -64,7 +64,16 @@ the control panel shows it beside the tool, with the kinds named, because "this
 returns personal data" is not something anybody can weigh and "names and phone
 numbers" is.
 
-Two rules follow for a contributor, and nothing can detect a breach of either:
+Three rules follow for a contributor, and nothing can detect a breach of any of
+them:
+
+- **The operator is never third-party data.** Whoever is holding the credentials
+  must not appear in a result that sits behind this gate. A padel roster arrives
+  with all four players in it and the account holder is one of them; returning
+  them puts somebody's own name behind an opt-in that exists to protect other
+  people, and makes the tool's description false. Match on the identifier the
+  login returned, not on a name — two people can share a name, and dropping
+  somebody by coincidence is worse than one row too many.
 
 - **Declare it.** Honestly, as with `sourceKind`. A missing declaration is a
   tool that quietly sends somebody else's details to a model provider.
@@ -72,6 +81,16 @@ Two rules follow for a contributor, and nothing can detect a breach of either:
   number, rating and photographs; the connector reads a name and a level,
   because that is what "who am I playing with" needs. Every field beyond the
   question is a third party's detail handed somewhere it did not need to go.
+- **Keep the everyday question free of the decision.** "Do I play today" and
+  "who with" are different questions, and only the second one carries anybody
+  else's name. Two tools, so asking the first costs nothing: a single tool
+  answering both would put the whole connector behind an opt-in.
+
+One more thing worth knowing rather than assuming. Browsing the rosters of a
+club's open matches is strangers, where your own booked match is people you
+know. Legally it is the same data and the same gate; practically it is closer to
+collection, and the rate limiter is what keeps it to reading a page rather than
+sweeping a venue. Do not build a tool that pages through everything.
 
 **Diagnostics carry shapes, not contents.** When a response stops matching its
 mapper, conduit reports the *keys* the service sent and never the values,

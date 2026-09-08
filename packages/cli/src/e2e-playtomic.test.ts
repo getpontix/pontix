@@ -30,6 +30,7 @@ interface Hit {
   readonly path: string;
   readonly token: string | undefined;
   readonly userId: string | null;
+  readonly tenantId: string | null;
   readonly rejected: boolean;
 }
 let hits: Hit[] = [];
@@ -44,6 +45,7 @@ function startUpstream(): Promise<void> {
         path: url.pathname,
         token,
         userId: url.searchParams.get("user_id"),
+        tenantId: url.searchParams.get("tenant_id"),
         rejected: status === 401,
       });
       response.writeHead(status, { "content-type": "application/json" });
@@ -93,7 +95,11 @@ function startUpstream(): Promise<void> {
           sport_id: "PADEL",
           tenant_name: "Padel Indoor Centre",
           resource_name: "Court 3",
-          teams: [{ players: [{ user_id: "a" }] }, { players: [{ user_id: "b" }] }],
+          teams: [
+            { players: [{ user_id: "a", name: "Someone Else", level_value: 3.1 }] },
+            // The account holder, whom a roster must never report back.
+            { players: [{ user_id: "player-42", name: "The Operator", level_value: 2.5 }] },
+          ],
         },
       ]);
       return;
@@ -110,10 +116,10 @@ function startUpstream(): Promise<void> {
   });
 }
 
-async function serve(): Promise<Client> {
+async function serve(options: { args?: readonly string[] } = {}): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [CLI, "serve", "playtomic"],
+    args: [CLI, "serve", "playtomic", ...(options.args ?? [])],
     env: {
       CONDUIT_PLAYTOMIC_EMAIL: "me@example.test",
       CONDUIT_PLAYTOMIC_PASSWORD: "hunter2",
@@ -178,6 +184,38 @@ describe("conduit serve playtomic", () => {
       "playtomic_list_upcoming_matches",
       "playtomic_search_open_matches",
     ]);
+  });
+
+  it("never reports the account holder as one of the other players", async () => {
+    // Everything behind the third-party gate should be somebody else's data and
+    // nothing more. The operator's own name behind an opt-in that exists to
+    // protect other people would be the gate covering the wrong thing.
+    const connected = await serve({ args: ["--allow-third-party-data"] });
+
+    const result = await connected.callTool({ name: "playtomic_list_match_players", arguments: {} });
+    const [block] = result.content as Array<{ type: string; text: string }>;
+
+    expect(result.isError).toBeFalsy();
+    expect(block?.text ?? "").toContain("Someone Else");
+    expect(block?.text ?? "").not.toContain("The Operator");
+  });
+
+  it("scopes a roster to a club when one is named, and to the account otherwise", async () => {
+    // One call either way: the service scopes /v1/matches by user_id or by
+    // tenant_id, and the tool sends whichever was asked for.
+    const connected = await serve({ args: ["--allow-third-party-data"] });
+
+    await connected.callTool({ name: "playtomic_list_match_players", arguments: {} });
+    expect(hits.at(-1)?.userId).toBe("player-42");
+    expect(hits.at(-1)?.tenantId).toBeNull();
+
+    await connected.callTool({
+      name: "playtomic_list_match_players",
+      arguments: { venueId: "club-1" },
+    });
+    expect(hits.at(-1)?.tenantId).toBe("club-1");
+    // And no account filter, or a club's matches would be only your own.
+    expect(hits.at(-1)?.userId).toBeNull();
   });
 
   it("filters matches by the user id the login returned, not by anything the model supplied", async () => {

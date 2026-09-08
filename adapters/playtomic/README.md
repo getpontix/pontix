@@ -105,11 +105,24 @@ names and never a value, so it is safe to point at your own account.
 | `get_player` | your name, email, gender | no |
 | `list_upcoming_matches` | when, where, how many are in | no |
 | `search_open_matches` | the same, for a club you name | no |
-| **`list_match_players`** | **the other players' names and levels** | **`--allow-third-party-data`** |
+| **`list_match_players`** | **the other players' names and levels — yours, or a club's** | **`--allow-third-party-data`** |
 
-`list_match_players` is separate from `list_upcoming_matches` on purpose. "Do I
-play today" must not cost the same decision as "who with", and folding them
-together would have made the everyday question carry three other people's names.
+`list_match_players` answers two questions with one call, because the service
+scopes `/v1/matches` by `user_id` or by `tenant_id` and the difference is which
+one is sent:
+
+```
+list_match_players()                    who you are playing with
+list_match_players({ venueId: "..." })  who is already in a club's matches
+```
+
+The second is what makes "find me a match" useful: a match with one player in it
+has three places free, and now you can see who is in it before joining.
+
+It is separate from `list_upcoming_matches` and `search_open_matches` on
+purpose. "Do I play today" and "is there a court free" must not cost the same
+decision as "who with", and folding them together would put the whole connector
+behind an opt-in.
 
 **The account holder is not in it.** Matched on the id the login returned — not
 on a name, because two people can share one and nobody should be dropped from a

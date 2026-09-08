@@ -123,10 +123,13 @@ function rawRows(payload: unknown): readonly unknown[] {
 }
 
 export const listMatchPlayersInput = z.object({
-  matchId: z
+  venueId: z
     .string()
     .optional()
-    .describe("Only this match. Omit for every upcoming match you are in."),
+    .describe(
+      "A club's Playtomic id, to see who is signed up to matches there. Omit for your own upcoming matches.",
+    ),
+  matchId: z.string().optional().describe("Only this match, out of whichever set was asked for."),
 });
 
 /**
