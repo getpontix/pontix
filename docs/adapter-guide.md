@@ -67,6 +67,17 @@ up hammering a login endpoint.
   when to use it.
 - Every input field gets a `.describe()`.
 - Start with `readOnly: true`. Always.
+- **Declare `thirdPartyData` when a tool can return anything about anyone but
+  the operator**, naming the kinds: `["names", "levels"]`. The runtime leaves
+  such a tool unregistered unless the operator opts in, the panel shows the
+  kinds, and `conduit inspect` reports them. Nothing can detect a missing
+  declaration, which is why it is a rule rather than a feature — the same as
+  `sourceKind`.
+- **Then ask for less.** If the question is "who am I playing with", read a name
+  and a level, not the email, phone number and photographs the route also
+  publishes. A separate tool for the sensitive half keeps the everyday question
+  free of the decision: `list_upcoming_matches` says when and where and needs no
+  opt-in; `list_match_players` says who and does.
 - Set `cacheTtlMs` on anything that does not need to be fresh to the second.
 
 ## 6. Parse every response

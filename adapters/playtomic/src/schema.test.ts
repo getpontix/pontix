@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toMatchPage, toPlayer } from "./schema.js";
+import { toMatchPage, toMatchRosters, toPlayer } from "./schema.js";
 import playerFixture from "./__fixtures__/player.json" with { type: "json" };
 import matchesFixture from "./__fixtures__/matches.json" with { type: "json" };
 
@@ -139,5 +139,72 @@ describe("toMatchPage", () => {
     expect(message).toContain("jugador");
     expect(message).not.toContain("Ada Lovelace");
     expect(message).not.toContain("Calle Falsa 123");
+  });
+});
+
+describe("toMatchRosters", () => {
+  const payload = [
+    {
+      match_id: "m1",
+      teams: [
+        {
+          players: [
+            { name: "Player A", level_value: 3.1, email: "player-a@example.test", phone: "+34600000000" },
+            { name: "Player B", level_value: "2.8" },
+          ],
+        },
+        { players: [{ name: "Player C" }] },
+      ],
+    },
+    { match_id: "m2", teams: [{ players: [{ name: "Someone" }] }] },
+  ];
+
+  it("flattens the players out of the teams", () => {
+    const [first] = toMatchRosters(payload);
+
+    expect(first?.matchId).toBe("m1");
+    expect(first?.players.map((one) => one.name)).toEqual(["Player A", "Player B", "Player C"]);
+  });
+
+  it("returns a name and a level, and nothing else about a person", () => {
+    // The route also publishes each player's email, phone number, DUPR id and
+    // photographs. Knowing who you are playing with needs none of that, and
+    // every extra field is a third party's detail handed somewhere it did not
+    // need to go.
+    const [first] = toMatchRosters(payload);
+    const [ana] = first?.players ?? [];
+
+    expect(Object.keys(ana ?? {}).sort()).toEqual(["level", "name", "position"]);
+    expect(JSON.stringify(first)).not.toContain("player-a@example.test");
+    expect(JSON.stringify(first)).not.toContain("+34600000000");
+  });
+
+  it("reads a level published as a string", () => {
+    expect(toMatchRosters(payload)[0]?.players[1]?.level).toBe(2.8);
+  });
+
+  it("says nothing rather than guessing when a level is absent", () => {
+    expect(toMatchRosters(payload)[0]?.players[2]?.level).toBeNull();
+  });
+
+  it("narrows to one match when asked", () => {
+    expect(toMatchRosters(payload, "m2").map((one) => one.matchId)).toEqual(["m2"]);
+    expect(toMatchRosters(payload, "nope")).toEqual([]);
+  });
+
+  it("skips a row with no match id rather than inventing one", () => {
+    expect(toMatchRosters([{ teams: [{ players: [{ name: "Player A" }] }] }])).toEqual([]);
+  });
+
+  it("reports an empty roster for a match with no teams", () => {
+    expect(toMatchRosters([{ match_id: "m1" }])).toEqual([{ matchId: "m1", players: [] }]);
+  });
+
+  it("fails loudly when a player has no name", () => {
+    // A roster of anonymous entries answers the question with nothing. Better
+    // to say the shape changed.
+    expect(() => toMatchRosters([{ match_id: "m1", teams: [{ players: [{ nombre: "Player A" }] }] }])).toThrowError(
+      /Keys received: nombre/,
+    );
   });
 });

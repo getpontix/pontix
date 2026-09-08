@@ -13,8 +13,9 @@ const USAGE = `conduit — MCP connectors for services without an official API
 
 Usage:
   conduit capture <module> [--write] [--mappers <path>]
-  conduit serve [<module>...] [--allow-writes] [--rpm <n>] [--log-level <level>]
-                [--env-file <path>] [--status-file <path>]
+  conduit serve [<module>...] [--allow-writes] [--allow-third-party-data]
+                [--rpm <n>] [--log-level <level>] [--env-file <path>]
+                [--status-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
   conduit inspect [<module>...]
 
@@ -58,6 +59,9 @@ async function main(argv: readonly string[]): Promise<void> {
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "info";
   const shared = {
     allowWrites: flags.includes("--allow-writes"),
+    // Off unless asked for. What a tool returns goes to a model provider, and
+    // a third party's name cannot be taken back once it has.
+    allowThirdPartyData: flags.includes("--allow-third-party-data"),
     requestsPerMinute: readNumberFlag(flags, "--rpm"),
     logLevel,
     statusFile:
@@ -218,6 +222,9 @@ async function inspect(named: readonly string[]): Promise<unknown> {
         })),
         tools: adapter.tools.map((tool) => ({
           name: qualifiedToolName(adapter.id, tool.name),
+          // Declared, so the panel can show it and a person can weigh it
+          // before enabling anything.
+          ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
           readOnly: tool.readOnly,
           description: tool.description,
         })),

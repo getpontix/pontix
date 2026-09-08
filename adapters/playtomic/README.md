@@ -98,11 +98,38 @@ names and never a value, so it is safe to point at your own account.
   number leaves this adapter: those player objects carry names, emails, phone
   numbers and levels belonging to other people.
 
+## Tools, and which of them carry somebody else's data
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `get_player` | your name, email, gender | no |
+| `list_upcoming_matches` | when, where, how many are in | no |
+| `search_open_matches` | the same, for a club you name | no |
+| **`list_match_players`** | **the other players' names and levels** | **`--allow-third-party-data`** |
+
+`list_match_players` is separate from `list_upcoming_matches` on purpose. "Do I
+play today" must not cost the same decision as "who with", and folding them
+together would have made the everyday question carry three other people's names.
+
+It reads a **name and a level**, and nothing more. The route also publishes each
+player's email, phone number, DUPR id and photographs; none of that is needed to
+answer the question, and every extra field is a third party's detail handed
+somewhere it did not need to go.
+
+`search_open_matches` requires a club id, and that is the service's rule rather
+than ours: measured 2026-09-08, the route answers **400** without either a
+`user_id` or a `tenant_id`. The captured collection also sends
+`visibility=PUBLIC`, which the service now **rejects outright** — a good example
+of a capture going stale while the code that trusted it kept looking fine.
+
 ## The obvious next tool
 
 `/v1/social/users/me/stats` is captured and unimplemented, and a live run showed
 `/v2/users/me` has no level at all. That makes it the next thing worth adding:
 `playtomic_get_stats`, read-only.
+
+`/v1/tenants` is the other one: `search_open_matches` needs a club id, and there
+is no way to find one from inside conduit today.
 
 A live match also showed each player inside `teams` carries a `level_value`, so
 the level does exist on that route — but exposing another player's level means

@@ -11,8 +11,11 @@ import { createAuthFlow, type PlaytomicToken } from "./auth.js";
 import {
   ADAPTER_ID,
   getPlayerInput,
+  listMatchPlayersInput,
   listUpcomingMatchesInput,
+  searchOpenMatchesInput,
   toMatchPage,
+  toMatchRosters,
   toPlayer,
 } from "./schema.js";
 
@@ -83,6 +86,75 @@ const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatc
   },
 });
 
+/**
+ * Who you are playing with.
+ *
+ * A separate tool from `list_upcoming_matches` on purpose. That one answers
+ * "do I play today" and carries nobody's name, so it works without the operator
+ * opting into anything. This one carries three other people's names and levels,
+ * so it is declared and left out by default. Folding them together would have
+ * made the everyday question cost the same decision as the sensitive one.
+ */
+const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInput>({
+  name: "list_match_players",
+  description:
+    "List the other players in the signed-in player's upcoming matches: name, level and preferred position. Returns people other than the account holder.",
+  input: listMatchPlayersInput,
+  readOnly: true,
+  thirdPartyData: ["names", "levels", "preferred positions"],
+  cacheTtlMs: 120_000,
+  async execute(session, input) {
+    const { userId } = await session.auth.token();
+    const payload = await session.http.requestJson<unknown>("/v1/matches", {
+      query: {
+        user_id: userId,
+        sport_id: "PADEL",
+        from_start_date: naiveUtcNow(),
+        sort: "start_date,ASC",
+        size: 50,
+        page: 0,
+      },
+    });
+    return { matches: toMatchRosters(payload, input.matchId) };
+  },
+});
+
+/**
+ * Matches at a club, with room to join.
+ *
+ * Carries no names: the same match shape as your own matches, so what a caller
+ * learns is when, where and how many places are taken. That is why this tool
+ * needs no opt-in.
+ *
+ * A club is required, and that is the service's rule rather than ours: this
+ * route answers 400 without either a `user_id` or a `tenant_id`, and a search
+ * across every public match on the platform would be meaningless. Measured
+ * 2026-09-08, along with `visibility`, which the captured collection sends and
+ * the service now rejects outright.
+ */
+const searchOpenMatches = defineTool<PlaytomicSession, typeof searchOpenMatchesInput>({
+  name: "search_open_matches",
+  description:
+    "Find padel matches at a club, soonest first. Needs the club's Playtomic id. Returns start time, venue, court and how many players are already in — never who they are.",
+  input: searchOpenMatchesInput,
+  readOnly: true,
+  cacheTtlMs: 60_000,
+  async execute(session, input) {
+    const payload = await session.http.requestJson<unknown>("/v1/matches", {
+      query: {
+        tenant_id: input.venueId,
+        sport_id: "PADEL",
+        from_start_date: input.fromDate ?? naiveUtcNow(),
+        ...(input.toDate === undefined ? {} : { to_start_date: input.toDate }),
+        sort: "start_date,ASC",
+        size: input.size,
+        page: input.page,
+      },
+    });
+    return toMatchPage(payload, input.page, input.size);
+  },
+});
+
 export default defineAdapter<PlaytomicSession>({
   id: ADAPTER_ID,
   displayName: "Playtomic",
@@ -118,7 +190,7 @@ export default defineAdapter<PlaytomicSession>({
       },
     ],
   },
-  tools: [getPlayer, listUpcomingMatches],
+  tools: [getPlayer, listUpcomingMatches, listMatchPlayers, searchOpenMatches],
 
   async createSession(context: AdapterContext): Promise<PlaytomicSession> {
     const shared = {

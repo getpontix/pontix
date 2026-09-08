@@ -16,7 +16,12 @@ export interface PanelModule {
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
   readonly credentials: readonly { env: string; required: boolean; secret: boolean; set: boolean }[];
-  readonly tools: readonly { name: string; readOnly: boolean }[];
+  readonly tools: readonly {
+    name: string;
+    readOnly: boolean;
+    /** Kinds of other people's data this tool can return, when it can. */
+    thirdPartyData?: readonly string[];
+  }[];
 }
 
 interface InspectOutput {
@@ -27,7 +32,7 @@ interface InspectOutput {
     sourceKind: string;
     category: string;
     credentials: readonly { env: string; required: boolean; secret: boolean }[];
-    tools: readonly { name: string; readOnly: boolean }[];
+    tools: readonly { name: string; readOnly: boolean; thirdPartyData?: readonly string[] }[];
   }[];
 }
 

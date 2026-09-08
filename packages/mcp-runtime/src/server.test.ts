@@ -53,6 +53,20 @@ function buildAdapter(
     },
   });
 
+  // Read-only, and about other people. The two gates are independent on
+  // purpose: being allowed to write says nothing about being willing to hand a
+  // third party's name to a model provider.
+  const roster = defineTool<FakeSession, z.ZodObject<Record<string, never>>>({
+    name: "list_other_people",
+    description: "Lists the other people involved.",
+    input: z.object({}),
+    readOnly: true,
+    thirdPartyData: ["names", "email addresses"],
+    async execute() {
+      return { people: ["someone else"] };
+    },
+  });
+
   return defineAdapter<FakeSession>({
     id: "fake",
     displayName: "Fake",
@@ -70,7 +84,7 @@ function buildAdapter(
         },
       ],
     },
-    tools: [search, erase],
+    tools: [search, erase, roster],
     async createSession(_context: AdapterContext): Promise<FakeSession> {
       return {
         calls,
@@ -302,6 +316,51 @@ describe("buildServer", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual(["conduit_status", "fake_search_items"]);
+  });
+
+  it("leaves out a tool that returns other people's data until the operator opts in", async () => {
+    // Read-only is not the whole question. A padel match carries three other
+    // players' names, emails and phone numbers, and what a tool returns goes
+    // to a model provider — often outside the EU. That is the operator's call
+    // to make, not a default to inherit.
+    const client = await connect(buildAdapter());
+
+    const { tools } = await client.listTools();
+
+    expect(tools.map((tool) => tool.name)).not.toContain("fake_list_other_people");
+  });
+
+  it("registers it once the operator says so", async () => {
+    const client = await connect(buildAdapter(), { allowThirdPartyData: true });
+
+    const { tools } = await client.listTools();
+
+    expect(tools.map((tool) => tool.name)).toContain("fake_list_other_people");
+  });
+
+  it("keeps the two gates independent", async () => {
+    // Allowing writes must not quietly allow third-party data, nor the other
+    // way round: they are different decisions about different risks.
+    const writes = await connect(buildAdapter(), { allowWrites: true });
+    expect((await writes.listTools()).tools.map((t) => t.name)).not.toContain(
+      "fake_list_other_people",
+    );
+
+    const others = await connect(buildAdapter(), { allowThirdPartyData: true });
+    expect((await others.listTools()).tools.map((t) => t.name)).not.toContain(
+      "fake_erase_everything",
+    );
+  });
+
+  it("reports a tool it left out as left out, so status matches what is served", async () => {
+    const client = await connect(buildAdapter());
+
+    const result = await client.callTool({ name: "conduit_status", arguments: {} });
+    const [block] = result.content as Array<{ type: string; text: string }>;
+
+    expect(JSON.parse(block?.text ?? "{}").modules[0].tools).not.toContain(
+      "fake_list_other_people",
+    );
   });
 
   it("registers write-capable tools only when the operator opts in", async () => {

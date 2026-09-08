@@ -25,6 +25,19 @@ export interface ServeOptions {
    * an experiment you can undo.
    */
   readonly allowWrites?: boolean | undefined;
+  /**
+   * Tools that can return other people's data stay unregistered unless this is
+   * true.
+   *
+   * The same shape as `allowWrites` and for a related reason. A wrong write
+   * cannot be undone; a third party's name, once handed to a model provider,
+   * cannot be taken back either. The difference is whose decision it is: the
+   * operator may be entirely entitled to see the three people they are playing
+   * padel with, and is the only one who can weigh sending that somewhere else.
+   *
+   * Off by default, so the choice is made rather than defaulted into.
+   */
+  readonly allowThirdPartyData?: boolean | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   /**
    * Where to publish what the server is doing. Omit and nothing is written.
@@ -33,6 +46,21 @@ export interface ServeOptions {
    * else — a panel, a log tail, you — finds out why a call failed.
    */
   readonly statusFile?: string | undefined;
+}
+
+/**
+ * Whether a tool may be registered at all, given what the operator allowed.
+ *
+ * One predicate, used both to register and to report, because a status that
+ * disagreed with what is actually served would be worse than no status.
+ */
+function registrable(
+  tool: { readonly readOnly: boolean; readonly thirdPartyData?: readonly string[] },
+  options: ServeOptions,
+): boolean {
+  if (!tool.readOnly && options.allowWrites !== true) return false;
+  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true) return false;
+  return true;
 }
 
 /** What became of one module at startup. Reported by the `conduit_status` tool. */
@@ -258,7 +286,7 @@ async function start(
     // Same predicate `registerTools` applies, and the one place it is written
     // twice — a test pins that the two agree.
     const tools = adapter.tools
-      .filter((tool) => tool.readOnly || options.allowWrites === true)
+      .filter((tool) => registrable(tool, options))
       .map((tool) => qualifiedToolName(adapter.id, tool.name));
 
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
@@ -297,6 +325,16 @@ function registerTools(
 
     if (!tool.readOnly && options.allowWrites !== true) {
       logger.warn("skipping write-capable tool; enable it explicitly with allowWrites", { tool: name });
+      continue;
+    }
+
+    if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true) {
+      // Named in the log, because "a tool is missing" is not a useful thing to
+      // discover, and the kinds are what the operator has to weigh.
+      logger.warn("skipping a tool that returns other people's data; enable it explicitly with allowThirdPartyData", {
+        tool: name,
+        returns: tool.thirdPartyData.join(", "),
+      });
       continue;
     }
 

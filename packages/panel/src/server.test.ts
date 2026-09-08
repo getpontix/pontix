@@ -33,7 +33,15 @@ function fakeCli(dir: string): string {
             { env: "CONDUIT_MERCADONA_EMAIL", required: true, secret: false, description: "" },
             { env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, description: "" },
           ],
-          tools: [{ name: "mercadona_get_customer", readOnly: true, description: "" }],
+          tools: [
+            { name: "mercadona_get_customer", readOnly: true, description: "" },
+            {
+              name: "mercadona_list_recipients",
+              readOnly: true,
+              description: "",
+              thirdPartyData: ["names", "addresses"],
+            },
+          ],
         },
         {
           id: "playtomic",
@@ -503,6 +511,43 @@ describe("the catalogue as the place connectors are added", () => {
       modules: { id: string; enabled: boolean }[];
     };
     expect(after.modules.find((m) => m.id === "mercadona")?.enabled).toBe(false);
+  });
+});
+
+describe("saying which tools carry other people's data", () => {
+  it("passes the declaration through, so the panel can show it", async () => {
+    const { cookie } = await signIn();
+
+    const body = (await (await fetch(`${base}/api/modules`, { headers: { cookie } })).json()) as {
+      modules: { id: string; tools: { name: string; thirdPartyData?: string[] }[] }[];
+    };
+    const tools = body.modules.find((m) => m.id === "mercadona")?.tools ?? [];
+
+    expect(tools.find((t) => t.name === "mercadona_list_recipients")?.thirdPartyData).toEqual([
+      "names",
+      "addresses",
+    ]);
+    // And absent where it does not apply: a tool about only the operator must
+    // not be labelled as if it were about somebody else.
+    expect(tools.find((t) => t.name === "mercadona_get_customer")?.thirdPartyData).toBeUndefined();
+  });
+
+  it("names the kinds on the page, not just that there are some", async () => {
+    // "This tool returns personal data" is not a thing anybody can weigh.
+    // Names and addresses is.
+    const { cookie, token } = await signIn();
+    // Modules lists what has been added, so something has to be added first.
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "en-GB");
+
+    expect(views[0]).toContain("other people&#39;s data: names, addresses");
+    // And the reason, once, rather than repeated per tool.
+    expect(views[0]).toContain("--allow-third-party-data");
   });
 });
 

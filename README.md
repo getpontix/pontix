@@ -111,13 +111,17 @@ at this hub as if it were the page's own origin.
 
 1. **Read-only by default.** Write-capable tools stay unregistered unless the
    operator passes `--allow-writes`.
-2. **Your credentials, your machine.** Nothing is committed, proxied, or
+2. **Other people's data is declared, and off by default.** A tool that can
+   return anything about anyone but you says so, names the kinds, and stays
+   unregistered without `--allow-third-party-data`. What a tool returns goes to
+   your model provider, and a third party's name cannot be taken back.
+3. **Your credentials, your machine.** Nothing is committed, proxied, or
    shared between adapters.
-3. **Polite by construction.** Every request goes through a rate limiter, one
+4. **Polite by construction.** Every request goes through a rate limiter, one
    per module, so one busy connector cannot spend another's budget.
-4. **Honest labelling.** Each adapter declares its `sourceKind`, so users know
+5. **Honest labelling.** Each adapter declares its `sourceKind`, so users know
    whether they are on a documented API or an undocumented one.
-5. **Personal use.** Not a scraping platform, not a data resale pipeline. See
+6. **Personal use.** Not a scraping platform, not a data resale pipeline. See
    [docs/legal.md](docs/legal.md).
 
 ## Contributing

@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses — its own README says the matches route needs validation against a real account — so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
+  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses \u2014 its own README says the matches route needs validation against a real account \u2014 so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
   "player": {
     "kind": "object",
     "describe": "The player response",
@@ -30,7 +30,7 @@
         "as": "text"
       }
     },
-    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating — Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
+    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating \u2014 Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
   },
   "match": {
     "kind": "object",
@@ -100,12 +100,12 @@
         }
       }
     },
-    "$comment": "Captured against a real match on 2026-09-08. `playerCount` is absent on purpose: this route publishes `teams`, each with its own players, and the number is the sum across them — a computation, which lives in schema.ts. A mapper says where a value comes from, not what we work out."
+    "$comment": "Captured against a real match on 2026-09-08. `playerCount` is absent on purpose: this route publishes `teams`, each with its own players, and the number is the sum across them \u2014 a computation, which lives in schema.ts. A mapper says where a value comes from, not what we work out."
   },
   "matchPage": {
     "kind": "page",
     "describe": "The match list response",
-    "$comment": "No `fields` on purpose. `hasMore` is not read from a key — no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
+    "$comment": "No `fields` on purpose. `hasMore` is not read from a key \u2014 no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
     "rows": {
       "from": [
         "matches",
@@ -116,6 +116,32 @@
       ],
       "of": "match",
       "into": "matches"
+    }
+  },
+  "matchPlayer": {
+    "kind": "object",
+    "describe": "A player in a match",
+    "$comment": "Key names captured from a live match on 2026-09-08. The route also publishes each player's email, phone, dupr_id and pictures; those are deliberately not read. Knowing who you are playing with needs a name and a level, and every field beyond what is needed is a third party's detail handed somewhere it did not need to go.",
+    "fields": {
+      "name": {
+        "from": [
+          "name"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "level": {
+        "from": [
+          "level_value"
+        ],
+        "as": "number"
+      },
+      "position": {
+        "from": [
+          "preferred_position"
+        ],
+        "as": "text"
+      }
     }
   }
 }

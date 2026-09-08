@@ -56,6 +56,23 @@ to whichever model client asked for it, which for most users means a third-party
 provider, often outside the EU. Enable the connectors you need and ask for what
 you need — the request you do not make is the data you do not send.
 
+**So it is declared, and off by default.** A tool that can return anything about
+anyone but you says so in its own definition — `thirdPartyData: ["names",
+"levels"]` — and the runtime leaves it **unregistered** unless the operator
+passes `--allow-third-party-data`. `conduit inspect` reports the declaration and
+the control panel shows it beside the tool, with the kinds named, because "this
+returns personal data" is not something anybody can weigh and "names and phone
+numbers" is.
+
+Two rules follow for a contributor, and nothing can detect a breach of either:
+
+- **Declare it.** Honestly, as with `sourceKind`. A missing declaration is a
+  tool that quietly sends somebody else's details to a model provider.
+- **Ask for less.** A Playtomic match publishes each player's email, phone
+  number, rating and photographs; the connector reads a name and a level,
+  because that is what "who am I playing with" needs. Every field beyond the
+  question is a third party's detail handed somewhere it did not need to go.
+
 **Diagnostics carry shapes, not contents.** When a response stops matching its
 mapper, conduit reports the *keys* the service sent and never the values,
 because those payloads carry names, addresses and payment details. An upstream

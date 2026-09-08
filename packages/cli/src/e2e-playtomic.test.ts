@@ -163,7 +163,11 @@ describe("conduit serve playtomic", () => {
     expect(data.filter((hit) => hit.rejected)).toHaveLength(0);
   });
 
-  it("advertises both read-only tools", async () => {
+  it("advertises the tools that carry nobody else's data, and leaves out the one that does", async () => {
+    // `list_match_players` returns three other people's names and levels, so
+    // it is declared and stays unregistered until the operator opts in. The
+    // everyday question — when and where do I play — must not cost that
+    // decision, which is why it is a separate tool.
     const connected = await serve();
 
     const { tools } = await connected.listTools();
@@ -172,6 +176,7 @@ describe("conduit serve playtomic", () => {
       "conduit_status",
       "playtomic_get_player",
       "playtomic_list_upcoming_matches",
+      "playtomic_search_open_matches",
     ]);
   });
 

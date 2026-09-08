@@ -43,6 +43,25 @@ export const match = z.object({
   playerCount: z.number().nullable(),
 });
 
+/**
+ * Who is in a match.
+ *
+ * A name and a level, and nothing else. The route publishes each player's
+ * email, phone number, DUPR id and photographs too; none of that is needed to
+ * know who you are playing with, and every extra field is a third party's
+ * detail handed somewhere it did not need to go.
+ */
+export const matchPlayer = z.object({
+  name: z.string(),
+  level: z.number().nullable(),
+  position: z.string().nullable(),
+});
+
+export const matchRoster = z.object({
+  matchId: z.string(),
+  players: z.array(matchPlayer),
+});
+
 export const matchPage = z.object({
   matches: z.array(match),
   page: z.number().int(),
@@ -50,6 +69,8 @@ export const matchPage = z.object({
 });
 
 export type Player = z.infer<typeof player>;
+export type MatchPlayer = z.infer<typeof matchPlayer>;
+export type MatchRoster = z.infer<typeof matchRoster>;
 export type Match = z.infer<typeof match>;
 export type MatchPage = z.infer<typeof matchPage>;
 
@@ -100,6 +121,67 @@ function rawRows(payload: unknown): readonly unknown[] {
   }
   return [];
 }
+
+export const listMatchPlayersInput = z.object({
+  matchId: z
+    .string()
+    .optional()
+    .describe("Only this match. Omit for every upcoming match you are in."),
+});
+
+/**
+ * The people in each upcoming match.
+ *
+ * Read from the same response `toMatchPage` reads, because this route is the
+ * only one that carries players and there is no per-match endpoint. Walked in
+ * code rather than by a mapper: `teams[].players[]` is a nested collection,
+ * and flattening one is something we work out.
+ */
+export function toMatchRosters(payload: unknown, matchId?: string): MatchRoster[] {
+  const rosters: MatchRoster[] = [];
+
+  for (const row of rawRows(payload)) {
+    if (typeof row !== "object" || row === null) continue;
+    const record = row as Record<string, unknown>;
+    const id = typeof record["match_id"] === "string" ? record["match_id"] : undefined;
+    if (id === undefined) continue;
+    if (matchId !== undefined && id !== matchId) continue;
+
+    const teams = Array.isArray(record["teams"]) ? record["teams"] : [];
+    const players = teams.flatMap((team) => {
+      const list = (team as { players?: unknown } | null)?.players;
+      return Array.isArray(list) ? list : [];
+    });
+
+    rosters.push(
+      matchRoster.parse({
+        matchId: id,
+        players: players.map((one) => matchPlayer.parse(applyMapper(MAPPERS, "matchPlayer", one, ADAPTER_ID))),
+      }),
+    );
+  }
+
+  return rosters;
+}
+
+export const searchOpenMatchesInput = z.object({
+  venueId: z
+    .string()
+    .min(1)
+    .describe(
+      "The club to search, as its Playtomic tenant id. Required: this route refuses an unscoped search, and a global one would be meaningless anyway. Your own matches report it.",
+    ),
+  page: z.number().int().min(0).default(0).describe("Page of results, soonest first. Starts at 0."),
+  size: z.number().int().min(1).max(50).default(20).describe("Matches per page, at most 50."),
+  fromDate: z
+    .string()
+    .optional()
+    .describe("Only matches starting at or after this UTC time, as YYYY-MM-DDTHH:mm:ss. Defaults to now."),
+  toDate: z
+    .string()
+    .optional()
+    .describe("Only matches starting at or before this UTC time, as YYYY-MM-DDTHH:mm:ss."),
+});
 
 export function toMatchPage(payload: unknown, page: number, size: number): MatchPage {
   const mapped = applyMapper(MAPPERS, "matchPage", payload, ADAPTER_ID, { page });

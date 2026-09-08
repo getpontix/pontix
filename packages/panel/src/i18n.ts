@@ -55,6 +55,8 @@ export interface Strings {
   readonly tools: string;
   readonly readOnly: string;
   readonly writes: string;
+  readonly othersData: string;
+  readonly othersDataWhy: string;
   readonly enableAria: string;
   readonly switchedOn: string;
   readonly switchedOff: string;
@@ -155,6 +157,9 @@ export const STRINGS: Record<Locale, Strings> = {
     tools: "Tools",
     readOnly: "read-only",
     writes: "writes",
+    othersData: "other people's data",
+    othersDataWhy:
+      "Left out unless conduit is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
     enableAria: "Enable {a}",
     switchedOn: "{a} enabled — restart conduit to apply",
     switchedOff: "{a} disabled — restart conduit to apply",
@@ -242,6 +247,9 @@ export const STRINGS: Record<Locale, Strings> = {
     tools: "Herramientas",
     readOnly: "solo lectura",
     writes: "escribe",
+    othersData: "datos de otras personas",
+    othersDataWhy:
+      "Se excluye salvo que conduit arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
     enableAria: "Activar {a}",
     switchedOn: "{a} activado — reinicia conduit para aplicar",
     switchedOff: "{a} desactivado — reinicia conduit para aplicar",

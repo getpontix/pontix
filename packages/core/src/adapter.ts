@@ -78,6 +78,26 @@ export interface ToolDefinition<TSession extends AdapterSession, TInput extends 
   readonly description: string;
   readonly input: TInput;
   readonly readOnly: boolean;
+  /**
+   * What this tool can return about people other than the operator.
+   *
+   * Declared, not discovered. A padel match carries the names, emails, phone
+   * numbers and levels of the three other players; a marketplace listing
+   * carries a seller's name, photos and location. That data is not the
+   * operator's to hand anywhere, and what an MCP tool returns goes straight to
+   * a model provider — often outside the EU.
+   *
+   * Absent means **only the operator's own data**, which is the case the
+   * household exemption in Article 2(2)(c) covers and what this project is
+   * built for. Present names the kinds, in words a person can weigh:
+   * `["names", "levels"]`. The runtime leaves such a tool unregistered unless
+   * the operator opts in, the same way a write-capable one is left out.
+   *
+   * Declaring it honestly is the contributor's job, exactly like `sourceKind`.
+   * Nothing can detect a missing declaration, which is why it is a rule and
+   * not a feature.
+   */
+  readonly thirdPartyData?: readonly string[];
   /** Optional response cache lifetime. Omit for data that must always be fresh. */
   readonly cacheTtlMs?: number;
   execute(session: TSession, input: z.infer<TInput>, context: AdapterContext): Promise<unknown>;

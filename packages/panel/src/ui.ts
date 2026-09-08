@@ -149,6 +149,7 @@ export function page(sourceUrl?: string): string {
   .row.off .tile,.row.off .id,.row.off .name{opacity:.5}
   .set{color:var(--live);font-family:var(--mono)}
   .unset{color:var(--warn);font-family:var(--mono)}
+  .others{color:var(--warn)}
   .note{border-left:2px solid var(--warn);background:var(--warn-soft);color:var(--warn);font-family:var(--mono);font-size:.78rem;padding:.6rem .8rem;margin:.6rem 0 0}
 
   /* ── Activity ────────────────────────────────────────────────────────── */
@@ -420,9 +421,16 @@ export function page(sourceUrl?: string): string {
             }).join("") + '</tbody></table>' +
             '<p class="caption">' + esc(t.tools) + '</p><table><tbody>' +
             m.tools.map(function (tool) {
+              var others = tool.thirdPartyData && tool.thirdPartyData.length
+                ? ' · <span class="others">' + esc(t.othersData) + ": " +
+                  esc(tool.thirdPartyData.join(", ")) + '</span>'
+                : "";
               return '<tr><td class="tool">' + esc(tool.name) + '</td><td>' +
-                esc(tool.readOnly ? t.readOnly : t.writes) + '</td></tr>';
+                esc(tool.readOnly ? t.readOnly : t.writes) + others + '</td></tr>';
             }).join("") + '</tbody></table>' +
+            (m.tools.some(function (tool) { return tool.thirdPartyData && tool.thirdPartyData.length; })
+              ? '<p class="note">' + esc(t.othersDataWhy) + '</p>'
+              : "") +
           '</div></article>';
       }).join("") + '</div>';
   }

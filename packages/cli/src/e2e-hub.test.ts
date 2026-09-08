@@ -141,6 +141,7 @@ describe("conduit serve — one entry, every module", () => {
       "mercadona_list_orders",
       "playtomic_get_player",
       "playtomic_list_upcoming_matches",
+      "playtomic_search_open_matches",
     ]);
   });
 
