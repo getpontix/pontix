@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { qualifiedToolName, serveAdapters } from "@conduit/mcp-runtime";
+import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtime";
 import { createLogger, type Adapter, type AdapterSession, type LogLevel } from "@conduit/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ const USAGE = `conduit — MCP connectors for services without an official API
 Usage:
   conduit serve [<module>...] [--allow-writes] [--rpm <n>] [--log-level <level>]
                 [--env-file <path>] [--status-file <path>]
+                [--http] [--http-host <host>] [--http-port <n>]
   conduit inspect [<module>...]
 
 With no module named, serve loads every module installed alongside conduit and
@@ -46,7 +47,7 @@ async function main(argv: readonly string[]): Promise<void> {
   }
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "info";
-  await serveAdapters(await resolveModules(named, logLevel), {
+  const shared = {
     allowWrites: flags.includes("--allow-writes"),
     requestsPerMinute: readNumberFlag(flags, "--rpm"),
     logLevel,
@@ -54,7 +55,52 @@ async function main(argv: readonly string[]): Promise<void> {
       readFlag(flags, "--status-file") ??
       process.env["CONDUIT_STATUS_FILE"] ??
       join(homedir(), ".config", "conduit", "status.json"),
+  };
+  const adapters = await resolveModules(named, logLevel);
+
+  if (!flags.includes("--http")) {
+    await serveAdapters(adapters, shared);
+    return;
+  }
+
+  // Over HTTP the hub outlives no parent process, so it says where it is and
+  // then stays up. Anything that is not loopback needs CONDUIT_HTTP_TOKEN —
+  // `serveHttp` refuses otherwise, and the refusal explains why.
+  const hub = await serveHttp(adapters, {
+    ...shared,
+    host: readFlag(flags, "--http-host") ?? process.env["CONDUIT_HTTP_HOST"] ?? "127.0.0.1",
+    port: readNumberFlag(flags, "--http-port") ?? readPort(process.env["CONDUIT_HTTP_PORT"]) ?? 7800,
+    ...(process.env["CONDUIT_HTTP_TOKEN"] === undefined
+      ? {}
+      : { token: process.env["CONDUIT_HTTP_TOKEN"] }),
+    ...(process.env["CONDUIT_HTTP_ALLOWED_HOSTS"] === undefined
+      ? {}
+      : { allowedHosts: process.env["CONDUIT_HTTP_ALLOWED_HOSTS"].split(",").map((h) => h.trim()) }),
   });
+
+  const address = await hub.listen();
+  process.stdout.write(
+    `conduit serving MCP over HTTP on http://${address.host}:${address.port}\n` +
+      `  streamable HTTP  /mcp     (Alexa+, current MCP clients)\n` +
+      `  server-sent      /sse     (Home Assistant)\n` +
+      `  liveness         /health\n`,
+  );
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void hub.close().finally(() => process.exit(0));
+    });
+  }
+}
+
+/** A port from the environment, or nothing. An unusable value is an error. */
+function readPort(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > 65535) {
+    throw new Error(`CONDUIT_HTTP_PORT must be a port number, got "${raw}"`);
+  }
+  return value;
 }
 
 /**
@@ -150,7 +196,14 @@ function loadCredentialFile(argv: readonly string[]): void {
 }
 
 /** The flags that take a value. Everything else is a switch. */
-const VALUE_FLAGS = new Set(["--env-file", "--log-level", "--rpm", "--status-file"]);
+const VALUE_FLAGS = new Set([
+  "--env-file",
+  "--log-level",
+  "--rpm",
+  "--status-file",
+  "--http-host",
+  "--http-port",
+]);
 
 /**
  * Separates module ids from options. Splitting at the first dashed token

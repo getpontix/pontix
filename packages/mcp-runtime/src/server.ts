@@ -86,10 +86,24 @@ export async function serveAdapters(
   process.once("SIGTERM", () => void shutdown());
 }
 
-export async function buildServer(
+/**
+ * Modules started once, ready to be served to one client or to many.
+ *
+ * `build` is what makes more than one client possible: an `McpServer` binds a
+ * single transport, so every HTTP connection needs its own server — but they
+ * all share these sessions, these limiters and these caches. Logging in once
+ * per client would be both slow and rude to the upstream.
+ */
+export interface StartedModules {
+  readonly modules: readonly ModuleStatus[];
+  readonly build: () => McpServer;
+  readonly close: () => Promise<void>;
+}
+
+export async function startModules(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<{ server: McpServer; close: () => Promise<void>; modules: readonly ModuleStatus[] }> {
+): Promise<StartedModules> {
   if (adapters.length === 0) {
     throw new ConduitError("invalid_input", "No modules to serve. Install one, or name one to serve.");
   }
@@ -106,18 +120,18 @@ export async function buildServer(
   const resolved = adapters.map((adapter) => resolve(adapter, env));
   scrubDeclaredCredentials(adapters, env);
 
-  const server = new McpServer({ name: "conduit", version: "0.0.0" });
   const closers: Array<() => Promise<void>> = [];
   const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile);
 
   // Concurrently, deliberately: each module has its own limiter and its own
   // upstream, and sequentially two unreachable services would push startup past
   // the client's own initialize timeout before the transport was ever connected.
-  const modules = await Promise.all(
-    resolved.map((entry) => start(entry, server, closers, requestsPerMinute, options, reporter)),
+  const started = await Promise.all(
+    resolved.map((entry) => start(entry, closers, requestsPerMinute, options, reporter)),
   );
 
-  const ready = modules.filter((module) => module.state === "ready");
+  const modules = started.map((entry) => entry.status);
+  const ready = started.filter((entry) => entry.register !== undefined);
   reporter?.modules(modules);
   if (ready.length === 0) {
     // Nothing to serve is a startup failure, not a degraded server: an MCP
@@ -131,17 +145,31 @@ export async function buildServer(
     );
   }
 
-  registerStatusTool(server, modules);
-
   return {
-    server,
     modules,
+    build: () => {
+      const server = new McpServer({ name: "conduit", version: "0.0.0" });
+      for (const entry of ready) entry.register?.(server);
+      registerStatusTool(server, modules);
+      return server;
+    },
     close: async () => {
       // Settled, so one module that refuses to close cannot keep the others
       // from closing — nor keep the process from exiting.
       await Promise.allSettled(closers.map((closeOne) => closeOne()));
     },
   };
+}
+
+/**
+ * Starts the modules and builds one server for one client. The stdio case.
+ */
+export async function buildServer(
+  adapters: readonly Adapter<AdapterSession>[],
+  options: ServeOptions = {},
+): Promise<{ server: McpServer; close: () => Promise<void>; modules: readonly ModuleStatus[] }> {
+  const started = await startModules(adapters, options);
+  return { server: started.build(), modules: started.modules, close: started.close };
 }
 
 interface Resolved {
@@ -169,14 +197,28 @@ function scrubDeclaredCredentials(
   }
 }
 
+/**
+ * A module that has been started, and can be registered on a server.
+ *
+ * Starting is expensive and happens once — it logs in, opens a session and runs
+ * a healthcheck. Registering is cheap and happens per connected client, which
+ * is what makes more than one client possible over HTTP: an `McpServer` binds
+ * one transport, so each connection needs its own server built from the same
+ * already-started modules.
+ */
+interface StartedModule {
+  readonly status: ModuleStatus;
+  /** Absent when the module could not start. */
+  readonly register?: (server: McpServer) => void;
+}
+
 async function start(
   entry: Resolved,
-  server: McpServer,
   closers: Array<() => Promise<void>>,
   requestsPerMinute: number,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
-): Promise<ModuleStatus> {
+): Promise<StartedModule> {
   const { adapter } = entry;
   const logger = createLogger(options.logLevel ?? "info", adapter.id);
   const declared = adapter.credentials.fields.map((field) => field.env);
@@ -206,15 +248,27 @@ async function start(
     closers.push(() => session.close());
     await session.healthcheck();
 
-    const tools = registerTools(adapter, session, context, server, logger, options, reporter);
+    // Owned here so every client shares one cache per module.
+    const caches = new Map<string, TtlCache<unknown>>();
+    const register = (target: McpServer): void => {
+      registerTools(adapter, session, context, target, logger, options, reporter, caches);
+    };
+
+    // Which tools will be served, decided without a server to register on.
+    // Same predicate `registerTools` applies, and the one place it is written
+    // twice — a test pins that the two agree.
+    const tools = adapter.tools
+      .filter((tool) => tool.readOnly || options.allowWrites === true)
+      .map((tool) => qualifiedToolName(adapter.id, tool.name));
+
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
-    return describe("ready", tools);
+    return { status: describe("ready", tools), register };
   } catch (error) {
     // Reported, not fatal. The message is the mapped one, so a wrong password
     // never reaches the client as an upstream payload.
     const problem = describeError(error);
     logger.warn("module unavailable", { adapter: adapter.id, problem });
-    return describe("unavailable", [], problem);
+    return { status: describe("unavailable", [], problem) };
   }
 }
 
@@ -226,8 +280,16 @@ function registerTools(
   logger: ReturnType<typeof createLogger>,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
+  /**
+   * Owned by the module, not by this registration.
+   *
+   * Over HTTP a module's tools are registered once per connected client, and a
+   * cache created here would give every client its own — so two clients asking
+   * the same question would both hit the upstream. The cache exists to be
+   * polite to a service, which is a property of the module.
+   */
+  caches: Map<string, TtlCache<unknown>>,
 ): string[] {
-  const caches = new Map<string, TtlCache<unknown>>();
   const registered: string[] = [];
 
   for (const tool of adapter.tools) {
@@ -238,7 +300,9 @@ function registerTools(
       continue;
     }
 
-    if (tool.cacheTtlMs !== undefined) {
+    // Never replaced: registering a second client must not discard what the
+    // first one already warmed.
+    if (tool.cacheTtlMs !== undefined && !caches.has(tool.name)) {
       caches.set(tool.name, new TtlCache<unknown>(tool.cacheTtlMs));
     }
 

@@ -58,6 +58,7 @@ function buildAdapter(
     displayName: "Fake",
     homepage: "https://example.test",
     sourceKind: "private_api",
+    category: "other",
     credentials: {
       fields: [
         {

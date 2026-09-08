@@ -74,6 +74,39 @@ not, and what to fix.
 
 Name modules to narrow it — `conduit serve mercadona` — when debugging one.
 
+### Over HTTP, for clients that are not a local child process
+
+```bash
+conduit serve --http                    # loopback, no token needed
+```
+
+```
+streamable HTTP  /mcp     current MCP clients, and what Alexa+ asks for
+server-sent      /sse     what Home Assistant's MCP integration speaks
+liveness         /health  no credential, so a tunnel can check it
+```
+
+Two transports because the clients worth reaching disagree, and dropping either
+means not working with something. Modules start **once**: every connected client
+gets its own server but they share the sessions, limiters and caches, so a
+second client costs a map entry rather than another login.
+
+**Anything that is not loopback needs a token.** Over stdio the parent process
+is the boundary; over HTTP there is none, and whatever reaches the port can read
+the accounts these connectors are logged into. `conduit serve --http --http-host
+0.0.0.0` refuses to start and exits non-zero until `CONDUIT_HTTP_TOKEN` is set.
+
+| | |
+| --- | --- |
+| `CONDUIT_HTTP_TOKEN` | Bearer token. Required off loopback, ≥24 characters. |
+| `CONDUIT_HTTP_HOST` / `--http-host` | `127.0.0.1` |
+| `CONDUIT_HTTP_PORT` / `--http-port` | `7800` |
+| `CONDUIT_HTTP_ALLOWED_HOSTS` | Host names to answer to. **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. |
+
+Host and origin are checked by default, resolved from what is actually
+listening: without it, a page in a browser on the same network can be pointed
+at this hub as if it were the page's own origin.
+
 ## Rules of the project
 
 1. **Read-only by default.** Write-capable tools stay unregistered unless the
