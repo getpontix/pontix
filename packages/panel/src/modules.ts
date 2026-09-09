@@ -30,6 +30,13 @@ export interface PanelModule {
      * the whole thing on hover.
      */
     description: string;
+    /**
+     * The same thing per locale, when the adapter wrote it.
+     *
+     * A missing locale falls back to `description`: an English sentence beats a
+     * blank cell, and the panel is not the place to invent a translation.
+     */
+    descriptions?: Readonly<Record<string, string>>;
     /** Kinds of other people's data this tool can return, when it can. */
     thirdPartyData?: readonly string[];
   }[];
@@ -48,6 +55,7 @@ interface InspectOutput {
       name: string;
       readOnly: boolean;
       description: string;
+      descriptions?: Readonly<Record<string, string>>;
       thirdPartyData?: readonly string[];
     }[];
   }[];

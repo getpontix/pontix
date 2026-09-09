@@ -35,6 +35,7 @@ const getCustomer = defineTool<MercadonaSession, typeof getCustomerInput>({
   name: "get_customer",
   description:
     "Get the signed-in Mercadona account holder: name, email and the postal code the catalog is served for.",
+  descriptions: { es: "Obtiene el titular de la cuenta: nombre, correo y el código postal para el que se sirve el catálogo." },
   input: getCustomerInput,
   readOnly: true,
   cacheTtlMs: 300_000,
@@ -49,6 +50,7 @@ const listOrders = defineTool<MercadonaSession, typeof listOrdersInput>({
   name: "list_orders",
   description:
     "List the signed-in account's past Mercadona orders, newest first, one page at a time. Returns order id, date, status, total in euros and item count.",
+  descriptions: { es: "Lista los pedidos anteriores de la cuenta, del más reciente al más antiguo, por páginas. Devuelve identificador, fecha, estado, total en euros y número de artículos." },
   input: listOrdersInput,
   readOnly: true,
   cacheTtlMs: 120_000,

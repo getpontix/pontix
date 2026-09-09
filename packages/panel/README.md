@@ -77,11 +77,16 @@ hover. There is no separate short label, on purpose: a second field would be one
 more thing to keep in step with the description a model actually reads, and it
 would drift.
 
-Those descriptions stay **in English even when the panel is in Spanish**. They
-are a tool's contract with a model, written by whoever wrote the adapter, and
-translating them here would mean a translation table per tool per language
-maintained by every contributor. The column headings are translated; the
-adapter's own words are not.
+A tool carries two: `description`, written for a model and always English —
+that one is the contract — and optional `descriptions` by locale, written for a
+person. The panel prefers the reader's language and **falls back to the English
+one** when the adapter has not written it: a sentence in the wrong language
+beats a blank cell, and the panel has no business inventing a translation for
+somebody else's tool.
+
+A translation cannot change what a tool promises, only how it is explained. That
+separation is the whole reason for two fields rather than one — a wrong
+translation is a bad label, never a bad contract.
 
 ## Language
 

@@ -52,6 +52,9 @@ const getPlayer = defineTool<PlaytomicSession, typeof getPlayerInput>({
   name: "get_player",
   description:
     "Get the signed-in Playtomic account holder: display name, email and gender. The player's level is published on a different endpoint and is not returned here.",
+  descriptions: {
+    es: "Obtiene el titular de la cuenta: nombre, correo y género. El nivel del jugador se publica en otro endpoint y no se devuelve aquí.",
+  },
   input: getPlayerInput,
   readOnly: true,
   cacheTtlMs: 300_000,
@@ -64,6 +67,9 @@ const listUpcomingMatches = defineTool<PlaytomicSession, typeof listUpcomingMatc
   name: "list_upcoming_matches",
   description:
     "List the signed-in player's upcoming padel matches, soonest first, one page at a time. Returns match id, start time, sport, venue, court and how many players are in.",
+  descriptions: {
+    es: "Lista tus próximos partidos de pádel, del más cercano al más lejano, por páginas. Devuelve identificador, hora de inicio, deporte, club, pista y cuántos jugadores hay apuntados.",
+  },
   input: listUpcomingMatchesInput,
   readOnly: true,
   cacheTtlMs: 120_000,
@@ -106,6 +112,9 @@ const listMatchPlayers = defineTool<PlaytomicSession, typeof listMatchPlayersInp
   name: "list_match_players",
   description:
     "See who is signed up to matches: your own upcoming ones, or a club's if you name it. Returns each player's name and level. Returns other people's data — the account holder is never included, and no one's contact details ever are.",
+  descriptions: {
+    es: "Muestra quién está apuntado a los partidos: los tuyos, o los de un club si lo indicas. Devuelve el nombre y el nivel de cada jugador. Devuelve datos de otras personas — el titular de la cuenta nunca aparece, y los datos de contacto de nadie tampoco.",
+  },
   input: listMatchPlayersInput,
   readOnly: true,
   thirdPartyData: ["names", "levels", "preferred positions"],
@@ -144,6 +153,9 @@ const searchOpenMatches = defineTool<PlaytomicSession, typeof searchOpenMatchesI
   name: "search_open_matches",
   description:
     "Find padel matches at a club, soonest first. Needs the club's Playtomic id. Returns start time, venue, court and how many players are already in — never who they are.",
+  descriptions: {
+    es: "Busca partidos de pádel en un club, del más cercano al más lejano. Necesita el identificador del club en Playtomic. Devuelve hora de inicio, club, pista y cuántos jugadores hay ya apuntados — nunca quiénes son.",
+  },
   input: searchOpenMatchesInput,
   readOnly: true,
   cacheTtlMs: 60_000,

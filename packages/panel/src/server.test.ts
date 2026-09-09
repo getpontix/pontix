@@ -40,6 +40,7 @@ function fakeCli(dir: string): string {
               readOnly: true,
               description:
                 "Get the signed-in account holder: name and email. Written for a model, which is why it is a whole paragraph rather than a label.",
+              descriptions: { es: "Obtiene el titular de la cuenta: nombre y correo. En español." },
             },
             {
               name: "mercadona_list_recipients",
@@ -540,6 +541,41 @@ describe("the tools table", () => {
     // And not the rest of it, which is written for a model and would be a wall
     // of text in a table cell.
     expect(views[0]).not.toContain("rather than a label.</td>");
+  });
+
+  it("says it in the reader's language when the adapter wrote it that way", async () => {
+    // A table with translated headings and untranslated values reads broken.
+    // A model still reads the English one — that is the contract; this is the
+    // label, and a translation cannot change what a tool promises.
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const spanish = await renderPage(base, "es-ES");
+    const english = await renderPage(base, "en-GB");
+
+    expect(spanish.views[0]).toContain("Obtiene el titular de la cuenta");
+    expect(spanish.views[0]).not.toContain("Get the signed-in account holder");
+    expect(english.views[0]).toContain("Get the signed-in account holder");
+  });
+
+  it("falls back to the model's wording rather than leaving a blank", async () => {
+    // `mercadona_list_recipients` has no Spanish. An English sentence beats an
+    // empty cell, and the panel has no business inventing a translation for
+    // somebody else's tool.
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "es-ES");
+
+    expect(views[0]).toContain("List who past orders were delivered to.");
   });
 
   it("keeps the whole description reachable rather than losing it", async () => {

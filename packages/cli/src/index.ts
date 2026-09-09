@@ -228,6 +228,8 @@ async function inspect(named: readonly string[]): Promise<unknown> {
           // Declared, so the panel can show it and a person can weigh it
           // before enabling anything.
           ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
+          // For interfaces a person reads. A model reads `description`.
+          ...(tool.descriptions === undefined ? {} : { descriptions: tool.descriptions }),
           readOnly: tool.readOnly,
           description: tool.description,
         })),

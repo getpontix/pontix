@@ -358,6 +358,18 @@ export function page(sourceUrl?: string): string {
     if (s < 3600) return fmt(t.agoMinutes, { n: Math.round(s / 60) });
     return fmt(t.agoHours, { n: Math.round(s / 3600) });
   }
+  /**
+   * What a tool does, in the reader's language when the adapter wrote it.
+   *
+   * Falls back to the model-facing English rather than showing nothing: a
+   * sentence in the wrong language beats a blank cell, and the panel has no
+   * business inventing a translation for somebody else's tool.
+   */
+  function describes(tool) {
+    var byLocale = tool.descriptions || {};
+    return byLocale[LANG] || tool.description || "";
+  }
+
   /** An adapter's first sentence, which is what it wrote as a summary. */
   function summarise(text) {
     var whole = String(text || "");
@@ -455,8 +467,8 @@ export function page(sourceUrl?: string): string {
               // text stays on hover.
               return '<tr><td class="tool">' + esc(tool.name) + '</td><td>' +
                 esc(tool.readOnly ? t.readOnly : t.writes) + others + '</td>' +
-                '<td class="what" title="' + esc(tool.description) + '">' +
-                esc(summarise(tool.description)) + '</td></tr>';
+                '<td class="what" title="' + esc(describes(tool)) + '">' +
+                esc(summarise(describes(tool))) + '</td></tr>';
             }).join("") + '</tbody></table>' +
             (m.tools.some(function (tool) { return tool.thirdPartyData && tool.thirdPartyData.length; })
               ? '<p class="note">' + esc(t.othersDataWhy) + '</p>'

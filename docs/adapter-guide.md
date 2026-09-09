@@ -64,7 +64,13 @@ up hammering a login endpoint.
 
 - Name them `verb_noun`: `search_listings`, `get_availability`.
 - Describe them for a model, not for a developer: say what the tool returns and
-  when to use it.
+  when to use it. `description` is that one, and it stays in English — it is the
+  contract, and every model and contributor should read the same words.
+- Add `descriptions: { es: "…" }` for any language you can write, for the
+  interfaces a person reads. A missing locale falls back to `description`, so
+  this is never required — but a panel with translated headings and
+  untranslated values reads broken. A translation cannot change what the tool
+  promises, only how it is explained.
 - Every input field gets a `.describe()`.
 - Start with `readOnly: true`. Always.
 - **Declare `thirdPartyData` when a tool can return anything about anyone but

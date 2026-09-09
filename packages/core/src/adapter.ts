@@ -90,7 +90,24 @@ export interface AdapterSession {
 export interface ToolDefinition<TSession extends AdapterSession, TInput extends z.ZodTypeAny> {
   /** Unqualified name, e.g. `search_listings`. The adapter id is prefixed by the runtime. */
   readonly name: string;
+  /**
+   * What this tool does, written for a model. **This is the contract**: it is
+   * what a model reads to decide whether to call the tool, and it stays in
+   * English so every model and every contributor reads the same words.
+   */
   readonly description: string;
+  /**
+   * The same thing said for a person, by locale — `{ es: "…" }`.
+   *
+   * For interfaces a human reads, where a table with translated headings and
+   * untranslated values reads broken. Optional, and a locale that is missing
+   * falls back to `description` rather than showing nothing.
+   *
+   * A model never reads these. That is the point of keeping them separate: a
+   * translation cannot change what a tool promises, only how it is explained,
+   * so a wrong one is a bad label rather than a bad contract.
+   */
+  readonly descriptions?: Readonly<Record<string, string>>;
   readonly input: TInput;
   readonly readOnly: boolean;
   /**
