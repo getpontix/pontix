@@ -6,7 +6,9 @@ import {
   createLogger,
   redact,
   resolveCredentials,
+  SecretStore,
   RateLimiter,
+  type CredentialSource,
   type ResolvedCredentials,
   type Adapter,
   type AdapterContext,
@@ -46,6 +48,15 @@ export interface ServeOptions {
    * else — a panel, a log tail, you — finds out why a call failed.
    */
   readonly statusFile?: string | undefined;
+  /**
+   * The encrypted credential store, and the key that opens it.
+   *
+   * Consulted before the environment, so a value typed into the panel wins and
+   * anything already set as a variable keeps working. Omit either and the
+   * environment is the only source, exactly as before.
+   */
+  readonly secretsPath?: string | undefined;
+  readonly secretKey?: string | undefined;
 }
 
 /**
@@ -145,7 +156,21 @@ export async function startModules(
   // them out of the environment. One process means one `process.env`, where
   // `resolveCredentials` is a convention an adapter could simply ignore; after
   // this, no module can read any credential from it — not another's, not its own.
-  const resolved = adapters.map((adapter) => resolve(adapter, env));
+  // Opened once, outside every module's failure boundary: a store that cannot
+  // be read is server-wide misconfiguration, not one connector being
+  // unavailable, and the diagnostic has to say so — otherwise every module
+  // reports "missing credentials" and points at the wrong thing.
+  const store = openStore(options);
+  if (store.problem !== undefined) {
+    // Said before any module starts, and that ordering is the point: a module
+    // whose credentials were in the store reports "missing credentials", which
+    // is true and useless. Whoever reads this log needs the cause first.
+    createLogger(options.logLevel ?? "info", "conduit").warn("credential store unavailable", {
+      problem: store.problem,
+    });
+  }
+
+  const resolved = adapters.map((adapter) => resolve(adapter, env, store.source));
   scrubDeclaredCredentials(adapters, env);
 
   const closers: Array<() => Promise<void>> = [];
@@ -207,11 +232,45 @@ interface Resolved {
 }
 
 /** Resolves one module's declared fields, keeping its failure to itself. */
-function resolve(adapter: Adapter<AdapterSession>, env: NodeJS.ProcessEnv): Resolved {
+function resolve(
+  adapter: Adapter<AdapterSession>,
+  env: NodeJS.ProcessEnv,
+  store: CredentialSource | undefined,
+): Resolved {
   try {
-    return { adapter, credentials: resolveCredentials(adapter.credentials, env, adapter.id) };
+    return {
+      adapter,
+      credentials: resolveCredentials(adapter.credentials, env, adapter.id, store),
+    };
   } catch (error) {
     return { adapter, error };
+  }
+}
+
+/**
+ * Opens the credential store, or explains once why it could not.
+ *
+ * Never throws. A store that will not open must leave the environment working
+ * as the only source rather than stopping a server that may not need the store
+ * at all — but it says so plainly, because "missing credentials" on every
+ * module would send somebody to check passwords that are perfectly fine.
+ */
+function openStore(options: ServeOptions): { source?: CredentialSource; problem?: string } {
+  if (options.secretsPath === undefined) return {};
+  if (!SecretStore.exists(options.secretsPath)) return {};
+
+  try {
+    const store = SecretStore.open(options.secretsPath, options.secretKey);
+    if (!store.readable()) {
+      return {
+        problem:
+          `The credential store at ${options.secretsPath} exists but CONDUIT_SECRET_KEY does not open it. ` +
+          "Stored credentials are unavailable; the environment is being used instead.",
+      };
+    }
+    return { source: store };
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : String(error) };
   }
 }
 

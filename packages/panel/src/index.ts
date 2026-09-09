@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { SecretStore, defaultSecretsPath } from "@conduit/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode } from "./mode.js";
@@ -13,10 +14,18 @@ import { createPanel } from "./server.js";
  */
 async function main(): Promise<void> {
   const host = process.env["CONDUIT_PANEL_HOST"] ?? "127.0.0.1";
+  // Opened before the front door is decided, because holding the key is what
+  // makes a passphrase mandatory.
+  const secretsPath =
+    process.env["CONDUIT_SECRETS_FILE"] ?? defaultSecretsPath(homedir());
+  const secretKey = process.env["CONDUIT_SECRET_KEY"];
+  const secrets = secretKey === undefined ? undefined : SecretStore.open(secretsPath, secretKey);
+
   const { openAccess, passphrase } = resolveAuthMode({
     host,
     noAuth: process.env["CONDUIT_PANEL_NO_AUTH"] === "true",
     passphrase: process.env["CONDUIT_PANEL_PASSPHRASE"],
+    canWriteCredentials: secrets !== undefined,
   });
 
   const port = readPort(process.env["CONDUIT_PANEL_PORT"]);
@@ -28,6 +37,7 @@ async function main(): Promise<void> {
     // Beside the config, so a restart keeps you signed in. Delete it to sign
     // every session out.
     sessionKeyPath: `${configPath}.key`,
+    ...(secrets === undefined ? {} : { secrets }),
     // AGPL-3.0 section 13. Set this to your own repository if you serve a
     // modified panel to anyone but yourself.
     ...(process.env["CONDUIT_PANEL_SOURCE_URL"] === undefined
@@ -51,6 +61,11 @@ async function main(): Promise<void> {
 
   const address = await listen();
   process.stdout.write(`conduit panel listening on http://${address.host}:${address.port}\n`);
+  process.stdout.write(
+    secrets === undefined
+      ? "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.\n"
+      : `Credentials are managed here, encrypted in ${secretsPath}.\n`,
+  );
   process.stdout.write(
     openAccess
       ? "No front door: CONDUIT_PANEL_NO_AUTH is set, and this panel is open to anything that can reach loopback.\n"

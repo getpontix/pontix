@@ -1,0 +1,228 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/**
+ * Credentials kept in one encrypted file instead of one environment variable
+ * each.
+ *
+ * The point is arithmetic before it is anything else: four variables for two
+ * connectors becomes eight for four, and editing that file by hand is the step
+ * people get wrong. One key in the environment, every value typed once through
+ * an interface, and adding a connector adds no variables at all.
+ *
+ * **What this protects, precisely.** A copy of this file — in a backup, on a
+ * disk somebody kept, in a directory synced somewhere it should not be — is
+ * useless without the key, which lives in the environment and not beside it.
+ *
+ * **What it does not protect.** A compromised host. `conduit serve` is started
+ * by an MCP client with nobody present, so the key must be readable without a
+ * human, so anyone who can read the process's environment can read it. No
+ * design that starts unattended avoids that, and calling this "encrypted" is
+ * only honest alongside saying so.
+ */
+
+/** Names are a path segment and a field, so they stay boring. */
+const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+const KEY_BYTES = 32;
+const IV_BYTES = 12;
+const SALT_BYTES = 16;
+/**
+ * Enough to make a weak key expensive to attack, cheap enough to start a server.
+ *
+ * `maxmem` is stated rather than left to default: scrypt at this cost needs
+ * about 128 * N * r bytes — 32 MB with r = 8 — which is exactly Node's default
+ * ceiling, so it fails on the boundary with a message about memory limits that
+ * says nothing about why.
+ */
+const SCRYPT_COST = 1 << 15;
+const SCRYPT_MAX_MEM = 64 * 1024 * 1024;
+/** Short enough to be a typo, long enough not to be guessed at network speed. */
+const MIN_KEY_LENGTH = 16;
+
+interface StoredFile {
+  readonly version: 1;
+  /** Per-file, so the same key on two machines derives two different keys. */
+  readonly salt: string;
+  readonly secrets: Record<string, Record<string, string>>;
+}
+
+export class SecretStore {
+  readonly #path: string;
+  readonly #key: Buffer;
+  #file: StoredFile;
+
+  private constructor(path: string, key: Buffer, file: StoredFile) {
+    this.#path = path;
+    this.#key = key;
+    this.#file = file;
+  }
+
+  /**
+   * Opens the store, creating it if it is not there.
+   *
+   * @throws when the key is missing or too short. A store that silently fell
+   *   back to plaintext because a variable was unset would be the worst of
+   *   both: the appearance of encryption and none of it.
+   */
+  static open(path: string, secretKey: string | undefined): SecretStore {
+    const key = (secretKey ?? "").trim();
+    if (key === "") {
+      throw new Error(
+        "Set CONDUIT_SECRET_KEY to use the credential store. Generate one with: openssl rand -hex 32",
+      );
+    }
+    if (key.length < MIN_KEY_LENGTH) {
+      throw new Error(
+        `CONDUIT_SECRET_KEY must be at least ${MIN_KEY_LENGTH} characters. Generate one with: openssl rand -hex 32`,
+      );
+    }
+
+    const file = existsSync(path) ? read(path) : { version: 1 as const, salt: randomBytes(SALT_BYTES).toString("base64"), secrets: {} };
+    return new SecretStore(path, scryptSync(key, Buffer.from(file.salt, "base64"), KEY_BYTES, {
+      N: SCRYPT_COST,
+      maxmem: SCRYPT_MAX_MEM,
+    }), file);
+  }
+
+  /** Whether a store file exists at all, without needing the key to ask. */
+  static exists(path: string): boolean {
+    return existsSync(path);
+  }
+
+  /** The connectors that have anything stored, for reporting. */
+  modules(): string[] {
+    return Object.keys(this.#file.secrets).sort();
+  }
+
+  /**
+   * The field names stored for one connector — **names only**.
+   *
+   * The same rule the panel already follows for the environment file: whether
+   * a password is set is useful, and the password is not.
+   */
+  fieldsFor(module: string): string[] {
+    return Object.keys(this.#file.secrets[module] ?? {}).sort();
+  }
+
+  /**
+   * One value, or undefined.
+   *
+   * Returns undefined rather than throwing when a value will not decrypt: a
+   * store written under a different key must leave a module unavailable with
+   * its own diagnostic, not take the whole server down on the first read.
+   */
+  get(module: string, field: string): string | undefined {
+    const sealed = this.#file.secrets[module]?.[field];
+    if (sealed === undefined) return undefined;
+    try {
+      return this.#open(sealed, module, field);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Writes one value, replacing what was there. */
+  set(module: string, field: string, value: string): void {
+    if (!NAME.test(module)) throw new Error(`"${module}" is not a module name.`);
+    if (!FIELD.test(field)) throw new Error(`"${field}" is not a field name.`);
+
+    const forModule = { ...(this.#file.secrets[module] ?? {}), [field]: this.#seal(value, module, field) };
+    this.#file = { ...this.#file, secrets: { ...this.#file.secrets, [module]: forModule } };
+    this.#write();
+  }
+
+  /** Forgets one value, or every value for a module when no field is named. */
+  forget(module: string, field?: string): void {
+    const secrets = { ...this.#file.secrets };
+    if (field === undefined) {
+      delete secrets[module];
+    } else {
+      const forModule = { ...(secrets[module] ?? {}) };
+      delete forModule[field];
+      if (Object.keys(forModule).length === 0) delete secrets[module];
+      else secrets[module] = forModule;
+    }
+    this.#file = { ...this.#file, secrets };
+    this.#write();
+  }
+
+  /**
+   * Whether this key can read what is stored.
+   *
+   * Checked by trying one value, because the alternative — a stored checksum of
+   * the key — would be a thing to steal. Vacuously true for an empty store,
+   * which is correct: there is nothing a wrong key could fail to read.
+   */
+  readable(): boolean {
+    for (const module of this.modules()) {
+      for (const field of this.fieldsFor(module)) {
+        return this.get(module, field) !== undefined;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * AES-256-GCM, with the module and field as additional authenticated data.
+   *
+   * That last part matters more than it looks: without it, somebody who can
+   * write this file could move the ciphertext of one connector's password into
+   * another's slot and have it decrypt cleanly. Binding each value to where it
+   * lives makes that fail instead.
+   */
+  #seal(value: string, module: string, field: string): string {
+    const iv = randomBytes(IV_BYTES);
+    const cipher = createCipheriv("aes-256-gcm", this.#key, iv);
+    cipher.setAAD(Buffer.from(`${module}:${field}`, "utf8"));
+    const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    return [iv.toString("base64"), cipher.getAuthTag().toString("base64"), body.toString("base64")].join(".");
+  }
+
+  #open(sealed: string, module: string, field: string): string {
+    const [iv, tag, body] = sealed.split(".");
+    if (iv === undefined || tag === undefined || body === undefined) throw new Error("malformed");
+
+    const decipher = createDecipheriv("aes-256-gcm", this.#key, Buffer.from(iv, "base64"));
+    decipher.setAAD(Buffer.from(`${module}:${field}`, "utf8"));
+    decipher.setAuthTag(Buffer.from(tag, "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8");
+  }
+
+  /** Written aside and renamed, 0600, so a reader never sees half a file. */
+  #write(): void {
+    mkdirSync(dirname(this.#path), { recursive: true });
+    const staging = join(dirname(this.#path), `.${process.pid}.secrets.tmp`);
+    writeFileSync(staging, `${JSON.stringify(this.#file, null, 2)}\n`, { mode: 0o600 });
+    renameSync(staging, this.#path);
+    chmodSync(this.#path, 0o600);
+  }
+}
+
+function read(path: string): StoredFile {
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<StoredFile>;
+  if (parsed.version !== 1 || typeof parsed.salt !== "string") {
+    throw new Error(`${path} is not a conduit credential store.`);
+  }
+  return { version: 1, salt: parsed.salt, secrets: parsed.secrets ?? {} };
+}
+
+/** Where the store lives unless told otherwise. */
+export function defaultSecretsPath(home: string): string {
+  return join(home, ".config", "conduit", "secrets.json");
+}
+
+/** Constant-time, for anything comparing a key rather than using it. */
+export function sameSecret(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}

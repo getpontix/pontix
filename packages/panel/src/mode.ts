@@ -18,7 +18,26 @@ export function resolveAuthMode(input: {
   readonly host: string;
   readonly noAuth: boolean;
   readonly passphrase: string | undefined;
+  /**
+   * Whether this panel can write credentials.
+   *
+   * True when it holds the store's key. The condition is the **capability**,
+   * not whether a store happens to exist yet: a panel that could create one on
+   * the first save is a panel that can hold credentials.
+   */
+  readonly canWriteCredentials?: boolean;
 }): AuthMode {
+  if (input.noAuth && input.canWriteCredentials === true) {
+    // Not even on loopback. Serving open was acceptable precisely because the
+    // panel held nothing worth taking; a panel that can write somebody's
+    // supermarket password has no version of that argument left, and anything
+    // on this machine could reach it.
+    throw new Error(
+      "CONDUIT_PANEL_NO_AUTH cannot be used together with CONDUIT_SECRET_KEY. A panel that can " +
+        "write credentials needs a passphrase — unset one or the other.",
+    );
+  }
+
   if (input.noAuth) {
     // The hard rule. An open panel decides which connectors run and reports
     // which credentials are set, so it may not be reachable from anywhere but

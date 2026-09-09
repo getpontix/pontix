@@ -17,7 +17,15 @@ export interface PanelModule {
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
-  readonly credentials: readonly { env: string; required: boolean; secret: boolean; set: boolean }[];
+  readonly credentials: readonly {
+    env: string;
+    name: string;
+    required: boolean;
+    secret: boolean;
+    set: boolean;
+    /** True when the value lives in the panel's store rather than the environment. */
+    storedHere?: boolean;
+  }[];
   readonly tools: readonly {
     name: string;
     readOnly: boolean;
@@ -50,7 +58,12 @@ interface InspectOutput {
     sourceKind: string;
     category: string;
     verifiedAt?: string;
-    credentials: readonly { env: string; required: boolean; secret: boolean }[];
+    credentials: readonly {
+      name: string;
+      env: string;
+      required: boolean;
+      secret: boolean;
+    }[];
     tools: readonly {
       name: string;
       readOnly: boolean;
@@ -80,7 +93,12 @@ export interface Sources {
  * panel is the component exposed to a network. It should never load their code.
  * `conduit inspect` starts nothing and touches no credential.
  */
-export async function listModules(config: PanelConfig, sources: Sources): Promise<PanelModule[]> {
+export async function listModules(
+  config: PanelConfig,
+  sources: Sources,
+  /** Consulted before the environment file, matching what the server does. */
+  store?: { fieldsFor(module: string): string[] },
+): Promise<PanelModule[]> {
   const { stdout } = await run(sources.cli, ["inspect"], { timeout: 15_000 });
   const parsed = JSON.parse(stdout) as InspectOutput;
   const present = readPresentKeys(sources.envFile);
@@ -89,9 +107,13 @@ export async function listModules(config: PanelConfig, sources: Sources): Promis
   return parsed.modules
     .filter((module) => ID.test(module.id))
     .map((module) => {
+      const stored = new Set(store?.fieldsFor(module.id) ?? []);
       const credentials = module.credentials.map((field) => ({
         ...field,
-        set: present.has(field.env),
+        // Either source counts as set, and which one is worth saying: a value
+        // in the store is changed here, one in the environment is not.
+        set: stored.has(field.name) || present.has(field.env),
+        ...(stored.has(field.name) ? { storedHere: true } : {}),
       }));
       return {
         id: module.id,

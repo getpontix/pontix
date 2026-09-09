@@ -23,16 +23,35 @@ export type ResolvedCredentials = Readonly<Record<string, string>>;
  * adapter, and never shared between adapters: each connector sees exactly the
  * fields it declared and nothing else.
  */
+/**
+ * Anything that can answer "what is this connector's password".
+ *
+ * An interface rather than the class, so `resolveCredentials` does not depend
+ * on how a store is implemented — and so a test can hand it a plain object.
+ */
+export interface CredentialSource {
+  get(module: string, field: string): string | undefined;
+}
+
 export function resolveCredentials(
   spec: CredentialSpec,
   env: NodeJS.ProcessEnv = process.env,
   adapterId?: string,
+  /**
+   * Consulted **before** the environment.
+   *
+   * That order is the whole compatibility story: a value typed into the panel
+   * wins, and anything already set as a variable keeps working untouched. No
+   * migration, and no day where both exist and nobody knows which applies.
+   */
+  store?: CredentialSource,
 ): ResolvedCredentials {
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
   for (const field of spec.fields) {
-    const value = env[field.env];
+    const stored = adapterId === undefined ? undefined : store?.get(adapterId, field.name);
+    const value = stored ?? env[field.env];
     if (value === undefined || value === "") {
       if (field.required) missing.push(field.env);
       continue;

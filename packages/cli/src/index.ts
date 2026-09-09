@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtime";
-import { createLogger, type Adapter, type AdapterSession, type LogLevel } from "@conduit/core";
+import {
+  createLogger,
+  defaultSecretsPath,
+  type Adapter,
+  type AdapterSession,
+  type LogLevel,
+} from "@conduit/core";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -15,7 +21,7 @@ Usage:
   conduit capture <module> [--write] [--mappers <path>]
   conduit serve [<module>...] [--allow-writes] [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
-                [--status-file <path>]
+                [--status-file <path>] [--secrets-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
   conduit inspect [<module>...]
 
@@ -68,6 +74,16 @@ async function main(argv: readonly string[]): Promise<void> {
       readFlag(flags, "--status-file") ??
       process.env["CONDUIT_STATUS_FILE"] ??
       join(homedir(), ".config", "conduit", "status.json"),
+    // One key for every connector, instead of one variable per field. Read
+    // before the environment; with no key, the environment is the only source
+    // and nothing changes.
+    secretsPath:
+      readFlag(flags, "--secrets-file") ??
+      process.env["CONDUIT_SECRETS_FILE"] ??
+      defaultSecretsPath(homedir()),
+    ...(process.env["CONDUIT_SECRET_KEY"] === undefined
+      ? {}
+      : { secretKey: process.env["CONDUIT_SECRET_KEY"] }),
   };
   const adapters = await resolveModules(named, logLevel);
 
@@ -218,6 +234,10 @@ async function inspect(named: readonly string[]): Promise<unknown> {
         // person needs to know before enabling anything.
         ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),
         credentials: adapter.credentials.fields.map((field) => ({
+          // The logical name the adapter reads (`context.credentials["email"]`)
+          // and the variable that can supply it are two different things, and
+          // the credential store is keyed by the first.
+          name: field.name,
           env: field.env,
           required: field.required,
           secret: field.secret,
@@ -257,6 +277,7 @@ const VALUE_FLAGS = new Set([
   "--log-level",
   "--rpm",
   "--status-file",
+  "--secrets-file",
   "--http-host",
   "--http-port",
 ]);

@@ -17,6 +17,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@conduit/core": "workspace:*"
+  },
   "license": "AGPL-3.0-only"
 }

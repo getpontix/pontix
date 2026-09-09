@@ -155,6 +155,10 @@ export function page(sourceUrl?: string): string {
   .others{color:var(--warn)}
   .unconfirmed{font-family:var(--mono);font-size:.68rem;color:var(--warn);
                border:1px solid var(--warn);border-radius:2px;padding:.05rem .34rem;cursor:help}
+  .cred{width:100%;min-width:9rem;font-family:var(--mono);font-size:.78rem;padding:.25rem .4rem;
+        background:var(--ground);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  .primary.narrow{width:auto;margin-top:.8rem;font-size:.82rem;padding:.4rem .9rem}
+  .primary.narrow:disabled{opacity:.5;cursor:default}
   .note{border-left:2px solid var(--warn);background:var(--warn-soft);color:var(--warn);font-family:var(--mono);font-size:.78rem;padding:.6rem .8rem;margin:.6rem 0 0}
 
   /* ── Activity ────────────────────────────────────────────────────────── */
@@ -296,7 +300,7 @@ export function page(sourceUrl?: string): string {
 
   var token = null;
   var section = "modules";
-  var data = { modules: [], activity: { reported:false, events:[], drift:[] }, icons: [] };
+  var data = { modules: [], activity: { reported:false, events:[], drift:[] }, icons: [], canStore: false };
 
   function esc(value) {
     return String(value).replace(/[&<>"']/g, function (c) {
@@ -447,12 +451,27 @@ export function page(sourceUrl?: string): string {
                 : esc(t.unverifiedWhy)) + '</p>' +
             '<p class="caption">' + esc(t.environment) + '</p>' +
             '<table><thead><tr><th>' + esc(t.colVariable) + '</th><th>' + esc(t.colNeed) +
-            '</th><th>' + esc(t.colState) + '</th></tr></thead><tbody>' +
+            '</th><th>' + esc(t.colState) + '</th>' +
+            (data.canStore ? '<th></th>' : '') + '</tr></thead><tbody>' +
             m.credentials.map(function (f) {
+              var where = f.storedHere ? " · " + esc(t.storedHere) : f.set ? " · " + esc(t.inEnvironment) : "";
+              // A password box, never pre-filled: the panel does not read a
+              // stored value back, so there is nothing to put in it and
+              // nothing that could be read off the page.
+              var box = data.canStore
+                ? '<td><input class="cred" data-module="' + esc(m.id) + '" data-field="' + esc(f.name) +
+                  '" type="' + (f.secret ? "password" : "text") + '" autocomplete="off"' +
+                  ' placeholder="' + esc(f.set ? "••••••" : "") + '"></td>'
+                : '';
               return '<tr><td class="env">' + esc(f.env) + '</td><td>' + esc(f.required ? t.required : t.optional) +
                 (f.secret ? " · " + esc(t.secret) : "") + '</td><td class="' + (f.set ? "set" : "unset") + '">' +
-                esc(f.set ? t.isSet : t.notSet) + '</td></tr>';
+                esc(f.set ? t.isSet : t.notSet) + where + '</td>' + box + '</tr>';
             }).join("") + '</tbody></table>' +
+            (data.canStore
+              ? '<p class="hint">' + esc(t.clearToForget) + '</p>' +
+                '<button class="primary narrow" data-save="' + esc(m.id) + '">' +
+                esc(t.saveCredentials) + '</button>'
+              : '<p class="hint">' + esc(t.noStore) + '</p>') +
             '<p class="caption">' + esc(t.tools) + '</p>' +
             '<table class="tools"><thead><tr><th>' + esc(t.colTool) + '</th><th>' +
             esc(t.colPermissions) + '</th><th>' + esc(t.colWhat) + '</th></tr></thead><tbody>' +
@@ -584,6 +603,16 @@ export function page(sourceUrl?: string): string {
     view.innerHTML = section === "modules" ? modulesView()
       : section === "activity" ? activityView()
       : catalogView();
+    Array.prototype.forEach.call(view.querySelectorAll("[data-save]"), function (button) {
+      button.addEventListener("click", function () {
+        saveCredentials(button.getAttribute("data-save"), button);
+      });
+    });
+
+    Array.prototype.forEach.call(view.querySelectorAll(".cred"), function (box) {
+      box.addEventListener("input", function () { box.dataset.touched = "1"; });
+    });
+
     if (section === "catalog") {
       Array.prototype.forEach.call(view.querySelectorAll(".cat .act"), function (button) {
         button.addEventListener("click", function () {
@@ -605,6 +634,42 @@ export function page(sourceUrl?: string): string {
     });
   }
 
+  /**
+   * Sends what was typed, and only that.
+   *
+   * Empty boxes are left out rather than sent as empty strings: an empty box
+   * means "leave what is stored alone", and clearing a stored value is done by
+   * saving an empty one deliberately — which is why the box for a value that
+   * exists is sent when it has been touched and skipped when it has not.
+   */
+  function saveCredentials(id, button) {
+    var values = {};
+    Array.prototype.forEach.call(document.querySelectorAll('.cred[data-module="' + id + '"]'), function (box) {
+      if (box.dataset.touched === "1") values[box.getAttribute("data-field")] = box.value;
+    });
+    if (Object.keys(values).length === 0) return;
+
+    button.disabled = true;
+    button.textContent = t.saving;
+    fetch("/api/modules/" + encodeURIComponent(id) + "/credentials", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-conduit-token": token || "" },
+      body: JSON.stringify({ values: values }),
+    }).then(function (r) {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json();
+    }).then(function (body) {
+      data.modules = body.modules;
+      renderNav();
+      renderView();
+      toast(t.saved);
+    }).catch(function () {
+      button.disabled = false;
+      button.textContent = t.saveCredentials;
+      toast(t.saveFailed);
+    });
+  }
+
   function switchModule(id, enabled) {
     fetch("/api/modules/" + encodeURIComponent(id) + "/enabled", {
       method: "POST",
@@ -615,6 +680,7 @@ export function page(sourceUrl?: string): string {
       return r.json();
     }).then(function (body) {
       data.modules = body.modules;
+      if (body.canStore !== undefined) data.canStore = body.canStore === true;
       renderNav();
       renderView();
       toast(fmt(enabled ? t.switchedOn : t.switchedOff, { a: id }));
@@ -637,6 +703,7 @@ export function page(sourceUrl?: string): string {
 
       CATALOG = answers[0] ? answers[0].connectors : [];
       data.modules = answers[1].modules;
+      data.canStore = answers[1].canStore === true;
       if (answers[2]) data.activity = answers[2];
 
       // Artwork is asked for last: the ids to ask about come from the registry

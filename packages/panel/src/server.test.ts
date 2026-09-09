@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SecretStore } from "@conduit/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPanel } from "./server.js";
 
@@ -31,8 +32,20 @@ function fakeCli(dir: string): string {
           category: "supermarket",
           // No verifiedAt: this one's field names are still guesses.
           credentials: [
-            { env: "CONDUIT_MERCADONA_EMAIL", required: true, secret: false, description: "" },
-            { env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, description: "" },
+            {
+              name: "email",
+              env: "CONDUIT_MERCADONA_EMAIL",
+              required: true,
+              secret: false,
+              description: "",
+            },
+            {
+              name: "password",
+              env: "CONDUIT_MERCADONA_PASSWORD",
+              required: true,
+              secret: true,
+              description: "",
+            },
           ],
           tools: [
             {
@@ -57,7 +70,13 @@ function fakeCli(dir: string): string {
           sourceKind: "private_api",
           category: "sport",
           verifiedAt: "2026-09-08",
-          credentials: [{ env: "CONDUIT_PLAYTOMIC_EMAIL", required: true, secret: false, description: "" }],
+          credentials: [{
+              name: "email",
+              env: "CONDUIT_PLAYTOMIC_EMAIL",
+              required: true,
+              secret: false,
+              description: "",
+            }],
           tools: [{ name: "playtomic_find_matches", readOnly: true, description: "" }],
         },
       ],
@@ -519,6 +538,155 @@ describe("the catalogue as the place connectors are added", () => {
       modules: { id: string; enabled: boolean }[];
     };
     expect(after.modules.find((m) => m.id === "mercadona")?.enabled).toBe(false);
+  });
+});
+
+describe("writing credentials from the panel", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+  let store: SecretStore;
+  let vaultBase: string;
+  let closeVault: () => Promise<void>;
+  let vaultToken: string;
+  let vaultCookie: string;
+
+  beforeEach(async () => {
+    store = SecretStore.open(join(dir, "secrets.json"), KEY);
+    const { server, listen } = createPanel({
+      passphrase: PASSPHRASE,
+      configPath: join(dir, "vault.json"),
+      secrets: store,
+      sources: {
+        cli: fakeCli(dir),
+        envFile: join(dir, "conduit.env"),
+        statusFile: join(dir, "status.json"),
+        iconDir: join(dir, "icons"),
+      },
+      port: 0,
+    });
+    const address = await listen();
+    vaultBase = `http://127.0.0.1:${address.port}`;
+    closeVault = () => new Promise((done) => server.close(() => done(undefined)));
+
+    const login = await fetch(`${vaultBase}/api/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passphrase: PASSPHRASE }),
+    });
+    vaultToken = ((await login.json()) as { token: string }).token;
+    vaultCookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  });
+
+  afterEach(async () => {
+    await closeVault();
+  });
+
+  const save = (id: string, values: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    fetch(`${vaultBase}/api/modules/${id}/credentials`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: vaultCookie,
+        "x-conduit-token": vaultToken,
+        ...headers,
+      },
+      body: JSON.stringify({ values }),
+    });
+
+  it("stores what was typed, and answers with field names only", async () => {
+    const response = await save("mercadona", { email: "me@example.test", password: "hunter2" });
+
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body).saved).toEqual(["email", "password"]);
+    // Never an echo. A response carrying back the password just saved would put
+    // it in a browser's history, a proxy's log and this test's output.
+    expect(body).not.toContain("hunter2");
+    expect(store.get("mercadona", "password")).toBe("hunter2");
+  });
+
+  it("says which values live here rather than in the environment", async () => {
+    await save("mercadona", { password: "hunter2" });
+
+    const body = (await (
+      await fetch(`${vaultBase}/api/modules`, { headers: { cookie: vaultCookie } })
+    ).json()) as {
+      canStore: boolean;
+      modules: { id: string; credentials: { name: string; set: boolean; storedHere?: boolean }[] }[];
+    };
+    const fields = body.modules.find((m) => m.id === "mercadona")?.credentials ?? [];
+
+    expect(body.canStore).toBe(true);
+    expect(fields.find((f) => f.name === "password")).toMatchObject({ set: true, storedHere: true });
+    // The one that came from the environment file is set, but not from here.
+    expect(fields.find((f) => f.name === "email")?.storedHere).toBeUndefined();
+  });
+
+  it("forgets a value when the box is cleared", async () => {
+    await save("mercadona", { password: "hunter2" });
+    await save("mercadona", { password: "" });
+
+    expect(store.get("mercadona", "password")).toBeUndefined();
+  });
+
+  it("refuses a field the connector never declared", async () => {
+    // Otherwise a caller could write any key into any connector's slot, and a
+    // connector would read a credential nobody asked it to declare.
+    const response = await save("mercadona", { smuggled: "value", password: "hunter2" });
+
+    expect(((await response.json()) as { saved: string[] }).saved).toEqual(["password"]);
+    expect(store.get("mercadona", "smuggled")).toBeUndefined();
+  });
+
+  it("refuses a write that carries the cookie but not the header", async () => {
+    const response = await fetch(`${vaultBase}/api/modules/mercadona/credentials`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: vaultCookie },
+      body: JSON.stringify({ values: { password: "hunter2" } }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(store.get("mercadona", "password")).toBeUndefined();
+  });
+
+  it("refuses a write with no session at all", async () => {
+    const response = await fetch(`${vaultBase}/api/modules/mercadona/credentials`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ values: { password: "hunter2" } }),
+    });
+
+    expect(response.status).toBe(401);
+    expect(store.get("mercadona", "password")).toBeUndefined();
+  });
+});
+
+describe("a panel with no credential store", () => {
+  it("refuses to save, rather than accepting and dropping it", async () => {
+    // Answering 200 to a save that went nowhere is how somebody believes their
+    // password is stored when it is not.
+    const { cookie, token } = await signIn();
+
+    const response = await fetch(`${base}/api/modules/mercadona/credentials`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ values: { password: "hunter2" } }),
+    });
+
+    expect(response.status).toBe(501);
+  });
+
+  it("says so on the page instead of showing boxes that go nowhere", async () => {
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "en-GB");
+
+    expect(views[0]).toContain("Set CONDUIT_SECRET_KEY to manage them here");
+    expect(views[0]).not.toContain('class="cred"');
   });
 });
 

@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import type { SecretStore } from "@conduit/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
@@ -33,6 +34,13 @@ export interface PanelOptions {
    * lives, so this is configuration.
    */
   readonly sourceUrl?: string;
+  /**
+   * The credential store, when this panel is allowed to write one.
+   *
+   * A panel with this can hold somebody's supermarket password, which is why
+   * `resolveAuthMode` refuses to serve it without a front door.
+   */
+  readonly secrets?: SecretStore;
   /** 127.0.0.1 by default. A container has to bind 0.0.0.0 to be reachable. */
   readonly host?: string;
   readonly port?: number;
@@ -174,7 +182,12 @@ async function handle(
 
   if (request.method === "GET" && url.pathname === "/api/modules") {
     const config = readConfig(options.configPath);
-    send(response, 200, { modules: await listModules(config, options.sources) });
+    send(response, 200, {
+      modules: await listModules(config, options.sources, options.secrets),
+      // Whether this panel can write them, so the page offers a form only when
+      // there is somewhere to put what gets typed into it.
+      canStore: options.secrets !== undefined,
+    });
     return;
   }
 
@@ -185,7 +198,7 @@ async function handle(
 
   if (request.method === "GET" && url.pathname === "/api/icons") {
     const config = readConfig(options.configPath);
-    const installed = (await listModules(config, options.sources)).map((module) => module.id);
+    const installed = (await listModules(config, options.sources, options.secrets)).map((module) => module.id);
     // Catalog entries have no module yet, so their ids are asked for by name.
     const asked = (url.searchParams.get("ids") ?? "").split(",").filter((id) => id !== "");
     send(response, 200, { ids: listIcons(options.sources.iconDir, [...installed, ...asked]) });
@@ -195,6 +208,52 @@ async function handle(
   if (request.method === "GET" && url.pathname === "/api/activity") {
     const activity = readActivity(options.sources.statusFile);
     send(response, 200, { ...activity, drift: drift(activity.events) });
+    return;
+  }
+
+  const saving = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/credentials$/.exec(url.pathname);
+  if (request.method === "POST" && saving !== null) {
+    if (options.secrets === undefined) {
+      send(response, 501, { error: "no_credential_store" });
+      return;
+    }
+    if (!csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+
+    const id = saving[1] as string;
+    const body = await readJson(request);
+    const values = body?.["values"];
+    if (typeof values !== "object" || values === null) {
+      send(response, 400, { error: "no_values" });
+      return;
+    }
+
+    // Only fields this module declared. A caller must not be able to write a
+    // key the connector never asked for, nor one belonging to another.
+    const declared = new Set(
+      (await listModules(readConfig(options.configPath), options.sources, options.secrets))
+        .find((module) => module.id === id)
+        ?.credentials.map((field) => field.name) ?? [],
+    );
+
+    const written: string[] = [];
+    for (const [field, value] of Object.entries(values as Record<string, unknown>)) {
+      if (!declared.has(field)) continue;
+      if (typeof value !== "string") continue;
+      // An empty box means forget it, not store an empty password.
+      if (value === "") options.secrets.forget(id, field);
+      else options.secrets.set(id, field, value);
+      written.push(field);
+    }
+
+    // Field names, never values, and never an echo of what was just saved.
+    send(response, 200, {
+      saved: written.sort(),
+      modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
+      canStore: true,
+    });
     return;
   }
 
@@ -215,7 +274,7 @@ async function handle(
     const enabled = body?.["enabled"] === true;
     const config = readConfig(options.configPath);
     writeConfig(options.configPath, toggle(config, id, enabled));
-    send(response, 200, { modules: await listModules(readConfig(options.configPath), options.sources) });
+    send(response, 200, { modules: await listModules(readConfig(options.configPath), options.sources, options.secrets) });
     return;
   }
 

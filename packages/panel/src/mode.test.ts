@@ -41,3 +41,41 @@ describe("deciding whether the panel gets a front door", () => {
     );
   });
 });
+
+describe("a panel that can write credentials", () => {
+  const token = "0123456789abcdef0123456789abcdef";
+
+  it("refuses to serve open, even on loopback", () => {
+    // Serving with no front door was acceptable because the panel held nothing
+    // worth taking. That argument does not survive the panel being able to
+    // write somebody's supermarket password, and loopback is not a defence:
+    // anything running on this machine can reach it.
+    expect(() =>
+      resolveAuthMode({
+        host: "127.0.0.1",
+        noAuth: true,
+        passphrase: undefined,
+        canWriteCredentials: true,
+      }),
+    ).toThrow(/cannot be used together with CONDUIT_SECRET_KEY/);
+  });
+
+  it("serves with a passphrase, as any panel does", () => {
+    expect(
+      resolveAuthMode({
+        host: "0.0.0.0",
+        noAuth: false,
+        passphrase: token,
+        canWriteCredentials: true,
+      }),
+    ).toEqual({ openAccess: false, passphrase: token });
+  });
+
+  it("leaves the open-on-loopback case alone when it cannot write any", () => {
+    // The rebuild-loop convenience still exists for a panel that only decides
+    // which connectors run.
+    expect(
+      resolveAuthMode({ host: "127.0.0.1", noAuth: true, passphrase: undefined }),
+    ).toEqual({ openAccess: true });
+  });
+});

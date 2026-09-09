@@ -43,6 +43,14 @@ export interface Strings {
   readonly stateNeedsCredentials: string;
   readonly stateEnabled: string;
   readonly notConfigured: string;
+  readonly saveCredentials: string;
+  readonly saving: string;
+  readonly saved: string;
+  readonly saveFailed: string;
+  readonly storedHere: string;
+  readonly inEnvironment: string;
+  readonly clearToForget: string;
+  readonly noStore: string;
   readonly environment: string;
   readonly colVariable: string;
   readonly colNeed: string;
@@ -150,6 +158,15 @@ export const STRINGS: Record<Locale, Strings> = {
     stateNeedsCredentials: "needs credentials",
     stateEnabled: "enabled",
     notConfigured: "Enabled but not configured. Set {a} in the environment file.",
+    saveCredentials: "Save",
+    saving: "Saving…",
+    saved: "Saved. Restart conduit to apply.",
+    saveFailed: "Could not save.",
+    storedHere: "stored here",
+    inEnvironment: "in the environment",
+    clearToForget: "Leave a box empty to keep what is stored; clear a stored value to forget it.",
+    noStore:
+      "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.",
     environment: "Environment",
     colVariable: "Variable",
     colNeed: "Need",
@@ -246,6 +263,16 @@ export const STRINGS: Record<Locale, Strings> = {
     stateNeedsCredentials: "faltan credenciales",
     stateEnabled: "activo",
     notConfigured: "Activo pero sin configurar. Define {a} en el archivo de entorno.",
+    saveCredentials: "Guardar",
+    saving: "Guardando…",
+    saved: "Guardado. Reinicia conduit para aplicar.",
+    saveFailed: "No se pudo guardar.",
+    storedHere: "guardada aquí",
+    inEnvironment: "en el entorno",
+    clearToForget:
+      "Deja una casilla vacía para conservar lo guardado; borra un valor guardado para olvidarlo.",
+    noStore:
+      "Las credenciales vienen del archivo de entorno. Define CONDUIT_SECRET_KEY para gestionarlas aquí.",
     environment: "Entorno",
     colVariable: "Variable",
     colNeed: "Necesidad",

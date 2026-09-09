@@ -122,7 +122,9 @@ at this hub as if it were the page's own origin.
    unregistered without `--allow-third-party-data`. What a tool returns goes to
    your model provider, and a third party's name cannot be taken back.
 3. **Your credentials, your machine.** Nothing is committed, proxied, or
-   shared between adapters.
+   shared between adapters. Either as environment variables, or typed into the
+   control panel and encrypted with one key you hold — the store is read first,
+   so both work and neither needs migrating.
 4. **Polite by construction.** Every request goes through a rate limiter, one
    per module, so one busy connector cannot spend another's budget.
 5. **Honest labelling.** Each adapter declares its `sourceKind`, so users know

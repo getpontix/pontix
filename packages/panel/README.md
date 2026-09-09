@@ -70,6 +70,51 @@ already found. Installing a package means running a package manager and then
 loading third-party code into the process that holds your credentials, so the
 panel does not do it — `pnpm add` is a terminal command.
 
+## Credentials, typed here instead of in a file
+
+Set one variable and manage the rest through the panel:
+
+```sh
+export CONDUIT_SECRET_KEY="$(openssl rand -hex 32)"
+```
+
+Values are encrypted with AES-256-GCM into `~/.config/conduit/secrets.json`
+(mode `0600`), and `conduit serve` reads them with the same key. **The store is
+consulted before the environment**, so anything already set as a variable keeps
+working untouched — there is no migration and no day where both exist and
+nobody knows which applies.
+
+Adding a connector then adds **no variables at all**.
+
+### What this protects, precisely
+
+A copy of that file — in a backup, on a disk somebody kept, in a folder syncing
+somewhere it should not — is useless without the key, which lives in the
+environment and not beside it.
+
+**It does not protect a compromised host.** `conduit serve` is started by an MCP
+client with nobody present, so the key must be readable without a human, so
+anyone who can read the process's environment can read it. No design that starts
+unattended avoids that, and calling this "encrypted" is only honest alongside
+saying so.
+
+### What follows from the panel holding credentials
+
+- **`CONDUIT_PANEL_NO_AUTH` stops working.** Serving open was acceptable because
+  the panel held nothing worth taking; a panel that can write somebody's
+  supermarket password has no version of that argument left. Setting both
+  refuses to start, on loopback included.
+- A box is **never pre-filled**. The panel does not read a stored value back, so
+  there is nothing to put in it and nothing that can be read off the page.
+- A response never echoes what was just saved — that would put it in a
+  browser's history and a proxy's log.
+- Only fields the connector **declared** can be written.
+- Clearing a stored box forgets that value; leaving it empty keeps it.
+
+Without `CONDUIT_SECRET_KEY` the panel shows no boxes at all and says where
+credentials come from instead — offering a form that goes nowhere is how
+somebody believes a password is stored when it is not.
+
 ## Tool descriptions are the adapter's own words
 
 The Tools table shows each tool's first sentence, with the whole description on
