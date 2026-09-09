@@ -35,11 +35,16 @@ function fakeCli(dir: string): string {
             { env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, description: "" },
           ],
           tools: [
-            { name: "mercadona_get_customer", readOnly: true, description: "" },
+            {
+              name: "mercadona_get_customer",
+              readOnly: true,
+              description:
+                "Get the signed-in account holder: name and email. Written for a model, which is why it is a whole paragraph rather than a label.",
+            },
             {
               name: "mercadona_list_recipients",
               readOnly: true,
-              description: "",
+              description: "List who past orders were delivered to. Returns other people's names.",
               thirdPartyData: ["names", "addresses"],
             },
           ],
@@ -513,6 +518,43 @@ describe("the catalogue as the place connectors are added", () => {
       modules: { id: string; enabled: boolean }[];
     };
     expect(after.modules.find((m) => m.id === "mercadona")?.enabled).toBe(false);
+  });
+});
+
+describe("the tools table", () => {
+  it("says what each tool does, in the adapter's own words", async () => {
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "en-GB");
+
+    // Column headings, so the three things are labelled rather than guessed at.
+    expect(views[0]).toContain("Permissions");
+    expect(views[0]).toContain("What it does");
+    // The first sentence, which is the adapter's own summary.
+    expect(views[0]).toContain("Get the signed-in account holder: name and email.");
+    // And not the rest of it, which is written for a model and would be a wall
+    // of text in a table cell.
+    expect(views[0]).not.toContain("rather than a label.</td>");
+  });
+
+  it("keeps the whole description reachable rather than losing it", async () => {
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "en-GB");
+
+    // On hover, so shortening the cell does not hide anything.
+    expect(views[0]).toContain('title="Get the signed-in account holder: name and email.');
+    expect(views[0]).toContain("rather than a label.");
   });
 });
 

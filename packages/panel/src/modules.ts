@@ -21,6 +21,15 @@ export interface PanelModule {
   readonly tools: readonly {
     name: string;
     readOnly: boolean;
+    /**
+     * The adapter's own words, written for a model.
+     *
+     * Shown here as the adapter wrote it, in English, even when the panel is in
+     * another language: it is the tool's contract with a model and not the
+     * panel's copy to translate. The panel shortens it for the table and keeps
+     * the whole thing on hover.
+     */
+    description: string;
     /** Kinds of other people's data this tool can return, when it can. */
     thirdPartyData?: readonly string[];
   }[];
@@ -35,7 +44,12 @@ interface InspectOutput {
     category: string;
     verifiedAt?: string;
     credentials: readonly { env: string; required: boolean; secret: boolean }[];
-    tools: readonly { name: string; readOnly: boolean; thirdPartyData?: readonly string[] }[];
+    tools: readonly {
+      name: string;
+      readOnly: boolean;
+      description: string;
+      thirdPartyData?: readonly string[];
+    }[];
   }[];
 }
 

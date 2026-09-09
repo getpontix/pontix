@@ -47,6 +47,8 @@ export interface Strings {
   readonly colVariable: string;
   readonly colNeed: string;
   readonly colState: string;
+  readonly colPermissions: string;
+  readonly colWhat: string;
   readonly required: string;
   readonly optional: string;
   readonly secret: string;
@@ -152,6 +154,8 @@ export const STRINGS: Record<Locale, Strings> = {
     colVariable: "Variable",
     colNeed: "Need",
     colState: "State",
+    colPermissions: "Permissions",
+    colWhat: "What it does",
     required: "required",
     optional: "optional",
     secret: "secret",
@@ -246,6 +250,8 @@ export const STRINGS: Record<Locale, Strings> = {
     colVariable: "Variable",
     colNeed: "Necesidad",
     colState: "Estado",
+    colPermissions: "Permisos",
+    colWhat: "Qué hace",
     required: "obligatoria",
     optional: "opcional",
     secret: "secreta",

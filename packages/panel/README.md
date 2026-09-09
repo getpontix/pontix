@@ -70,6 +70,19 @@ already found. Installing a package means running a package manager and then
 loading third-party code into the process that holds your credentials, so the
 panel does not do it — `pnpm add` is a terminal command.
 
+## Tool descriptions are the adapter's own words
+
+The Tools table shows each tool's first sentence, with the whole description on
+hover. There is no separate short label, on purpose: a second field would be one
+more thing to keep in step with the description a model actually reads, and it
+would drift.
+
+Those descriptions stay **in English even when the panel is in Spanish**. They
+are a tool's contract with a model, written by whoever wrote the adapter, and
+translating them here would mean a translation table per tool per language
+maintained by every contributor. The column headings are translated; the
+adapter's own words are not.
+
 ## Language
 
 The panel follows the browser's language, falls back to English, and remembers

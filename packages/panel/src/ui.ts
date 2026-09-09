@@ -101,6 +101,9 @@ export function page(sourceUrl?: string): string {
   th,td{text-align:left;padding:.4rem .8rem .4rem 0;border-bottom:1px solid var(--hairline)}
   th{font-size:.72rem;color:var(--ink-faint);font-weight:600}
   td.env,td.tool,td.num{font-family:var(--mono)}
+  table.tools td:first-child{width:1%;white-space:nowrap;padding-right:1.4rem}
+  table.tools td:nth-child(2){width:1%;white-space:nowrap;padding-right:1.4rem;vertical-align:top}
+  td.what{color:var(--ink-soft);cursor:help}
   td.num{text-align:right;color:var(--ink-soft);font-variant-numeric:tabular-nums}
   .empty{color:var(--ink-faint);font-size:.85rem;border:1px dashed var(--hairline-strong);padding:1.5rem;border-radius:2px;text-align:center}
 
@@ -355,6 +358,14 @@ export function page(sourceUrl?: string): string {
     if (s < 3600) return fmt(t.agoMinutes, { n: Math.round(s / 60) });
     return fmt(t.agoHours, { n: Math.round(s / 3600) });
   }
+  /** An adapter's first sentence, which is what it wrote as a summary. */
+  function summarise(text) {
+    var whole = String(text || "");
+    var stop = whole.indexOf(". ");
+    var first = stop === -1 ? whole : whole.slice(0, stop + 1);
+    return first.length > 130 ? first.slice(0, 127) + "…" : first;
+  }
+
   function statusOf(m) {
     if (!m.enabled) return { text:t.stateOff, cls:"dark" };
     if (!m.configured) return { text:t.stateNeedsCredentials, cls:"dark" };
@@ -430,14 +441,22 @@ export function page(sourceUrl?: string): string {
                 (f.secret ? " · " + esc(t.secret) : "") + '</td><td class="' + (f.set ? "set" : "unset") + '">' +
                 esc(f.set ? t.isSet : t.notSet) + '</td></tr>';
             }).join("") + '</tbody></table>' +
-            '<p class="caption">' + esc(t.tools) + '</p><table><tbody>' +
+            '<p class="caption">' + esc(t.tools) + '</p>' +
+            '<table class="tools"><thead><tr><th>' + esc(t.colTool) + '</th><th>' +
+            esc(t.colPermissions) + '</th><th>' + esc(t.colWhat) + '</th></tr></thead><tbody>' +
             m.tools.map(function (tool) {
               var others = tool.thirdPartyData && tool.thirdPartyData.length
-                ? ' · <span class="others">' + esc(t.othersData) + ": " +
+                ? '<br><span class="others">' + esc(t.othersData) + ": " +
                   esc(tool.thirdPartyData.join(", ")) + '</span>'
                 : "";
+              // The adapter's first sentence. It is written for a model and is
+              // the only description there is, so shortening it here beats a
+              // second field that would drift out of step with it. The whole
+              // text stays on hover.
               return '<tr><td class="tool">' + esc(tool.name) + '</td><td>' +
-                esc(tool.readOnly ? t.readOnly : t.writes) + others + '</td></tr>';
+                esc(tool.readOnly ? t.readOnly : t.writes) + others + '</td>' +
+                '<td class="what" title="' + esc(tool.description) + '">' +
+                esc(summarise(tool.description)) + '</td></tr>';
             }).join("") + '</tbody></table>' +
             (m.tools.some(function (tool) { return tool.thirdPartyData && tool.thirdPartyData.length; })
               ? '<p class="note">' + esc(t.othersDataWhy) + '</p>'
