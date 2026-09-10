@@ -1,0 +1,13 @@
+{
+  "//": "The code that runs in the reader's browser.",
+  "//lib": "DOM lives here and nowhere else: on the server config it would let a request handler reach for `document` and be told nothing until it ran.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "src/web"
+  ]
+}

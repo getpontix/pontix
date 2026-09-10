@@ -1,0 +1,341 @@
+import { describe, expect, it } from "vitest";
+import type { CatalogEntry, PanelModule } from "../contract.js";
+import { LOCALES, type Locale } from "../i18n.js";
+import { emptyState, type AppState } from "../state.js";
+import { activityView } from "./activity.js";
+import { catalogView } from "./catalog.js";
+import { modulesView } from "./modules.js";
+import { navMarkup } from "./nav.js";
+
+/**
+ * The panes, rendered from a state a test made up.
+ *
+ * These assertions used to run against the live server through a hand-written
+ * DOM shim that evaluated the page's inline script — five stubbed globals, a
+ * cache of fake elements and a 400ms sleep per test. They are the same claims;
+ * what changed is that a view is now a function of its argument, so there is
+ * nothing to stub and nothing to wait for.
+ */
+const MERCADONA: PanelModule = {
+  id: "mercadona",
+  displayName: "Mercadona",
+  homepage: "https://tienda.mercadona.es",
+  sourceKind: "private_api",
+  category: "supermarket",
+  // No verifiedAt: this one's field names are still guesses.
+  enabled: true,
+  configured: false,
+  credentials: [
+    { name: "email", env: "CONDUIT_MERCADONA_EMAIL", required: true, secret: false, set: true },
+    { name: "password", env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, set: false },
+  ],
+  tools: [
+    {
+      name: "mercadona_get_customer",
+      readOnly: true,
+      description:
+        "Get the signed-in account holder: name and email. Written for a model, which is why it is a whole paragraph rather than a label.",
+      descriptions: { es: "Obtiene el titular de la cuenta: nombre y correo. En español." },
+    },
+    {
+      name: "mercadona_list_recipients",
+      readOnly: true,
+      description: "List who past orders were delivered to. Returns other people's names.",
+      thirdPartyData: ["names", "addresses"],
+    },
+  ],
+};
+
+const PLAYTOMIC: PanelModule = {
+  id: "playtomic",
+  displayName: "Playtomic",
+  homepage: "https://playtomic.io",
+  sourceKind: "private_api",
+  category: "sport",
+  verifiedAt: "2026-09-08",
+  enabled: false,
+  configured: true,
+  credentials: [
+    { name: "email", env: "CONDUIT_PLAYTOMIC_EMAIL", required: true, secret: false, set: true },
+  ],
+  tools: [{ name: "playtomic_find_matches", readOnly: true, description: "Find matches." }],
+};
+
+const CATALOG: readonly CatalogEntry[] = [
+  { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", brand: { tint: "#0b3b8c", mark: "l" } },
+  { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@conduit/adapter-masmovil" },
+];
+
+function state(over: Partial<AppState> = {}): AppState {
+  return { ...emptyState("en"), modules: [MERCADONA, PLAYTOMIC], catalog: CATALOG, ...over };
+}
+
+describe("the modules pane", () => {
+  it("shows nothing until something is added", () => {
+    const html = modulesView(state({ modules: [{ ...MERCADONA, enabled: false }] }));
+
+    // Installed but not enabled is not "running": Modules says where to add one
+    // rather than listing what is not there.
+    expect(html).toContain("Nothing added yet");
+    expect(html).not.toContain("CONDUIT_MERCADONA_EMAIL");
+  });
+
+  it("says what each tool does, in the adapter's own words", () => {
+    const html = modulesView(state());
+
+    expect(html).toContain("mercadona_get_customer");
+
+    // Shortened in the cell, whole on hover — the adapter wrote one sentence
+    // for a model and the panel is not the place to write a second. Asserted on
+    // the cell rather than on the page, because the long form is *supposed* to
+    // be on the page: it is the title attribute.
+    const cells = [...html.matchAll(/<td class="what" title="([^"]*)">([^<]*)<\/td>/g)];
+    const first = cells[0];
+
+    expect(first).toBeDefined();
+    expect(first?.[2]).toBe("Get the signed-in account holder: name and email.");
+    expect(first?.[1]).toContain("which is why it is a whole paragraph");
+  });
+
+  it("says it in the reader's language when the adapter wrote it that way", () => {
+    expect(modulesView(state({ locale: "es" }))).toContain("Obtiene el titular de la cuenta");
+  });
+
+  it("falls back to the model's wording rather than leaving a blank", () => {
+    // mercadona_list_recipients has no Spanish. An English sentence beats an
+    // empty cell, and the panel has no business inventing a translation.
+    expect(modulesView(state({ locale: "es" }))).toContain("List who past orders were delivered to.");
+  });
+
+  it("warns about the connector nobody has confirmed, and dates the one that is", () => {
+    const html = modulesView(state({ modules: [MERCADONA, { ...PLAYTOMIC, enabled: true }] }));
+
+    expect(html).toContain("field names unconfirmed");
+    expect(html).toContain("conduit capture");
+    expect(html).toContain("field names confirmed 2026-09-08");
+  });
+
+  it("names the tool a third-party warning is about, not the table it sits under", () => {
+    // The note goes below the whole table, so with no name it reads as a
+    // property of every row in it — one true warning about
+    // mercadona_list_recipients and one false one about a tool that returns
+    // nobody but the account holder.
+    const html = modulesView(state());
+    const notes = [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1] ?? "");
+    const about = notes.find((note) => note.includes("mercadona_list_recipients"));
+
+    expect(html).toContain("other people&#39;s data: names, addresses");
+    expect(about).toBeDefined();
+    expect(about).toContain("is left out unless");
+    expect(about).not.toContain("mercadona_get_customer");
+  });
+
+  it("offers no boxes at all when credentials cannot be stored", () => {
+    const html = modulesView(state({ canStore: false }));
+
+    // A form that goes nowhere is how somebody believes a password is saved
+    // when it is not.
+    expect(html).not.toContain('class="cred"');
+    expect(html).toContain("Credentials come from");
+  });
+
+  it("offers an empty box with something to do, not dots that look like a value", () => {
+    const html = modulesView(state({ canStore: true, locale: "es" }));
+
+    // Dots read as a loaded password box, and the first thing anybody does with
+    // one of those is press Save — which sends nothing, because an untouched
+    // box is skipped on purpose.
+    expect(html).not.toContain("•");
+    // email is set, password is not: both hints appear, and each says what
+    // typing in that box would do.
+    expect(html).toContain('placeholder="escribe para reemplazar"');
+    expect(html).toContain('placeholder="escribe para guardar"');
+  });
+});
+
+describe("the catalogue as the place connectors are added", () => {
+  it("lists every connector, installed or not, with its declared category", () => {
+    const html = catalogView(state());
+
+    for (const id of ["mercadona", "playtomic", "lupa", "masmovil"]) {
+      expect(html, id).toContain(id);
+    }
+    // The category comes from the adapter's own manifest via conduit inspect,
+    // not from a table in the panel.
+    expect(html).toContain('class="caption group">supermarket');
+    expect(html).toContain('class="caption group">sport');
+  });
+
+  it("offers an action for what is installed and none for what is not built", () => {
+    const html = catalogView(state());
+
+    // An Add button for a connector with no package would be a lie, so the
+    // unbuilt ones carry their state instead.
+    expect(html).toMatch(/data-id="playtomic"[\s\S]*?<button class="act add"/);
+    expect(html).toMatch(/data-id="mercadona"[\s\S]*?<button class="act remove"/);
+    expect(html).toMatch(/data-id="lupa"[\s\S]*?<span class="pill"/);
+    expect(html).not.toMatch(/data-id="lupa"[\s\S]*?<button/);
+  });
+
+  it("names a category it has never heard of rather than leaving a blank", () => {
+    // A newer conduit than this panel. Rendering the slug is honest; rendering
+    // nothing loses the row's only label.
+    const html = catalogView(state({ modules: [{ ...MERCADONA, category: "veterinary" }] }));
+
+    expect(html).toContain("veterinary");
+  });
+
+  it("shows a connector once, as installed, when the registry also lists it", () => {
+    const both = [...CATALOG, { id: "mercadona", name: "Mercadona", category: "supermarket", status: "planned" } as CatalogEntry];
+    const html = catalogView(state({ catalog: both }));
+
+    expect(html.match(/data-id="mercadona"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-id="mercadona"[\s\S]*?<button/);
+  });
+});
+
+describe("the activity pane", () => {
+  it("says nothing was reported rather than reporting zero calls", () => {
+    const html = activityView(state());
+
+    // A server that never ran and a server that ran and did nothing are
+    // different things, and reporting the first as the second sends somebody
+    // looking for a bug in the second.
+    expect(html).toContain("Nothing recorded yet.");
+    expect(html).not.toContain("<table>");
+  });
+
+  it("separates a mapper that stopped matching from an upstream that was down", () => {
+    const html = activityView(
+      state({
+        activity: {
+          reported: true,
+          events: [
+            {
+              at: 1,
+              module: "mercadona",
+              tool: "mercadona_list_orders",
+              outcome: "error",
+              durationMs: 12,
+              code: "upstream_changed",
+              detail: "field missing. Keys received: id, date",
+            },
+            {
+              at: 2,
+              module: "mercadona",
+              tool: "mercadona_get_customer",
+              outcome: "error",
+              durationMs: 9,
+              code: "upstream_unavailable",
+              detail: "connection refused",
+            },
+          ],
+          drift: [
+            {
+              at: 1,
+              module: "mercadona",
+              tool: "mercadona_list_orders",
+              outcome: "error",
+              durationMs: 12,
+              code: "upstream_changed",
+              detail: "field missing. Keys received: id, date",
+            },
+          ],
+        },
+      }),
+    );
+
+    // Drift gets its own panel above everything: it is the failure this project
+    // exists to make visible, not one error among many.
+    expect(html).toMatch(/<div class="drift">[\s\S]*mercadona_list_orders/);
+    expect(html).toContain("id, date");
+    expect(html.indexOf('class="drift"')).toBeLessThan(html.indexOf("<table>"));
+    // And the one that was merely down is in the table, not the panel.
+    expect(html).not.toMatch(/<div class="drift">[\s\S]*mercadona_get_customer[\s\S]*<\/div>/);
+    expect(html).toContain("connection refused");
+  });
+});
+
+describe("every pane, in every language it speaks", () => {
+  const panes = (locale: Locale) => {
+    const s = state({ locale, canStore: true });
+    return [modulesView(s), activityView(s), catalogView(s), navMarkup(s)];
+  };
+
+  it("leaves no placeholder unsubstituted", () => {
+    // The failure this catches: `{a}` reaching the page as text because
+    // something rendered a template without substituting it. It used to also
+    // catch a regexp whose backslashes were eaten inside the page's template
+    // literal — that cannot happen now, because the regexp is compiled code.
+    for (const locale of LOCALES) {
+      for (const pane of panes(locale)) {
+        expect(pane.match(/\{[a-z]+\}/g) ?? [], locale).toEqual([]);
+      }
+    }
+  });
+
+  it("translates every surface, the sidebar included", () => {
+    const [esModules, esActivity, esCatalog, esNav] = panes("es");
+    const [enModules, enActivity, enCatalog, enNav] = panes("en");
+
+    for (const [surface, spanish, english] of [
+      ["modules", esModules, enModules],
+      ["activity", esActivity, enActivity],
+      ["catalog", esCatalog, enCatalog],
+      ["nav", esNav, enNav],
+    ] as const) {
+      expect(spanish, surface).not.toBe(english);
+    }
+    expect(esNav).toContain("Módulos");
+    expect(esNav).toContain("Actividad");
+    expect(esNav).toContain("Catálogo");
+    expect(enNav).toContain("Modules");
+    expect(esCatalog).toContain("peticiones capturadas");
+  });
+});
+
+describe("the sidebar", () => {
+  it("counts what is ready out of what is added, not what is installed", () => {
+    // Two connectors installed, one added, and it is missing a password.
+    expect(navMarkup(state())).toContain('class="badge">0/1<');
+  });
+
+  it("offers every section, and only sections with data", () => {
+    // The sections must match the endpoints the panel serves: a section with no
+    // endpoint behind it is an empty pane, and an endpoint with no section is
+    // unreachable data.
+    const html = navMarkup(state());
+
+    for (const id of ["modules", "activity", "catalog"]) {
+      expect(html, id).toContain(`data-go="${id}"`);
+    }
+    // No Health section until the auth lifecycle and the limiter budget are
+    // actually reported. An empty section reads as a broken one.
+    expect(html).not.toContain('data-go="health"');
+  });
+
+  it("draws its own three icons and no service's artwork", () => {
+    // The rule this pins: a connector is drawn from lettering and colours
+    // sampled off a real asset, never from artwork traced by hand. Three SVGs
+    // is the whole nav; a fourth means somebody drew a logo from memory.
+    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(3);
+    for (const pane of [modulesView(state()), catalogView(state())]) {
+      expect(pane).not.toContain("<svg");
+    }
+  });
+
+  it("shows the drift count when there is any, because that is the urgent number", () => {
+    const drifted = {
+      at: 1,
+      module: "mercadona",
+      tool: "mercadona_list_orders",
+      outcome: "error" as const,
+      durationMs: 1,
+    };
+    const html = navMarkup(
+      state({ activity: { reported: true, events: [drifted, drifted, drifted], drift: [drifted] } }),
+    );
+
+    expect(html).toContain('class="badge hot">1<');
+  });
+});

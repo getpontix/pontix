@@ -1,0 +1,78 @@
+import { esc } from "./format.js";
+import { LOCALES, STRINGS, type Locale, type Strings } from "./i18n.js";
+
+/**
+ * The only module that touches the document.
+ *
+ * Everything else builds strings and returns them. Keeping the DOM in one file
+ * is what lets the views be called from a test with no browser and no stub
+ * `document` at all.
+ */
+
+/**
+ * An element the page's own markup guarantees.
+ *
+ * Throws rather than returning null: every id here is written in the document
+ * template two files away, so an absent one is a typo in this repository, and a
+ * named error beats `Cannot set properties of null` in a console the operator
+ * will never open.
+ */
+function el(id: string): HTMLElement {
+  const found = document.getElementById(id);
+  if (found === null) throw new Error(`the page has no #${id}`);
+  return found;
+}
+
+/** Puts text somewhere the page guarantees. */
+function say(id: string, value: string): void {
+  el(id).textContent = value;
+}
+
+/** Everything outside the two rendered panes. */
+export function applyLocale(locale: Locale, t: Strings): void {
+  document.documentElement.lang = locale;
+  document.title = t.title;
+  say("signInTitle", t.signIn);
+  say("signInWhy", t.signInWhy);
+  say("passLabel", t.passphrase);
+  say("enter", t.unlock);
+  say("gateNote", t.passphraseHint);
+  say("credsNote", t.credentialsNote);
+  say("out", t.signOut);
+  say("langLabel", t.language);
+  say("licenceLabel", t.licence);
+  // Present only when the operator configured a source URL, so it is asked for
+  // rather than assumed.
+  const source = document.getElementById("sourceLink");
+  if (source !== null) source.textContent = t.source;
+}
+
+/** The language picker, in each language's own name for itself. */
+export function fillLanguagePicker(locale: Locale): void {
+  el("lang").innerHTML = LOCALES.map(
+    (code) =>
+      `<option value="${code}"${code === locale ? " selected" : ""}>` +
+      `${esc(STRINGS[code].nativeName)}</option>`,
+  ).join("");
+}
+
+/** Which of the two top-level screens is showing. */
+export function show(which: "gate" | "shell"): void {
+  el("gate").classList.toggle("hidden", which !== "gate");
+  el("shell").classList.toggle("hidden", which !== "shell");
+}
+
+let fading: ReturnType<typeof setTimeout> | undefined;
+
+/** A short message at the bottom of the page. */
+export function toast(message: string): void {
+  const box = el("toast");
+  box.textContent = message;
+  box.classList.add("show");
+  // Cleared first, so a second message does not inherit the first one's
+  // remaining time and vanish early.
+  if (fading !== undefined) clearTimeout(fading);
+  fading = setTimeout(() => box.classList.remove("show"), 2400);
+}
+
+export { el };

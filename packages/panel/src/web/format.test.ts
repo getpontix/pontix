@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import { STRINGS } from "./i18n.js";
+import { ago, categoryLabel, describes, esc, mark, monogram, statusOf, summarise } from "./format.js";
+import type { PanelModule } from "./contract.js";
+
+const t = STRINGS.en;
+
+const MODULE: PanelModule = {
+  id: "mercadona",
+  displayName: "Mercadona",
+  homepage: "https://tienda.mercadona.es",
+  sourceKind: "private_api",
+  category: "supermarket",
+  enabled: true,
+  configured: true,
+  credentials: [],
+  tools: [],
+};
+
+describe("escaping text bound for markup", () => {
+  it("escapes every character that could end an attribute or open a tag", () => {
+    expect(esc(`&<>"'`)).toBe("&amp;&lt;&gt;&quot;&#39;");
+  });
+
+  it("escapes a connector's own lettering, which is data from a registry file", () => {
+    // catalog.json is hand-edited, so its values reach the page as content.
+    expect(monogram("x", "x", { mark: '"><script>' })).toContain("&quot;&gt;&lt;script&gt;");
+  });
+});
+
+describe("a connector's mark", () => {
+  it("uses the artwork when the panel has been given some", () => {
+    expect(mark("lupa", "Lupa", undefined, ["lupa"])).toBe(
+      '<img class="tile art" src="/icons/lupa" alt="" width="32" height="32">',
+    );
+  });
+
+  it("letters it when there is no artwork", () => {
+    expect(mark("lupa", "Lupa", undefined, ["mercadona"])).toContain('class="tile"');
+  });
+
+  it("uses the sampled colour when one was measured off the asset", () => {
+    expect(monogram("lupa", "Lupa", { tint: "#0b3b8c" })).toContain("--tint:#0b3b8c");
+  });
+
+  it("generates a hue from the id when nothing was sampled", () => {
+    // Visibly a generated tint, which claims to be nobody's brand colour. The
+    // rule is sampled or generated, never traced from memory.
+    const generated = monogram("mercadona", "Mercadona", undefined);
+
+    expect(generated).toMatch(/--tint:hsl\(\d+ 92% 56%\)/);
+    // Same id, same hue: a tile that changed colour between renders would read
+    // as a different connector.
+    expect(generated).toBe(monogram("mercadona", "Mercadona", undefined));
+    expect(generated).not.toBe(monogram("playtomic", "Playtomic", undefined));
+  });
+
+  it("tightens two letters, which do not otherwise fit a 2rem square", () => {
+    expect(monogram("masmovil", "MasMovil", { mark: "MM" })).toContain('class="tile tight"');
+    expect(monogram("masmovil", "MasMovil", { mark: "m" })).not.toContain("tight");
+  });
+
+  it("uses the two-block treatment only when a second colour was sampled", () => {
+    expect(monogram("lupa", "Lupa", { tint: "#1", tint2: "#2" })).toContain("tile blocks");
+    expect(monogram("lupa", "Lupa", { tint: "#1", ink: "#0" })).toContain("tile solid");
+  });
+});
+
+describe("a tool's description", () => {
+  it("uses the reader's language when the adapter wrote it", () => {
+    expect(describes({ description: "English", descriptions: { es: "Español" } }, "es")).toBe("Español");
+  });
+
+  it("falls back to the model-facing wording rather than showing nothing", () => {
+    // A sentence in the wrong language beats a blank cell, and the panel has no
+    // business inventing a translation for somebody else's tool.
+    expect(describes({ description: "English", descriptions: { fr: "Français" } }, "es")).toBe("English");
+    expect(describes({ description: "English" }, "es")).toBe("English");
+  });
+
+  it("keeps the first sentence and nothing after it", () => {
+    expect(summarise("One thing. Then another.")).toBe("One thing.");
+  });
+
+  it("keeps the whole text when there is only one sentence", () => {
+    expect(summarise("No full stop here")).toBe("No full stop here");
+  });
+
+  it("truncates a first sentence too long for a table cell", () => {
+    const long = `${"a".repeat(200)}. And more.`;
+    const short = summarise(long);
+
+    expect(short).toHaveLength(128);
+    expect(short.endsWith("…")).toBe(true);
+  });
+});
+
+describe("saying how long ago", () => {
+  it("counts in the largest unit that is not yet one of the next", () => {
+    expect(ago(5_000, t)).toBe("5s ago");
+    expect(ago(59_000, t)).toBe("59s ago");
+    expect(ago(60_000, t)).toBe("1m ago");
+    expect(ago(3_599_000, t)).toBe("60m ago");
+    expect(ago(3_600_000, t)).toBe("1h ago");
+  });
+});
+
+describe("a connector's state", () => {
+  it("separates not added from added and unusable", () => {
+    // Three states, not two: a connector nobody enabled and one that is enabled
+    // and missing a password need different answers from whoever is reading.
+    expect(statusOf({ ...MODULE, enabled: false }, t).text).toBe(t.stateOff);
+    expect(statusOf({ ...MODULE, configured: false }, t).text).toBe(t.stateNeedsCredentials);
+    expect(statusOf(MODULE, t).text).toBe(t.stateEnabled);
+  });
+
+  it("lights the lamp only for the one that will actually run", () => {
+    expect(statusOf(MODULE, t).cls).toBe("live");
+    expect(statusOf({ ...MODULE, configured: false }, t).cls).toBe("dark");
+  });
+});
+
+describe("naming a category", () => {
+  it("translates the ones conduit declares", () => {
+    expect(categoryLabel(STRINGS.es, "supermarket")).toBe("supermercado");
+  });
+
+  it("renders an unknown one as its slug rather than as a blank", () => {
+    // A newer conduit than this panel. The slug is honest; nothing is a lost row.
+    expect(categoryLabel(t, "veterinary")).toBe("veterinary");
+  });
+});

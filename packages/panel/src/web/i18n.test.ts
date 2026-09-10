@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { format, LOCALES, resolveLocale, STRINGS, type Strings } from "./i18n.js";
+import { format, LOCALES, STRINGS, type Strings } from "./i18n.js";
 
 /** Every leaf string in a table, as dotted paths. */
 function paths(value: unknown, prefix = ""): string[] {
@@ -60,20 +60,6 @@ describe("the string tables", () => {
       for (const locale of LOCALES) {
         expect(placeholders(read(STRINGS[locale], path)), `${locale}.${path}`).toBe(expected);
       }
-    }
-  });
-});
-
-describe("choosing a language", () => {
-  it("takes the browser's language when it is one we speak", () => {
-    expect(resolveLocale("es-ES")).toBe("es");
-    expect(resolveLocale("es")).toBe("es");
-    expect(resolveLocale("en-GB")).toBe("en");
-  });
-
-  it("falls back to English rather than to nothing", () => {
-    for (const tag of [undefined, "", "de-DE", "ja", "zz"]) {
-      expect(resolveLocale(tag), String(tag)).toBe("en");
     }
   });
 });

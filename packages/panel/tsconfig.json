@@ -6,5 +6,9 @@
   },
   "include": [
     "src"
+  ],
+  "//": "The browser code has its own config, because it needs the DOM and this side must not. See tsconfig.web.json.",
+  "exclude": [
+    "src/web"
   ]
 }

@@ -1,0 +1,138 @@
+import { format as fmt, type Locale, type Strings } from "./i18n.js";
+import type { PanelModule } from "./contract.js";
+
+/**
+ * Turning values into the markup and words a pane shows.
+ *
+ * Everything here is a pure function of its arguments. That is not a style
+ * preference: these ran for months inside a template literal, where a stray
+ * brace was a page that served no JavaScript at all and a backslash was eaten
+ * on its way to the browser — both with `tsc` reporting nothing, because a
+ * string is a string. Out here they are code, and they are checked.
+ */
+
+/** For text going into markup. */
+export function esc(value: unknown): string {
+  return String(value).replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+/**
+ * A connector's mark: its real artwork when the panel has been given some, and
+ * its lettering when it has not.
+ *
+ * The artwork is served by this panel out of a directory, never drawn here and
+ * never committed to this repository — see src/icons.ts.
+ */
+export function mark(
+  id: string,
+  name: string,
+  brand: Readonly<Record<string, string>> | undefined,
+  icons: readonly string[],
+): string {
+  if (icons.indexOf(id) !== -1) {
+    return `<img class="tile art" src="/icons/${encodeURIComponent(id)}" alt="" width="32" height="32">`;
+  }
+  return monogram(id, name, brand);
+}
+
+/**
+ * A connector's lettering, in its own colours when they were sampled.
+ *
+ * For MasMovil this is not an approximation of the logo — the logo IS
+ * lettering: black "MM" on #ffe200, both sampled from the asset. Lupa sets
+ * "lupa" in white across two tilted colour blocks, which does not survive a
+ * 2rem square, so it keeps its initial in its own measured blue.
+ *
+ * A connector with no sampled asset gets a hue derived from its id, which is
+ * visibly a generated tint and claims to be nobody's brand colour. That is the
+ * whole rule: sampled or generated, never traced from memory.
+ */
+export function monogram(
+  id: string,
+  name: string,
+  brand: Readonly<Record<string, string>> | undefined,
+): string {
+  const colours = brand ?? {};
+  let tint = colours["tint"];
+  if (tint === undefined || tint === "") {
+    let hash = 0;
+    for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) % 360;
+    tint = `hsl(${186 + (hash % 60) - 30} 92% 56%)`;
+  }
+  const ink = colours["ink"];
+  const second = colours["tint2"];
+  const letters = colours["mark"] ?? String(name || id).trim().charAt(0).toLowerCase();
+  const style =
+    `--tint:${tint}` +
+    (ink === undefined ? "" : `;--ink-on-tint:${ink}`) +
+    (second === undefined ? "" : `;--tint-2:${second}`);
+  const kind = second !== undefined ? " blocks" : ink !== undefined ? " solid" : "";
+  return (
+    `<span class="tile${kind}${letters.length > 1 ? " tight" : ""}" style="${style}"` +
+    ` aria-hidden="true">${esc(letters)}</span>`
+  );
+}
+
+/** How long ago, in the reader's language. */
+export function ago(ms: number, t: Strings): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return fmt(t.agoSeconds, { n: seconds });
+  if (seconds < 3600) return fmt(t.agoMinutes, { n: Math.round(seconds / 60) });
+  return fmt(t.agoHours, { n: Math.round(seconds / 3600) });
+}
+
+/** One tool, as the modules pane needs to describe it. */
+export interface DescribableTool {
+  readonly description: string;
+  readonly descriptions?: Readonly<Record<string, string>>;
+}
+
+/**
+ * What a tool does, in the reader's language when the adapter wrote it.
+ *
+ * Falls back to the model-facing English rather than showing nothing: a
+ * sentence in the wrong language beats a blank cell, and the panel has no
+ * business inventing a translation for somebody else's tool.
+ */
+export function describes(tool: DescribableTool, locale: Locale): string {
+  return tool.descriptions?.[locale] ?? tool.description ?? "";
+}
+
+/** An adapter's first sentence, which is what it wrote as a summary. */
+export function summarise(text: string): string {
+  const whole = String(text || "");
+  const stop = whole.indexOf(". ");
+  const first = stop === -1 ? whole : whole.slice(0, stop + 1);
+  return first.length > 130 ? `${first.slice(0, 127)}…` : first;
+}
+
+/** The lamp and words beside a connector's name. */
+export function statusOf(module: PanelModule, t: Strings): { text: string; cls: string } {
+  if (!module.enabled) return { text: t.stateOff, cls: "dark" };
+  if (!module.configured) return { text: t.stateNeedsCredentials, cls: "dark" };
+  return { text: t.stateEnabled, cls: "live" };
+}
+
+/**
+ * A category's name, or the slug when the dictionary has never heard of it.
+ *
+ * The dictionary covers every member of `AdapterCategory`, but the value
+ * arrives over HTTP as a plain string. A category this panel does not know is a
+ * newer conduit than this panel — which must read as its slug, not as a blank.
+ */
+export function categoryLabel(t: Strings, key: string): string {
+  return (t.categories as Readonly<Record<string, string>>)[key] ?? key;
+}

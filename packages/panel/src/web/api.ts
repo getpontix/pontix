@@ -1,0 +1,122 @@
+import type { ActivityReport, CatalogEntry, PanelModule } from "./contract.js";
+
+/**
+ * Every call the page makes to the panel.
+ *
+ * Separated from rendering and from the DOM so each request can be exercised
+ * against a stub `fetch` in a test, which is not something the page's old
+ * inline script allowed at all.
+ */
+
+/** What one request that changes modules answers with. */
+export interface ModulesAnswer {
+  readonly modules: readonly PanelModule[];
+  /** Absent on older answers; the caller keeps what it had. */
+  readonly canStore?: boolean;
+}
+
+export interface Loaded {
+  readonly catalog: readonly CatalogEntry[];
+  readonly modules: readonly PanelModule[];
+  readonly canStore: boolean;
+  readonly activity: ActivityReport;
+  readonly icons: readonly string[];
+}
+
+/** No session. Distinct from a failure, because it is a normal first visit. */
+export const SIGNED_OUT = "signed-out";
+
+async function readOrNull<T>(path: string): Promise<T | null> {
+  const response = await fetch(path);
+  // 401 is an answer, not an error: it means sign in, and the page shows the
+  // gate rather than a failure toast.
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as T;
+}
+
+/**
+ * Everything the panel knows, or that there is no session.
+ *
+ * The three independent reads go together; artwork waits for them, because the
+ * ids to ask about are only known once the registry and the module list have
+ * arrived. Both lists are asked about: a connector that is installed but absent
+ * from the registry still has artwork if somebody supplied a file for it.
+ */
+export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
+  const [catalog, modules, activity] = await Promise.all([
+    readOrNull<{ connectors: readonly CatalogEntry[] }>("/api/catalog"),
+    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean }>("/api/modules"),
+    readOrNull<ActivityReport>("/api/activity"),
+  ]);
+
+  if (modules === null) return SIGNED_OUT;
+
+  const known = catalog === null ? [] : catalog.connectors;
+  const ids = [...new Set([...modules.modules.map((m) => m.id), ...known.map((c) => c.id)])];
+  const artwork = await readOrNull<{ ids: readonly string[] }>(
+    `/api/icons?ids=${encodeURIComponent(ids.join(","))}`,
+  );
+
+  return {
+    catalog: known,
+    modules: modules.modules,
+    canStore: modules.canStore === true,
+    activity: activity ?? { reported: false, events: [], drift: [] },
+    icons: artwork === null ? [] : artwork.ids,
+  };
+}
+
+/** The CSRF value, or null when the passphrase was refused. */
+export async function signIn(passphrase: string): Promise<string | null> {
+  const response = await fetch("/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase }),
+  });
+  const body = (await response.json()) as { token?: string };
+  return response.ok && body.token !== undefined ? body.token : null;
+}
+
+export async function signOut(token: string | null): Promise<void> {
+  await fetch("/api/logout", { method: "POST", headers: header(token) });
+}
+
+/**
+ * Writes credentials, and only the ones passed in.
+ *
+ * The caller decides what to send. An empty box means "leave what is stored
+ * alone", and clearing a stored value is done by sending an empty string
+ * deliberately — so which boxes travel is a decision made where the boxes are,
+ * not here.
+ */
+export async function saveCredentials(
+  id: string,
+  values: Readonly<Record<string, string>>,
+  token: string | null,
+): Promise<ModulesAnswer> {
+  return change(`/api/modules/${encodeURIComponent(id)}/credentials`, { values }, token);
+}
+
+export async function switchModule(
+  id: string,
+  enabled: boolean,
+  token: string | null,
+): Promise<ModulesAnswer> {
+  return change(`/api/modules/${encodeURIComponent(id)}/enabled`, { enabled }, token);
+}
+
+async function change(path: string, body: unknown, token: string | null): Promise<ModulesAnswer> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as ModulesAnswer;
+}
+
+/** Every state-changing request carries the session value in a header too. */
+function header(token: string | null): Record<string, string> {
+  return { "x-conduit-token": token ?? "" };
+}

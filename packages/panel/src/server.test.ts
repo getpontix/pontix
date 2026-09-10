@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -140,16 +141,20 @@ describe("panel front door", () => {
   });
 
   it("serves JavaScript that actually parses", async () => {
-    // The gap this closes: the page's script lives inside a template literal,
-    // so it is a *string* to tsc. A stray brace typechecks clean, ships, and
-    // then no script runs at all — the sign-in button is dead and the panel
-    // looks like an auth problem. That shipped twice. `new Function` parses
-    // without executing, which is exactly the check tsc cannot do.
-    const page = await (await fetch(base)).text();
-    const script = /<script>([\s\S]*?)<\/script>/.exec(page)?.[1];
+    // This test used to exist because the page's script lived inside a template
+    // literal, where it was a *string* to tsc: a stray brace typechecked clean,
+    // shipped, and then no script ran at all — a dead sign-in button that read
+    // as an auth problem. That happened twice. The script is compiled code now
+    // and tsc will not emit one that does not parse, so what is left worth
+    // checking is that the bytes reaching the browser are those bytes.
+    const served = await (await fetch(`${base}/app/main.js`)).text();
+    const parsed = spawnSync(process.execPath, ["--input-type=module", "--check"], {
+      input: served,
+      encoding: "utf8",
+    });
 
-    expect(script, "the page must carry a script").toBeTruthy();
-    expect(() => new Function(script as string)).not.toThrow();
+    expect(parsed.stderr, parsed.stderr).toBe("");
+    expect(parsed.status).toBe(0);
   });
 
   it("forbids the browser from ever reusing a response", async () => {
@@ -211,6 +216,55 @@ describe("panel front door", () => {
     const cookie = response.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Strict");
+  });
+});
+
+describe("the page's own code, served as files", () => {
+  it("serves the module the page asks for, as JavaScript", async () => {
+    const response = await fetch(`${base}/app/main.js`);
+
+    expect(response.status).toBe(200);
+    // The type is what decides whether a browser runs it at all.
+    expect(response.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(await response.text()).toContain("import");
+  });
+
+  it("serves a module in the views directory, which main.js imports", async () => {
+    // main.js is only an entry point. Serving it and nothing else is a page
+    // that fails on its first import, which is silent unless somebody has the
+    // console open.
+    expect((await fetch(`${base}/app/views/modules.js`)).status).toBe(200);
+  });
+
+  it("refuses to serve the server's own code", async () => {
+    // One level up from the browser modules is the code that reads the
+    // credential store.
+    // Only paths a client can actually send: `fetch` collapses `..` before the
+    // request leaves, so an unencoded climb never arrives as one. The encoded
+    // form does arrive, and `resolveAsset` is unit-tested against the rest.
+    for (const path of ["/app/server.js", "/app/%2e%2e/server.js", "/app/../../package.json"]) {
+      expect((await fetch(`${base}${path}`)).status, path).not.toBe(200);
+    }
+    expect((await fetch(`${base}/app/server.js`)).status).toBe(404);
+  });
+
+  it("carries no inline script at all, which is what lets the policy forbid them", async () => {
+    const html = await (await fetch(base)).text();
+
+    expect(html).toContain('<script type="module" src="/app/main.js">');
+    expect(html.match(/<script/g) ?? []).toHaveLength(1);
+    // The page's own artwork is its nav icons, and those moved into the bundle
+    // with the code that renders them.
+    expect(html).not.toContain("<svg");
+  });
+
+  it("forbids an inline script rather than allowing one it no longer has", async () => {
+    const policy = (await fetch(base)).headers.get("content-security-policy") ?? "";
+
+    // `'unsafe-inline'` on script-src is the directive that makes the rest of a
+    // policy decorative. The page carries no inline script, so it is gone.
+    expect(policy).toContain("script-src 'self'");
+    expect(policy).not.toContain("script-src 'unsafe-inline'");
   });
 });
 
@@ -374,154 +428,8 @@ describe("panel with no front door", () => {
   });
 });
 
-/**
- * Runs the served page's own script, which is the only way to test it.
- *
- * The script lives inside a template literal, so tsc sees a string: neither a
- * stray brace nor a swallowed backslash is a compile error. Both shipped. This
- * shim is deliberately tiny — if the page needs a DOM feature it lacks, the
- * render throws and the test says so, which still beats not looking.
- */
-async function renderPage(
-  pageUrl: string,
-  language: string,
-  /** How to get a session on `pageUrl`. A second panel signs its own cookies. */
-  enter: () => Promise<{ cookie: string }> = signIn,
-) {
-  // Signed in first: without a session every endpoint answers 401, the page
-  // shows the gate, and assertions about modules pass against an empty list.
-  const { cookie } = await enter();
-  const html = await (await fetch(pageUrl)).text();
-  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
-  // Cached by id, so what the page wrote into an element can be read back.
-  // Returning a fresh object each call silently discards it, which hid the nav
-  // labels from these assertions entirely.
-  const nodes = new Map<string, Record<string, unknown>>();
-  const node = (id: string) => {
-    if (!nodes.has(id)) {
-      nodes.set(id, {
-        classList: { toggle: () => {}, add: () => {}, remove: () => {} },
-        addEventListener: () => {},
-        querySelectorAll: () => [],
-        querySelector: () => ({ addEventListener: () => {} }),
-        textContent: "",
-        innerHTML: "",
-      });
-    }
-    return nodes.get(id) as Record<string, unknown>;
-  };
-  const scope = new Function(
-    "document",
-    "navigator",
-    "window",
-    "fetch",
-    "setTimeout",
-    "clearTimeout",
-    // The render functions are handed back rather than called: the page loads
-    // its data asynchronously, so nothing meaningful exists until that settles.
-    `${script}\nreturn { get LANG() { return LANG; }, renderNav: renderNav,` +
-      ` views: () => [modulesView(), activityView(), catalogView()] };`,
-  );
-  const api = scope(
-    { documentElement: {}, getElementById: node, querySelectorAll: () => [] },
-    { language, languages: [language] },
-    { localStorage: { getItem: () => null, setItem: () => {} } },
-    // A real fetch against the running panel: a stub would leave the page with
-    // no modules, and every assertion about them would pass vacuously.
-    (path: string, init?: RequestInit) =>
-      fetch(path.startsWith("http") ? path : `${pageUrl.replace(/\/$/, "")}${path}`, {
-        ...init,
-        headers: { ...(init?.headers as Record<string, string>), cookie },
-      }),
-    () => 0,
-    () => {},
-  ) as { LANG: string; renderNav: () => void; views: () => string[] };
-
-  await new Promise((done) => setTimeout(done, 400));
-  api.renderNav();
-  // The sidebar is written into the DOM rather than returned, so it is read
-  // back out and treated as one more surface that must be translated.
-  return { LANG: api.LANG, views: api.views(), nav: String(node("nav")["innerHTML"] ?? "") };
-}
-
-describe("the page in every language it speaks", () => {
-  it("follows the browser's language", async () => {
-    expect((await renderPage(base, "es-ES")).LANG).toBe("es");
-    expect((await renderPage(base, "en-GB")).LANG).toBe("en");
-    expect((await renderPage(base, "de-DE")).LANG).toBe("en");
-  });
-
-  it("leaves no placeholder unsubstituted", async () => {
-    // The failure this catches: `/\{(\w+)\}/` written inside the page's
-    // template literal arrives in the browser as `/{(w+)}/`, because literal
-    // text there has its backslashes eaten. It parses, it runs, and every
-    // count renders as "{a} of {b} enabled". Only rendering finds it.
-    for (const language of ["es-ES", "en-GB"]) {
-      const { views } = await renderPage(base, language);
-
-      for (const view of views) {
-        expect(view.match(/\{[a-z]+\}/g) ?? [], language).toEqual([]);
-      }
-    }
-  });
-
-  it("translates every surface, the sidebar included", async () => {
-    const es = await renderPage(base, "es-ES");
-    const en = await renderPage(base, "en-GB");
-
-    // The sidebar is asserted separately because it is rendered into the DOM
-    // rather than returned: a nav left in English passed this suite until the
-    // shim started reading it back.
-    for (const [surface, spanish, english] of [
-      ["nav", es.nav, en.nav],
-      ["views", es.views.join(" "), en.views.join(" ")],
-    ] as const) {
-      expect(spanish, surface).not.toBe(english);
-    }
-    expect(es.nav).toContain("Módulos");
-    expect(es.nav).toContain("Actividad");
-    expect(es.nav).toContain("Catálogo");
-    expect(en.nav).toContain("Modules");
-    expect(es.views.join(" ")).toContain("peticiones capturadas");
-  });
-});
 
 describe("the catalogue as the place connectors are added", () => {
-  it("lists every connector, installed or not, with its declared category", async () => {
-    const { views } = await renderPage(base, "en-GB");
-    const catalogue = views[2] as string;
-
-    // Installed connectors and the ones with no package yet share one list: the
-    // catalogue is where you decide what runs, so it cannot show only half.
-    for (const id of ["mercadona", "playtomic", "lupa", "masmovil"]) {
-      expect(catalogue, id).toContain(id);
-    }
-    // The category comes from the adapter's own manifest via conduit inspect,
-    // not from a table in the panel.
-    expect(catalogue).toContain("supermarket");
-    expect(catalogue).toContain("sport");
-  });
-
-  it("offers an action for what is installed and none for what is not built", async () => {
-    const { views } = await renderPage(base, "en-GB");
-    const catalogue = views[2] as string;
-
-    // An Add button for a connector with no package would be a lie, so the
-    // unbuilt ones carry their state instead.
-    expect(catalogue).toMatch(/data-id="mercadona"[\s\S]*?<button class="act add"/);
-    expect(catalogue).toMatch(/data-id="lupa"[\s\S]*?<span class="pill"/);
-    expect(catalogue).not.toMatch(/data-id="lupa"[\s\S]*?<button/);
-  });
-
-  it("shows nothing under Modules until something is added", async () => {
-    const { views } = await renderPage(base, "en-GB");
-
-    // Both connectors are installed but neither is enabled, so Modules is empty
-    // and says where to add one rather than listing what is not running.
-    expect(views[0]).toContain("Nothing added yet");
-    expect(views[0]).not.toContain("CONDUIT_MERCADONA_EMAIL");
-  });
-
   it("moves a connector into Modules when it is added, and back out when removed", async () => {
     const { cookie, token } = await signIn();
     const toggle = (enabled: boolean) =>
@@ -632,35 +540,6 @@ describe("writing credentials from the panel", () => {
 
     expect(store.get("mercadona", "password")).toBeUndefined();
   });
-
-  it("offers an empty box with something to do, not dots that look like a value", async () => {
-    // A masked placeholder reads as a loaded password box, and the first thing
-    // anybody does with one of those is press Save — which sends nothing, an
-    // untouched box being skipped on purpose. They would believe they had
-    // saved a password and not have.
-    await save("mercadona", { password: "hunter2" });
-    await fetch(`${vaultBase}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie: vaultCookie, "x-conduit-token": vaultToken },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const enter = async () => ({ cookie: vaultCookie });
-    const stored = await renderPage(vaultBase, "es-ES", enter);
-
-    expect(stored.views[0]).not.toContain("\u2022");
-    expect(stored.views[0]).toContain('placeholder="escribe para reemplazar"');
-    // Still never the value: a placeholder is on the page, in its markup.
-    expect(stored.views[0]).not.toContain("hunter2");
-
-    // And the same box, once forgotten, says what typing there would do
-    // instead of going blank and looking broken.
-    await save("mercadona", { password: "" });
-    const empty = await renderPage(vaultBase, "es-ES", enter);
-
-    expect(empty.views[0]).toContain('placeholder="escribe para guardar"');
-  });
-
   it("refuses a field the connector never declared", async () => {
     // Otherwise a caller could write any key into any connector's slot, and a
     // connector would read a credential nobody asked it to declare.
@@ -707,93 +586,8 @@ describe("a panel with no credential store", () => {
 
     expect(response.status).toBe(501);
   });
-
-  it("says so on the page instead of showing boxes that go nowhere", async () => {
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "en-GB");
-
-    expect(views[0]).toContain("Set CONDUIT_SECRET_KEY to manage them here");
-    expect(views[0]).not.toContain('class="cred"');
-  });
 });
 
-describe("the tools table", () => {
-  it("says what each tool does, in the adapter's own words", async () => {
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "en-GB");
-
-    // Column headings, so the three things are labelled rather than guessed at.
-    expect(views[0]).toContain("Permissions");
-    expect(views[0]).toContain("What it does");
-    // The first sentence, which is the adapter's own summary.
-    expect(views[0]).toContain("Get the signed-in account holder: name and email.");
-    // And not the rest of it, which is written for a model and would be a wall
-    // of text in a table cell.
-    expect(views[0]).not.toContain("rather than a label.</td>");
-  });
-
-  it("says it in the reader's language when the adapter wrote it that way", async () => {
-    // A table with translated headings and untranslated values reads broken.
-    // A model still reads the English one — that is the contract; this is the
-    // label, and a translation cannot change what a tool promises.
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const spanish = await renderPage(base, "es-ES");
-    const english = await renderPage(base, "en-GB");
-
-    expect(spanish.views[0]).toContain("Obtiene el titular de la cuenta");
-    expect(spanish.views[0]).not.toContain("Get the signed-in account holder");
-    expect(english.views[0]).toContain("Get the signed-in account holder");
-  });
-
-  it("falls back to the model's wording rather than leaving a blank", async () => {
-    // `mercadona_list_recipients` has no Spanish. An English sentence beats an
-    // empty cell, and the panel has no business inventing a translation for
-    // somebody else's tool.
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "es-ES");
-
-    expect(views[0]).toContain("List who past orders were delivered to.");
-  });
-
-  it("keeps the whole description reachable rather than losing it", async () => {
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "en-GB");
-
-    // On hover, so shortening the cell does not hide anything.
-    expect(views[0]).toContain('title="Get the signed-in account holder: name and email.');
-    expect(views[0]).toContain("rather than a label.");
-  });
-});
 
 describe("saying whether a connector's field names were ever confirmed", () => {
   it("passes the date through, and its absence", async () => {
@@ -807,27 +601,6 @@ describe("saying whether a connector's field names were ever confirmed", () => {
     // Absent, not "unknown" or an empty string: a connector nobody has
     // confirmed must not read as one that was checked and found fine.
     expect(body.modules.find((m) => m.id === "mercadona")?.verifiedAt).toBeUndefined();
-  });
-
-  it("warns on the page about the one nobody has confirmed", async () => {
-    // The thing a person needs before enabling anything: these APIs publish no
-    // schema, so an unconfirmed connector answers a first call with "the
-    // service changed shape" about as often as not.
-    const { cookie, token } = await signIn();
-    for (const id of ["mercadona", "playtomic"]) {
-      await fetch(`${base}/api/modules/${id}/enabled`, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-        body: JSON.stringify({ enabled: true }),
-      });
-    }
-
-    const { views } = await renderPage(base, "en-GB");
-
-    expect(views[0]).toContain("field names unconfirmed");
-    expect(views[0]).toContain("conduit capture");
-    // And the confirmed one says so with its date rather than staying silent.
-    expect(views[0]).toContain("field names confirmed 2026-09-08");
   });
 });
 
@@ -847,47 +620,6 @@ describe("saying which tools carry other people's data", () => {
     // And absent where it does not apply: a tool about only the operator must
     // not be labelled as if it were about somebody else.
     expect(tools.find((t) => t.name === "mercadona_get_customer")?.thirdPartyData).toBeUndefined();
-  });
-
-  it("names the kinds on the page, not just that there are some", async () => {
-    // "This tool returns personal data" is not a thing anybody can weigh.
-    // Names and addresses is.
-    const { cookie, token } = await signIn();
-    // Modules lists what has been added, so something has to be added first.
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "en-GB");
-
-    expect(views[0]).toContain("other people&#39;s data: names, addresses");
-    // And the reason, once, rather than repeated per tool.
-    expect(views[0]).toContain("--allow-third-party-data");
-  });
-
-  it("names the tool the warning is about, rather than the table it sits under", async () => {
-    // The note goes below the whole table, so with no name it reads as a
-    // property of every row in it. On this connector that is one true warning
-    // about mercadona_list_recipients and one false one about a tool that
-    // returns nobody but the account holder — and a warning that covers
-    // everything is one nobody can act on.
-    const { cookie, token } = await signIn();
-    await fetch(`${base}/api/modules/mercadona/enabled`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
-      body: JSON.stringify({ enabled: true }),
-    });
-
-    const { views } = await renderPage(base, "en-GB");
-
-    const notes = [...views[0]!.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1] ?? "");
-    const about = notes.find((note) => note.includes("mercadona_list_recipients"));
-
-    expect(about).toBeDefined();
-    expect(about).toContain("is left out unless");
-    expect(about).not.toContain("mercadona_get_customer");
   });
 });
 
@@ -1029,16 +761,6 @@ describe("panel activity", () => {
     expect(response.status).toBe(200);
     expect(((await response.json()) as { reported: boolean }).reported).toBe(false);
   });
-
-  it("ships no service artwork, only its own nav icons", async () => {
-    const page = await (await fetch(base)).text();
-
-    // The rule this pins: a connector is drawn from lettering and colours
-    // sampled off a real asset, never from artwork traced by hand. Three SVGs
-    // is the whole nav; a fourth means someone drew a logo from memory.
-    expect((page.match(/<svg/g) ?? []).length).toBe(3);
-  });
-
   it("carries the sampled brand colours in the registry, where they belong", async () => {
     // They used to sit in the page. They now travel with the connector entry,
     // so adding a connector is adding data rather than editing the panel — and
@@ -1051,21 +773,6 @@ describe("panel activity", () => {
 
     expect(body.connectors.find((c) => c.id === "lupa")?.brand?.["tint"]).toBe("#0098d5");
     expect(body.connectors.find((c) => c.id === "masmovil")?.brand?.["tint"]).toBe("#ffe200");
-  });
-
-  it("ships a page that offers every section, and only sections with data", async () => {
-    const page = await (await fetch(base)).text();
-
-    // The nav is built in the browser, so this can only check the page declares
-    // each section — not that it renders. It is here because the sections must
-    // match the endpoints above: a section with no endpoint behind it is an
-    // empty panel, and an endpoint with no section is unreachable data.
-    for (const id of ["modules", "activity", "catalog"]) {
-      expect(page).toContain(`id:"${id}"`);
-    }
-    // No Health section until the auth lifecycle and the limiter budget are
-    // actually reported. An empty section reads as a broken one.
-    expect(page).not.toContain('id:"health"');
   });
 });
 

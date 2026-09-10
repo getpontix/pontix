@@ -1,0 +1,177 @@
+/**
+ * The panel's stylesheet.
+ *
+ * A string, because CSS is a string wherever it lives and no checker reads it
+ * either way — unlike the JavaScript that used to sit beside it. Kept out of
+ * the document template so the markup is readable at a glance, and served
+ * inline because one small local page is not worth a second request.
+ */
+export const STYLES = `
+  /* RavenSoft. Sampled from the brand banner rather than guessed: the ground is
+     its near-black navy, the accent is the blue of the wordmark, and the lit
+     cyan is the glow at the end of its circuit traces — which is why an enabled
+     module glows and a disabled one is a dim trace. Committed to dark on
+     purpose: the brand is dark and this is an operations panel, so every colour
+     is painted explicitly and no light variant is implied. */
+  :root {
+    --ground:#03080f; --rail:#050b14; --raised:#0b1624;
+    --ink:#eef2f6; --ink-soft:#9aa9bb; --ink-faint:#64748b;
+    --hairline:#14202f; --hairline-strong:#1e2f44;
+    --accent:#0063ca; --accent-bright:#00dbff; --accent-soft:#0a1b30;
+    --live:#00dbff; --live-soft:#04283a;
+    --dark:#3d5570; --dark-soft:#0d1725;
+    --warn:#f0a93a; --warn-soft:#2a1e0a;
+    --bad:#ff6b6b; --bad-soft:#2c1114;
+    --display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--display);line-height:1.6}
+  button{font-family:inherit}
+  button:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px}
+  code{font-family:var(--mono);font-size:.9em;background:var(--accent-soft);color:var(--accent-bright);padding:.06em .32em;border-radius:2px}
+  .hidden{display:none!important}
+  .mark{font-weight:700;letter-spacing:.15em;text-transform:uppercase;font-size:.9rem;color:var(--ink)}
+  .mark span{color:var(--accent-bright)}
+  .lamp{width:.62rem;height:.62rem;flex:none}
+  .lamp.live{background:var(--live);box-shadow:0 0 0 3px var(--live-soft),0 0 10px var(--live)}
+  .lamp.dark{background:var(--dark);box-shadow:0 0 0 3px var(--dark-soft)}
+  .lamp.bad{background:var(--bad);box-shadow:0 0 0 3px var(--bad-soft)}
+
+  /* ── Sign-in ─────────────────────────────────────────────────────────── */
+  .gate{max-width:24rem;margin:4.5rem auto;padding:0 1.5rem}
+  .gate .mark{display:block;margin:0 0 1.8rem}
+  .gate h1{font-size:1.6rem;font-weight:600;margin:0 0 .4rem}
+  .gate p{color:var(--ink-soft);font-size:.83rem;margin:0 0 1.6rem}
+  label{display:block;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);margin-bottom:.35rem}
+  input{width:100%;font-family:var(--mono);font-size:.95rem;padding:.6rem .7rem;background:var(--raised);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  input:focus-visible{outline:2px solid var(--accent-bright);outline-offset:1px}
+  .primary{width:100%;margin-top:1.1rem;font-weight:600;font-size:.95rem;padding:.58rem 1.1rem;background:var(--accent);color:#fff;border:1px solid var(--accent);border-radius:2px;cursor:pointer}
+  .primary:hover{background:var(--accent-bright);border-color:var(--accent-bright);color:#02121c}
+  .quiet{background:none;color:var(--accent-bright);border:1px solid var(--hairline-strong);border-radius:2px;padding:.4rem .8rem;font-size:.8rem;cursor:pointer}
+  .hint{margin-top:1.2rem;font-size:.78rem;color:var(--ink-faint)}
+
+  /* ── Shell ───────────────────────────────────────────────────────────── */
+  .shell{display:grid;grid-template-columns:14rem minmax(0,1fr);min-height:100vh}
+  .rail{background:var(--rail);border-right:1px solid var(--hairline);padding:1.7rem 0;display:flex;flex-direction:column;gap:1.7rem;position:sticky;top:0;height:100vh}
+  .rail .mark{padding:0 1.3rem}
+  nav{display:flex;flex-direction:column}
+  nav button{display:grid;grid-template-columns:1.15rem 1fr auto;align-items:center;gap:.65rem;width:100%;text-align:left;background:none;border:none;border-left:2px solid transparent;color:var(--ink-soft);font-size:.88rem;padding:.6rem 1.3rem;cursor:pointer}
+  nav button:hover{color:var(--ink);background:var(--accent-soft)}
+  nav button[aria-current="true"]{color:var(--ink);border-left-color:var(--accent-bright);background:var(--accent-soft)}
+  nav svg{width:1.05rem;height:1.05rem}
+  .badge{font-family:var(--mono);font-size:.68rem;padding:.05rem .38rem;border-radius:2px;background:var(--dark-soft);color:var(--ink-faint);border:1px solid var(--hairline-strong)}
+  .badge.hot{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+  .rail footer{margin-top:auto;padding:0 1.3rem;font-size:.75rem;color:var(--ink-faint)}
+  .rail footer p{margin:0 0 .8rem}
+  .licence{display:flex;gap:.4rem;margin:0 0 .6rem;font-family:var(--mono);font-size:.7rem;color:var(--ink-faint)}
+  .licence a{color:var(--accent-bright)}
+  .lang{display:flex;align-items:center;gap:.4rem;margin:0 0 .8rem;font-family:var(--mono);font-size:.72rem}
+  .lang select{flex:1;min-width:0;font-family:var(--mono);font-size:.72rem;padding:.2rem .3rem;
+               background:var(--raised);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  .lang select:focus-visible{outline:2px solid var(--accent-bright);outline-offset:1px}
+  main{padding:2.3rem 2.4rem 4rem;min-width:0}
+  h1{font-weight:700;letter-spacing:-.015em;margin:0;font-size:1.9rem}
+  .bar{display:flex;flex-wrap:wrap;align-items:baseline;gap:.8rem 1.2rem;margin-bottom:.3rem}
+  .summary{margin-left:auto;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);display:flex;align-items:center;gap:.5rem}
+  .sub{color:var(--ink-faint);font-size:.78rem;font-family:var(--mono);margin:0 0 1.9rem}
+  .caption{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);margin:1.6rem 0 .4rem}
+  table{width:100%;border-collapse:collapse;font-size:.8rem}
+  th,td{text-align:left;padding:.4rem .8rem .4rem 0;border-bottom:1px solid var(--hairline)}
+  th{font-size:.72rem;color:var(--ink-faint);font-weight:600}
+  td.env,td.tool,td.num{font-family:var(--mono)}
+  table.tools td:first-child{width:1%;white-space:nowrap;padding-right:1.4rem}
+  table.tools td:nth-child(2){width:1%;white-space:nowrap;padding-right:1.4rem;vertical-align:top}
+  td.what{color:var(--ink-soft);cursor:help}
+  td.num{text-align:right;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  .empty{color:var(--ink-faint);font-size:.85rem;border:1px dashed var(--hairline-strong);padding:1.5rem;border-radius:2px;text-align:center}
+
+  /* ── Modules ─────────────────────────────────────────────────────────── */
+  .board{border-top:1px solid var(--hairline-strong)}
+  .row{border-bottom:1px solid var(--hairline)}
+  .head{display:grid;grid-template-columns:2rem minmax(0,1fr) auto auto;align-items:center;gap:.9rem;padding:1rem 0;cursor:pointer}
+  .tile{display:grid;place-items:center;width:2rem;height:2rem;border-radius:5px;flex:none;
+        font-family:var(--mono);font-weight:700;font-size:.92rem;
+        color:var(--tint);background:var(--raised);border:1px solid var(--hairline-strong)}
+  @supports (color: color-mix(in srgb, red 50%, transparent)) {
+    .tile{background:color-mix(in srgb, var(--tint) 12%, transparent);
+          border-color:color-mix(in srgb, var(--tint) 42%, transparent)}
+  }
+  .tile.solid{background:var(--tint);border-color:var(--tint);color:var(--ink-on-tint)}
+  .tile.tight{font-size:.72rem;letter-spacing:-.04em}
+  .tile.art{background:none;border:none;object-fit:contain;padding:1px}
+  .caption.group{display:flex;align-items:center;gap:.5rem;margin-top:1.9rem;
+                 color:var(--ink-soft);border-bottom:1px solid var(--hairline-strong);padding-bottom:.35rem}
+  .caption.group .count{font-size:.68rem;color:var(--ink-faint);
+                        border:1px solid var(--hairline-strong);border-radius:2px;padding:.02rem .32rem}
+  /* Two overlapping tilted blocks, measured off the asset rather than recalled:
+     the smaller block sits upper-left, the larger one lower-right and shifted
+     out, and the pair leans about 10 degrees anticlockwise — the angle of the
+     top edge in the original, (106,13) to (60,21). Built in CSS because the
+     mark reduces to geometry and a sampled colour pair, which needs no font
+     and stays crisp at any size. */
+  .tile.blocks{position:relative;overflow:visible;background:none;border:none;
+               color:var(--ink-on-tint);isolation:isolate}
+  .tile.blocks::before,.tile.blocks::after{content:"";position:absolute;
+               border-radius:4px;transform:rotate(-10deg);z-index:-1}
+  .tile.blocks::before{background:var(--tint-2);left:0;top:.05rem;width:1.45rem;height:1.45rem}
+  .tile.blocks::after{background:var(--tint);right:0;bottom:.05rem;width:1.5rem;height:1.5rem}
+  .id{font-family:var(--mono);font-weight:600;font-size:.92rem}
+  .name{color:var(--ink-faint);font-size:.79rem}
+  .state{font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);display:flex;align-items:center;gap:.45rem;white-space:nowrap}
+  .switch{position:relative;width:2.9rem;height:1.55rem;flex:none}
+  .switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;width:100%}
+  .switch .track{position:absolute;inset:0;background:var(--dark-soft);border:1px solid var(--hairline-strong);border-radius:1rem;transition:background .14s,border-color .14s}
+  .switch .knob{position:absolute;top:.2rem;left:.2rem;width:1.05rem;height:1.05rem;background:var(--raised);border:1px solid var(--hairline-strong);border-radius:50%;transition:transform .14s,background .14s}
+  .switch input:checked~.track{background:var(--live-soft);border-color:var(--live)}
+  .switch input:checked~.knob{transform:translateX(1.3rem);background:var(--live);border-color:var(--live)}
+  .switch input:focus-visible~.track{outline:2px solid var(--accent-bright);outline-offset:2px}
+  .body{display:none;padding:0 0 1.4rem 3.4rem}
+  .row.open .body{display:block}
+  .row.off .tile,.row.off .id,.row.off .name{opacity:.5}
+  .set{color:var(--live);font-family:var(--mono)}
+  .unset{color:var(--warn);font-family:var(--mono)}
+  .others{color:var(--warn)}
+  .unconfirmed{font-family:var(--mono);font-size:.68rem;color:var(--warn);
+               border:1px solid var(--warn);border-radius:2px;padding:.05rem .34rem;cursor:help}
+  .cred{width:100%;min-width:9rem;font-family:var(--mono);font-size:.78rem;padding:.25rem .4rem;
+        background:var(--ground);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  .primary.narrow{width:auto;margin-top:.8rem;font-size:.82rem;padding:.4rem .9rem}
+  .primary.narrow:disabled{opacity:.5;cursor:default}
+  .note{border-left:2px solid var(--warn);background:var(--warn-soft);color:var(--warn);font-family:var(--mono);font-size:.78rem;padding:.6rem .8rem;margin:.6rem 0 0}
+
+  /* ── Activity ────────────────────────────────────────────────────────── */
+  .drift{border:1px solid var(--warn);background:var(--warn-soft);padding:1.05rem 1.15rem;margin:0 0 1.8rem;border-radius:2px}
+  .drift h2{font-size:1rem;margin:0 0 .35rem;color:var(--warn)}
+  .drift p{margin:0 0 .85rem;font-size:.83rem;color:var(--ink-soft)}
+  .drift ul{margin:0;padding-left:1.1rem;font-size:.83rem}
+  .drift li{margin:.35rem 0}
+  .drift .keys{display:block;font-family:var(--mono);font-size:.76rem;color:var(--warn);margin-top:.15rem}
+  .ok{color:var(--live)}.bad{color:var(--bad)}.cached{color:var(--ink-faint)}
+
+  /* ── Catalog ─────────────────────────────────────────────────────────── */
+  .cat{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.9rem;align-items:center;padding:.9rem 0;border-bottom:1px solid var(--hairline)}
+  .act{font-family:var(--mono);font-size:.72rem;padding:.28rem .7rem;border-radius:2px;cursor:pointer;
+       background:none;border:1px solid var(--hairline-strong);color:var(--ink-soft);white-space:nowrap}
+  .act.add{border-color:var(--accent);color:var(--accent-bright)}
+  .act.add:hover{background:var(--accent);color:#fff}
+  .act.remove:hover{border-color:var(--bad);color:var(--bad)}
+  .pill{font-family:var(--mono);font-size:.7rem;padding:.08rem .42rem;border:1px solid var(--hairline-strong);color:var(--ink-soft);border-radius:2px;white-space:nowrap}
+
+  .toast{position:fixed;left:50%;bottom:1.6rem;transform:translateX(-50%);background:var(--raised);color:var(--ink);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.78rem;padding:.6rem 1rem;border-radius:2px;opacity:0;pointer-events:none;transition:opacity .16s}
+  .toast.show{opacity:1}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+  @media (max-width:52rem){
+    .shell{grid-template-columns:minmax(0,1fr)}
+    .rail{position:static;height:auto;flex-direction:row;align-items:center;gap:1rem;padding:1rem 1.2rem;overflow-x:auto;border-right:none;border-bottom:1px solid var(--hairline)}
+    .rail .mark{padding:0}
+    nav{flex-direction:row}
+    nav button{border-left:none;border-bottom:2px solid transparent;padding:.5rem .8rem;grid-template-columns:auto auto auto}
+    nav button[aria-current="true"]{border-left-color:transparent;border-bottom-color:var(--accent-bright)}
+    .rail footer{display:none}
+    main{padding:1.6rem 1.2rem 3rem}
+    .head{grid-template-columns:2rem minmax(0,1fr) auto;row-gap:.5rem}
+    .state{grid-column:2/-1}
+    .body{padding-left:0}
+  }
+`;

@@ -369,9 +369,3 @@ export function format(template: string, values: Record<string, string | number>
     values[key] === undefined ? "" : String(values[key]),
   );
 }
-
-/** Falls back to English for anything we do not speak. */
-export function resolveLocale(accepted: string | undefined): Locale {
-  const tag = (accepted ?? "").toLowerCase();
-  return LOCALES.find((locale) => tag.startsWith(locale)) ?? "en";
-}

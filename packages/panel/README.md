@@ -32,6 +32,50 @@ start and exits non-zero, because an open panel decides which connectors run and
 reports which credentials are set. That refusal is deliberate: it stops a
 convenience meant for a rebuild loop from becoming the deployed configuration.
 
+## How this package is laid out
+
+Two halves, and the split is the point.
+
+```
+src/
+  server.ts  auth.ts  mode.ts       the HTTP server and its front door
+  modules.ts status.ts catalog.ts   what it reads to answer with
+  icons.ts   config.ts assets.ts
+  page.ts                           the document: markup, styles, one script tag
+  web/                              what runs in the reader's browser
+    main.ts                         state, wiring, bootstrap
+    api.ts                          every request the page makes
+    dom.ts                          the only file that touches `document`
+    format.ts locale.ts state.ts    pure functions
+    i18n.ts   styles.ts             the string table and the stylesheet
+    views/                          modules · activity · catalog · nav
+```
+
+`src/web/` has its own `tsconfig.web.json`, and that is not bookkeeping: `DOM`
+is in its `lib` and nowhere else, so a request handler that reaches for
+`document` is a compile error rather than a crash at runtime, and browser code
+that reaches for `node:fs` is one too.
+
+**Why the browser code is a directory and not a string.** It used to be 534
+lines inside a template literal in `ui.ts` — twenty named functions, all the
+rendering, all the fetching. To `tsc` that was a *string*. A stray brace
+typechecked clean, shipped, and served a page where no JavaScript ran at all:
+the sign-in button did nothing and it read as an auth problem. That happened
+twice. A backslash written there was eaten on the way to the browser, so
+`/\{(\w+)\}/` arrived as `/{(w+)}/` and silently substituted nothing.
+
+Both of those are now what they always should have been: compile errors, or
+tests. A view is a function of a state, so `views/*.test.ts` calls it with a
+state it made up and reads the HTML back — no browser, no stubbed `document`,
+no sleep. Those assertions used to run through a hand-written DOM shim that
+evaluated the page's inline script, and the suite is faster by an order of
+magnitude without it.
+
+The page loads `/app/main.js` from this server rather than carrying its code
+inline, which is what lets the Content-Security Policy say `script-src 'self'`.
+`'unsafe-inline'` is the one directive that makes the rest of a policy
+decorative, and the panel no longer needs it.
+
 ## Environment
 
 | Variable | Default | Meaning |
@@ -138,7 +182,7 @@ translation is a bad label, never a bad contract.
 The panel follows the browser's language, falls back to English, and remembers
 whatever the reader picks in the sidebar. English and Spanish today.
 
-Adding a language means one entry in `src/i18n.ts`. The table is typed
+Adding a language means one entry in `src/web/i18n.ts`. The table is typed
 `Record<Locale, Strings>`, so a missing key is a compile error rather than a
 blank label; tests additionally reject an empty string and a translation whose
 placeholders differ from English.

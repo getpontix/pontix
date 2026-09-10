@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "exclude": [
+    "src/web",
     "src/**/*.test.ts"
   ]
 }

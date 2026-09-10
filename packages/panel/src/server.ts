@@ -7,7 +7,8 @@ import { listModules, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
-import { page } from "./ui.js";
+import { APP_DIR, page } from "./page.js";
+import { defaultWebDir, resolveAsset } from "./assets.js";
 
 export interface PanelOptions {
   /** Required unless `openAccess` is set. */
@@ -34,6 +35,13 @@ export interface PanelOptions {
    * lives, so this is configuration.
    */
   readonly sourceUrl?: string;
+  /**
+   * Where the compiled browser modules live.
+   *
+   * Found beside the running code when not given, which is right for a panel
+   * started from `dist`. A test points it at a directory it built itself.
+   */
+  readonly webDir?: string;
   /**
    * The credential store, when this panel is allowed to write one.
    *
@@ -103,7 +111,8 @@ async function handle(
   // button do nothing at all. Pinned by a test, because that failure is quiet.
   response.setHeader(
     "content-security-policy",
-    "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'",
+    "default-src 'none'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; " +
+      "script-src 'self'; form-action 'none'; frame-ancestors 'none'",
   );
   response.setHeader("x-content-type-options", "nosniff");
   response.setHeader("referrer-policy", "no-referrer");
@@ -122,6 +131,20 @@ async function handle(
     // A HEAD asks for the headers only, and answering it with a body is what
     // makes a proxy or a health check hang.
     response.end(request.method === "HEAD" ? undefined : page(options.sourceUrl));
+    return;
+  }
+
+  // The page's own code, as files. Served from this origin so the policy above
+  // can say `script-src 'self'` — an inline script needs `'unsafe-inline'`,
+  // which is the one directive that makes the rest of a policy decorative.
+  if (request.method === "GET" && url.pathname.startsWith(APP_DIR)) {
+    const file = resolveAsset(options.webDir ?? defaultWebDir(), url.pathname.slice(APP_DIR.length));
+    if (file === undefined) {
+      send(response, 404, { error: "no_asset" });
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+    createReadStream(file).pipe(response);
     return;
   }
 
