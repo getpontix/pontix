@@ -14,3 +14,6 @@ coverage/
 credentials.json
 *.session.json
 .conduit/
+
+# Local launcher: holds the credential-store key.
+dev-panel.sh
