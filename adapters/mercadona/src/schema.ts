@@ -1,32 +1,8 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { applyMapper, type MapperSet } from "@conduit/core";
+import { applyMapper } from "@conduit/core";
 import { z } from "zod";
+import { MAPPERS } from "./mappers.js";
 
 export const ADAPTER_ID = "mercadona";
-
-/**
- * Where each field is read from.
- *
- * Loaded from `mappers.json` rather than written here, because this is the part
- * that breaks: the drift reports showed an upstream renaming `results` to
- * `pedidos` while the authentication flow stayed untouched for months. A fact
- * about Mercadona's field names can be corrected without releasing a package;
- * a program cannot.
- *
- * Read from disk rather than imported, for two reasons. JSON module imports are
- * still experimental in Node and warn on every start; and an import is resolved
- * once, so the definitions could never be reloaded — which is the whole point of
- * making them data.
- *
- * The cast is not a validation, on purpose: this file ships inside the package
- * and is as trusted as the code beside it. A definition arriving from anywhere
- * else must be validated before it reaches here.
- */
-const MAPPERS = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "mappers.json"), "utf8"),
-) as MapperSet;
 
 /**
  * Normalised shapes returned to the model.

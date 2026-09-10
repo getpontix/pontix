@@ -40,6 +40,16 @@ export interface FieldReport {
 
 export interface CaptureReport {
   readonly module: string;
+  /**
+   * How the login went, reported rather than thrown.
+   *
+   * A login that fails used to end the run with a bare error, which is the
+   * worst moment for this command to stop talking: the login is the response
+   * whose field names are least confirmed, and its own observations — which
+   * candidate hit, what the payload actually had — were being discarded along
+   * with the report they belonged in.
+   */
+  readonly login: { readonly ok: boolean; readonly problem?: string };
   readonly tools: readonly { name: string; ok: boolean; empty?: boolean; problem?: string }[];
   readonly fields: readonly FieldReport[];
 }
@@ -64,7 +74,35 @@ export async function capture(
   const seen = new Map<string, FieldReport>();
 
   try {
-    await session.healthcheck();
+    // The login is observed like any other response, because it is one. Its
+    // field names are the least confirmed in a connector — nobody captures a
+    // login twice — and they used to be the only ones this run could not see,
+    // back when they were candidate arrays in code instead of definitions.
+    //
+    // Wrapped around the healthcheck rather than around a login call, because
+    // there is no login call to make: the token is resolved lazily, and the
+    // healthcheck is what first asks for one.
+    const { result: refused, observed: fromLogin } = await recordMapping(async () => {
+      try {
+        await session.healthcheck();
+        return undefined;
+      } catch (error: unknown) {
+        return error;
+      }
+    });
+    for (const observation of fromLogin) merge(seen, observation);
+
+    if (refused !== undefined) {
+      // No tool can succeed without a session, and running four of them to
+      // collect four copies of the same authentication error would be noise on
+      // top of a live account. The report says why it stopped.
+      return {
+        module: adapter.id,
+        login: { ok: false, problem: describe(refused) },
+        tools,
+        fields: [...seen.values()],
+      };
+    }
 
     for (const tool of adapter.tools) {
       // Read-only only. A capture run must not create, change or delete
@@ -93,12 +131,7 @@ export async function capture(
       // no upcoming matches is an account behaving normally, and reporting it
       // as FAIL would send somebody to debug a connector that works. It is
       // reported as "nothing to learn from", which is what it is.
-      const problem =
-        thrown === undefined
-          ? undefined
-          : thrown instanceof Error
-            ? thrown.message
-            : String(thrown);
+      const problem = thrown === undefined ? undefined : describe(thrown);
 
       tools.push({
         name: tool.name,
@@ -113,7 +146,12 @@ export async function capture(
     await session.close();
   }
 
-  return { module: adapter.id, tools, fields: [...seen.values()] };
+  return { module: adapter.id, login: { ok: true }, tools, fields: [...seen.values()] };
+}
+
+/** Whatever was thrown, as something a person can read. */
+function describe(thrown: unknown): string {
+  return thrown instanceof Error ? thrown.message : String(thrown);
 }
 
 /**
@@ -173,6 +211,11 @@ export function writeCollapsed(path: string, definitions: string, fields: readon
 /** Human-readable, because the output of this is read once and acted on. */
 export function formatReport(report: CaptureReport): string {
   const lines = [report.module];
+
+  if (!report.login.ok) {
+    lines.push(`  FAIL login  — ${report.login.problem ?? "unknown"}`);
+    lines.push("  no tool was run: without a session every one of them would repeat this.");
+  }
 
   for (const tool of report.tools) {
     const state = !tool.ok ? "FAIL" : tool.empty === true ? "none" : "ok  ";

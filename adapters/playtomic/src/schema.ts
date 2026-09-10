@@ -1,22 +1,8 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { applyMapper, type MapperSet } from "@conduit/core";
+import { applyMapper } from "@conduit/core";
 import { z } from "zod";
+import { MAPPERS } from "./mappers.js";
 
 export const ADAPTER_ID = "playtomic";
-
-/**
- * Where each field is read from.
- *
- * Loaded from `mappers.json` rather than written here: field names are the part
- * that breaks, and a correction to a name should not need a release. Read from
- * disk rather than imported, because an import is resolved once and could never
- * be reloaded.
- */
-const MAPPERS = JSON.parse(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "mappers.json"), "utf8"),
-) as MapperSet;
 
 /**
  * Normalised shapes returned to the model.

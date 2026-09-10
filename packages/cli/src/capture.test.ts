@@ -1,8 +1,10 @@
 import {
+  applyMapper,
   defineAdapter,
   defineTool,
   type Adapter,
   type AdapterSession,
+  type MapperSet,
 } from "@conduit/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -108,6 +110,7 @@ describe("the report a person reads once and acts on", () => {
   it("says which fields need a look before anything is written", () => {
     const text = formatReport({
       module: "mercadona",
+      login: { ok: true },
       tools: [{ name: "get_customer", ok: true }],
       fields: [
         { mapper: "customer", field: "id", key: "customer_id", candidates: ["id", "customer_id"], depth: 0 },
@@ -132,6 +135,7 @@ describe("the report a person reads once and acts on", () => {
   it("says so plainly when everything matched", () => {
     const text = formatReport({
       module: "mercadona",
+      login: { ok: true },
       tools: [{ name: "get_customer", ok: true }],
       fields: [{ mapper: "customer", field: "id", key: "id", candidates: ["id"], depth: 0 }],
     });
@@ -139,6 +143,96 @@ describe("the report a person reads once and acts on", () => {
     expect(text).toContain("every field matched");
   });
 })
+
+describe("the login, which is a response like any other", () => {
+  const LOGIN: MapperSet = {
+    token: {
+      kind: "object",
+      describe: "The login response",
+      fields: {
+        access: { from: ["access_token", "accessToken", "token"], as: "text", required: true },
+        userId: { from: ["user_id", "userId"], as: "text" },
+      },
+    },
+  };
+
+  /** A connector whose login maps a payload, as both real ones now do. */
+  function adapterLoggingIn(payload: unknown): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      tools: [
+        defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+          name: "read_thing",
+          description: "read_thing",
+          input: z.object({}),
+          readOnly: true,
+          async execute() {
+            return {};
+          },
+        }),
+      ],
+      async createSession() {
+        return {
+          // The token is resolved lazily, so the healthcheck is what first
+          // asks for one — which is why capture wraps the healthcheck.
+          async healthcheck() {
+            applyMapper(LOGIN, "token", payload, "probe");
+          },
+          async close() {},
+        };
+      },
+    });
+  }
+
+  it("reports which candidate the login actually read from", async () => {
+    // The field names in a login are the least confirmed in a connector —
+    // nobody captures a login twice — and they used to be the only ones this
+    // command could not see, because they were arrays in code.
+    const result = await capture(adapterLoggingIn({ accessToken: "a", userId: "u" }), {}, "error");
+
+    expect(result.fields.find((f) => f.field === "access")?.key).toBe("accessToken");
+    expect(result.fields.find((f) => f.field === "userId")?.key).toBe("userId");
+  });
+
+  it("reports a login it could not read, instead of ending the run with an error", async () => {
+    // This is the case the command exists for, and it used to be the one case
+    // it went quiet on: a required field missing throws out of the login, and
+    // the observations went with it. What is left is a bare message and no
+    // report — for the response whose names are least confirmed of all.
+    const result = await capture(adapterLoggingIn({ jwt: "a", subject: "u" }), {}, "error");
+    const access = result.fields.find((f) => f.field === "access");
+
+    expect(result.login.ok).toBe(false);
+    expect(result.login.problem).toContain("jwt, subject");
+    // Key names only, which is why it is safe to print a login's shape at all.
+    expect(access?.key).toBeUndefined();
+    expect(access?.present).toEqual(["jwt", "subject"]);
+  });
+
+  it("runs no tool once the login was refused", async () => {
+    // Without a session every tool repeats the same authentication error, and
+    // four copies of it against a live account is noise with a cost.
+    const result = await capture(adapterLoggingIn({ jwt: "a" }), {}, "error");
+
+    expect(result.tools).toEqual([]);
+    expect(formatReport(result)).toContain("no tool was run");
+  });
+
+  it("still reports the tools when a login is observed too", async () => {
+    // The login's observations are merged into the same report, not returned
+    // instead of it: a run that reported one and dropped the other would look
+    // like a connector with no tools.
+    const result = await capture(adapterLoggingIn({ accessToken: "a", userId: "u" }), {}, "error");
+
+    expect(result.tools.map((tool) => tool.name)).toEqual(["read_thing"]);
+    expect(result.fields.some((field) => field.mapper === "token")).toBe(true);
+  });
+});
 
 describe("what a capture run is allowed to touch", () => {
   /** Counts what actually ran, so a write can be shown not to have. */

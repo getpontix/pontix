@@ -1,10 +1,12 @@
 import {
+  applyMapper,
   bearer,
   upstreamChanged,
   type AdapterContext,
   type AuthFlow,
   type HttpClient,
 } from "@conduit/core";
+import { MAPPERS } from "./mappers.js";
 import { ADAPTER_ID } from "./schema.js";
 
 export interface PlaytomicToken {
@@ -15,28 +17,6 @@ export interface PlaytomicToken {
   readonly userId: string;
 }
 
-interface AuthPayload {
-  readonly access_token?: unknown;
-  readonly accessToken?: unknown;
-  readonly token?: unknown;
-  readonly refresh_token?: unknown;
-  readonly refreshToken?: unknown;
-  readonly access_token_expiration?: unknown;
-  readonly access_expiration?: unknown;
-  readonly accessExpiration?: unknown;
-  readonly expires_at?: unknown;
-  readonly expiresAt?: unknown;
-  readonly user?: { readonly id?: unknown };
-  readonly user_id?: unknown;
-  readonly userId?: unknown;
-}
-
-function text(value: unknown): string | undefined {
-  if (typeof value === "string" && value.length > 0) return value;
-  if (typeof value === "number") return String(value);
-  return undefined;
-}
-
 /** Seconds and milliseconds since the epoch diverge here; 2001 in ms is 1e12. */
 const MILLISECOND_EPOCH_FLOOR = 1e12;
 
@@ -44,10 +24,15 @@ const MILLISECOND_EPOCH_FLOOR = 1e12;
  * Reads the published expiry, which is what buys this connector renewal before
  * a request fails rather than after.
  *
- * The wire format was never pinned down, so an ISO timestamp and an epoch in
- * either unit are all accepted. Anything unusable returns undefined on
- * purpose: without an expiry `AuthSession` falls back to recovering from a
- * rejected request, which is worse but correct.
+ * **Where** the value is read from is in `mappers.json`, with every other field
+ * name. What it *means* is here: the wire format was never pinned down, so an
+ * ISO timestamp and an epoch in either unit are all accepted. That split is the
+ * same one the tools follow — a mapper says where a value comes from, and what
+ * we work out from it stays in code.
+ *
+ * Anything unusable returns undefined on purpose: without an expiry
+ * `AuthSession` falls back to recovering from a rejected request, which is
+ * worse but correct.
  *
  * "Unusable" includes a timestamp that is merely *parseable*. An expiry already
  * in the past keeps `#usable()` false forever, so core would renew on every
@@ -79,31 +64,37 @@ function toEpochMs(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function accessToken(payload: AuthPayload): string | undefined {
-  return text(payload.access_token) ?? text(payload.accessToken) ?? text(payload.token);
+/**
+ * A field the definition marks `required`, checked again here.
+ *
+ * Not redundant with `required: true`. That lives in `mappers.json`, which is
+ * **data** — editable without a release, which is the whole point of it — and
+ * the failure mode of trusting it is `String(null)`: a bearer token with the
+ * literal value "null", sent to a real service on somebody's behalf. A mutation
+ * proved that path was open: with `required` deleted from the definition, every
+ * test still passed.
+ */
+function mustHave(value: unknown, describe: string, payload: unknown): string {
+  if (typeof value === "string" && value !== "") return value;
+  throw upstreamChanged(ADAPTER_ID, describe, payload);
 }
 
-function refreshToken(payload: AuthPayload): string | undefined {
-  return text(payload.refresh_token) ?? text(payload.refreshToken);
-}
-
-function expiry(payload: AuthPayload): number | undefined {
-  return (
-    // Verified against a live login: the key is `access_token_expiration` and
-    // the value is a zone-less UTC wall clock. Read as local it lands an hour
-    // in the past, `readExpiry` refuses a non-future value, and the renewal
-    // this connector exists to demonstrate silently never happens.
-    readExpiry(payload.access_token_expiration) ??
-    readExpiry(payload.access_expiration) ??
-    readExpiry(payload.accessExpiration) ??
-    readExpiry(payload.expires_at) ??
-    readExpiry(payload.expiresAt)
-  );
+/** The expiry as core wants it, or nothing — which is the reactive fallback. */
+function lifetime(mapped: Record<string, unknown>): { expiresAt?: number } {
+  const expiresAt = readExpiry(mapped["expiresAt"]);
+  return expiresAt === undefined ? {} : { expiresAt };
 }
 
 /**
  * Playtomic is the proactive lifecycle: the login publishes an expiry and the
  * service offers a renewal endpoint, so a token should never die mid-request.
+ *
+ * **Where the login's field names live.** In `mappers.json`, with every other
+ * field name — not in an interface and five `??` chains here. This file used to
+ * declare thirteen speculative keys and pick between them in code, which meant
+ * the two responses this connector depends on most were the only ones `conduit
+ * capture` could not observe and drift could not report. Both are `object`
+ * mappers now, and the engine reports which candidate hit.
  *
  * `client` must be unauthenticated. Both calls here obtain credentials rather
  * than present them, and an authenticated client would need a token to get one.
@@ -111,7 +102,7 @@ function expiry(payload: AuthPayload): number | undefined {
 export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
   return {
     async login(context: AdapterContext) {
-      const payload = await client.requestJson<AuthPayload>("/v3/auth/login", {
+      const payload = await client.requestJson<unknown>("/v3/auth/login", {
         method: "POST",
         body: {
           email: context.credentials["email"],
@@ -120,39 +111,42 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
         },
       });
 
-      const access = accessToken(payload);
-      const refresh = refreshToken(payload);
-      const userId = text(payload.user?.id) ?? text(payload.user_id) ?? text(payload.userId);
-      if (access === undefined || refresh === undefined || userId === undefined) {
-        // A 200 without a usable token is a shape change, not a credential
-        // problem: wrong credentials arrive as a 401 and become auth_failed.
-        throw upstreamChanged(ADAPTER_ID, "The login response", payload);
-      }
+      // access, refresh and userId are all `required` in the definition, so a
+      // 200 without a usable token throws `upstream_changed` from the engine,
+      // reporting the keys it did receive and never a value. Wrong credentials
+      // arrive as a 401 and become `auth_failed` — a different problem with a
+      // different answer.
+      const mapped = applyMapper(MAPPERS, "token", payload, ADAPTER_ID);
 
-      const expiresAt = expiry(payload);
-      return { token: { access, refresh, userId }, ...(expiresAt === undefined ? {} : { expiresAt }) };
+      return {
+        token: {
+          access: mustHave(mapped["access"], "The login response (access token)", payload),
+          refresh: mustHave(mapped["refresh"], "The login response (refresh token)", payload),
+          userId: mustHave(mapped["userId"], "The login response (user id)", payload),
+        },
+        ...lifetime(mapped),
+      };
     },
 
     async renew(current: PlaytomicToken) {
-      const payload = await client.requestJson<AuthPayload>("/v3/auth/token", {
+      const payload = await client.requestJson<unknown>("/v3/auth/token", {
         method: "POST",
         body: { refresh_token: current.refresh },
       });
 
-      const access = accessToken(payload);
-      if (access === undefined) throw upstreamChanged(ADAPTER_ID, "The renewal response", payload);
+      const mapped = applyMapper(MAPPERS, "renewal", payload, ADAPTER_ID);
+      const rotated = mapped["refresh"];
 
-      const expiresAt = expiry(payload);
       return {
         token: {
-          access,
+          access: mustHave(mapped["access"], "The renewal response (access token)", payload),
           // The service rotates this only sometimes. Dropping the previous one
           // when the response omits it would make the next renewal impossible.
-          refresh: refreshToken(payload) ?? current.refresh,
+          refresh: typeof rotated === "string" && rotated !== "" ? rotated : current.refresh,
           // Renewal never repeats it, and every match query needs it.
           userId: current.userId,
         },
-        ...(expiresAt === undefined ? {} : { expiresAt }),
+        ...lifetime(mapped),
       };
     },
 

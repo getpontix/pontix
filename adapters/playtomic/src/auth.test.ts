@@ -132,6 +132,21 @@ describe("Playtomic auth flow", () => {
     expect(result.token).toEqual({ access: "a", refresh: "r", userId: "u" });
   });
 
+  it.each([
+    // One field missing at a time, the rest present, so each rejection can only
+    // come from the field under test.
+    ["no access token", { refresh_token: "r", user: { id: "u" } }],
+    ["no refresh token", { access_token: "a", user: { id: "u" } }],
+    ["no user id", { access_token: "a", refresh_token: "r" }],
+  ])("reports a login with %s as a shape change", async (_label, body) => {
+    stub(body);
+
+    await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({
+      code: "upstream_changed",
+      adapterId: "playtomic",
+    });
+  });
+
   it("treats a login without a usable token as a shape change, not a credential problem", async () => {
     stub({ detail: "ok" });
 

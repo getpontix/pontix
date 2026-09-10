@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses \u2014 its own README says the matches route needs validation against a real account \u2014 so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
+  "$comment": "Where each field is read from. Data, not code. The captured collection recorded requests but not responses — its own README says the matches route needs validation against a real account — so every name here is UNVERIFIED. One real call collapses each candidate list to the name that hit, and that correction needs no release.",
   "player": {
     "kind": "object",
     "describe": "The player response",
@@ -30,7 +30,7 @@
         "as": "text"
       }
     },
-    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating \u2014 Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
+    "$comment": "Captured against a real account on 2026-09-08. /v2/users/me returns 33 keys and none is a level or rating — Playtomic publishes that on /v1/social/users/me/stats, which is a separate tool and not this one. A field that can never be populated is worse than a missing field."
   },
   "match": {
     "kind": "object",
@@ -100,12 +100,12 @@
         }
       }
     },
-    "$comment": "Captured against a real match on 2026-09-08. `playerCount` is absent on purpose: this route publishes `teams`, each with its own players, and the number is the sum across them \u2014 a computation, which lives in schema.ts. A mapper says where a value comes from, not what we work out."
+    "$comment": "Captured against a real match on 2026-09-08. `playerCount` is absent on purpose: this route publishes `teams`, each with its own players, and the number is the sum across them — a computation, which lives in schema.ts. A mapper says where a value comes from, not what we work out."
   },
   "matchPage": {
     "kind": "page",
     "describe": "The match list response",
-    "$comment": "No `fields` on purpose. `hasMore` is not read from a key \u2014 no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
+    "$comment": "No `fields` on purpose. `hasMore` is not read from a key — no pagination envelope was ever captured, so it is worked out from whether the page came back full. That is a computation, and computations stay in schema.ts.",
     "rows": {
       "from": [
         "matches",
@@ -139,6 +139,92 @@
       "position": {
         "from": [
           "preferred_position"
+        ],
+        "as": "text"
+      }
+    }
+  },
+  "token": {
+    "kind": "object",
+    "describe": "The login response",
+    "$comment": "Confirmed against a live login on 2026-09-08: the keys are access_token, refresh_token, access_token_expiration and user.id. The remaining candidates are kept because a rename this connector could survive should not break it. The expiry is read as text here and interpreted in src/auth.ts — it arrives as a zone-less UTC wall clock, and whether that is seconds, milliseconds or ISO is a decision about meaning rather than about where the value lives.",
+    "fields": {
+      "access": {
+        "from": [
+          "access_token",
+          "accessToken",
+          "token"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "refresh": {
+        "from": [
+          "refresh_token",
+          "refreshToken"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "userId": {
+        "in": [
+          [
+            "user"
+          ]
+        ],
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true,
+        "or": {
+          "from": [
+            "user_id",
+            "userId"
+          ],
+          "as": "text"
+        }
+      },
+      "expiresAt": {
+        "from": [
+          "access_token_expiration",
+          "access_expiration",
+          "accessExpiration",
+          "expires_at",
+          "expiresAt"
+        ],
+        "as": "text"
+      }
+    }
+  },
+  "renewal": {
+    "kind": "object",
+    "describe": "The renewal response",
+    "$comment": "Its own definition rather than a reuse of `token`, because the two responses promise different things: renewal never repeats the user id — it is carried across in code — and rotates the refresh token only sometimes. Sharing one definition would have to make the user id optional, which would stop a login that lost it from being reported as drift.",
+    "fields": {
+      "access": {
+        "from": [
+          "access_token",
+          "accessToken",
+          "token"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "refresh": {
+        "from": [
+          "refresh_token",
+          "refreshToken"
+        ],
+        "as": "text"
+      },
+      "expiresAt": {
+        "from": [
+          "access_token_expiration",
+          "access_expiration",
+          "accessExpiration",
+          "expires_at",
+          "expiresAt"
         ],
         "as": "text"
       }

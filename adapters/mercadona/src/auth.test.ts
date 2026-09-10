@@ -87,8 +87,16 @@ describe("Mercadona auth flow", () => {
     });
   });
 
-  it("treats a 200 without a usable token as a shape change, not a credential problem", async () => {
-    stubFetch({ detail: "ok" });
+  it.each([
+    ["nothing usable at all", { detail: "ok" }],
+    // Each of these has the *other* field, so the rejection can only come from
+    // the one under test. A mutation showed why that matters: with `required`
+    // deleted from the token definition, a fixture missing both still threw —
+    // on the customer id — and the suite reported nothing wrong.
+    ["a customer id and no token", { customer_id: 42 }],
+    ["a token and no customer id", { access_token: "abc" }],
+  ])("treats a 200 with %s as a shape change, not a credential problem", async (_label, body) => {
+    stubFetch(body);
 
     await expect(createAuthFlow(loginClient()).login(context())).rejects.toMatchObject({
       code: "upstream_changed",

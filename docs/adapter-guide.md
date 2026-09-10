@@ -40,13 +40,19 @@ once before the failure reaches your tool.
 const auth = new AuthSession<Token>(
   {
     async login(ctx) {
-      const body = await loginClient.requestJson<LoginResponse>("/auth/tokens/", {
+      const payload = await loginClient.requestJson<unknown>("/auth/tokens/", {
         method: "POST",
         body: { username: ctx.credentials["email"], password: ctx.credentials["password"] },
       });
-      // Return `expiresAt` when the service publishes one — it buys proactive
-      // renewal instead of a request that fails first.
-      return { token: { access: body.access_token } };
+      // The login response goes through the same mapper as every other
+      // response. See below for why.
+      const mapped = applyMapper(MAPPERS, "token", payload, ADAPTER_ID);
+      return {
+        token: { access: mustHave(mapped["access"], "The login response", payload) },
+        // Return `expiresAt` when the service publishes one — it buys proactive
+        // renewal instead of a request that fails first.
+        ...lifetime(mapped),
+      };
     },
     authorize: (token) => bearer(token.access),
   },
@@ -55,7 +61,33 @@ const auth = new AuthSession<Token>(
 );
 ```
 
+**Read the login's fields through `mappers.json`, not with a hand-written
+chain.** It is tempting to write `body.access_token ?? body.accessToken ?? …`
+and be done, and both real connectors did exactly that — one with two constant
+arrays and its own dotted-path reader, the other with a thirteen-key interface
+and five `??` chains. What that cost:
+
+- **`conduit capture` could not see it.** The login is the response whose field
+  names are *least* confirmed — nobody captures a login twice — and it was the
+  only one the command that exists to confirm field names could not observe.
+- **A rename needed a release.** The whole point of `mappers.json` is that a
+  fact about somebody else's API is data. The login was the one place where it
+  was a program.
+- **Drift could not report it.** A login that stops matching is the most
+  disruptive shape change there is, and it arrived as a bare error.
+
+Mark the fields you cannot work without as `required`, so the engine reports a
+200-without-a-token as `upstream_changed` — a shape problem, not a credential
+one; wrong credentials arrive as a 401 and become `auth_failed`. Then **check
+them again in code** with a small `mustHave`. That is not belt-and-braces for
+its own sake: `mappers.json` is editable data, and `String(null)` is a bearer
+token with the literal value `"null"` sent to a real service. A mutation proved
+that path was open.
+
 Add `renew` only if the service offers something cheaper than a full login.
+Give renewal its **own** mapper: it promises different things — it never repeats
+the user id, and it may or may not rotate the refresh token — so sharing one
+definition would force the login's required fields to be optional.
 Do not implement expiry tracking, retry-on-401, or a re-login mutex yourself —
 core already does all three, and doing it per adapter is how one connector ends
 up hammering a login endpoint.
@@ -229,6 +261,8 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] `sourceKind` is honest
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled
+- [ ] The login response is read through `mappers.json` like every other
+      response, with its required fields marked and re-checked in code
 - [ ] A static API key may go straight into `defaultHeaders` — nothing expires
 - [ ] Every tool `readOnly: true`
 - [ ] Every response parsed into a schema you own, in code

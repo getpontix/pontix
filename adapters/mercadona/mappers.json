@@ -4,12 +4,48 @@
     "kind": "object",
     "describe": "The customer response",
     "fields": {
-      "id": { "from": ["id", "customer_id", "customerId"], "as": "text", "required": true },
-      "email": { "from": ["email", "email_address"], "as": "text" },
-      "firstName": { "from": ["first_name", "firstName", "name", "given_name"], "as": "text" },
-      "lastName": { "from": ["last_name", "lastName", "surname", "family_name"], "as": "text" },
+      "id": {
+        "from": [
+          "id",
+          "customer_id",
+          "customerId"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "email": {
+        "from": [
+          "email",
+          "email_address"
+        ],
+        "as": "text"
+      },
+      "firstName": {
+        "from": [
+          "first_name",
+          "firstName",
+          "name",
+          "given_name"
+        ],
+        "as": "text"
+      },
+      "lastName": {
+        "from": [
+          "last_name",
+          "lastName",
+          "surname",
+          "family_name"
+        ],
+        "as": "text"
+      },
       "postalCode": {
-        "from": ["postal_code", "postalCode", "zip_code", "zipCode", "cp"],
+        "from": [
+          "postal_code",
+          "postalCode",
+          "zip_code",
+          "zipCode",
+          "cp"
+        ],
         "as": "text"
       }
     }
@@ -19,21 +55,53 @@
     "describe": "An order in the response",
     "fields": {
       "id": {
-        "from": ["id", "order_id", "orderId", "number", "code"],
+        "from": [
+          "id",
+          "order_id",
+          "orderId",
+          "number",
+          "code"
+        ],
         "as": "text",
         "required": true
       },
       "placedAt": {
-        "from": ["order_date", "orderDate", "created_at", "createdAt", "date", "placed_at"],
+        "from": [
+          "order_date",
+          "orderDate",
+          "created_at",
+          "createdAt",
+          "date",
+          "placed_at"
+        ],
         "as": "text"
       },
-      "status": { "from": ["status", "state", "status_name"], "as": "text" },
+      "status": {
+        "from": [
+          "status",
+          "state",
+          "status_name"
+        ],
+        "as": "text"
+      },
       "totalEur": {
-        "from": ["total", "total_price", "totalPrice", "amount", "final_price"],
+        "from": [
+          "total",
+          "total_price",
+          "totalPrice",
+          "amount",
+          "final_price"
+        ],
         "as": "money"
       },
       "itemCount": {
-        "from": ["item_count", "itemCount", "lines_count", "lines", "items"],
+        "from": [
+          "item_count",
+          "itemCount",
+          "lines_count",
+          "lines",
+          "items"
+        ],
         "as": "count"
       }
     }
@@ -42,9 +110,97 @@
     "kind": "page",
     "describe": "The order history response",
     "$comment": "The ?page= query and trailing slashes point at Django REST Framework, whose paginated envelope is { count, next, previous, results }. A bare array is handled by the engine, in case this endpoint is not paginated at all.",
-    "rows": { "from": ["results", "orders", "items", "data"], "of": "order", "into": "orders" },
+    "rows": {
+      "from": [
+        "results",
+        "orders",
+        "items",
+        "data"
+      ],
+      "of": "order",
+      "into": "orders"
+    },
     "fields": {
-      "hasMore": { "from": ["next", "next_page", "nextPage"], "as": "present" }
+      "hasMore": {
+        "from": [
+          "next",
+          "next_page",
+          "nextPage"
+        ],
+        "as": "present"
+      }
+    }
+  },
+  "token": {
+    "kind": "object",
+    "describe": "The login response",
+    "$comment": "The login is a payload with unconfirmed field names like any other, so it lives here rather than as constant arrays in src/auth.ts. That is not tidiness: here `conduit capture` observes which candidate hit and collapses the list, and a rename can be corrected without releasing a package. Taken from the login script known to work against this endpoint; the envelope was never pinned down, so the `data` wrapper is a fallback rather than a guess baked into code.",
+    "fields": {
+      "access": {
+        "from": [
+          "access_token",
+          "accessToken",
+          "token"
+        ],
+        "as": "text",
+        "required": true,
+        "or": {
+          "in": [
+            [
+              "data"
+            ]
+          ],
+          "from": [
+            "access_token",
+            "accessToken",
+            "token"
+          ],
+          "as": "text"
+        }
+      },
+      "customerId": {
+        "from": [
+          "customer_id",
+          "customerId"
+        ],
+        "as": "text",
+        "required": true,
+        "or": {
+          "in": [
+            [
+              "user"
+            ]
+          ],
+          "from": [
+            "customer_id",
+            "customerId"
+          ],
+          "as": "text",
+          "or": {
+            "in": [
+              [
+                "customer"
+              ]
+            ],
+            "from": [
+              "id"
+            ],
+            "as": "text",
+            "or": {
+              "in": [
+                [
+                  "data"
+                ]
+              ],
+              "from": [
+                "customer_id",
+                "customerId"
+              ],
+              "as": "text"
+            }
+          }
+        }
+      }
     }
   }
 }
