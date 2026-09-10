@@ -50,7 +50,7 @@ but correct.
 
 The collection this adapter was built from recorded **requests but not
 responses**, and its own notes say the matches route "needs validation against
-a real account response". Every field name in `src/schema.ts` is therefore a
+a real account response". Every field name in `mappers.json` is therefore a
 best guess, tolerant of several naming variants rather than pinned to one.
 
 That state is deliberate and it fails honestly: a shape that does not match

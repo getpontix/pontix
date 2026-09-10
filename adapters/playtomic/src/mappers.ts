@@ -4,6 +4,15 @@ import { fileURLToPath } from "node:url";
 import type { MapperSet } from "@conduit/core";
 
 /**
+ * The connector's own name.
+ *
+ * Here because every `applyMapper` call needs it to attribute a drift report,
+ * and this is the one module in the package that imports nothing from it — so
+ * everything else can read it without a cycle.
+ */
+export const ADAPTER_ID = "playtomic";
+
+/**
  * Where each field is read from.
  *
  * Loaded from `mappers.json` rather than written in code, because this is the

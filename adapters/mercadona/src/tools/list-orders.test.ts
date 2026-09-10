@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toCustomer, toOrderPage } from "./schema.js";
-import customerFixture from "./__fixtures__/customer.hypothesis.json" with { type: "json" };
-import ordersFixture from "./__fixtures__/orders-page-1.hypothesis.json" with { type: "json" };
+import { toOrderPage } from "./list-orders.js";
+import ordersFixture from "../__fixtures__/orders-page-1.hypothesis.json" with { type: "json" };
 
 /**
  * The fixtures are hypotheses, not recordings — see `__fixtures__/README.md`.
@@ -9,40 +8,6 @@ import ordersFixture from "./__fixtures__/orders-page-1.hypothesis.json" with { 
  * model receives, the tolerance for naming variants, and the promise that a
  * mismatch reports keys without leaking values.
  */
-
-describe("toCustomer", () => {
-  it("maps the account holder into our own shape", () => {
-    expect(toCustomer(customerFixture)).toEqual({
-      id: "4815162342",
-      email: "someone@example.test",
-      firstName: "Someone",
-      lastName: "Example",
-      postalCode: "28001",
-    });
-  });
-
-  it("accepts camelCase just as well as snake_case", () => {
-    // Cheap insurance while the real field names are unconfirmed.
-    expect(
-      toCustomer({ id: "1", firstName: "Ada", lastName: "Lovelace", postalCode: "08001" }),
-    ).toMatchObject({ firstName: "Ada", lastName: "Lovelace", postalCode: "08001" });
-  });
-
-  it("reports missing optional fields as null rather than inventing them", () => {
-    expect(toCustomer({ id: "1" })).toEqual({
-      id: "1",
-      email: null,
-      firstName: null,
-      lastName: null,
-      postalCode: null,
-    });
-  });
-
-  it("fails loudly when the identifier is gone", () => {
-    expect(() => toCustomer({ nombre: "Someone" })).toThrowError(/upstream|shape/i);
-  });
-});
-
 describe("toOrderPage", () => {
   it("maps a paginated envelope, normalising money and dates", () => {
     const page = toOrderPage(ordersFixture, 1);

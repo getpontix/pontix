@@ -1,8 +1,4 @@
-import { applyMapper } from "@conduit/core";
 import { z } from "zod";
-import { MAPPERS } from "./mappers.js";
-
-export const ADAPTER_ID = "mercadona";
 
 /**
  * Normalised shapes returned to the model.
@@ -37,24 +33,3 @@ export const orderPage = z.object({
 export type Customer = z.infer<typeof customer>;
 export type Order = z.infer<typeof order>;
 export type OrderPage = z.infer<typeof orderPage>;
-
-export const getCustomerInput = z.object({});
-
-export const listOrdersInput = z.object({
-  page: z
-    .number()
-    .int()
-    .min(1)
-    .default(1)
-    .describe("Page of the order history, newest first. Starts at 1."),
-});
-
-export function toCustomer(payload: unknown): Customer {
-  return customer.parse(applyMapper(MAPPERS, "customer", payload, ADAPTER_ID));
-}
-
-export function toOrderPage(payload: unknown, page: number): OrderPage {
-  // `page` comes from the request, not the response: it is what the caller
-  // asked for, and no upstream field can rename it.
-  return orderPage.parse(applyMapper(MAPPERS, "orderPage", payload, ADAPTER_ID, { page }));
-}

@@ -21,6 +21,32 @@ cp -r adapters/_template adapters/<service>
 Rename the package to `@conduit/adapter-<service>` and replace every `EXAMPLE`
 marker.
 
+The template already has the layout every connector uses:
+
+```
+mappers.json      where each field is read from — data, not code
+src/mappers.ts    the connector's id, and the definitions loaded off disk
+src/shapes.ts     what the tools promise — code, not data
+src/session.ts    what a tool is handed, and how it is built
+src/auth.ts       the AuthFlow, when the service issues a token from credentials
+src/tools/        one file per tool
+src/index.ts      the manifest, and nothing else
+```
+
+**One file per tool**, holding its input schema, its descriptions, the transform
+nobody else uses, and `execute`. A tool is the unit somebody adds, so it is the
+unit a file holds — and it is the unit `docs/connectors.md` documents, so the
+table there maps to files one for one. A transform two tools share moves to
+`shapes.ts`; that is the only reason anything leaves a tool's own file.
+
+`src/index.ts` then holds the manifest alone. Playtomic's was 247 lines with the
+tools, the session and the manifest in it; the four tools that came out of it
+average forty.
+
+Two rules that keep the split from becoming a cycle: a tool imports the session
+*type* from `session.ts`, never from `index.ts`, and the connector's id lives in
+`mappers.ts` — the one module that imports nothing else in the package.
+
 ## 3. Declare credentials
 
 Every field goes in `credentials.fields` with an explicit `env` name of the
@@ -124,13 +150,13 @@ up hammering a login endpoint.
 ## 6. Parse every response
 
 Never return an upstream payload straight through. Define your own shape in
-`schema.ts` and parse into it. Two reasons: the model gets a small, stable
+`shapes.ts` and parse into it. Two reasons: the model gets a small, stable
 object instead of fifty irrelevant fields, and an upstream change fails loudly
 at the boundary instead of quietly corrupting an answer downstream.
 
 Two halves, split by how often they change.
 
-**Your shapes go in `schema.ts`, in code.** They are what your tools promise, so
+**Your shapes go in `shapes.ts`, in code.** They are what your tools promise, so
 they are not editable from a data file. Validate every mapped result against
 them with Zod.
 
@@ -159,7 +185,7 @@ releasing a package.
 }
 ```
 
-Then in `schema.ts`:
+Then in `shapes.ts` (or in the tool's own file, when only it uses the transform):
 
 ```ts
 const MAPPERS = JSON.parse(
@@ -203,7 +229,7 @@ Notes that matter:
   addresses and payment details.
 - **Anything computed stays in code.** If `hasMore` is "the page came back full"
   rather than "a cursor was present", that is a calculation and belongs in
-  `schema.ts`. The line is *where a value comes from* versus *what we work out*.
+  `shapes.ts`. The line is *where a value comes from* versus *what we work out*.
 - Add `mappers.json` to your package's `files`, or it will not ship.
 
 Extend the format only when a real connector needs it — the same discipline that
@@ -260,6 +286,7 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] Every credential declared, none read directly from `process.env`
+- [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled
 - [ ] The login response is read through `mappers.json` like every other
       response, with its required fields marked and re-checked in code

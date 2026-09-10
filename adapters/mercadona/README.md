@@ -43,7 +43,7 @@ than retried forever. All of that lives in `@conduit/core`; see
 ## Before you trust the output
 
 The collection this adapter was built from recorded **requests but not
-responses**. The login envelope and every field name in `src/schema.ts` are
+responses**. The login envelope and every field name in `mappers.json` are
 therefore best guesses, tolerant of several naming variants rather than pinned
 to one.
 
@@ -56,7 +56,7 @@ To finish the adapter:
 1. Run `conduit serve mercadona` and call each tool once.
 2. If a call raises `upstream_changed`, the message names the real keys.
 3. Record the scrubbed response under `src/__fixtures__/`, drop the
-   `.hypothesis` suffix, and collapse the candidate lists in `src/schema.ts` to
+   `.hypothesis` suffix, and collapse the candidate lists in `mappers.json` to
    the names that hit.
 
 ## Not implemented on purpose

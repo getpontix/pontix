@@ -6,8 +6,7 @@ import {
   type AuthFlow,
   type HttpClient,
 } from "@conduit/core";
-import { MAPPERS } from "./mappers.js";
-import { ADAPTER_ID } from "./schema.js";
+import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 
 export interface PlaytomicToken {
   readonly access: string;

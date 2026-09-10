@@ -1,55 +1,34 @@
-import { z } from "zod";
-import {
-  HttpClient,
-  defineAdapter,
-  defineTool,
-  type AdapterContext,
-  type AdapterSession,
-} from "@conduit/core";
+import { defineAdapter } from "@conduit/core";
+import { ADAPTER_ID } from "./mappers.js";
+import { createSession, type TemplateSession } from "./session.js";
+import { searchItems } from "./tools/search-items.js";
 
 /**
  * Copy this folder to `adapters/<service>` and replace every EXAMPLE marker.
  * Read docs/adapter-guide.md before you start.
+ *
+ * This file is the manifest and nothing else — what the connector is, what it
+ * needs, and what it offers. Everything else has its own place:
+ *
+ *   mappers.json      where each field is read from. Data, correctable
+ *                     without a release, and what `conduit capture` collapses.
+ *   src/mappers.ts    the id, and the definitions loaded off disk.
+ *   src/shapes.ts     what the tools promise. Code, not data.
+ *   src/session.ts    what a tool is handed, and how it is built.
+ *   src/auth.ts       the AuthFlow, when the service issues a token.
+ *   src/tools/        one file per tool.
  */
-
-interface TemplateSession extends AdapterSession {
-  readonly http: HttpClient;
-}
-
-const searchInput = z.object({
-  query: z.string().min(1).describe("Free-text search terms"),
-  limit: z.number().int().min(1).max(50).default(20).describe("Maximum results to return"),
-});
-
-/** Only the fields the model actually needs. Never forward raw upstream payloads. */
-const searchItem = z.object({
-  id: z.string(),
-  title: z.string(),
-  priceEur: z.number().nullable(),
-  url: z.string().url(),
-});
-
-const searchItems = defineTool<TemplateSession, typeof searchInput>({
-  name: "search_items",
-  description: "EXAMPLE — search items in the service catalog.",
-  input: searchInput,
-  readOnly: true,
-  cacheTtlMs: 60_000,
-  async execute(session, input) {
-    const payload = await session.http.requestJson<unknown>("/v1/search", {
-      query: { q: input.query, limit: input.limit },
-    });
-    // Parsing here is what turns a silent upstream change into a clear error.
-    return z.object({ items: z.array(searchItem) }).parse(payload);
-  },
-});
-
 export default defineAdapter<TemplateSession>({
-  id: "template",
+  id: ADAPTER_ID,
   displayName: "EXAMPLE Service",
   homepage: "https://example.com",
+  // Set this honestly: it tells a reader how fragile the connector is, and the
+  // control panel shows it beside the connector's name.
   sourceKind: "official_api",
   category: "other",
+  // Add `verifiedAt: "YYYY-MM-DD"` once a capture run against a real account
+  // has confirmed the field names. Absent means nobody has, which is the truth
+  // worth telling until then.
   credentials: {
     fields: [
       {
@@ -62,30 +41,5 @@ export default defineAdapter<TemplateSession>({
     ],
   },
   tools: [searchItems],
-
-  async createSession(context: AdapterContext): Promise<TemplateSession> {
-    const http = new HttpClient({
-      baseUrl: "https://api.example.com",
-      adapterId: "template",
-      limiter: context.limiter,
-      logger: context.logger,
-      // A static API key needs no session: there is nothing to expire, renew
-      // or recover. Any service that issues a *token* from credentials must go
-      // through `AuthFlow`/`AuthSession` instead — see `adapters/mercadona`.
-      defaultHeaders: {
-        authorization: `Bearer ${context.credentials["apiKey"] ?? ""}`,
-        accept: "application/json",
-      },
-    });
-
-    return {
-      http,
-      async healthcheck(): Promise<void> {
-        await http.request("/v1/ping");
-      },
-      async close(): Promise<void> {
-        // Nothing to release for a plain HTTP session.
-      },
-    };
-  },
+  createSession,
 });

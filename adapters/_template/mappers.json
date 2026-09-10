@@ -1,0 +1,18 @@
+{
+  "$comment": "EXAMPLE — where each field is read from. Data, not code: this is the part that breaks when the service changes, and a fact about somebody else's API can be corrected without releasing a package. `conduit capture <module>` runs the read-only tools against a real account and reports which candidate each field actually read from; `--write` then collapses each list to that name. The output shapes live in src/shapes.ts and are NOT editable from here — a mapper may change where a value comes from, never what a tool promises.",
+  "searchItem": {
+    "kind": "object",
+    "describe": "An item in the search response",
+    "fields": {
+      "id": { "from": ["id", "item_id", "itemId"], "as": "text", "required": true },
+      "title": { "from": ["title", "name"], "as": "text", "required": true },
+      "priceEur": { "from": ["price", "price_eur", "amount"], "as": "money" },
+      "url": { "from": ["url", "web_url", "link"], "as": "text", "required": true }
+    }
+  },
+  "searchPage": {
+    "kind": "page",
+    "describe": "The search response",
+    "rows": { "from": ["results", "items", "data"], "of": "searchItem", "into": "items" }
+  }
+}

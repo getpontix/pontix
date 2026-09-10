@@ -25,5 +25,5 @@ authentication flow. Come back here once you have recorded requests.
 ## Implementation notes
 
 Record real request/response pairs as fixtures under `src/__fixtures__/` before
-writing a mapper. Every response is parsed through `src/schema.ts`, so an
+writing a mapper. Every response is parsed into `src/shapes.ts`, so an
 upstream change fails loudly instead of returning silent garbage.
