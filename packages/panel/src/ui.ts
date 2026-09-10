@@ -461,7 +461,7 @@ export function page(sourceUrl?: string): string {
               var box = data.canStore
                 ? '<td><input class="cred" data-module="' + esc(m.id) + '" data-field="' + esc(f.name) +
                   '" type="' + (f.secret ? "password" : "text") + '" autocomplete="off"' +
-                  ' placeholder="' + esc(f.set ? "••••••" : "") + '"></td>'
+                  ' placeholder="' + esc(f.set ? t.replaceValue : t.enterValue) + '"></td>'
                 : '';
               return '<tr><td class="env">' + esc(f.env) + '</td><td>' + esc(f.required ? t.required : t.optional) +
                 (f.secret ? " · " + esc(t.secret) : "") + '</td><td class="' + (f.set ? "set" : "unset") + '">' +
@@ -489,9 +489,16 @@ export function page(sourceUrl?: string): string {
                 '<td class="what" title="' + esc(describes(tool)) + '">' +
                 esc(summarise(describes(tool))) + '</td></tr>';
             }).join("") + '</tbody></table>' +
-            (m.tools.some(function (tool) { return tool.thirdPartyData && tool.thirdPartyData.length; })
-              ? '<p class="note">' + esc(t.othersDataWhy) + '</p>'
-              : "") +
+            // The tools are named, not implied. A note under the whole table
+            // reads as if it covered every row in it, so on a connector where
+            // one tool of four returns somebody else's data it is three false
+            // warnings and one true one diluted by them.
+            (function () {
+              var marked = m.tools.filter(function (tool) { return tool.thirdPartyData && tool.thirdPartyData.length; });
+              if (!marked.length) return "";
+              var names = marked.map(function (tool) { return tool.name; }).join(", ");
+              return '<p class="note">' + esc(fmt(t.othersDataWhy, { a: names })) + '</p>';
+            })() +
           '</div></article>';
       }).join("") + '</div>';
   }

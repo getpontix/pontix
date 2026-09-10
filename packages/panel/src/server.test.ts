@@ -382,10 +382,15 @@ describe("panel with no front door", () => {
  * shim is deliberately tiny — if the page needs a DOM feature it lacks, the
  * render throws and the test says so, which still beats not looking.
  */
-async function renderPage(pageUrl: string, language: string) {
+async function renderPage(
+  pageUrl: string,
+  language: string,
+  /** How to get a session on `pageUrl`. A second panel signs its own cookies. */
+  enter: () => Promise<{ cookie: string }> = signIn,
+) {
   // Signed in first: without a session every endpoint answers 401, the page
   // shows the gate, and assertions about modules pass against an empty list.
-  const { cookie } = await signIn();
+  const { cookie } = await enter();
   const html = await (await fetch(pageUrl)).text();
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
   // Cached by id, so what the page wrote into an element can be read back.
@@ -628,6 +633,34 @@ describe("writing credentials from the panel", () => {
     expect(store.get("mercadona", "password")).toBeUndefined();
   });
 
+  it("offers an empty box with something to do, not dots that look like a value", async () => {
+    // A masked placeholder reads as a loaded password box, and the first thing
+    // anybody does with one of those is press Save — which sends nothing, an
+    // untouched box being skipped on purpose. They would believe they had
+    // saved a password and not have.
+    await save("mercadona", { password: "hunter2" });
+    await fetch(`${vaultBase}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: vaultCookie, "x-conduit-token": vaultToken },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const enter = async () => ({ cookie: vaultCookie });
+    const stored = await renderPage(vaultBase, "es-ES", enter);
+
+    expect(stored.views[0]).not.toContain("\u2022");
+    expect(stored.views[0]).toContain('placeholder="escribe para reemplazar"');
+    // Still never the value: a placeholder is on the page, in its markup.
+    expect(stored.views[0]).not.toContain("hunter2");
+
+    // And the same box, once forgotten, says what typing there would do
+    // instead of going blank and looking broken.
+    await save("mercadona", { password: "" });
+    const empty = await renderPage(vaultBase, "es-ES", enter);
+
+    expect(empty.views[0]).toContain('placeholder="escribe para guardar"');
+  });
+
   it("refuses a field the connector never declared", async () => {
     // Otherwise a caller could write any key into any connector's slot, and a
     // connector would read a credential nobody asked it to declare.
@@ -832,6 +865,29 @@ describe("saying which tools carry other people's data", () => {
     expect(views[0]).toContain("other people&#39;s data: names, addresses");
     // And the reason, once, rather than repeated per tool.
     expect(views[0]).toContain("--allow-third-party-data");
+  });
+
+  it("names the tool the warning is about, rather than the table it sits under", async () => {
+    // The note goes below the whole table, so with no name it reads as a
+    // property of every row in it. On this connector that is one true warning
+    // about mercadona_list_recipients and one false one about a tool that
+    // returns nobody but the account holder — and a warning that covers
+    // everything is one nobody can act on.
+    const { cookie, token } = await signIn();
+    await fetch(`${base}/api/modules/mercadona/enabled`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      body: JSON.stringify({ enabled: true }),
+    });
+
+    const { views } = await renderPage(base, "en-GB");
+
+    const notes = [...views[0]!.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1] ?? "");
+    const about = notes.find((note) => note.includes("mercadona_list_recipients"));
+
+    expect(about).toBeDefined();
+    expect(about).toContain("is left out unless");
+    expect(about).not.toContain("mercadona_get_customer");
   });
 });
 

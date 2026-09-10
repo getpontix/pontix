@@ -49,6 +49,10 @@ export interface Strings {
   readonly saveFailed: string;
   readonly storedHere: string;
   readonly inEnvironment: string;
+  /** Placeholder for a box whose field already has a value somewhere. */
+  readonly replaceValue: string;
+  /** Placeholder for a box whose field has no value yet. */
+  readonly enterValue: string;
   readonly clearToForget: string;
   readonly noStore: string;
   readonly environment: string;
@@ -164,6 +168,8 @@ export const STRINGS: Record<Locale, Strings> = {
     saveFailed: "Could not save.",
     storedHere: "stored here",
     inEnvironment: "in the environment",
+    replaceValue: "type to replace",
+    enterValue: "type to save",
     clearToForget: "Leave a box empty to keep what is stored; clear a stored value to forget it.",
     noStore:
       "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.",
@@ -187,7 +193,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: conduit capture <module>",
     othersData: "other people's data",
     othersDataWhy:
-      "Left out unless conduit is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
+      "{a} is left out unless conduit is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
     enableAria: "Enable {a}",
     switchedOn: "{a} enabled — restart conduit to apply",
     switchedOff: "{a} disabled — restart conduit to apply",
@@ -269,6 +275,8 @@ export const STRINGS: Record<Locale, Strings> = {
     saveFailed: "No se pudo guardar.",
     storedHere: "guardada aquí",
     inEnvironment: "en el entorno",
+    replaceValue: "escribe para reemplazar",
+    enterValue: "escribe para guardar",
     clearToForget:
       "Deja una casilla vacía para conservar lo guardado; borra un valor guardado para olvidarlo.",
     noStore:
@@ -293,7 +301,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: conduit capture <módulo>",
     othersData: "datos de otras personas",
     othersDataWhy:
-      "Se excluye salvo que conduit arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
+      "{a} se excluye salvo que conduit arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
     enableAria: "Activar {a}",
     switchedOn: "{a} activado — reinicia conduit para aplicar",
     switchedOff: "{a} desactivado — reinicia conduit para aplicar",
