@@ -72,12 +72,42 @@ describe("the boundary between the server and the browser", () => {
     expect(files.length).toBeGreaterThan(5);
     for (const file of files) {
       const depth = file.slice(BUILT.length + 1).split("/").length - 1;
-      for (const [, specifier] of readFileSync(file, "utf8").matchAll(/from\s+"([^"]+)"/g)) {
+      for (const specifier of importsIn(readFileSync(file, "utf8"))) {
         const climbs = (specifier ?? "").split("/").filter((part) => part === "..").length;
         expect(specifier, file).toMatch(/^\./);
         expect(climbs, `${file} -> ${specifier ?? ""}`).toBeLessThanOrEqual(depth);
       }
     }
+  });
+});
+
+/**
+ * The modules a file imports.
+ *
+ * Read off lines that *are* imports rather than off every `from "…"` in the
+ * file. A looser pattern read prose out of a doc comment — the words
+ * `from "running and idle"` in a sentence — and failed on it, which is a test
+ * reporting on itself rather than on the code. Its own function so that
+ * mistake is itself testable.
+ */
+export function importsIn(source: string): string[] {
+  return source
+    .split("\n")
+    .filter((line) => /^\s*(?:import|export)\b/.test(line))
+    .flatMap((line) => [...line.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1] as string));
+}
+
+describe("reading a file's imports", () => {
+  it("finds them", () => {
+    expect(importsIn('import { a } from "./a.js";\nexport { b } from "../b.js";')).toEqual([
+      "./a.js",
+      "../b.js",
+    ]);
+  });
+
+  it("ignores prose that happens to say from", () => {
+    expect(importsIn('// cannot separate it from "running and idle"')).toEqual([]);
+    expect(importsIn(' * taken from "the captured collection"')).toEqual([]);
   });
 });
 

@@ -98,6 +98,9 @@ export interface Strings {
   readonly callsOne: string;
   readonly callsMany: string;
   readonly nothingRecorded: string;
+  readonly serving: string;
+  readonly notServing: string;
+  readonly notServingWhy: string;
   readonly noCalls: string;
   readonly driftTitle: string;
   readonly driftWhy: string;
@@ -228,6 +231,10 @@ export const STRINGS: Record<Locale, Strings> = {
     callsOne: "{n} call",
     callsMany: "{n} calls",
     nothingRecorded: "Nothing recorded yet. Run conduit serve from your MCP client and call a tool.",
+    serving: "serving",
+    notServing: "not serving",
+    notServingWhy:
+      "Your AI client starts and stops conduit; this panel cannot. Check the MCP server list there.",
     noCalls: "The run started but recorded no calls.",
     driftTitle: "Upstream drift",
     driftWhy:
@@ -348,6 +355,10 @@ export const STRINGS: Record<Locale, Strings> = {
     callsMany: "{n} llamadas",
     nothingRecorded:
       "Todavía no hay registro. Ejecuta conduit serve desde tu cliente MCP y llama a una herramienta.",
+    serving: "sirviendo",
+    notServing: "no está sirviendo",
+    notServingWhy:
+      "Conduit lo arranca y lo para tu cliente de IA; este panel no puede. Míralo en su lista de servidores MCP.",
     noCalls: "La ejecución arrancó pero no registró ninguna llamada.",
     driftTitle: "Cambio en el servicio",
     driftWhy:

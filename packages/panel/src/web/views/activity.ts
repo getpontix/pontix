@@ -1,4 +1,4 @@
-import type { CallEvent } from "../contract.js";
+import { serverState, type CallEvent } from "../contract.js";
 import { ago, esc } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
@@ -8,15 +8,25 @@ export function activityView(state: AppState): string {
   const t = stringsFor(state);
   const activity = state.activity;
 
+  const state_ = serverState(activity);
+  // Drift keeps the red, because it is the one that needs somebody to do
+  // something. Otherwise the lamp is about whether conduit is up at all, which
+  // is the first thing anybody opening this pane wants to know.
+  const lamp = activity.drift.length > 0 ? "bad" : state_ === "serving" ? "live" : "dark";
+
   const head =
     `<div class="bar"><h1>${esc(t.activityTitle)}</h1>` +
     (activity.reported
-      ? `<div class="summary"><span class="lamp ${activity.drift.length > 0 ? "bad" : "live"}"></span>` +
+      ? `<div class="summary"><span class="lamp ${lamp}"></span>` +
+        `${esc(state_ === "serving" ? t.serving : t.notServing)} · ` +
         esc(fmt(activity.events.length === 1 ? t.callsOne : t.callsMany, { n: activity.events.length })) +
         (activity.ageMs === undefined ? "" : ` · ${esc(ago(activity.ageMs, t))}`) +
         `</div>`
       : "") +
-    `</div><p class="sub">${esc(t.activitySub)}</p>`;
+    `</div><p class="sub">${esc(t.activitySub)}</p>` +
+    // Said where it is read, because the obvious next move — a Start button —
+    // is one this panel cannot offer: the process belongs to the AI client.
+    (state_ === "stopped" ? `<p class="note">${esc(t.notServingWhy)}</p>` : "");
 
   // Nothing recorded is not zero calls. A server that has never run and a
   // server that ran and did nothing are different things, and reporting the

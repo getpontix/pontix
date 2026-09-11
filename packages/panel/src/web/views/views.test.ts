@@ -205,6 +205,39 @@ describe("the activity pane", () => {
     expect(html).not.toContain("<table>");
   });
 
+  it("says whether conduit is serving right now, which the age cannot", () => {
+    // A stdio server writes when it starts and when a tool is called, and
+    // nothing in between — so a server up for an hour and idle looks exactly
+    // like one that died an hour ago. Only the recorded process id separates
+    // them, and that is the first thing anybody opening this pane wants.
+    const base = { reported: true, events: [], drift: [] };
+
+    expect(activityView(state({ locale: "es", activity: { ...base, running: true } }))).toContain("sirviendo");
+    const stopped = activityView(state({ locale: "es", activity: { ...base, running: false } }));
+
+    expect(stopped).toContain("no está sirviendo");
+    // And the obvious next move is one this panel cannot offer, so it says so
+    // rather than leaving somebody hunting for a Start button.
+    expect(stopped).toContain("tu cliente de IA");
+  });
+
+  it("lets drift keep the red even while conduit is up", () => {
+    // Serving and drifting is the worst combination, not a healthy one: a
+    // mapper that stopped matching is answering questions wrongly right now.
+    const drifted = {
+      at: 1,
+      module: "mercadona",
+      tool: "mercadona_list_orders",
+      outcome: "error" as const,
+      durationMs: 1,
+    };
+    const html = activityView(
+      state({ activity: { reported: true, running: true, events: [drifted], drift: [drifted] } }),
+    );
+
+    expect(html).toContain('class="lamp bad"');
+  });
+
   it("separates a mapper that stopped matching from an upstream that was down", () => {
     const html = activityView(
       state({

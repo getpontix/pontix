@@ -24,5 +24,21 @@ export interface ActivityReport extends Activity {
   readonly drift: readonly CallEvent[];
 }
 
+/** Whether a server is serving right now, as the panel can tell. */
+export type ServerState = "serving" | "stopped" | "never";
+
+/**
+ * The three states worth telling apart.
+ *
+ * "Never ran" and "ran and stopped" are different situations with different
+ * next steps, and the age of the report cannot separate them from "running and
+ * idle" — a stdio server writes when it starts and when a tool is called, and
+ * nothing in between. The recorded process id can.
+ */
+export function serverState(activity: ActivityReport): ServerState {
+  if (!activity.reported) return "never";
+  return activity.running === true ? "serving" : "stopped";
+}
+
 /** Which pane is showing. */
 export type Section = "modules" | "activity" | "catalog";
