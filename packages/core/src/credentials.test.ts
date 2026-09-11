@@ -78,3 +78,26 @@ describe("redact", () => {
     });
   });
 });
+
+describe("saying where a missing credential can be set", () => {
+  const spec = {
+    fields: [
+      { name: "password", env: "CONDUIT_X_PASSWORD", description: "", secret: true, required: true },
+    ],
+  };
+
+  it("names the environment file when that is the only source there is", () => {
+    expect(() => resolveCredentials(spec, {}, "x")).toThrow(/Set them in the environment file/);
+  });
+
+  it("names the panel first when a store is open, because that is where they go now", () => {
+    // Listing environment variables at somebody who manages credentials through
+    // the panel sends them to edit a file that is deliberately empty. True, and
+    // useless — the same failure the store's startup warning exists to avoid.
+    const empty = { get: () => undefined };
+
+    expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/Set them in the control panel/);
+    // And still names the variable, because the environment is still a fallback.
+    expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/CONDUIT_X_PASSWORD/);
+  });
+});

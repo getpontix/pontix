@@ -60,9 +60,18 @@ export function resolveCredentials(
   }
 
   if (missing.length > 0) {
+    // Named by where they can actually be set, which depends on whether a
+    // store is open. Listing environment variables at somebody who manages
+    // credentials through the panel sends them to edit a file that is
+    // deliberately empty — true, and useless, which is the same failure the
+    // store's own startup warning exists to avoid.
+    const where =
+      store === undefined
+        ? `Set them in the environment file.`
+        : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
     throw new ConduitError(
       "auth_required",
-      `Missing required credentials: ${missing.join(", ")}`,
+      `Missing required credentials: ${missing.join(", ")}. ${where}`,
       adapterId === undefined ? {} : { adapterId },
     );
   }
