@@ -1,0 +1,197 @@
+import {
+  RateLimiter,
+  TtlCache,
+  createLogger,
+  redact,
+  resolveCredentials,
+  type Adapter,
+  type AdapterContext,
+  type AdapterSession,
+  type CredentialSource,
+} from "@conduit/core";
+
+/**
+ * One module's live session, and the ability to replace it without a restart.
+ *
+ * The problem this exists for: change a connector's password and the running
+ * server keeps using the old one. Credentials were resolved once at startup and
+ * the session that logged in with them was captured by every tool handler, so
+ * the only way to pick up a new password was to restart the MCP client — which
+ * is a strange thing to ask of somebody who just edited a field in a web page.
+ *
+ * Nothing about this involves the client. The module is already registered and
+ * its tools do not change; what changes is which session they run against. A
+ * connector that was never available at startup is a different problem, because
+ * its tools were never registered at all.
+ */
+export class ModuleRuntime {
+  readonly #adapter: Adapter<AdapterSession>;
+  readonly #logger: ReturnType<typeof createLogger>;
+  /**
+   * One limiter for the life of the process, never replaced.
+   *
+   * Politeness is owed to the upstream, not to a session. A reload that reset
+   * the budget would make editing a password a way to spend it twice.
+   */
+  readonly #limiter: RateLimiter;
+  /**
+   * The declared credentials as the environment had them **before** the scrub.
+   *
+   * `scrubDeclaredCredentials` deletes them from `process.env` at startup so no
+   * module can read another's — which means a reload cannot fall back to the
+   * environment unless it was written down first. Without this, changing a
+   * password in the panel would silently break a module configured by variable.
+   */
+  readonly #env: NodeJS.ProcessEnv;
+  readonly #caches = new Map<string, TtlCache<unknown>>();
+
+  #live: { session: AdapterSession; context: AdapterContext };
+  /** Sessions swapped out but still answering a call. Closed when they go idle. */
+  readonly #retiring = new Map<AdapterSession, number>();
+  #borrowed = 0;
+
+  private constructor(
+    adapter: Adapter<AdapterSession>,
+    logger: ReturnType<typeof createLogger>,
+    limiter: RateLimiter,
+    env: NodeJS.ProcessEnv,
+    live: { session: AdapterSession; context: AdapterContext },
+  ) {
+    this.#adapter = adapter;
+    this.#logger = logger;
+    this.#limiter = limiter;
+    this.#env = env;
+    this.#live = live;
+  }
+
+  /**
+   * Logs in and proves it works, or throws.
+   *
+   * The healthcheck is deliberately inside this: a module is either usable or
+   * it is not, and finding out on the first tool call is how a connector looks
+   * broken to whoever asked a question rather than to whoever configured it.
+   */
+  static async open(
+    adapter: Adapter<AdapterSession>,
+    env: NodeJS.ProcessEnv,
+    store: CredentialSource | undefined,
+    limiter: RateLimiter,
+    logger: ReturnType<typeof createLogger>,
+  ): Promise<ModuleRuntime> {
+    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger);
+    return new ModuleRuntime(adapter, logger, limiter, env, live);
+  }
+
+  static async #connect(
+    adapter: Adapter<AdapterSession>,
+    env: NodeJS.ProcessEnv,
+    store: CredentialSource | undefined,
+    limiter: RateLimiter,
+    logger: ReturnType<typeof createLogger>,
+  ): Promise<{ session: AdapterSession; context: AdapterContext }> {
+    const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
+    // Which fields resolved, at --log-level debug, without printing a secret to
+    // say so. This is the call site `redact` was written for.
+    logger.debug("credentials resolved", redact(adapter.credentials, credentials));
+
+    const context: AdapterContext = { credentials, logger, limiter };
+    const session = await adapter.createSession(context);
+    try {
+      await session.healthcheck();
+    } catch (error) {
+      // It opened. Whatever it opened is released before the failure travels.
+      await session.close().catch(() => undefined);
+      throw error;
+    }
+    return { session, context };
+  }
+
+  /**
+   * The session to run a call against, and a lease to give back.
+   *
+   * Taken per call rather than captured once, which is the whole mechanism: a
+   * call that starts after a reload runs against the new session, and one that
+   * started before it finishes against the old.
+   */
+  borrow(): { session: AdapterSession; context: AdapterContext; done: () => void } {
+    const { session, context } = this.#live;
+    this.#borrowed += 1;
+    const taken = session;
+    let given = false;
+    return {
+      session,
+      context,
+      done: () => {
+        // Guarded, because a lease returned twice would close a session that is
+        // still in use by somebody else's call.
+        if (given) return;
+        given = true;
+        if (taken === this.#live.session) {
+          this.#borrowed -= 1;
+          return;
+        }
+        this.#releaseRetired(taken);
+      },
+    };
+  }
+
+  /** The caches this module's tools share, which outlive a session but not a reload. */
+  caches(): Map<string, TtlCache<unknown>> {
+    return this.#caches;
+  }
+
+  /**
+   * Picks up whatever the credentials are now.
+   *
+   * The new session has to log in and pass its healthcheck **before** anything
+   * is swapped. A typo in a password must not take down a connector that was
+   * working a second ago, so a failed reload changes nothing and says why.
+   *
+   * @returns whether the session was replaced.
+   */
+  async reload(store: CredentialSource | undefined): Promise<{ swapped: boolean; problem?: string }> {
+    let next: { session: AdapterSession; context: AdapterContext };
+    try {
+      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger);
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error);
+      this.#logger.warn("kept the working session; the new credentials did not check out", {
+        adapter: this.#adapter.id,
+        problem,
+      });
+      return { swapped: false, problem };
+    }
+
+    const previous = this.#live.session;
+    const outstanding = this.#borrowed;
+    this.#live = next;
+    this.#borrowed = 0;
+    // Emptied, not dropped. Answers held in them were fetched as whoever was
+    // signed in before, and serving one of those to whoever is signed in now
+    // would be the worst kind of stale — but the map itself is populated once,
+    // at registration, so removing an entry would silently stop caching instead.
+    for (const cache of this.#caches.values()) cache.clear();
+
+    if (outstanding === 0) await previous.close().catch(() => undefined);
+    else this.#retiring.set(previous, outstanding);
+
+    this.#logger.info("credentials reloaded", { adapter: this.#adapter.id });
+    return { swapped: true };
+  }
+
+  #releaseRetired(session: AdapterSession): void {
+    const left = (this.#retiring.get(session) ?? 1) - 1;
+    if (left > 0) {
+      this.#retiring.set(session, left);
+      return;
+    }
+    this.#retiring.delete(session);
+    void session.close().catch(() => undefined);
+  }
+
+  async close(): Promise<void> {
+    const open = [this.#live.session, ...this.#retiring.keys()];
+    this.#retiring.clear();
+    await Promise.allSettled(open.map((session) => session.close()));
+  }
+}

@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ConduitError, type Adapter, type AdapterSession } from "@conduit/core";
+import { ConduitError, createLogger, type Adapter, type AdapterSession } from "@conduit/core";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem } from "./credentials.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./options.js";
+import { watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { start } from "./startup.js";
 import { registerStatusTool } from "./tools.js";
@@ -101,6 +102,11 @@ export async function startModules(
   );
 
   const modules = started.map((entry) => entry.status);
+  // Only the modules that came up: one that never started has no session to
+  // replace and no registered tools to run against a new one.
+  const runtimes = new Map(
+    started.flatMap((entry) => (entry.runtime === undefined ? [] : [[entry.status.id, entry.runtime] as const])),
+  );
   const ready = started.filter((entry) => entry.register !== undefined);
   reporter?.modules(modules);
   if (ready.length === 0) {
@@ -115,6 +121,11 @@ export async function startModules(
     );
   }
 
+  // A password changed in the panel reaches a server that is already running,
+  // so editing one is not a reason to restart an MCP client. The module stays
+  // registered and its tools do not change; only the session behind them does.
+  const stopWatching = watchCredentials(runtimes, options, createLogger(options.logLevel ?? "info", "conduit"));
+
   return {
     modules,
     build: () => {
@@ -124,6 +135,7 @@ export async function startModules(
       return server;
     },
     close: async () => {
+      stopWatching();
       // Settled, so one module that refuses to close cannot keep the others
       // from closing — nor keep the process from exiting.
       await Promise.allSettled(closers.map((closeOne) => closeOne()));

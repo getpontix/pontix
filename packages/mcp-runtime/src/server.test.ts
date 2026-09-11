@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
@@ -8,6 +11,7 @@ import {
   type AdapterContext,
   type AdapterSession,
 } from "@conduit/core";
+import { SecretStore } from "@conduit/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
@@ -448,4 +452,83 @@ describe("buildServer", () => {
       code: "auth_required",
     });
   });
+});
+
+describe("picking up a changed password without restarting the client", () => {
+  /** Answers with whatever password its session logged in with. */
+  function tellsItsPassword(): Adapter<AdapterSession> {
+    const whoami = defineTool<AdapterSession & { password: string }, z.ZodObject<Record<string, never>>>({
+      name: "whoami",
+      description: "Reports the credential this session holds.",
+      input: z.object({}),
+      readOnly: true,
+      async execute(session) {
+        return { password: session.password };
+      },
+    });
+
+    return defineAdapter<AdapterSession & { password: string }>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: {
+        fields: [
+          { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+        ],
+      },
+      tools: [whoami],
+      async createSession(context) {
+        return {
+          password: context.credentials["password"] as string,
+          async healthcheck() {},
+          async close() {},
+        };
+      },
+    }) as unknown as Adapter<AdapterSession>;
+  }
+
+  it("serves the new credential to the next call, with no restart anywhere", async () => {
+    // The whole point, end to end: a real store on disk, a real file change,
+    // and the same connected client asking twice. Nothing in the MCP protocol
+    // happens — the module stays registered and its tools do not change, only
+    // the session behind them.
+    const dir = mkdtempSync(join(tmpdir(), "conduit-reload-"));
+    const secretsPath = join(dir, "secrets.json");
+    const key = "0123456789abcdef0123456789abcdef";
+    SecretStore.open(secretsPath, key).set("probe", "password", "first");
+
+    const { server, close } = await buildServer([tellsItsPassword()], {
+      env: {},
+      secretsPath,
+      secretKey: key,
+    });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0" });
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+
+    try {
+      const before = await client.callTool({ name: "probe_whoami", arguments: {} });
+      expect(JSON.parse(((before.content as { text: string }[])[0] as { text: string }).text)).toEqual({
+        password: "first",
+      });
+
+      // What the panel does when somebody presses Save.
+      SecretStore.open(secretsPath, key).set("probe", "password", "second");
+
+      // The watcher polls; this is the only place in the suite that waits, and
+      // it waits because the watcher is the mechanism under test.
+      await new Promise((done) => setTimeout(done, 3_000));
+
+      const after = await client.callTool({ name: "probe_whoami", arguments: {} });
+      expect(JSON.parse(((after.content as { text: string }[])[0] as { text: string }).text)).toEqual({
+        password: "second",
+      });
+    } finally {
+      await client.close();
+      await close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 });

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { RateLimiter, TtlCache, createLogger, redact, type AdapterContext } from "@conduit/core";
+import { RateLimiter, createLogger } from "@conduit/core";
+import { ModuleRuntime } from "./runtime.js";
 import type { Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { StatusReporter } from "./report.js";
@@ -25,6 +26,13 @@ export interface StartedModule {
   readonly status: ModuleStatus;
   /** Absent when the module could not start. */
   readonly register?: (server: McpServer) => void;
+  /**
+   * The live session, when there is one.
+   *
+   * Held so credentials can be reloaded without a restart: the module stays
+   * registered and its tools do not change, only the session behind them.
+   */
+  readonly runtime?: ModuleRuntime;
 }
 
 export async function start(
@@ -48,25 +56,20 @@ export async function start(
   });
 
   try {
+    // Resolved here rather than reused from `entry`, so the failure of a module
+    // whose credentials were missing still reads the same. `entry.error` is
+    // what that resolution threw at startup.
     if (entry.credentials === undefined) throw entry.error;
 
     // A limiter each, not one shared: politeness is owed per upstream, and one
-    // busy module must not spend another module's budget.
+    // busy module must not spend another module's budget. It outlives every
+    // session the runtime opens, so a reload cannot reset the budget.
     const limiter = new RateLimiter(requestsPerMinute);
-    const credentials = entry.credentials;
-    // Which fields resolved, at --log-level debug, without printing a secret to
-    // say so. This is the call site `redact` was written for.
-    logger.debug("credentials resolved", redact(adapter.credentials, credentials));
+    const runtime = await ModuleRuntime.open(adapter, entry.env, entry.store, limiter, logger);
+    closers.push(() => runtime.close());
 
-    const context: AdapterContext = { credentials, logger, limiter };
-    const session = await adapter.createSession(context);
-    closers.push(() => session.close());
-    await session.healthcheck();
-
-    // Owned here so every client shares one cache per module.
-    const caches = new Map<string, TtlCache<unknown>>();
     const register = (target: McpServer): void => {
-      registerTools(adapter, session, context, target, logger, options, reporter, caches);
+      registerTools(adapter, runtime, target, logger, options, reporter);
     };
 
     // Which tools will be served, decided without a server to register on.
@@ -77,7 +80,7 @@ export async function start(
       .map((tool) => qualifiedToolName(adapter.id, tool.name));
 
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
-    return { status: describe("ready", tools), register };
+    return { status: describe("ready", tools), register, runtime };
   } catch (error) {
     // Reported, not fatal. The message is the mapped one, so a wrong password
     // never reaches the client as an upstream payload.

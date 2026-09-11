@@ -21,6 +21,18 @@ export interface Resolved {
   readonly adapter: Adapter<AdapterSession>;
   readonly credentials?: ResolvedCredentials;
   readonly error?: unknown;
+  /**
+   * This module's declared variables, as the environment had them **before**
+   * the scrub.
+   *
+   * `scrubDeclaredCredentials` deletes them so no module can read another's,
+   * which also means a later reload would find nothing there. Written down at
+   * resolution time, which is the only moment both are true: the values still
+   * exist, and only this module's are being looked at.
+   */
+  readonly env: NodeJS.ProcessEnv;
+  /** Kept so a reload can re-read it; the store caches its file when opened. */
+  readonly store?: CredentialSource;
 }
 
 /** Resolves one module's declared fields, keeping its failure to itself. */
@@ -29,13 +41,21 @@ export function resolve(
   env: NodeJS.ProcessEnv,
   store: CredentialSource | undefined,
 ): Resolved {
+  const mine: NodeJS.ProcessEnv = {};
+  for (const field of adapter.credentials.fields) {
+    const value = env[field.env];
+    if (value !== undefined) mine[field.env] = value;
+  }
+  const kept = { env: mine, ...(store === undefined ? {} : { store }) };
+
   try {
     return {
       adapter,
       credentials: resolveCredentials(adapter.credentials, env, adapter.id, store),
+      ...kept,
     };
   } catch (error) {
-    return { adapter, error };
+    return { adapter, error, ...kept };
   }
 }
 

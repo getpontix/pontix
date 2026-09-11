@@ -9,6 +9,7 @@ import {
 } from "@conduit/core";
 import { z } from "zod";
 import type { ModuleStatus, ServeOptions } from "./options.js";
+import type { ModuleRuntime } from "./runtime.js";
 import type { StatusReporter } from "./report.js";
 
 /**
@@ -19,23 +20,26 @@ import type { StatusReporter } from "./report.js";
  */
 export function registerTools(
   adapter: Adapter<AdapterSession>,
-  session: AdapterSession,
-  context: AdapterContext,
+  /**
+   * Asked for the session per call rather than handed one.
+   *
+   * That indirection is the whole of hot credential reloading: a handler that
+   * captured a session would keep using the password it logged in with, and
+   * the only way to pick up a new one would be to restart the MCP client.
+   */
+  runtime: ModuleRuntime,
   server: McpServer,
   logger: ReturnType<typeof createLogger>,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
-  /**
-   * Owned by the module, not by this registration.
-   *
-   * Over HTTP a module's tools are registered once per connected client, and a
-   * cache created here would give every client its own — so two clients asking
-   * the same question would both hit the upstream. The cache exists to be
-   * polite to a service, which is a property of the module.
-   */
-  caches: Map<string, TtlCache<unknown>>,
 ): string[] {
   const registered: string[] = [];
+  // Owned by the module, not by this registration. Over HTTP a module's tools
+  // are registered once per connected client, and a cache created here would
+  // give every client its own — so two clients asking the same question would
+  // both hit the upstream. The cache exists to be polite to a service, which
+  // is a property of the module.
+  const caches = runtime.caches();
 
   for (const tool of adapter.tools) {
     const name = qualifiedToolName(adapter.id, tool.name);
@@ -69,7 +73,9 @@ export function registerTools(
       name,
       { description: tool.description, inputSchema: tool.input },
       async (input: unknown) => {
-        const run = async (): Promise<unknown> => tool.execute(session, input, context);
+        const lease = runtime.borrow();
+        const run = async (): Promise<unknown> =>
+          tool.execute(lease.session, input, lease.context);
         const cache = caches.get(tool.name);
         const key = JSON.stringify(input);
         // Asked before the call so a served-from-cache answer is reported as
@@ -101,6 +107,10 @@ export function registerTools(
             detail: described,
           });
           return { isError: true, content: [{ type: "text" as const, text: described }] };
+        } finally {
+          // Given back whatever happened: a session swapped out while this call
+          // was running is closed only once the last call using it returns.
+          lease.done();
         }
       },
     );

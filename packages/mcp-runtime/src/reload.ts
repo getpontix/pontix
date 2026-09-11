@@ -1,0 +1,71 @@
+import { statSync } from "node:fs";
+import type { createLogger } from "@conduit/core";
+import { openStore } from "./credentials.js";
+import type { ServeOptions } from "./options.js";
+import type { ModuleRuntime } from "./runtime.js";
+
+/** Often enough to feel immediate, rare enough to be free. */
+const POLL_MS = 2_000;
+
+/**
+ * Watching the credential store, so a password changed in the panel is picked
+ * up by a server that is already running.
+ *
+ * Polled rather than watched. `fs.watch` reports differently on every platform
+ * and misses an atomic rename on some of them — which is exactly how the store
+ * is written, so the one event that matters is the one least likely to arrive.
+ * A `stat` every two seconds is boring and always right.
+ *
+ * The timer is unreferenced: a stdio server exits when its client closes the
+ * transport, and a poll that kept the process alive would turn that into a
+ * process nobody can get rid of.
+ */
+export function watchCredentials(
+  runtimes: ReadonlyMap<string, ModuleRuntime>,
+  options: ServeOptions,
+  logger: ReturnType<typeof createLogger>,
+): () => void {
+  const path = options.secretsPath;
+  if (path === undefined || runtimes.size === 0) return () => undefined;
+
+  let seen = stamp(path);
+  let running = false;
+
+  const timer = setInterval(() => {
+    const now = stamp(path);
+    if (now === seen || running) return;
+    seen = now;
+    running = true;
+
+    // Re-opened rather than reused: a `SecretStore` reads its file when it is
+    // opened, so the instance the server started with still holds the old
+    // passwords no matter how many times it is asked.
+    const store = openStore(options);
+    if (store.problem !== undefined) {
+      logger.warn("credential store changed and could not be read", { problem: store.problem });
+      running = false;
+      return;
+    }
+
+    void Promise.allSettled(
+      [...runtimes.values()].map((runtime) => runtime.reload(store.source)),
+    ).finally(() => {
+      running = false;
+    });
+  }, POLL_MS);
+  timer.unref();
+
+  return () => clearInterval(timer);
+}
+
+/** Mtime and size together, because a rewrite can land in the same millisecond. */
+function stamp(path: string): string {
+  try {
+    const info = statSync(path);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch {
+    // Absent is a state like any other: deleting the store and putting it back
+    // is a change worth reacting to.
+    return "absent";
+  }
+}

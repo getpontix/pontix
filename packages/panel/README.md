@@ -176,6 +176,29 @@ Without `CONDUIT_SECRET_KEY` the panel shows no boxes at all and says where
 credentials come from instead — offering a form that goes nowhere is how
 somebody believes a password is stored when it is not.
 
+## Changing a password does not need a restart
+
+A running `conduit serve` watches the credential store and picks up a change
+within a couple of seconds. The module stays registered and its tools do not
+change — only the session behind them — so **nothing happens at the MCP
+protocol level and the client never needs to know**. Editing a field in a web
+page is a strange reason to restart an AI client, and now it is not one.
+
+What it does before swapping: logs in with the new credentials and runs the
+connector's healthcheck. **A failed reload changes nothing.** A typo must not
+take down a connector that was answering questions a second ago, so the working
+session stays and the reason is logged. Press *Test the connection* to see it.
+
+Two things go with the swap. Cached answers are emptied, because they were
+fetched as whoever was signed in before and changing a password is exactly when
+that changes. The rate limiter is **not** replaced, because politeness is owed
+to the service rather than to a session — otherwise editing a password would be
+a way to spend the budget twice.
+
+**Adding or removing a connector still needs a restart.** That changes which
+tools exist, which a client learns when it connects; the panel says so where it
+matters.
+
 ## Tool descriptions are the adapter's own words
 
 The Tools table shows each tool's first sentence, with the whole description on
