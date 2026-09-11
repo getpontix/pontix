@@ -5,7 +5,8 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Adapter, AdapterSession } from "@conduit/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
-import { startModules, type ServeOptions } from "./server.js";
+import type { ServeOptions } from "./options.js";
+import { startModules } from "./server.js";
 
 export interface HttpOptions extends ServeOptions {
   /** 127.0.0.1 by default. Anything else requires a token. */

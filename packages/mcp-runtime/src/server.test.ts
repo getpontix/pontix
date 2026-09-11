@@ -10,7 +10,8 @@ import {
 } from "@conduit/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { buildServer, type ServeOptions } from "./server.js";
+import type { ServeOptions } from "./options.js";
+import { buildServer } from "./server.js";
 
 /**
  * These tests drive the runtime through a real MCP client over an in-memory

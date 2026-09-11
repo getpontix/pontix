@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ModuleStatus } from "./server.js";
+import type { ModuleStatus } from "./options.js";
 
 /**
  * What one tool call did.
