@@ -164,8 +164,8 @@ export class AuthSession<TToken> {
       // Only an actual rejection latches. A 500 or a dropped connection during
       // login is transient, and the next call deserves a fresh attempt.
       this.#operatorAction =
-        `Authentication for "${this.#adapterId}" was rejected. Check the credentials in ` +
-        `your environment and restart the server.`;
+        `The service rejected the credentials for "${this.#adapterId}". Correct them in the ` +
+        `control panel or the environment file; a running server picks up the change on its own.`;
       throw new ConduitError("auth_required", this.#operatorAction, {
         adapterId: this.#adapterId,
         cause: error,

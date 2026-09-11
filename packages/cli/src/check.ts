@@ -31,6 +31,17 @@ export interface CheckReport {
   /** The error taxonomy's own code, which is the part worth acting on. */
   readonly code?: string;
   readonly problem?: string;
+  /**
+   * Which half of the attempt failed.
+   *
+   * The code alone cannot say it. `AuthSession` reports a rejected login as
+   * `auth_required`, because from inside a running server that is the truth —
+   * the operator has to act and retrying is pointless. But "credentials are
+   * required" and "the service refused these credentials" are opposite things
+   * to somebody who just typed a password, and only this function knows which
+   * happened: a field that is absent throws before there is anything to send.
+   */
+  readonly stage?: "credentials" | "login";
 }
 
 export async function checkModule(
@@ -42,8 +53,10 @@ export async function checkModule(
   const logger = createLogger(logLevel, adapter.id);
   let session: AdapterSession | undefined;
 
+  let stage: "credentials" | "login" = "credentials";
   try {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
+    stage = "login";
     const context: AdapterContext = {
       credentials,
       logger,
@@ -62,6 +75,7 @@ export async function checkModule(
     return {
       module: adapter.id,
       ok: false,
+      stage,
       ...(error instanceof ConduitError ? { code: error.code } : {}),
       problem: error instanceof Error ? error.message : String(error),
     };

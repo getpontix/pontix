@@ -51,6 +51,7 @@ export interface Strings {
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
+    /** Only when nothing was sent. A rejection reads as `auth_failed` here. */
     readonly auth_required: string;
     readonly upstream_unavailable: string;
     readonly upstream_changed: string;
@@ -181,7 +182,7 @@ export const STRINGS: Record<Locale, Strings> = {
     checkFailed: "could not sign in",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
-      auth_required: "some credentials are still missing",
+      auth_required: "a required field is still empty",
       upstream_unavailable: "the service did not answer — try again in a moment",
       upstream_changed: "the login worked but its response changed shape; run conduit capture",
       other: "the connector could not start",
@@ -299,7 +300,7 @@ export const STRINGS: Record<Locale, Strings> = {
     checkFailed: "no se pudo iniciar sesión",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
-      auth_required: "todavía faltan credenciales",
+      auth_required: "falta un campo obligatorio",
       upstream_unavailable: "el servicio no respondió — probá de nuevo en un momento",
       upstream_changed: "el login funcionó pero su respuesta cambió de forma; ejecutá conduit capture",
       other: "el conector no pudo arrancar",

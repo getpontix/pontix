@@ -186,6 +186,8 @@ export interface CheckResult {
   readonly ok: boolean;
   readonly code?: string;
   readonly problem?: string;
+  /** Whether it failed before sending anything, or on the service's answer. */
+  readonly stage?: "credentials" | "login";
 }
 
 function parseCheck(stdout: string, id: string): CheckResult {
@@ -196,6 +198,7 @@ function parseCheck(stdout: string, id: string): CheckResult {
       ok: parsed.ok === true,
       ...(typeof parsed.code === "string" ? { code: parsed.code } : {}),
       ...(typeof parsed.problem === "string" ? { problem: parsed.problem } : {}),
+      ...(parsed.stage === "credentials" || parsed.stage === "login" ? { stage: parsed.stage } : {}),
     };
   } catch {
     return { module: id, ok: false, problem: "The check produced no readable answer." };

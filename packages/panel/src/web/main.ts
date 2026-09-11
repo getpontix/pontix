@@ -8,6 +8,7 @@ import {
   switchModule,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, show, toast } from "./dom.js";
+import { checkVerdict } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
@@ -158,7 +159,7 @@ async function check(id: string, button: HTMLButtonElement): Promise<void> {
     const result = await checkModule(id, state.token);
     if (verdict !== null) {
       verdict.className = `verdict ${result.ok ? "ok" : "bad"}`;
-      verdict.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${why(result.code, t)}`;
+      verdict.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${checkVerdict(result, t)}`;
     }
   } catch {
     if (verdict !== null) {
@@ -169,12 +170,6 @@ async function check(id: string, button: HTMLButtonElement): Promise<void> {
     button.disabled = false;
     button.textContent = t.checkNow;
   }
-}
-
-/** The taxonomy's code, said in words. Anything unmapped falls back rather than blanking. */
-function why(code: string | undefined, t: Strings): string {
-  const known = t.checkWhy as Readonly<Record<string, string>>;
-  return (code === undefined ? undefined : known[code]) ?? t.checkWhy.other;
 }
 
 async function toggle(id: string, enabled: boolean): Promise<void> {

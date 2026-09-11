@@ -75,6 +75,30 @@ describe("checking whether a connector's login works", () => {
     }
   });
 
+  it("says which half failed, because the code cannot", async () => {
+    // `AuthSession` reports a refused login as `auth_required` — correct from
+    // inside a running server, where somebody has to act and retrying is
+    // pointless. Told to whoever just typed a password it reads as "your
+    // password is missing", which is the opposite of what happened. Only this
+    // function knows: an absent field throws before anything is sent.
+    const refused = await checkModule(
+      probe({
+        onCheck: () => {
+          throw new ConduitError("auth_required", "the service said no");
+        },
+      }),
+      {},
+      undefined,
+      "error",
+    );
+    const absent = await checkModule(probe({ required: true }), {}, undefined, "error");
+
+    expect(refused.code).toBe("auth_required");
+    expect(refused.stage).toBe("login");
+    expect(absent.code).toBe("auth_required");
+    expect(absent.stage).toBe("credentials");
+  });
+
   it("reports a missing credential as one, without opening a session", async () => {
     let created = false;
     const report = await checkModule(

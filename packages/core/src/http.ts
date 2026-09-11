@@ -106,7 +106,8 @@ export class HttpClient {
         // problem. This is the operator's to fix, not something to retry.
         throw new ConduitError(
           "auth_required",
-          `Upstream rejected a freshly issued token for ${path}. Check the credentials in your environment.`,
+          `The service rejected a token issued moments ago for ${path}, so a stale one was never the ` +
+            `problem. Correct the credentials in the control panel or the environment file.`,
           { adapterId: this.#options.adapterId, cause: retryError },
         );
       }

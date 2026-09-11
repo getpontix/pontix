@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { STRINGS } from "./i18n.js";
-import { ago, categoryLabel, describes, esc, mark, monogram, statusOf, summarise } from "./format.js";
+import {
+  ago,
+  categoryLabel,
+  checkVerdict,
+  describes,
+  esc,
+  mark,
+  monogram,
+  statusOf,
+  summarise,
+} from "./format.js";
 import type { PanelModule } from "./contract.js";
 
 const t = STRINGS.en;
@@ -128,5 +138,36 @@ describe("naming a category", () => {
   it("renders an unknown one as its slug rather than as a blank", () => {
     // A newer conduit than this panel. The slug is honest; nothing is a lost row.
     expect(categoryLabel(t, "veterinary")).toBe("veterinary");
+  });
+});
+
+describe("wording a failed connection test", () => {
+  it("calls a refused login refused, not missing", () => {
+    // The bug this pins, and it was live: a wrong password came back as
+    // `auth_required` — which is what `AuthSession` calls a rejection — and
+    // the page told somebody who had just typed one that theirs was missing.
+    const said = checkVerdict({ stage: "login", code: "auth_required" }, STRINGS.es);
+
+    expect(said).toBe("el servicio rechazó estas credenciales");
+    expect(said).not.toContain("falta");
+  });
+
+  it("calls an empty field empty", () => {
+    // Same code, other side of the attempt: nothing was ever sent.
+    expect(checkVerdict({ stage: "credentials", code: "auth_required" }, STRINGS.es)).toBe(
+      "falta un campo obligatorio",
+    );
+  });
+
+  it("keeps every other code as itself", () => {
+    expect(checkVerdict({ stage: "login", code: "upstream_unavailable" }, t)).toBe(
+      t.checkWhy.upstream_unavailable,
+    );
+    expect(checkVerdict({ stage: "login", code: "upstream_changed" }, t)).toBe(t.checkWhy.upstream_changed);
+  });
+
+  it("falls back rather than leaving the reason blank", () => {
+    expect(checkVerdict({}, t)).toBe(t.checkWhy.other);
+    expect(checkVerdict({ code: "something_new" }, t)).toBe(t.checkWhy.other);
   });
 });

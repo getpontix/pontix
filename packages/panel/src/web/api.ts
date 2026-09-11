@@ -132,6 +132,7 @@ export interface CheckResult {
   readonly ok: boolean;
   readonly code?: string;
   readonly problem?: string;
+  readonly stage?: "credentials" | "login";
 }
 
 /**

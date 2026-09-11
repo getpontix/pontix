@@ -136,3 +136,27 @@ export function statusOf(module: PanelModule, t: Strings): { text: string; cls: 
 export function categoryLabel(t: Strings, key: string): string {
   return (t.categories as Readonly<Record<string, string>>)[key] ?? key;
 }
+
+/** What a connection test answered, as the page receives it. */
+export interface Verdict {
+  readonly code?: string;
+  readonly stage?: "credentials" | "login";
+}
+
+/**
+ * A failed connection test, said in words.
+ *
+ * The stage decides before the code does, and it has to. `AuthSession` reports
+ * a login the service refused as `auth_required` — correct from inside a
+ * running server, where somebody has to act and retrying is pointless. Read
+ * literally it tells whoever has just typed a password that their password is
+ * *missing*, which is both wrong and the opposite of useful: one means fill a
+ * field in, the other means the field is filled in wrongly.
+ */
+export function checkVerdict(result: Verdict, t: Strings): string {
+  if (result.stage === "login" && (result.code === "auth_required" || result.code === "auth_failed")) {
+    return t.checkWhy.auth_failed;
+  }
+  const known = t.checkWhy as Readonly<Record<string, string>>;
+  return (result.code === undefined ? undefined : known[result.code]) ?? t.checkWhy.other;
+}
