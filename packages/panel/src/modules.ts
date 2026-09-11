@@ -150,3 +150,54 @@ function readPresentKeys(envFile: string): Set<string> {
   }
   return present;
 }
+
+/**
+ * Logs the connector in, once, and says whether it worked.
+ *
+ * Asked of the CLI rather than done here, for the same reason the module list
+ * is: the panel never imports adapter code, so a broken connector cannot take
+ * the panel down with it and the panel never holds a live session.
+ *
+ * The child inherits this process's environment, which is what carries
+ * `CONDUIT_SECRET_KEY_FILE` — so the check runs against exactly the credentials
+ * `conduit serve` would resolve, not a different set.
+ */
+export async function checkModule(id: string, sources: Sources): Promise<CheckResult> {
+  const args = ["check", id, "--env-file", sources.envFile];
+  try {
+    const { stdout } = await run(sources.cli, args, { timeout: 30_000 });
+    return parseCheck(stdout, id);
+  } catch (error: unknown) {
+    // A failed check exits non-zero and still prints its verdict, so the
+    // payload is read before the rejection is believed. Only a check that could
+    // not run at all has nothing to say.
+    const printed = (error as { stdout?: string }).stdout;
+    if (typeof printed === "string" && printed.trim() !== "") return parseCheck(printed, id);
+    return {
+      module: id,
+      ok: false,
+      problem: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export interface CheckResult {
+  readonly module: string;
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly problem?: string;
+}
+
+function parseCheck(stdout: string, id: string): CheckResult {
+  try {
+    const parsed = JSON.parse(stdout) as CheckResult;
+    return {
+      module: id,
+      ok: parsed.ok === true,
+      ...(typeof parsed.code === "string" ? { code: parsed.code } : {}),
+      ...(typeof parsed.problem === "string" ? { problem: parsed.problem } : {}),
+    };
+  } catch {
+    return { module: id, ok: false, problem: "The check produced no readable answer." };
+  }
+}

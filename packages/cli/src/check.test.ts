@@ -1,0 +1,147 @@
+import { ConduitError, defineAdapter, type Adapter, type AdapterSession } from "@conduit/core";
+import { describe, expect, it } from "vitest";
+import { checkModule } from "./check.js";
+
+/**
+ * A check exists to answer one question before a restart: do these credentials
+ * work? What matters is that it answers *which* problem — a rejected password
+ * and a service having a bad afternoon need different things done about them,
+ * and from a failed restart they look identical.
+ */
+function probe(behaviour: {
+  readonly onCreate?: () => void;
+  readonly onCheck?: () => void;
+  readonly closed?: string[];
+  readonly required?: boolean;
+}): Adapter<AdapterSession> {
+  return defineAdapter<AdapterSession>({
+    id: "probe",
+    displayName: "Probe",
+    homepage: "https://example.test",
+    sourceKind: "private_api",
+    category: "other",
+    credentials: {
+      fields:
+        behaviour.required === true
+          ? [
+              {
+                name: "password",
+                env: "CONDUIT_PROBE_PASSWORD",
+                description: "",
+                secret: true,
+                required: true,
+              },
+            ]
+          : [],
+    },
+    tools: [],
+    async createSession() {
+      behaviour.onCreate?.();
+      return {
+        async healthcheck() {
+          behaviour.onCheck?.();
+        },
+        async close() {
+          behaviour.closed?.push("closed");
+        },
+      };
+    },
+  });
+}
+
+describe("checking whether a connector's login works", () => {
+  it("says so plainly when it does", async () => {
+    const report = await checkModule(probe({}), {}, undefined, "error");
+
+    expect(report).toEqual({ module: "probe", ok: true });
+  });
+
+  it("carries the code, which is the part worth acting on", async () => {
+    // Four different fixes hide behind "it did not work".
+    for (const code of ["auth_failed", "upstream_unavailable", "upstream_changed"] as const) {
+      const report = await checkModule(
+        probe({
+          onCheck: () => {
+            throw new ConduitError(code, "no");
+          },
+        }),
+        {},
+        undefined,
+        "error",
+      );
+
+      expect(report.ok, code).toBe(false);
+      expect(report.code, code).toBe(code);
+    }
+  });
+
+  it("reports a missing credential as one, without opening a session", async () => {
+    let created = false;
+    const report = await checkModule(
+      probe({ required: true, onCreate: () => { created = true; } }),
+      {},
+      undefined,
+      "error",
+    );
+
+    expect(report.code).toBe("auth_required");
+    expect(created).toBe(false);
+  });
+
+  it("reads the store before the environment, like serve does", async () => {
+    // A check that answered about different credentials than the ones that
+    // would be served is worse than no check.
+    const store = { get: (module: string, field: string) => (module === "probe" && field === "password" ? "from-store" : undefined) };
+    let seen: string | undefined;
+    const adapter = probe({ required: true });
+    const withCapture: Adapter<AdapterSession> = {
+      ...adapter,
+      async createSession(context) {
+        seen = context.credentials["password"];
+        return adapter.createSession(context);
+      },
+    };
+
+    const report = await checkModule(withCapture, { CONDUIT_PROBE_PASSWORD: "from-env" }, store, "error");
+
+    expect(report.ok).toBe(true);
+    expect(seen).toBe("from-store");
+  });
+
+  it("closes the session even when the check failed", async () => {
+    // It opened something. A button somebody presses repeatedly must not leak
+    // one upstream session per press.
+    const closed: string[] = [];
+    await checkModule(
+      probe({
+        closed,
+        onCheck: () => {
+          throw new ConduitError("auth_failed", "no");
+        },
+      }),
+      {},
+      undefined,
+      "error",
+    );
+
+    expect(closed).toEqual(["closed"]);
+  });
+
+  it("never lets a broken close replace the verdict", async () => {
+    const adapter = probe({});
+    const brittle: Adapter<AdapterSession> = {
+      ...adapter,
+      async createSession(context) {
+        const session = await adapter.createSession(context);
+        return {
+          healthcheck: session.healthcheck,
+          async close() {
+            throw new Error("cleanup exploded");
+          },
+        };
+      },
+    };
+
+    await expect(checkModule(brittle, {}, undefined, "error")).resolves.toMatchObject({ ok: true });
+  });
+});

@@ -3,6 +3,7 @@ import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtim
 import {
   createLogger,
   defaultSecretsPath,
+  SecretStore,
   resolveSecretKey,
   type Adapter,
   type AdapterSession,
@@ -13,6 +14,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
+import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
 import { discoverAdapterIds, loadAdapter } from "./registry.js";
 
@@ -25,6 +27,7 @@ Usage:
                 [--status-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
+  conduit check <module> [--env-file <path>] [--secret-key-file <path>]
   conduit inspect [<module>...]
 
 With no module named, serve loads every module installed alongside conduit and
@@ -52,6 +55,15 @@ async function main(argv: readonly string[]): Promise<void> {
   if (command === "inspect") {
     // stdout is free here: inspect does not speak MCP.
     process.stdout.write(`${JSON.stringify(await inspect(named), null, 2)}\n`);
+    return;
+  }
+
+  if (command === "check") {
+    const report = await runCheck(named, flags);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    // Non-zero when the connector cannot be used, so a script or a shell can
+    // act on it. The verdict is in the payload either way.
+    if (!report.ok) process.exitCode = 1;
     return;
   }
 
@@ -142,6 +154,35 @@ async function main(argv: readonly string[]): Promise<void> {
  * operator's name, address and payment details; none of that is observed to
  * learn that a field is called `customer_id`.
  */
+/**
+ * Logs in once and says whether it worked.
+ *
+ * The same credential resolution `serve` uses — store first, environment as
+ * the fallback — so a check answers about the credentials that would actually
+ * be served, not about a different set the command happened to read.
+ */
+async function runCheck(named: readonly string[], flags: readonly string[]): Promise<CheckReport> {
+  const id = named[0];
+  if (id === undefined) throw new Error("Name the module to check: conduit check <module>");
+
+  const secretsPath =
+    readFlag(flags, "--secrets-file") ??
+    process.env["CONDUIT_SECRETS_FILE"] ??
+    defaultSecretsPath(homedir());
+  const secretKey = resolveSecretKey({
+    key: process.env["CONDUIT_SECRET_KEY"],
+    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["CONDUIT_SECRET_KEY_FILE"],
+    secretsPath,
+  });
+  const store =
+    secretKey === undefined || !SecretStore.exists(secretsPath)
+      ? undefined
+      : SecretStore.open(secretsPath, secretKey);
+
+  const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
+  return checkModule(await loadAdapter(id), process.env, store, logLevel);
+}
+
 async function runCapture(named: readonly string[], flags: readonly string[]): Promise<void> {
   if (named.length !== 1) {
     throw new Error("Name exactly one module: conduit capture mercadona [--write]");

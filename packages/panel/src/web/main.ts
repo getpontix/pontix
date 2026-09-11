@@ -1,6 +1,14 @@
-import { SIGNED_OUT, loadAll, saveCredentials, signIn, signOut, switchModule } from "./api.js";
+import {
+  SIGNED_OUT,
+  checkModule,
+  loadAll,
+  saveCredentials,
+  signIn,
+  signOut,
+  switchModule,
+} from "./api.js";
 import { applyLocale, el, fillLanguagePicker, show, toast } from "./dom.js";
-import { format as fmt, type Locale } from "./i18n.js";
+import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
@@ -41,6 +49,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-save]")) {
     button.addEventListener("click", () => {
       void save(button.getAttribute("data-save") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-check]")) {
+    button.addEventListener("click", () => {
+      void check(button.getAttribute("data-check") ?? "", button);
     });
   }
   // Touched, not merely present: which boxes travel is decided by whether
@@ -122,6 +135,46 @@ async function save(id: string, button: HTMLButtonElement): Promise<void> {
     button.textContent = t.saveCredentials;
     toast(t.saveFailed);
   }
+}
+
+/**
+ * Logs the connector in and says what happened, in the reader's language.
+ *
+ * The code is what carries the answer: a rejected password, a missing field, a
+ * service having a bad afternoon and a login whose shape changed all look the
+ * same from a restart, and each needs a different thing done about it.
+ */
+async function check(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const verdict = document.querySelector<HTMLElement>(`[data-verdict="${id}"]`);
+  button.disabled = true;
+  button.textContent = t.checking;
+  if (verdict !== null) {
+    verdict.className = "verdict";
+    verdict.textContent = "";
+  }
+
+  try {
+    const result = await checkModule(id, state.token);
+    if (verdict !== null) {
+      verdict.className = `verdict ${result.ok ? "ok" : "bad"}`;
+      verdict.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${why(result.code, t)}`;
+    }
+  } catch {
+    if (verdict !== null) {
+      verdict.className = "verdict bad";
+      verdict.textContent = t.checkFailed;
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = t.checkNow;
+  }
+}
+
+/** The taxonomy's code, said in words. Anything unmapped falls back rather than blanking. */
+function why(code: string | undefined, t: Strings): string {
+  const known = t.checkWhy as Readonly<Record<string, string>>;
+  return (code === undefined ? undefined : known[code]) ?? t.checkWhy.other;
 }
 
 async function toggle(id: string, enabled: boolean): Promise<void> {

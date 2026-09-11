@@ -3,7 +3,7 @@ import type { SecretStore } from "@conduit/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { listModules, type Sources } from "./modules.js";
+import { checkModule, listModules, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
@@ -294,6 +294,22 @@ async function handle(
   }
 
   const switching = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/enabled$/.exec(url.pathname);
+  const checking = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/check$/.exec(url.pathname);
+  if (request.method === "POST" && checking !== null) {
+    if (!signedIn) {
+      send(response, 401, { error: "sign_in_required" });
+      return;
+    }
+    // A header as well as the cookie: this one costs a real login against
+    // somebody's account, so a cross-site post must not be able to trigger it.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    send(response, 200, await checkModule(checking[1] as string, options.sources));
+    return;
+  }
+
   if (request.method === "POST" && switching !== null) {
     if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });

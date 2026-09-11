@@ -117,7 +117,11 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
     `<tbody>${rows}</tbody></table>` +
     (state.canStore
       ? `<p class="hint">${esc(t.clearToForget)}</p>` +
-        `<button class="primary narrow" data-save="${esc(module.id)}">${esc(t.saveCredentials)}</button>`
+        `<button class="primary narrow" data-save="${esc(module.id)}">${esc(t.saveCredentials)}</button>` +
+        // Offered beside Save rather than instead of it: what this does is log
+        // in to somebody's real account, so it is pressed on purpose.
+        `<button class="quiet narrow" data-check="${esc(module.id)}">${esc(t.checkNow)}</button>` +
+        `<span class="verdict" data-verdict="${esc(module.id)}"></span>`
       : `<p class="hint">${esc(t.noStore)}</p>`)
   );
 }

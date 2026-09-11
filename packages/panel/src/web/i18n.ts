@@ -44,6 +44,18 @@ export interface Strings {
   readonly stateEnabled: string;
   readonly notConfigured: string;
   readonly saveCredentials: string;
+  readonly checkNow: string;
+  readonly checking: string;
+  readonly checkOk: string;
+  readonly checkFailed: string;
+  /** Per error code, because the fix for each is a different thing entirely. */
+  readonly checkWhy: {
+    readonly auth_failed: string;
+    readonly auth_required: string;
+    readonly upstream_unavailable: string;
+    readonly upstream_changed: string;
+    readonly other: string;
+  };
   readonly saving: string;
   readonly saved: string;
   readonly saveFailed: string;
@@ -163,6 +175,17 @@ export const STRINGS: Record<Locale, Strings> = {
     stateEnabled: "enabled",
     notConfigured: "Enabled but not configured. Set {a} in the environment file.",
     saveCredentials: "Save",
+    checkNow: "Test the connection",
+    checking: "signing in…",
+    checkOk: "signed in — this connector will start",
+    checkFailed: "could not sign in",
+    checkWhy: {
+      auth_failed: "the service rejected these credentials",
+      auth_required: "some credentials are still missing",
+      upstream_unavailable: "the service did not answer — try again in a moment",
+      upstream_changed: "the login worked but its response changed shape; run conduit capture",
+      other: "the connector could not start",
+    },
     saving: "Saving…",
     saved: "Saved. Restart conduit to apply.",
     saveFailed: "Could not save.",
@@ -270,6 +293,17 @@ export const STRINGS: Record<Locale, Strings> = {
     stateEnabled: "activo",
     notConfigured: "Activo pero sin configurar. Define {a} en el archivo de entorno.",
     saveCredentials: "Guardar",
+    checkNow: "Probar la conexión",
+    checking: "entrando…",
+    checkOk: "sesión iniciada — este conector va a arrancar",
+    checkFailed: "no se pudo iniciar sesión",
+    checkWhy: {
+      auth_failed: "el servicio rechazó estas credenciales",
+      auth_required: "todavía faltan credenciales",
+      upstream_unavailable: "el servicio no respondió — probá de nuevo en un momento",
+      upstream_changed: "el login funcionó pero su respuesta cambió de forma; ejecutá conduit capture",
+      other: "el conector no pudo arrancar",
+    },
     saving: "Guardando…",
     saved: "Guardado. Reinicia conduit para aplicar.",
     saveFailed: "No se pudo guardar.",

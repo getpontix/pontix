@@ -23,7 +23,14 @@ function fakeCli(dir: string): string {
   const path = join(dir, "fake-conduit");
   writeFileSync(
     path,
-    `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify({
+    `#!/bin/sh
+if [ "$1" = "check" ]; then
+  # A refused login, printed and exited non-zero — the shape the real command
+  # uses, so the panel is tested against it rather than against a happy path.
+  echo '{"module":"'"$2"'","ok":false,"code":"auth_failed","problem":"[auth_failed] upstream rejected the credentials"}'
+  exit 1
+fi
+cat <<'JSON'\n${JSON.stringify({
       modules: [
         {
           id: "mercadona",
@@ -594,6 +601,37 @@ describe("writing credentials from the panel", () => {
       expect(answer.signedIn, JSON.stringify(headers)).toBe(false);
       expect(answer.token, JSON.stringify(headers)).toBeUndefined();
     }
+  });
+
+  it("tests the connection and reports which problem it was", async () => {
+    // The fake CLI answers `check` with a refused login. What matters is that
+    // the code survives the journey: "it did not work" is four different fixes.
+    const response = await fetch(`${vaultBase}/api/modules/mercadona/check`, {
+      method: "POST",
+      headers: { cookie: vaultCookie, "x-conduit-token": vaultToken },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      module: "mercadona",
+      ok: false,
+      code: "auth_failed",
+    });
+  });
+
+  it("refuses a check without the header, because it costs a real login", async () => {
+    // A cross-site post must not be able to make this panel sign in to
+    // somebody's supermarket account.
+    const response = await fetch(`${vaultBase}/api/modules/mercadona/check`, {
+      method: "POST",
+      headers: { cookie: vaultCookie },
+    });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("refuses a check with no session at all", async () => {
+    expect((await fetch(`${vaultBase}/api/modules/mercadona/check`, { method: "POST" })).status).toBe(401);
   });
 
   it("refuses a write that carries the cookie but not the header", async () => {

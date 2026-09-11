@@ -126,3 +126,25 @@ async function change(path: string, body: unknown, token: string | null): Promis
 function header(token: string | null): Record<string, string> {
   return { "x-conduit-token": token ?? "" };
 }
+
+/** What one connection test answered. */
+export interface CheckResult {
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly problem?: string;
+}
+
+/**
+ * Logs the connector in, once, to say whether the credentials work.
+ *
+ * The question somebody has the moment they finish typing a password, and the
+ * one that used to need a restart of the whole MCP client to answer.
+ */
+export async function checkModule(id: string, token: string | null): Promise<CheckResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/check`, {
+    method: "POST",
+    headers: header(token),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as CheckResult;
+}
