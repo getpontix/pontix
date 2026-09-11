@@ -19,6 +19,17 @@ export interface Activity {
   readonly events: readonly CallEvent[];
   /** How stale the report is. A stdio server only writes while it is running. */
   readonly ageMs?: number;
+  /**
+   * Whether the server that wrote this is still up.
+   *
+   * The age of the file cannot answer it: `conduit serve` writes when it starts
+   * and when a tool is called, and nothing in between — so a server that came
+   * up an hour ago and served nothing looks exactly like one that died an hour
+   * ago. The process id it recorded answers it outright.
+   */
+  readonly running?: boolean;
+  /** Absent when the report predates the panel knowing to look for one. */
+  readonly pid?: number;
 }
 
 /**
@@ -36,6 +47,7 @@ export function readActivity(path: string): Activity {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as {
       startedAt?: number;
       updatedAt?: number;
+      pid?: number;
       events?: unknown;
     };
     const events = Array.isArray(parsed.events) ? (parsed.events as CallEvent[]) : [];
@@ -43,12 +55,35 @@ export function readActivity(path: string): Activity {
       reported: true,
       ...(typeof parsed.startedAt === "number" ? { startedAt: parsed.startedAt } : {}),
       ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
+      ...(typeof parsed.pid === "number" ? { pid: parsed.pid, running: alive(parsed.pid) } : {}),
       events,
       ageMs: Date.now() - statSync(path).mtimeMs,
     };
   } catch {
     // A half-written or hand-edited file must not take the panel down.
     return { reported: false, events: [] };
+  }
+}
+
+/**
+ * Whether a process with that id exists.
+ *
+ * Signal 0 checks for the process without touching it: `ESRCH` means there is
+ * none, and `EPERM` means there is one this user may not signal — which is
+ * still an answer of yes.
+ *
+ * Not exact, and the inexactness is worth naming: an id is reused eventually,
+ * so a long-dead server whose number came round again reads as running. The
+ * cost of that is a green lamp on a local page, which is why this is a `kill`
+ * probe rather than a heartbeat the server would have to keep writing.
+ */
+function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 

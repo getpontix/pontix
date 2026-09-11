@@ -148,6 +148,9 @@ async function load(): Promise<void> {
       show("gate");
       return;
     }
+    // Kept rather than overwritten with null: signing in set it a moment ago,
+    // and a load that answered without one must not undo that.
+    state.token = loaded.token ?? state.token;
     state.catalog = loaded.catalog;
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;

@@ -34,7 +34,12 @@ afterEach(() => {
 
 describe("loading everything the panel knows", () => {
   it("reports no session rather than an error, because that is a normal first visit", () => {
-    serve({ "/api/catalog": { status: 401 }, "/api/modules": { status: 401 }, "/api/activity": { status: 401 } });
+    serve({
+      "/api/session": { status: 401 },
+      "/api/catalog": { status: 401 },
+      "/api/modules": { status: 401 },
+      "/api/activity": { status: 401 },
+    });
 
     return expect(loadAll()).resolves.toBe(SIGNED_OUT);
   });
@@ -44,6 +49,7 @@ describe("loading everything the panel knows", () => {
     // absent from the registry still has some if somebody put a file there, and
     // asking only about the registry is how it renders as a generated tile.
     const { asked } = serve({
+      "/api/session": { body: { signedIn: true, token: "csrf-1" } },
       "/api/catalog": { body: { connectors: [{ id: "lupa", name: "Lupa", category: "supermarket", status: "planned" }] } },
       "/api/modules": { body: { modules: [{ id: "mercadona" }], canStore: true } },
       "/api/activity": { body: { reported: false, events: [], drift: [] } },
@@ -55,12 +61,16 @@ describe("loading everything the panel knows", () => {
     expect(loaded).not.toBe(SIGNED_OUT);
     const icons = asked.find((path) => path.startsWith("/api/icons"));
     expect(icons).toBe(`/api/icons?ids=${encodeURIComponent("mercadona,lupa")}`);
+    // The CSRF value travels with the load, so a session restored from a
+    // cookie can write without signing in again.
+    expect(loaded === SIGNED_OUT ? null : loaded.token).toBe("csrf-1");
   });
 
   it("carries on without activity rather than failing the whole load", async () => {
     // A panel that has never had a server run is the common case, and it must
     // still show what is installed.
     serve({
+      "/api/session": { body: { signedIn: true, token: "csrf-1" } },
       "/api/catalog": { body: { connectors: [] } },
       "/api/modules": { body: { modules: [], canStore: false } },
       "/api/activity": { status: 401 },

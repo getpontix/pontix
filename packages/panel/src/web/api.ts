@@ -16,6 +16,8 @@ export interface ModulesAnswer {
 }
 
 export interface Loaded {
+  /** The CSRF value, so a session restored from a cookie can still write. */
+  readonly token: string | null;
   readonly catalog: readonly CatalogEntry[];
   readonly modules: readonly PanelModule[];
   readonly canStore: boolean;
@@ -44,7 +46,8 @@ async function readOrNull<T>(path: string): Promise<T | null> {
  * from the registry still has artwork if somebody supplied a file for it.
  */
 export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
-  const [catalog, modules, activity] = await Promise.all([
+  const [session, catalog, modules, activity] = await Promise.all([
+    readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
     readOrNull<{ connectors: readonly CatalogEntry[] }>("/api/catalog"),
     readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
@@ -59,6 +62,9 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   );
 
   return {
+    // Asked for on every load, not only at sign-in: the session can outlive the
+    // page, and a page that does not know the value cannot write anything.
+    token: session?.token ?? null,
     catalog: known,
     modules: modules.modules,
     canStore: modules.canStore === true,

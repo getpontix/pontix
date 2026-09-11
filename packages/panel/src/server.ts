@@ -161,7 +161,20 @@ async function handle(
   }
 
   if (request.method === "GET" && url.pathname === "/api/session") {
-    send(response, 200, { signedIn });
+    // The CSRF value comes back with it, and that is not a leak: it is the
+    // cookie the caller already holds, and returning it is the whole
+    // double-submit pattern — another origin can neither set the header nor
+    // read this response.
+    //
+    // Without it a session that outlived the page could not be used. The page
+    // learns the value at sign-in, so a reload that restored a session from
+    // the cookie had it as null, sent an empty header, and every write came
+    // back 403 with no way to recover. Sessions surviving a restart is what
+    // made that reachable.
+    send(response, 200, {
+      signedIn,
+      ...(signedIn && cookie !== undefined ? { token: cookie } : {}),
+    });
     return;
   }
 

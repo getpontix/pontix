@@ -549,6 +549,53 @@ describe("writing credentials from the panel", () => {
     expect(store.get("mercadona", "smuggled")).toBeUndefined();
   });
 
+  it("lets a session restored from a cookie alone still write", async () => {
+    // The failure this pins, which shipped: sessions survive a panel restart,
+    // so a reloaded page is signed in without ever calling /api/login — where
+    // it used to learn the CSRF value. It had none, sent an empty header, and
+    // every save came back 403 with nothing on the page to explain it. The
+    // session endpoint hands the value back, so a cookie is enough to recover.
+    const session = (await (
+      await fetch(`${vaultBase}/api/session`, { headers: { cookie: vaultCookie } })
+    ).json()) as { signedIn: boolean; token?: string };
+
+    expect(session.signedIn).toBe(true);
+    expect(session.token).toBeDefined();
+
+    const response = await fetch(`${vaultBase}/api/modules/mercadona/credentials`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: vaultCookie,
+        "x-conduit-token": session.token as string,
+      },
+      body: JSON.stringify({ values: { password: "recovered" } }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(store.get("mercadona", "password")).toBe("recovered");
+  });
+
+  it("hands the value to nobody without a session", async () => {
+    // It is the cookie itself. Returning it to a caller that does not have it
+    // would turn the double-submit into a single one.
+    const ask = async (headers: Record<string, string> = {}) =>
+      (await (await fetch(`${vaultBase}/api/session`, { headers })).json()) as {
+        signedIn: boolean;
+        token?: string;
+      };
+
+    // No cookie at all, and — the one that matters — a cookie that is not a
+    // session. Answering the second with a token would hand the value to
+    // whoever asked, which is the whole of the protection.
+    for (const headers of [{}, { cookie: "conduit_panel=not-a-real-session" }]) {
+      const answer = await ask(headers);
+
+      expect(answer.signedIn, JSON.stringify(headers)).toBe(false);
+      expect(answer.token, JSON.stringify(headers)).toBeUndefined();
+    }
+  });
+
   it("refuses a write that carries the cookie but not the header", async () => {
     const response = await fetch(`${vaultBase}/api/modules/mercadona/credentials`, {
       method: "POST",
