@@ -3,6 +3,7 @@ import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtim
 import {
   createLogger,
   defaultSecretsPath,
+  resolveSecretKey,
   type Adapter,
   type AdapterSession,
   type LogLevel,
@@ -22,6 +23,7 @@ Usage:
   conduit serve [<module>...] [--allow-writes] [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
                 [--status-file <path>] [--secrets-file <path>]
+                [--secret-key-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
   conduit inspect [<module>...]
 
@@ -63,6 +65,20 @@ async function main(argv: readonly string[]): Promise<void> {
   }
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "info";
+  // One key for every connector, from one place. A file rather than a variable
+  // once more than one process needs it: `serve` is spawned by an MCP client
+  // and the panel is started by hand, and the same 64 characters written into
+  // two configurations drift apart eventually.
+  const secretsPath =
+    readFlag(flags, "--secrets-file") ??
+    process.env["CONDUIT_SECRETS_FILE"] ??
+    defaultSecretsPath(homedir());
+  const secretKey = resolveSecretKey({
+    key: process.env["CONDUIT_SECRET_KEY"],
+    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["CONDUIT_SECRET_KEY_FILE"],
+    secretsPath,
+  });
+
   const shared = {
     allowWrites: flags.includes("--allow-writes"),
     // Off unless asked for. What a tool returns goes to a model provider, and
@@ -77,13 +93,8 @@ async function main(argv: readonly string[]): Promise<void> {
     // One key for every connector, instead of one variable per field. Read
     // before the environment; with no key, the environment is the only source
     // and nothing changes.
-    secretsPath:
-      readFlag(flags, "--secrets-file") ??
-      process.env["CONDUIT_SECRETS_FILE"] ??
-      defaultSecretsPath(homedir()),
-    ...(process.env["CONDUIT_SECRET_KEY"] === undefined
-      ? {}
-      : { secretKey: process.env["CONDUIT_SECRET_KEY"] }),
+    secretsPath,
+    ...(secretKey === undefined ? {} : { secretKey }),
   };
   const adapters = await resolveModules(named, logLevel);
 
@@ -278,6 +289,7 @@ const VALUE_FLAGS = new Set([
   "--rpm",
   "--status-file",
   "--secrets-file",
+  "--secret-key-file",
   "--http-host",
   "--http-port",
 ]);

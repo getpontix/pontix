@@ -119,8 +119,25 @@ panel does not do it — `pnpm add` is a terminal command.
 Set one variable and manage the rest through the panel:
 
 ```sh
-export CONDUIT_SECRET_KEY="$(openssl rand -hex 32)"
+openssl rand -hex 32 > ~/.config/conduit.key
+chmod 600 ~/.config/conduit.key
 ```
+
+Then point both processes at that one file — the panel with
+`CONDUIT_SECRET_KEY_FILE`, `conduit serve` with `--secret-key-file` or the same
+variable. `CONDUIT_SECRET_KEY` still works and holds the key directly; the file
+exists because two processes need it. `serve` is spawned by an MCP client and
+the panel is started by hand, so a variable means the same sixty-four characters
+written into two configurations, and the failure when they drift apart is a
+store that saves correctly and cannot be read back.
+
+Two rules the code enforces rather than documents:
+
+- **Both set and disagreeing is refused.** Whichever won, the other set of
+  stored credentials would become unreadable, and nothing would say why.
+- **A key file in the same directory as the store is refused.** That directory
+  is what gets backed up and synced as a unit. A key beside the file it protects
+  is not a weaker version of the claim below — it is the absence of it.
 
 Values are encrypted with AES-256-GCM into `~/.config/conduit/secrets.json`
 (mode `0600`), and `conduit serve` reads them with the same key. **The store is

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveCredentials } from "./credentials.js";
-import { SecretStore } from "./secrets.js";
+import { SecretStore, resolveSecretKey } from "./secrets.js";
 
 /**
  * This file handles somebody's real supermarket password, so what is tested is
@@ -242,5 +242,66 @@ describe("never encrypting the same thing the same way twice", () => {
     };
 
     expect(file.secrets["mercadona"]?.["email"]).not.toBe(file.secrets["playtomic"]?.["email"]);
+  });
+});
+
+describe("finding the key when more than one process needs it", () => {
+  let dir: string;
+  let keyFile: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "conduit-key-"));
+    keyFile = join(dir, "key");
+  });
+
+  it("reads it from a file, which is the point of having one", () => {
+    writeFileSync(keyFile, "0123456789abcdef0123456789abcdef\n");
+
+    expect(resolveSecretKey({ keyFile })).toBe("0123456789abcdef0123456789abcdef");
+  });
+
+  it("uses the variable when no file was configured", () => {
+    expect(resolveSecretKey({ key: "  spaced  " })).toBe("spaced");
+    expect(resolveSecretKey({})).toBeUndefined();
+    expect(resolveSecretKey({ key: "" })).toBeUndefined();
+  });
+
+  it("accepts both when they agree, because one may simply be exported too", () => {
+    writeFileSync(keyFile, "same-key-value\n");
+
+    expect(resolveSecretKey({ key: "same-key-value", keyFile })).toBe("same-key-value");
+  });
+
+  it("refuses two keys that disagree rather than picking one", () => {
+    // Whichever won, the other set of stored credentials would become
+    // unreadable — and nothing would say why.
+    writeFileSync(keyFile, "from-the-file");
+
+    expect(() => resolveSecretKey({ key: "from-the-variable", keyFile })).toThrow(
+      /different keys/,
+    );
+  });
+
+  it("refuses a key file sitting beside the store it opens", () => {
+    // The whole claim is that a stolen `secrets.json` is useless without the
+    // key. A key in the directory that gets backed up with it is not a
+    // weaker version of that claim, it is the absence of it.
+    writeFileSync(keyFile, "k");
+
+    expect(() =>
+      resolveSecretKey({ keyFile, secretsPath: join(dir, "secrets.json") }),
+    ).toThrow(/same directory/);
+  });
+
+  it("allows a key file anywhere else", () => {
+    writeFileSync(keyFile, "k");
+
+    expect(resolveSecretKey({ keyFile, secretsPath: join(dir, "store", "secrets.json") })).toBe("k");
+  });
+
+  it("says which file it could not read, rather than failing vaguely", () => {
+    expect(() => resolveSecretKey({ keyFile: join(dir, "absent") })).toThrow(/Cannot read the key file/);
+    writeFileSync(keyFile, "   \n");
+    expect(() => resolveSecretKey({ keyFile })).toThrow(/is empty/);
   });
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultSecretsPath } from "@conduit/core";
+import { SecretStore, defaultSecretsPath, resolveSecretKey } from "@conduit/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode } from "./mode.js";
@@ -18,7 +18,14 @@ async function main(): Promise<void> {
   // makes a passphrase mandatory.
   const secretsPath =
     process.env["CONDUIT_SECRETS_FILE"] ?? defaultSecretsPath(homedir());
-  const secretKey = process.env["CONDUIT_SECRET_KEY"];
+  // The same resolution `conduit serve` uses, so one key file serves both and
+  // there is no version of this where the panel writes what the server cannot
+  // read.
+  const secretKey = resolveSecretKey({
+    key: process.env["CONDUIT_SECRET_KEY"],
+    keyFile: process.env["CONDUIT_SECRET_KEY_FILE"],
+    secretsPath,
+  });
   const secrets = secretKey === undefined ? undefined : SecretStore.open(secretsPath, secretKey);
 
   const { openAccess, passphrase } = resolveAuthMode({

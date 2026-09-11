@@ -6,7 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /**
  * Credentials kept in one encrypted file instead of one environment variable
@@ -213,6 +213,56 @@ function read(path: string): StoredFile {
     throw new Error(`${path} is not a conduit credential store.`);
   }
   return { version: 1, salt: parsed.salt, secrets: parsed.secrets ?? {} };
+}
+
+/**
+ * The key, from wherever it was configured.
+ *
+ * A file rather than a variable is the better place for it once more than one
+ * process needs it: `conduit serve` is spawned by an MCP client and the panel
+ * is started by hand, so a variable means the same 64 characters written into
+ * two configurations — and the failure when they drift apart is a store that
+ * saves correctly and cannot be read back.
+ *
+ * @throws when both are given and disagree. Silently preferring one would
+ *   resolve, at random, exactly the mistake this exists to remove.
+ * @throws when the key file sits beside the store it opens. A key in the
+ *   directory that gets backed up with `secrets.json` protects nothing, and
+ *   that is the one claim this whole design rests on — so it is enforced
+ *   rather than documented.
+ */
+export function resolveSecretKey(source: {
+  readonly key?: string | undefined;
+  readonly keyFile?: string | undefined;
+  readonly secretsPath?: string | undefined;
+}): string | undefined {
+  const direct = (source.key ?? "").trim();
+  if (source.keyFile === undefined || source.keyFile === "") {
+    return direct === "" ? undefined : direct;
+  }
+
+  if (source.secretsPath !== undefined && resolve(dirname(source.keyFile)) === resolve(dirname(source.secretsPath))) {
+    throw new Error(
+      `The key file ${source.keyFile} is in the same directory as the credential store it opens. ` +
+        "Keep it somewhere that is not backed up alongside them.",
+    );
+  }
+
+  let fromFile: string;
+  try {
+    fromFile = readFileSync(source.keyFile, "utf8").trim();
+  } catch {
+    throw new Error(`Cannot read the key file ${source.keyFile}.`);
+  }
+  if (fromFile === "") throw new Error(`The key file ${source.keyFile} is empty.`);
+
+  if (direct !== "" && direct !== fromFile) {
+    throw new Error(
+      `CONDUIT_SECRET_KEY and ${source.keyFile} hold different keys. ` +
+        "Remove one: whichever wins, the other set of stored credentials becomes unreadable.",
+    );
+  }
+  return fromFile;
 }
 
 /** Where the store lives unless told otherwise. */
