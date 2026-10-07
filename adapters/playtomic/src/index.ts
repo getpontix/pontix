@@ -29,6 +29,12 @@ export default defineAdapter<PlaytomicSession>({
   homepage: "https://playtomic.io",
   sourceKind: "private_api",
   category: "sport",
+  // No `country`, deliberately. Playtomic is one account and one API across a
+  // dozen countries, and the tools here search by coordinates rather than by
+  // market. Declaring `ES` because the author plays in Spain would be a fact
+  // about the author, and the first catalogue that filtered by country would
+  // hide a working connector from everybody else.
+  //
   // Every field name in mappers.json was confirmed by a capture run against a
   // live account with a real booked match.
   verifiedAt: "2026-09-08",

@@ -21,6 +21,9 @@ export default defineAdapter<WallapopSession>({
   homepage: "https://es.wallapop.com",
   sourceKind: "private_api",
   category: "marketplace",
+  // Wallapop also runs in Italy and Portugal, but each on its own marketplace
+  // with its own listings, and the endpoints below are the Spanish one.
+  country: "ES",
   credentials: {
     fields: [
       {

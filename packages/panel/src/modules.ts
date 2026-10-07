@@ -12,6 +12,13 @@ export interface PanelModule {
   readonly homepage: string;
   readonly sourceKind: string;
   readonly category: string;
+  /**
+   * ISO 3166-1 alpha-2, when the connector declares one.
+   *
+   * Absent means the service is not national, not that nobody filled it in, so
+   * anything grouping by country must keep showing a module that has none.
+   */
+  readonly country?: string;
   /** Absent when no live account has confirmed this connector's field names. */
   readonly verifiedAt?: string;
   readonly enabled: boolean;
@@ -57,6 +64,7 @@ interface InspectOutput {
     homepage: string;
     sourceKind: string;
     category: string;
+    country?: string;
     verifiedAt?: string;
     credentials: readonly {
       name: string;
@@ -121,6 +129,7 @@ export async function listModules(
         homepage: module.homepage,
         sourceKind: module.sourceKind,
         category: module.category,
+        ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),

@@ -18,6 +18,10 @@ export default defineAdapter<MercadonaSession>({
   homepage: "https://tienda.mercadona.es",
   sourceKind: "private_api",
   category: "supermarket",
+  // Mercadona sells in Spain and Portugal, but the Portuguese business runs on
+  // its own storefront and its own accounts; these endpoints are the Spanish
+  // one, so this is the country the connector actually reaches.
+  country: "ES",
   credentials: {
     fields: [
       {

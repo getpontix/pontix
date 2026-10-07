@@ -97,13 +97,36 @@ broken adapter, not a broken project.
 
 ### `@conduit/cli` — the entry point
 
-Loads adapters dynamically by package name (`@conduit/adapter-<id>`), so
-installing a connector never requires rebuilding the CLI.
+Loads adapters dynamically, so installing a connector never requires rebuilding
+the CLI. Two things can supply one, and the same upward walk finds both:
 
-That resolution is by bare package name, which means an adapter has to be
-installed *next to* the CLI to be found — including inside this repo. Adapters
-under development are therefore listed as `devDependencies` of `@conduit/cli`
-so `conduit inspect <id>` works locally. They stay out of `dependencies`: the
+- `node_modules/@conduit/adapter-<id>` installed next to the CLI, which is what
+  `pnpm add` produces and what an operator gets;
+- `adapters/<id>` built beside a workspace root, which is what a checkout of
+  this project has.
+
+The second exists because the first alone made a working adapter invisible. A
+connector could be written, built and passing its tests under `adapters/`, and
+`conduit inspect` would still report it missing until somebody also added it to
+`packages/cli/package.json`. That second step taught nothing and was forgotten
+routinely; the panel's "built, not installed" row was the symptom.
+
+An entry there counts only when it is loadable: the directory name has to be a
+module id, the package has to answer to `@conduit/adapter-<that id>`, and its
+entrypoint has to exist on disk. Anything else — the `_template` scaffold, a
+half-renamed copy of it, an adapter nobody built — is skipped without a word,
+because one malformed directory must not decide whether the others can be
+served.
+
+**An id found in both is loaded from the installed package.** An installed copy
+is one somebody asked for by name, resolved by Node through the package's own
+layout; the checkout is the fallback for the adapter that was never added
+anywhere. So the directory source can only ever add a module, never change how
+an installed one resolves. Inside this workspace the two are the same bytes —
+the installed copy is a symlink to the checkout — so the rule only bites where
+they could genuinely differ, and there the deliberate install wins.
+
+Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
 
 ## Key decisions
@@ -120,6 +143,8 @@ published CLI ships with no connector, and the boundary above still holds.
 | Auth lifecycle in core, auth flow in the adapter | Every service authenticates differently, but they all expire, recover and give up the same way |
 | A rejected login latches instead of retrying | Retry-forever hides a wrong password and abuses an endpoint we do not own |
 | `sourceKind` declared per adapter | Sets the maintenance expectation honestly |
+| A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
+| `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

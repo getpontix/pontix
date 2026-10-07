@@ -12,6 +12,14 @@ Always take the most stable option available:
 Whatever you land on goes in `sourceKind`. Do not label a private API as
 official; that number is what tells a user how much to trust the connector.
 
+Two more labels sit beside it in the manifest, and both exist so a catalogue
+never has to keep its own table of service ids. `category` says what kind of
+service this is and is required. `country` is an ISO 3166-1 alpha-2 code and is
+optional — set it when the service is national, leave it out when the connector
+reaches the same API from anywhere. Leaving it out is a declaration, not a gap:
+`playtomic` has no country because one account plays in a dozen of them, and
+writing `ES` there would hide a working connector from everyone else.
+
 ## 2. Scaffold
 
 ```bash
@@ -19,7 +27,13 @@ cp -r adapters/_template adapters/<service>
 ```
 
 Rename the package to `@conduit/adapter-<service>` and replace every `EXAMPLE`
-marker.
+marker. The rename is not cosmetic: the CLI discovers `adapters/<service>` only
+when the package answers to `@conduit/adapter-<service>`, so a copy still called
+`adapter-template` is silently ignored rather than served under a prefix its
+tools do not use.
+
+Once it builds, `conduit inspect` and `conduit serve` find it. Nothing has to be
+added to `packages/cli/package.json` for a connector in this repository to run.
 
 The template already has the layout every connector uses:
 
@@ -285,6 +299,7 @@ the tool table. See `adapters/wallapop/README.md`.
 ## Checklist
 
 - [ ] `sourceKind` is honest
+- [ ] `category` set, and `country` set only if the service is national
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled

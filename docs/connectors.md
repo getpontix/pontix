@@ -21,6 +21,7 @@ connector declares the date. Absent means nobody has run it.
 | --- | --- |
 | Source | `private_api` — undocumented, expect breakage |
 | Category | `sport` |
+| Country | none — one account and one API across a dozen of them |
 | **Field names confirmed** | **2026-09-08, against a live account with a real booked match** |
 | Base | `https://api.app.playtomic.io` |
 
@@ -65,6 +66,7 @@ are rules rather than choices.
 | --- | --- |
 | Source | `private_api` |
 | Category | `supermarket` |
+| Country | `ES` |
 | **Field names confirmed** | **no. Every name is a plausible guess with no evidence behind it.** |
 | Base | `https://tienda.mercadona.es` |
 
@@ -95,7 +97,7 @@ conduit capture mercadona --env-file <path> --write
 
 | Connector | Category | State |
 | --- | --- | --- |
-| `wallapop` | `marketplace` | Built, not installed. `pnpm add @conduit/adapter-wallapop`. Tool surface and shapes defined; no request ever captured, so nothing is implemented behind them. |
+| `wallapop` | `marketplace` | Built, and discovered from a checkout of this repository — outside one, `pnpm add @conduit/adapter-wallapop`. Tool surface and shapes defined; no request ever captured, so nothing is implemented behind them. |
 | `lupa` | `supermarket` | Requests captured, no adapter written. |
 | `masmovil` | `telco` | Requests captured, no adapter written. |
 
@@ -107,11 +109,11 @@ registry the panel reads.
 ## Keeping this page honest
 
 Every row above comes from something the code declares: `sourceKind`,
-`category`, `verifiedAt`, `readOnly` and `thirdPartyData` are all fields on the
-adapter or its tools, and `conduit inspect` prints them. If this page and
-`conduit inspect` disagree, **inspect is right** — regenerate from it rather
-than editing prose.
+`category`, `country`, `verifiedAt`, `readOnly` and `thirdPartyData` are all
+fields on the adapter or its tools, and `conduit inspect` prints them. If this
+page and `conduit inspect` disagree, **inspect is right** — regenerate from it
+rather than editing prose.
 
 ```bash
-conduit inspect | jq '.modules[] | {id, category, verifiedAt, tools: [.tools[].name]}'
+conduit inspect | jq '.modules[] | {id, category, country, verifiedAt, tools: [.tools[].name]}'
 ```

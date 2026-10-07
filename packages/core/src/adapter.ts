@@ -27,6 +27,15 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    * that has to keep its own table of ids stops being a catalogue.
    */
   readonly category: AdapterCategory;
+  /**
+   * Where the service is, when it is anywhere in particular.
+   *
+   * Optional, and absent is a real answer rather than a gap to fill: a
+   * connector can serve half of Europe or no country at all, and a catalogue
+   * that grouped it under one would hide it from most of the people it works
+   * for. Declare it only when the service itself is national.
+   */
+  readonly country?: CountryCode;
   readonly credentials: CredentialSpec;
   /**
    * When a live account last confirmed this connector's field names.
@@ -68,6 +77,17 @@ export type AdapterCategory =
   | "utility"
   | "transport"
   | "other";
+
+/**
+ * ISO 3166-1 alpha-2, uppercase. A closed set, like `AdapterCategory` and for
+ * the same reason: the field exists so a catalogue can group by it, and a
+ * grouping is worth exactly as much as the guarantee that `ES`, `es` and `ESP`
+ * cannot all arrive to mean Spain. A branded string would move that check to a
+ * cast at the point of declaration, which is the one place nobody re-reads.
+ *
+ * Add a member here before adding a connector that needs it.
+ */
+export type CountryCode = "ES";
 
 export interface AdapterContext {
   readonly credentials: ResolvedCredentials;

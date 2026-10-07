@@ -1,29 +1,103 @@
-import { existsSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Adapter, AdapterSession } from "@conduit/core";
 
+const SCOPE = "@conduit";
 const ADAPTER_PREFIX = "adapter-";
+const PACKAGE_PREFIX = `${SCOPE}/${ADAPTER_PREFIX}`;
+
+/**
+ * What a module id may be, and nothing else.
+ *
+ * The same shape the panel and the secret store already enforce, restated here
+ * rather than shared because neither exports it and this package must not
+ * depend on a web interface. It earns its keep now that an id reaches `join`:
+ * `../../..` resolved against the adapters directory would load whatever it
+ * pointed at, so nothing a caller can name is joined to a path before this.
+ */
+const ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
  * Adapters are loaded by package name at runtime rather than imported
  * statically: installing a connector must not require rebuilding the CLI,
  * and a broken adapter must not stop the others from loading.
+ *
+ * Two places are tried, in this order:
+ *
+ * 1. `@conduit/adapter-<id>` installed next to this CLI;
+ * 2. `adapters/<id>` built inside the workspace this CLI runs from.
+ *
+ * **The installed package wins**, and the order is not arbitrary. An installed
+ * copy is one somebody asked for by name, resolved by Node through the
+ * package's own `exports` and whatever layout the package manager chose —
+ * pnpm's symlink farm included. The checkout is a fallback for the adapter that
+ * exists but was never added anywhere, so adding it cannot change how anything
+ * already installed resolves. Inside this workspace the two are the same bytes,
+ * because the installed copy *is* a symlink to the checkout; the rule matters
+ * only where they could differ, and there the deliberate install should win.
  */
-export async function loadAdapter(id: string): Promise<Adapter<AdapterSession>> {
-  const packageName = `@conduit/${ADAPTER_PREFIX}${id}`;
+export async function loadAdapter(
+  id: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+): Promise<Adapter<AdapterSession>> {
+  if (!ID.test(id)) {
+    throw new Error(
+      `"${id}" is not a module id. Ids are lowercase letters, digits and hyphens, e.g. mercadona.`,
+    );
+  }
+
+  const packageName = `${PACKAGE_PREFIX}${id}`;
   let module: { default?: unknown };
+  let origin = `Package ${packageName}`;
   try {
     module = (await import(packageName)) as { default?: unknown };
   } catch (cause) {
-    throw new Error(`Adapter "${id}" is not installed. Try: pnpm add ${packageName}`, { cause });
+    // Only an absent package falls through to the checkout. A package that is
+    // installed and fails to load is a fault the operator has to see: resolving
+    // it to the checkout instead would run different bytes from the ones they
+    // installed, and make a broken connector look like a working one.
+    if (!isPackageAbsent(cause, packageName)) throw cause;
+    const entry = builtAdapters(from).get(id);
+    if (entry === undefined) {
+      throw new Error(`Adapter "${id}" is not installed. Try: pnpm add ${packageName}`, { cause });
+    }
+    origin = entry;
+    module = (await import(pathToFileURL(entry).href)) as { default?: unknown };
   }
 
   const adapter = module.default;
   if (!isAdapter(adapter)) {
-    throw new Error(`Package ${packageName} does not default-export a valid adapter`);
+    throw new Error(`${origin} does not default-export a valid adapter`);
   }
   return adapter;
+}
+
+/**
+ * Whether an import failed because `packageName` itself could not be found.
+ *
+ * `ERR_MODULE_NOT_FOUND` alone cannot say: a package that is installed but
+ * imports something missing raises the same code. What differs is the specifier
+ * Node puts in the message, so the package has to be the one named there —
+ * `Cannot find package '@conduit/adapter-x'` — while a transitive miss names
+ * the dependency instead (`Cannot find package 'left-pad'`, or `Cannot find
+ * module '/…/gone.js'` for a relative one).
+ *
+ * The second shape is vite-node's, which loads this module under vitest and
+ * reports an unresolvable specifier with no error code at all. It names the
+ * specifier in the same unambiguous way, and without it the suite would be
+ * testing a different loader from the one that ships.
+ *
+ * Neither message is a documented contract, so the check fails closed: if a
+ * loader ever words it differently the error propagates rather than hiding a
+ * broken install, and the tests that exercise these shapes will say so.
+ */
+function isPackageAbsent(error: unknown, packageName: string): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof message !== "string") return false;
+  if (code === "ERR_MODULE_NOT_FOUND") return message.includes(`Cannot find package '${packageName}'`);
+  return message.startsWith(`Failed to load url ${packageName} (resolved id: ${packageName})`);
 }
 
 function isAdapter(value: unknown): value is Adapter<AdapterSession> {
@@ -37,31 +111,112 @@ function isAdapter(value: unknown): value is Adapter<AdapterSession> {
 }
 
 /**
- * Lists the modules installed alongside this CLI.
+ * Lists the modules this CLI can load.
  *
  * This is what makes one MCP entry serve everything: `conduit serve` with no
- * module named discovers what is installed, so adding a service is
- * `pnpm add @conduit/adapter-<id>` rather than another entry in a client's
- * configuration file.
+ * module named discovers what is available, so adding a service is
+ * `pnpm add @conduit/adapter-<id>` — or, in a checkout, building the adapter
+ * and nothing else.
  *
- * The scan walks up from this file looking for `node_modules/@conduit`, which
- * is where a package manager puts them — pnpm's symlinked layout included.
+ * Two sources, walked with the same upward scan:
+ *
+ * - `node_modules/@conduit`, which is where a package manager puts an installed
+ *   connector, pnpm's symlinked layout included;
+ * - `adapters/` beside a workspace root, which is where this project keeps its
+ *   own. An adapter that is built there used to be invisible until somebody
+ *   also added it to `packages/cli/package.json`, and that second step was pure
+ *   friction: the module was on disk, working, and reported as missing.
+ *
+ * An id found in both is listed once. Which copy is then loaded is
+ * `loadAdapter`'s decision, and it is the installed one.
  */
 export function discoverAdapterIds(from = dirname(fileURLToPath(import.meta.url))): string[] {
   const found = new Set<string>();
-  let dir = from;
 
-  for (;;) {
-    const scope = join(dir, "node_modules", "@conduit");
-    if (existsSync(scope)) {
-      for (const entry of readdirSync(scope)) {
-        if (entry.startsWith(ADAPTER_PREFIX)) found.add(entry.slice(ADAPTER_PREFIX.length));
-      }
+  for (const dir of ancestors(from)) {
+    const scope = join(dir, "node_modules", SCOPE);
+    if (!existsSync(scope)) continue;
+    for (const entry of readdirSync(scope)) {
+      if (entry.startsWith(ADAPTER_PREFIX)) found.add(entry.slice(ADAPTER_PREFIX.length));
     }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
 
+  for (const id of builtAdapters(from).keys()) found.add(id);
+
   return [...found].sort();
+}
+
+/**
+ * The adapters built under an `adapters/` directory, by id, entrypoint first.
+ *
+ * Keyed by the directory name, which is checked against `ID` before anything is
+ * joined to it — so the ids handed back came off disk and a caller's string is
+ * only ever compared against them, never turned into a path.
+ *
+ * Nothing here reports a problem. A directory that is not a package, a manifest
+ * that is not JSON, an adapter nobody built: each costs that entry and the rest
+ * of the scan continues, because one malformed connector must not decide
+ * whether the others can be served.
+ */
+function builtAdapters(from: string): Map<string, string> {
+  const found = new Map<string, string>();
+
+  for (const dir of ancestors(from)) {
+    // Beside a workspace root, not anywhere an `adapters` directory happens to
+    // exist: without the manifest next to it, a walk that reached a home
+    // directory would adopt somebody else's unrelated folder of the same name.
+    if (!existsSync(join(dir, "package.json"))) continue;
+
+    const adapters = join(dir, "adapters");
+    let entries: readonly string[];
+    try {
+      entries = readdirSync(adapters);
+    } catch {
+      continue;
+    }
+
+    for (const name of entries) {
+      // The scaffold lives at `adapters/_template`, and the leading underscore
+      // that marks it as not-a-connector is exactly what this rejects.
+      if (!ID.test(name) || found.has(name)) continue;
+      const entry = builtEntrypoint(join(adapters, name), name);
+      if (entry !== undefined) found.set(name, entry);
+    }
+  }
+
+  return found;
+}
+
+/** The built entrypoint of one adapter directory, or nothing at all. */
+function builtEntrypoint(dir: string, id: string): string | undefined {
+  let manifest: { name?: unknown; main?: unknown };
+  try {
+    manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as typeof manifest;
+  } catch {
+    return undefined;
+  }
+
+  // A copy of the scaffold that was never renamed still calls itself
+  // `@conduit/adapter-template`. Serving it as whatever its directory is called
+  // would hand every tool a prefix the adapter does not answer to, so the two
+  // names have to agree before either is believed.
+  if (manifest.name !== `${PACKAGE_PREFIX}${id}`) return undefined;
+
+  const main = typeof manifest.main === "string" ? manifest.main : "./dist/index.js";
+  const entry = resolve(dir, main);
+  // Built or not is the whole question. Listing an adapter whose sources exist
+  // and whose `dist` does not promises a module that fails at `serve`, which is
+  // a worse answer than not mentioning it.
+  return existsSync(entry) ? entry : undefined;
+}
+
+/** Each directory from `from` up to the filesystem root, nearest first. */
+function* ancestors(from: string): Generator<string> {
+  let dir = from;
+  for (;;) {
+    yield dir;
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
 }

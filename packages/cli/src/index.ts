@@ -282,6 +282,10 @@ async function inspect(named: readonly string[]): Promise<unknown> {
         homepage: adapter.homepage,
         sourceKind: adapter.sourceKind,
         category: adapter.category,
+        // Absent on purpose when the service is not national — a connector that
+        // works the same anywhere has no country, and a blank is the honest way
+        // to say so.
+        ...(adapter.country === undefined ? {} : { country: adapter.country }),
         // Absent means the field names are still guesses, which is what a
         // person needs to know before enabling anything.
         ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),

@@ -40,4 +40,31 @@ describe("conduit inspect", () => {
     expect(byId.get("mercadona")).toBe("supermarket");
     expect(byId.get("playtomic")).toBe("sport");
   });
+
+  it("reports the country a connector declares, and omits the one that has none", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const byId = new Map(
+      (JSON.parse(stdout) as { modules: { id: string; country?: string }[] }).modules.map((m) => [
+        m.id,
+        m,
+      ]),
+    );
+
+    expect(byId.get("mercadona")?.country).toBe("ES");
+    // Playtomic is one account and one API across a dozen countries. A missing
+    // country is the declaration, so a catalogue that filters by one must not
+    // read it as a field nobody filled in.
+    expect(byId.get("playtomic")).not.toHaveProperty("country");
+  });
+
+  it("sees an adapter built in this repository and installed nowhere", async () => {
+    // wallapop is built under `adapters/` and is not a dependency of the CLI.
+    // Before the directory source existed it was invisible here, and the panel
+    // could only report it as something to install.
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const modules = (JSON.parse(stdout) as { modules: { id: string; country?: string }[] }).modules;
+
+    const wallapop = modules.find((module) => module.id === "wallapop");
+    expect(wallapop?.country).toBe("ES");
+  });
 });
