@@ -3,6 +3,13 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     /**
+     * Cleared before any file runs, not from the registry suite's own hooks.
+     * The suites a stale fixture breaks are the ones that spawn real `conduit`
+     * processes, and nothing decides which file vitest reaches first.
+     */
+    globalSetup: ["./src/testing/installed-fixtures.ts"],
+
+    /**
      * One file at a time, because these suites share a directory.
      *
      * `registry.test.ts` stands in for an installed connector by writing a real
