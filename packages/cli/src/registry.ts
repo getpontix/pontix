@@ -137,7 +137,13 @@ export function discoverAdapterIds(from = dirname(fileURLToPath(import.meta.url)
     const scope = join(dir, "node_modules", SCOPE);
     if (!existsSync(scope)) continue;
     for (const entry of readdirSync(scope)) {
-      if (entry.startsWith(ADAPTER_PREFIX)) found.add(entry.slice(ADAPTER_PREFIX.length));
+      if (!entry.startsWith(ADAPTER_PREFIX)) continue;
+      // npm accepts package names this project does not: a dot, an underscore,
+      // a leading digit, anything past forty characters. Listing one would
+      // offer a module that `loadAdapter` then refuses by this very rule, so
+      // discovery applies it too rather than disagreeing about what exists.
+      const id = entry.slice(ADAPTER_PREFIX.length);
+      if (ID.test(id)) found.add(id);
     }
   }
 

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { discoverAdapterIds, loadAdapter } from "./registry.js";
 
 /**
@@ -22,16 +22,19 @@ let root: string;
  * this package's real `node_modules/@conduit`. Each gets a unique id and is
  * removed afterwards, whether or not the test passed.
  */
+const INSTALLED_SCOPE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "node_modules",
+  "@conduit",
+);
+/** What every fixture package is called, and nothing a real connector is. */
+const FIXTURE_PREFIX = "adapter-fixture-";
+
 const installedDirs: string[] = [];
 const installed = (suffix: string, source: string): string => {
   const id = `fixture-${suffix}-${process.pid}-${installedDirs.length}`;
-  const dir = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "node_modules",
-    "@conduit",
-    `adapter-${id}`,
-  );
+  const dir = join(INSTALLED_SCOPE, `adapter-${id}`);
   mkdirSync(dir, { recursive: true });
   installedDirs.push(dir);
   writeFileSync(
@@ -84,6 +87,29 @@ const deepInside = (): string => {
   mkdirSync(dir, { recursive: true });
   return dir;
 };
+
+/**
+ * A run killed between creating a fixture and the cleanup below leaves a
+ * deliberately broken package inside this checkout. Nothing else removes it:
+ * `pnpm install` has no opinion about a directory it did not create, and from
+ * then on `conduit inspect` finds it, fails to load it, and reports nothing at
+ * all — so the panel of whoever ran the suite goes blank until someone deletes
+ * it by hand. Sweeping first makes that state cost one run instead of a
+ * debugging session.
+ */
+beforeAll(() => {
+  let entries: readonly string[];
+  try {
+    entries = readdirSync(INSTALLED_SCOPE);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.startsWith(FIXTURE_PREFIX)) {
+      rmSync(join(INSTALLED_SCOPE, entry), { recursive: true, force: true });
+    }
+  }
+});
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "conduit-registry-"));
@@ -149,6 +175,20 @@ describe("discovering modules", () => {
     // not a connector.
     expect(discoverAdapterIds()).not.toContain("_template");
     expect(discoverAdapterIds()).not.toContain("template");
+  });
+
+  it("ignores an installed package whose name is not a module id", () => {
+    // npm would publish `@conduit/adapter-Fixture_1` happily; this project
+    // would not load it, because `loadAdapter` holds every id to the same rule.
+    // Listing it here is the disagreement: the panel offers a connector, and
+    // enabling it reports that its own id is not a module id.
+    const scope = join(root, "node_modules", "@conduit");
+    for (const name of ["adapter-Fixture_1", "adapter-1st", "adapter-has.dot", "adapter-ok"]) {
+      mkdirSync(join(scope, name), { recursive: true });
+    }
+
+    const ids = discoverAdapterIds(deepInside());
+    expect(ids).toEqual(["ok"]);
   });
 
   it("still lists what is installed next to the CLI", () => {
