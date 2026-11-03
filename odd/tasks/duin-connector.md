@@ -138,6 +138,18 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       NetPulse and `egymBaseUrl` reaches eGym, that the defaults apply when
       unset, and that the password only ever goes to the NetPulse host.
 - [ ] **T5 — `duin_list_workouts`.** Date range, mapper, shape, fixtures, tests.
+      Carry these three test gaps from T3's review into this task; none is a
+      behaviour change and each is a hole in what the suite can prove:
+      - Nothing asserts that a successful login clears
+        `tokenRouteFailedOnAFreshSession`. Delete that line and every test still
+        passes, while the connector quietly loses its recovery from a dead
+        cookie served as a sign-in page.
+      - The healthcheck test does not assert which eGym route is called, nor
+        that a refused password surfaces from `auth.token()` rather than from
+        the endpoint — both are claims `session.ts` makes in prose only.
+      - `readSessionCookie` refuses a `JSESSIONID=` with an empty value and a
+        test now covers it, but the branch that skips a *different* cookie name
+        before finding the right one is exercised only incidentally.
 - [ ] **T6 — `duin_list_plans`.** The ~1.2 MB `available-plans` response has to
       be reduced to something a model can read; decide what a plan summary is.
 - [ ] **T7 — `duin_search_activities`.** Paginated catalogue search.
@@ -205,6 +217,21 @@ made safe by guessing: the whole question is which status they send, and
 The healthcheck calls `GET /mwa/api/users/v1.0/opt-ins` as its cheap
 authenticated read. It is in the capture notes but was never measured as cheap.
 
+## A note on where to stop
+
+T3 took three review rounds, and the shape of them is worth remembering. Each
+round fixed the previous round's fix: documenting the wedge risk became
+converting it, which became a latch, which has a lifetime of its own. Every step
+was defensible and every step added machinery for a scenario nobody has
+measured.
+
+It stopped where it did because the latch degrades to the behaviour it replaced
+— unreadable means wedged, loudly — so it is never worse than doing nothing, and
+anything further would be tuning a recovery against an API whose failure modes
+are still guesses. `conduit capture duin` against a real account is worth more
+than another round of this.
+
 ## Progress
 
-T1, T2, T3 and T4 done. Next: T5, `duin_list_workouts`.
+T1, T2, T3 and T4 done, as commits 2e37b25, 65bf5b3 and 682f8d5.
+Next: T5, `duin_list_workouts`.
