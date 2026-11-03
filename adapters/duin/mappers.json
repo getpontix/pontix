@@ -1,3 +1,38 @@
 {
-  "$comment": "No definitions yet: no request has been captured against a real account, so there is no field name to record. Data, not code: when `conduit capture duin` has run, each response's field names go here so a fact about somebody else's API can be corrected without releasing a package. The output shapes live in src/shapes.ts and are NOT editable from here."
+  "$comment": "Where each field is read from. Data, not code. Only the two authentication responses are captured so far (docs/research/duin-egym.md), so only they are defined; the tools add their own as they are written. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `conduit capture duin` has run against a real account.",
+  "login": {
+    "kind": "object",
+    "describe": "The login response",
+    "$comment": "Key names from the capture notes, one candidate each: nothing observed suggests an alternative spelling, and an invented one would be a claim about somebody else's API. `uuid` is the exerciser id the token route needs; `homeClubUuid` is the gym location every eGym read takes, and only this response returns it.",
+    "fields": {
+      "exerciserId": {
+        "from": [
+          "uuid"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "gymLocationId": {
+        "from": [
+          "homeClubUuid"
+        ],
+        "as": "text",
+        "required": true
+      }
+    }
+  },
+  "fitnessToken": {
+    "kind": "object",
+    "describe": "The eGym token response",
+    "$comment": "No expiry field on purpose: the service publishes none, so none is read.",
+    "fields": {
+      "access": {
+        "from": [
+          "accessToken"
+        ],
+        "as": "text",
+        "required": true
+      }
+    }
+  }
 }

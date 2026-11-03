@@ -114,12 +114,29 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       lists duin with `packages/cli/package.json` untouched — the first real
       exercise of bcf6d2c. `pnpm typecheck` and `pnpm test` green across all
       nine packages.
-- [ ] **T3 — auth.** `AuthFlow` for the three-step login: form post for the
-      session cookie, then `GET .../tokens/FLS` for the eGym bearer. The login
-      response read through `mappers.json` like every other. No hand-rolled
-      expiry, retry-on-401 or re-login mutex — `AuthSession` owns all three.
-- [ ] **T4 — session.** Two `HttpClient`s against two hosts (NetPulse for auth,
-      `mwa-api` for data), `healthcheck`, `close`.
+- [x] **T3 + T4 — auth and session.** One unit: `auth.ts` and `session.ts` are
+      written together. Route: delegated writer, then two correction passes from
+      review. `adapters/duin` runs 30 tests, 29 of them from this task.
+      Settled before delegating:
+      - **The `JSESSIONID` cookie never goes to eGym.** DUIN is two companies:
+        the cookie is a session on the gym chain's NetPulse, the bearer is
+        access to eGym. An `authorize` that returned both would hand eGym a
+        credential for NetPulse on every catalogue call. So the `AuthSession` is
+        attached to the eGym client ONLY and `authorize` returns the bearer
+        alone. Proved by a test that asserts the cookie is absent from every
+        eGym request, and checked by mutation: adding it back fails three tests.
+      - **`renew` is mandatory, not optional.** `packages/core/src/auth.ts:147`
+        tries `renew` before a full login, and `invalidate()` keeps the token
+        object for exactly that. Without it every ~20-minute expiry would
+        re-post the member's password.
+      - **No `expiresAt`.** "About 20 minutes" is an observation from one
+        capture, not a contract. Absent means recovery is reactive on a
+        rejection, which is what the capture describes.
+      - `gymLocationId` (`homeClubUuid`) is resolved once at login; all three
+        read tools need it.
+      Carried from T2's review and done here: tests prove `baseUrl` reaches
+      NetPulse and `egymBaseUrl` reaches eGym, that the defaults apply when
+      unset, and that the password only ever goes to the NetPulse host.
 - [ ] **T5 — `duin_list_workouts`.** Date range, mapper, shape, fixtures, tests.
 - [ ] **T6 — `duin_list_plans`.** The ~1.2 MB `available-plans` response has to
       be reduced to something a model can read; decide what a plan summary is.
@@ -160,6 +177,34 @@ ships as a chain. Slice boundary planned after T4: core plus a connector that
 authenticates and reports health is a reviewable unit on its own, and the three
 tools are the second.
 
+## What an undocumented service left unanswered
+
+Two questions about somebody else's API that no capture has settled. One turned
+out to be answerable without knowing; the other is not.
+
+**Handled — a dead cookie that does not come back as a rejection.** Core falls
+back to a full login only on an auth rejection and rethrows anything else, so a
+NetPulse that answered an expired session with a 200 and a sign-in page would
+have wedged the connector until a restart. `renew` now reads a token route it
+cannot parse as the session having ended, because there it is the cheaper
+explanation: we are holding a cookie we believed was live.
+
+Once, though. That login is what tells a stale session from a changed route: if
+it opens a new session and the token route still cannot be read, the route is
+what moved, and repeating "sign in again" would post the member's password at a
+service already refusing to answer. The second review of this change caught
+exactly that, in the fix the first one asked for. `login` reports drift as drift
+either way — there, nothing cheaper is on offer.
+
+**Still open — wrong credentials may not come back as 401 or 403.** If they do
+not, they will not latch the session into its operator-action state, and the
+connector will keep retrying something only a person can fix. This one cannot be
+made safe by guessing: the whole question is which status they send, and
+`conduit capture duin` against a real account is what would answer it.
+
+The healthcheck calls `GET /mwa/api/users/v1.0/opt-ins` as its cheap
+authenticated read. It is in the capture notes but was never measured as cheap.
+
 ## Progress
 
-T1 and T2 done. Next: T3, the three-step login.
+T1, T2, T3 and T4 done. Next: T5, `duin_list_workouts`.
