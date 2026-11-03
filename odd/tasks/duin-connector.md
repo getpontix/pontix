@@ -1,0 +1,139 @@
+# duin connector
+
+## Objective
+
+A read-only `@conduit/adapter-duin` that serves one person's own gym data from
+My DuIN (DUIN gyms, Spain) through MCP: workout history, the plans they can
+start, and the exercise catalogue of their gym.
+
+## Problem
+
+DUIN has no public API. The member can see a year of their own training in the
+app and nowhere else — not in a spreadsheet, not in an export, not next to
+anything else they track. The app is a NetPulse white label and the training
+data comes from eGym, so the endpoints exist; they are just undocumented.
+
+## Why
+
+This is the first connector written after `adapters/<id>` became discoverable
+without being a CLI dependency (bcf6d2c), so it is also the first real test of
+that promise: a new adapter should be one step, not two.
+
+## Scope
+
+Read only. Three tools:
+
+- workouts completed in a date range
+- plans the member can start
+- search the gym's exercise catalogue
+
+**Out of scope, deliberately.** Creating and deleting personal plans are
+confirmed working (`POST`/`DELETE /mwa/api/workouts/v1.0/personal-plans`) and
+stay unbuilt for now:
+
+- a read bug returns a wrong answer; a write bug destroys a plan the member
+  built, and there is no edit endpoint — the observed way to change a plan is
+  delete then create;
+- the create response is `200` with an empty body and no id, so the new plan
+  has to be found again through `available-plans`, a round-trip confirmed once,
+  on one account, on one day;
+- `docs/adapter-guide.md:309` requires every tool `readOnly: true`, and the
+  runtime refuses to register a write tool without an explicit operator opt-in.
+
+The payloads are recorded in `docs/research/duin-egym.md`, so adding the writes
+later costs the tools, not another capture.
+
+## Constraints
+
+- Source: `private_api`. Undocumented, expect breakage.
+- `category: "sport"`. `AdapterCategory` (`packages/core/src/adapter.ts:71`) has
+  no gym or fitness member; playtomic uses `sport` for the same reason. Adding a
+  member would drag `docs/architecture.md` and every adapter into this PR.
+- `country: "ES"`. DUIN is Spanish gyms only.
+- `verifiedAt` stays UNSET until `conduit capture duin` runs against a real
+  account. It is a claim about evidence, not a formality.
+- Workout history is health data (weights, reps, frequency, and eGym's bio-age).
+  Fixtures carry real key names and invented values, per
+  `adapters/playtomic/src/__fixtures__/README.md`.
+- Auth: session cookie plus a derived token that lives ~20 minutes with no
+  refresh token. Renewed reactively from the still-valid cookie; a dead cookie
+  means logging in again.
+
+## Known gaps between core and this API
+
+Verified against `packages/core/src/http.ts` on 2026-11-03.
+
+| # | Gap | Needed here |
+| --- | --- | --- |
+| 1 | No cookie jar anywhere in core | **No core change.** `request()` (http.ts:84) returns the raw unconsumed `Response`, so `headers.getSetCookie()` reads `JSESSIONID` at login. The cookie then rides inside the `AuthFlow` token and goes back out through `authorize`, which returns `Record<string, string>`. |
+| 2 | `http.ts:204` always `JSON.stringify`s the body | **Core change required.** The login is `application/x-www-form-urlencoded`; `JSON.stringify("username=a&password=b")` sends it quoted. |
+| 3 | `RequestOptions.method` is `"GET" \| "POST"` | Not needed while this is read-only. Deleting a plan would need the union widened. |
+
+## Tasks
+
+- [x] **T1 — core sends a string body unchanged.** `packages/core/src/http.ts`
+      stringified every body, so no adapter could post a form. A string now goes
+      out as written and everything else is still JSON-encoded.
+      `docs/architecture.md` needed no change: it describes `HttpClient`'s role
+      and its 401 recovery, never its body encoding.
+      Route: inline — one file plus its tests, no unresolved design.
+      Decided along the way: a string body declares its own content type rather
+      than defaulting to `application/json`, which would be a plain lie about a
+      form. Review corrected the reasoning behind that and it was right — a
+      header-less string is not sent typeless, fetch labels it
+      `text/plain;charset=UTF-8`, measured against a local server.
+      Proof: RED first — the body went out as `"username=…"`, quotes and all.
+      No caller passes a string body today, tests included
+      (`rg -n 'body: *["\x27\`]' adapters packages --glob '!dist'`), so nothing
+      existing changes shape.
+      Then `pnpm test` across all 8 packages, `pnpm typecheck`, `pnpm lint`.
+      Core went from 116 to 119 tests.
+- [ ] **T2 — scaffold `adapters/duin`.** From `adapters/_template`. Manifest,
+      credentials (`CONDUIT_DUIN_EMAIL`, `CONDUIT_DUIN_PASSWORD`,
+      `CONDUIT_DUIN_BASE_URL`), `tsconfig`, `package.json` named
+      `@conduit/adapter-duin`, `tools.test.ts` copied verbatim. `pnpm install`.
+- [ ] **T3 — auth.** `AuthFlow` for the three-step login: form post for the
+      session cookie, then `GET .../tokens/FLS` for the eGym bearer. The login
+      response read through `mappers.json` like every other. No hand-rolled
+      expiry, retry-on-401 or re-login mutex — `AuthSession` owns all three.
+- [ ] **T4 — session.** Two `HttpClient`s against two hosts (NetPulse for auth,
+      `mwa-api` for data), `healthcheck`, `close`.
+- [ ] **T5 — `duin_list_workouts`.** Date range, mapper, shape, fixtures, tests.
+- [ ] **T6 — `duin_list_plans`.** The ~1.2 MB `available-plans` response has to
+      be reduced to something a model can read; decide what a plan summary is.
+- [ ] **T7 — `duin_search_activities`.** Paginated catalogue search.
+- [ ] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
+      root `README.md` adapter list.
+
+## Authorized scope
+
+Read-only connector plus gap 2 in core. No writes. No new `AdapterCategory`
+member. No panel work.
+
+## Acceptance criteria
+
+`docs/adapter-guide.md:299-318`, minus the two that depend on a real account:
+`conduit capture duin` and `verifiedAt` stay open until the operator runs them.
+
+## Checks
+
+TDD is not configured in this repository and no runner is declared beyond
+`vitest run`, so: ordinary functional checks per task — `pnpm typecheck`,
+`pnpm test`, `pnpm lint` — plus a RED proof before each fix where one is cheap,
+and `conduit inspect` run against the built adapter.
+
+## Delivery
+
+Branch `feat/duin-connector`, stacked on `feat/adapter-directory-discovery`
+(unpushed, no PR yet). Stacked rather than branched from `main` because this
+connector relies on directory discovery from bcf6d2c, which lives only on that
+branch.
+
+Forecast: roughly 700 authored lines, over the ~400 delivery budget, so this
+ships as a chain. Slice boundary planned after T4: core plus a connector that
+authenticates and reports health is a reviewable unit on its own, and the three
+tools are the second.
+
+## Progress
+
+T1 done. Next: T2, the scaffold.

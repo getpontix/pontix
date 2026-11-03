@@ -190,9 +190,16 @@ export class HttpClient {
         ...authHeaders,
         ...options.headers,
       };
-      if (options.body !== undefined) {
-        // The body is always JSON-encoded here, so declare it. A caller that
-        // needs something else can still override it via `options.headers`.
+      // A string body is already encoded, and only the caller knows into what:
+      // a form login is `a=1&b=2`, and JSON-encoding it would send `"a=1&b=2"`,
+      // quotes and all — a body the adapter never wrote. So a string goes out
+      // untouched, and its type is the caller's to declare. Nothing is
+      // defaulted for one: `application/json` would be a plain lie about a
+      // form, and fetch labels a header-less string `text/plain;charset=UTF-8`
+      // on its own, so the caller that forgets is answered by a 415 naming
+      // text/plain — which points at the missing header, not at a parser.
+      const encoded = typeof options.body === "string";
+      if (options.body !== undefined && !encoded) {
         headers["content-type"] = options.headers?.["content-type"] ?? "application/json";
       }
 
@@ -201,7 +208,9 @@ export class HttpClient {
         headers,
         signal: controller.signal,
       };
-      if (options.body !== undefined) init.body = JSON.stringify(options.body);
+      if (options.body !== undefined) {
+        init.body = encoded ? (options.body as string) : JSON.stringify(options.body);
+      }
       return await fetch(url, init);
     } finally {
       clearTimeout(timer);
