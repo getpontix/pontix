@@ -294,20 +294,41 @@ async function inspect(named: readonly string[]): Promise<unknown> {
     return { modules: await Promise.all(named.map((id) => describeModule(id))) };
   }
 
+  // Described together, not one after another. The tolerance is about one
+  // module not deciding for the others, and awaiting each import in turn would
+  // make the panel's wait grow with every connector installed — a cost the old
+  // Promise.all never had. Each id answers for itself, so nothing rejects and
+  // the order is still the order discovery returned.
+  const described = await Promise.all(
+    discoverAdapterIds().map(async (id) => {
+      try {
+        return { id, module: await describeModule(id) };
+      } catch (error) {
+        return { id, problem: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+
   const modules: Awaited<ReturnType<typeof describeModule>>[] = [];
-  const unavailable: { id: string; problem: string }[] = [];
-  for (const id of discoverAdapterIds()) {
-    try {
-      modules.push(await describeModule(id));
-    } catch (error) {
-      unavailable.push({
-        id,
-        problem: error instanceof Error ? error.message : String(error),
-      });
-    }
+  const unavailable: UnavailableModule[] = [];
+  for (const entry of described) {
+    if ("module" in entry) modules.push(entry.module);
+    else unavailable.push({ id: entry.id, problem: entry.problem });
   }
 
   return unavailable.length === 0 ? { modules } : { modules, unavailable };
+}
+
+/**
+ * An id that was discovered and could not be made into a module.
+ *
+ * Part of the output contract: the panel reads this to tell "not installed"
+ * apart from "installed and broken", which are two different things to do
+ * something about.
+ */
+interface UnavailableModule {
+  readonly id: string;
+  readonly problem: string;
 }
 
 /** Everything a catalogue needs about one module, asked of the adapter itself. */

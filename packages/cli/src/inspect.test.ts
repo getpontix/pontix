@@ -97,15 +97,21 @@ describe("conduit inspect", () => {
     } finally {
       broken.remove();
     }
-  });
 
-  it("says nothing about failures when every module loaded", async () => {
-    // The key is absent rather than empty, so a catalogue that reads this
-    // output sees exactly what it always saw while nothing is wrong.
+    // And with the fixture gone the key goes too — absent, not empty, so a
+    // catalogue reading this output sees exactly what it saw before any of
+    // this existed.
+    //
+    // This half asserts an absence across the whole installed scope, which is
+    // shared: it holds because the only suites that plant fixtures are this
+    // one and the registry's, tests within a file run in order, and
+    // `fileParallelism` is off in vitest.config.ts so the two never overlap.
+    // It lives here, after the removal, rather than in a test of its own that
+    // would read like a pure contract check while quietly depending on all
+    // three.
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], {
       timeout: 30_000,
     });
-
     expect(JSON.parse(stdout)).not.toHaveProperty("unavailable");
   });
 
