@@ -1,8 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { plantInstalledFixture } from "./testing/installed-fixtures.js";
 
 const run = promisify(execFile);
+
+/** What a connector that cannot be loaded at all does when Node reaches it. */
+const BROKEN = `throw new Error("this connector is broken");\n`;
 
 /**
  * `conduit inspect` is a contract, not a convenience.
@@ -66,5 +70,55 @@ describe("conduit inspect", () => {
 
     const wallapop = modules.find((module) => module.id === "wallapop");
     expect(wallapop?.country).toBe("ES");
+  });
+
+  it("keeps describing the others when one discovered module cannot be loaded", async () => {
+    // The panel reads this command and never imports adapter code, so a reject
+    // here left it with nothing to show: not the fault, not the connectors that
+    // work. One broken install used to cost the whole catalogue.
+    const broken = plantInstalledFixture("inspect-tolerated", BROKEN);
+    try {
+      const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], {
+        timeout: 30_000,
+      });
+      const parsed = JSON.parse(stdout) as {
+        modules: { id: string }[];
+        unavailable?: { id: string; problem: string }[];
+      };
+
+      const listed = parsed.modules.map((module) => module.id);
+      expect(listed).toContain("mercadona");
+      // Not among the modules: every entry there carries credentials and tools,
+      // and this one has neither.
+      expect(listed).not.toContain(broken.id);
+      expect(parsed.unavailable?.find((entry) => entry.id === broken.id)?.problem).toMatch(
+        /this connector is broken/,
+      );
+    } finally {
+      broken.remove();
+    }
+  });
+
+  it("says nothing about failures when every module loaded", async () => {
+    // The key is absent rather than empty, so a catalogue that reads this
+    // output sees exactly what it always saw while nothing is wrong.
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], {
+      timeout: 30_000,
+    });
+
+    expect(JSON.parse(stdout)).not.toHaveProperty("unavailable");
+  });
+
+  it("still fails when the module it was asked about cannot be loaded", async () => {
+    // Naming a module is asking about that module. Answering with a shorter
+    // list would be silence about the one thing that was asked.
+    const broken = plantInstalledFixture("inspect-named", BROKEN);
+    try {
+      await expect(
+        run(process.execPath, ["dist/index.js", "inspect", broken.id], { timeout: 30_000 }),
+      ).rejects.toThrow(/this connector is broken/);
+    } finally {
+      broken.remove();
+    }
   });
 });

@@ -1,4 +1,5 @@
-import { readdirSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,6 +21,40 @@ export const INSTALLED_SCOPE = join(
 
 /** What every fixture package is called, and nothing a real connector is. */
 export const FIXTURE_PREFIX = "adapter-fixture-";
+
+/** A fixture package on disk, and the only supported way to take it away. */
+export interface InstalledFixture {
+  /** A module id, valid by the registry's rule and used by nothing else. */
+  readonly id: string;
+  /** The package directory, for a test that needs to damage it further. */
+  readonly dir: string;
+  remove(): void;
+}
+
+/**
+ * Writes a package that stands in for an installed connector.
+ *
+ * `source` becomes its entrypoint verbatim, so a caller can hand it a module
+ * that throws, imports something missing, or exports a working adapter — which
+ * is the point: these fixtures exist to be loaded by the real Node resolver,
+ * not by a mock that would only agree with itself.
+ *
+ * The id carries random bytes rather than a counter, because two suites plant
+ * fixtures and neither can see the other's numbering. Callers must `remove()`
+ * what they plant; `sweepInstalledFixtures` is the net for a run that dies
+ * before it can.
+ */
+export function plantInstalledFixture(suffix: string, source: string): InstalledFixture {
+  const id = `fixture-${suffix}-${randomBytes(4).toString("hex")}`;
+  const dir = join(INSTALLED_SCOPE, `adapter-${id}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: `@conduit/adapter-${id}`, type: "module", main: "./index.js" }),
+  );
+  writeFileSync(join(dir, "index.js"), source);
+  return { id, dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
 
 /**
  * Removes fixture packages an earlier run left behind.

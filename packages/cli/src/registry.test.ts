@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { discoverAdapterIds, loadAdapter } from "./registry.js";
-import { INSTALLED_SCOPE } from "./testing/installed-fixtures.js";
+import { plantInstalledFixture, type InstalledFixture } from "./testing/installed-fixtures.js";
 
 /**
  * How a module is found and loaded.
@@ -19,21 +19,14 @@ let root: string;
 /**
  * Installed packages are resolved by Node from the CLI's own location, not from
  * the `from` a test passes, so a fixture that stands in for one has to live in
- * this package's real `node_modules/@conduit`. Each gets a unique id and is
- * removed afterwards, whether or not the test passed.
+ * this package's real `node_modules/@conduit`. Each is removed afterwards,
+ * whether or not the test passed.
  */
-const installedDirs: string[] = [];
-const installed = (suffix: string, source: string): string => {
-  const id = `fixture-${suffix}-${process.pid}-${installedDirs.length}`;
-  const dir = join(INSTALLED_SCOPE, `adapter-${id}`);
-  mkdirSync(dir, { recursive: true });
-  installedDirs.push(dir);
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify({ name: `@conduit/adapter-${id}`, type: "module", main: "./index.js" }),
-  );
-  writeFileSync(join(dir, "index.js"), source);
-  return id;
+const planted: InstalledFixture[] = [];
+const installed = (suffix: string, source: string): InstalledFixture => {
+  const fixture = plantInstalledFixture(suffix, source);
+  planted.push(fixture);
+  return fixture;
 };
 
 /** A workspace root with an `adapters/` directory, as this repository has. */
@@ -84,7 +77,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
-  for (const dir of installedDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const fixture of planted.splice(0)) fixture.remove();
 });
 
 describe("discovering modules", () => {
@@ -203,7 +196,7 @@ describe("loading a module", () => {
     // The installed copy exists and is broken. Falling back would run bytes the
     // operator never installed and hide the fault behind a working connector.
     workspace();
-    const id = installed("throws", `throw new Error("evaluation blew up");\n`);
+    const { id } = installed("throws", `throw new Error("evaluation blew up");\n`);
     adapter(id, { displayName: "From the checkout" });
 
     await expect(loadAdapter(id, deepInside())).rejects.toThrow(/evaluation blew up/);
@@ -215,19 +208,21 @@ describe("loading a module", () => {
     workspace();
     const bare = installed("bare", `import "conduit-test-no-such-dependency";\nexport default {};\n`);
     const relative = installed("rel", `import "./gone.js";\nexport default {};\n`);
-    adapter(bare, { displayName: "From the checkout" });
-    adapter(relative, { displayName: "From the checkout" });
+    adapter(bare.id, { displayName: "From the checkout" });
+    adapter(relative.id, { displayName: "From the checkout" });
 
-    await expect(loadAdapter(bare, deepInside())).rejects.toThrow(/conduit-test-no-such-dependency/);
-    await expect(loadAdapter(relative, deepInside())).rejects.toThrow(/gone\.js/);
+    await expect(loadAdapter(bare.id, deepInside())).rejects.toThrow(
+      /conduit-test-no-such-dependency/,
+    );
+    await expect(loadAdapter(relative.id, deepInside())).rejects.toThrow(/gone\.js/);
   });
 
   it("does not swap in the checkout when the installed package has no entrypoint", async () => {
     // Present but unusable is not absent: the limitation is that Node words this
     // as a missing module, so the check has to refuse it by what it names.
     workspace();
-    const id = installed("noentry", "");
-    rmSync(join(installedDirs.at(-1) ?? "", "index.js"));
+    const { id, dir } = installed("noentry", "");
+    rmSync(join(dir, "index.js"));
     adapter(id, { displayName: "From the checkout" });
 
     await expect(loadAdapter(id, deepInside())).rejects.not.toThrow(/is not installed/);

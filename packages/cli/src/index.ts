@@ -271,48 +271,82 @@ async function resolveModules(
   return adapters;
 }
 
+/**
+ * Reports the modules a catalogue can describe, and the ones it cannot.
+ *
+ * A discovered module that failed to load used to reject the whole command.
+ * The panel reads this output and never imports adapter code, so one broken
+ * connector left it with nothing to show at all — not the fault, not the other
+ * connectors, just a blank list. `serve` had the tolerance and this did not.
+ *
+ * A failure is reported under `unavailable`, deliberately not among `modules`.
+ * Every entry there carries credentials and tools, and a half-filled one would
+ * be a crash waiting in whatever renders it; an id that never became a module
+ * does not belong in a list of modules. The key is absent when nothing failed,
+ * so the ordinary answer is exactly what it has always been.
+ *
+ * Naming modules still fails loudly. Asking about one module and getting a
+ * shorter list back is not an answer — the same rule `serve` follows, for the
+ * same reason.
+ */
 async function inspect(named: readonly string[]): Promise<unknown> {
-  const ids = named.length > 0 ? named : discoverAdapterIds();
-  const modules = await Promise.all(
-    ids.map(async (id) => {
-      const adapter = await loadAdapter(id);
-      return {
-        id: adapter.id,
-        displayName: adapter.displayName,
-        homepage: adapter.homepage,
-        sourceKind: adapter.sourceKind,
-        category: adapter.category,
-        // Absent on purpose when the service is not national — a connector that
-        // works the same anywhere has no country, and a blank is the honest way
-        // to say so.
-        ...(adapter.country === undefined ? {} : { country: adapter.country }),
-        // Absent means the field names are still guesses, which is what a
-        // person needs to know before enabling anything.
-        ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),
-        credentials: adapter.credentials.fields.map((field) => ({
-          // The logical name the adapter reads (`context.credentials["email"]`)
-          // and the variable that can supply it are two different things, and
-          // the credential store is keyed by the first.
-          name: field.name,
-          env: field.env,
-          required: field.required,
-          secret: field.secret,
-          description: field.description,
-        })),
-        tools: adapter.tools.map((tool) => ({
-          name: qualifiedToolName(adapter.id, tool.name),
-          // Declared, so the panel can show it and a person can weigh it
-          // before enabling anything.
-          ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
-          // For interfaces a person reads. A model reads `description`.
-          ...(tool.descriptions === undefined ? {} : { descriptions: tool.descriptions }),
-          readOnly: tool.readOnly,
-          description: tool.description,
-        })),
-      };
-    }),
-  );
-  return { modules };
+  if (named.length > 0) {
+    return { modules: await Promise.all(named.map((id) => describeModule(id))) };
+  }
+
+  const modules: Awaited<ReturnType<typeof describeModule>>[] = [];
+  const unavailable: { id: string; problem: string }[] = [];
+  for (const id of discoverAdapterIds()) {
+    try {
+      modules.push(await describeModule(id));
+    } catch (error) {
+      unavailable.push({
+        id,
+        problem: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return unavailable.length === 0 ? { modules } : { modules, unavailable };
+}
+
+/** Everything a catalogue needs about one module, asked of the adapter itself. */
+async function describeModule(id: string) {
+  const adapter = await loadAdapter(id);
+  return {
+    id: adapter.id,
+    displayName: adapter.displayName,
+    homepage: adapter.homepage,
+    sourceKind: adapter.sourceKind,
+    category: adapter.category,
+    // Absent on purpose when the service is not national — a connector that
+    // works the same anywhere has no country, and a blank is the honest way
+    // to say so.
+    ...(adapter.country === undefined ? {} : { country: adapter.country }),
+    // Absent means the field names are still guesses, which is what a person
+    // needs to know before enabling anything.
+    ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),
+    credentials: adapter.credentials.fields.map((field) => ({
+      // The logical name the adapter reads (`context.credentials["email"]`)
+      // and the variable that can supply it are two different things, and the
+      // credential store is keyed by the first.
+      name: field.name,
+      env: field.env,
+      required: field.required,
+      secret: field.secret,
+      description: field.description,
+    })),
+    tools: adapter.tools.map((tool) => ({
+      name: qualifiedToolName(adapter.id, tool.name),
+      // Declared, so the panel can show it and a person can weigh it before
+      // enabling anything.
+      ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
+      // For interfaces a person reads. A model reads `description`.
+      ...(tool.descriptions === undefined ? {} : { descriptions: tool.descriptions }),
+      readOnly: tool.readOnly,
+      description: tool.description,
+    })),
+  };
 }
 
 /**
