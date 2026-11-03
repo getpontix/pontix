@@ -1,0 +1,3 @@
+{
+  "$comment": "No definitions yet: no request has been captured against a real account, so there is no field name to record. Data, not code: when `conduit capture duin` has run, each response's field names go here so a fact about somebody else's API can be corrected without releasing a package. The output shapes live in src/shapes.ts and are NOT editable from here."
+}

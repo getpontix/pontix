@@ -88,10 +88,32 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       existing changes shape.
       Then `pnpm test` across all 8 packages, `pnpm typecheck`, `pnpm lint`.
       Core went from 116 to 119 tests.
-- [ ] **T2 — scaffold `adapters/duin`.** From `adapters/_template`. Manifest,
-      credentials (`CONDUIT_DUIN_EMAIL`, `CONDUIT_DUIN_PASSWORD`,
-      `CONDUIT_DUIN_BASE_URL`), `tsconfig`, `package.json` named
-      `@conduit/adapter-duin`, `tools.test.ts` copied verbatim. `pnpm install`.
+- [x] **T2 — scaffold `adapters/duin`.** A stub shaped like `adapters/wallapop`:
+      manifest, four credentials, two `HttpClient`s, `healthcheck`, `close`, no
+      tools and no auth yet. Route: delegated writer — ten new files.
+      Decided along the way:
+      - FOUR credentials, not three. The service has two hosts, so it needs two
+        base-URL overrides: `CONDUIT_DUIN_BASE_URL` for NetPulse (login, token)
+        and `CONDUIT_DUIN_EGYM_BASE_URL` for eGym `mwa-api` (the data). One
+        override cannot point an end-to-end test at a local stub.
+      - `homepage: "https://www.duinclub.com"`, verified rather than guessed.
+        The company is Duet Spa & Sports, SL, which is why the API host is
+        `duetsport.netpulse.com`.
+      - `src/shapes.ts` deleted from the scaffold. It held the template's
+        search-items example, describing an API duin does not have. T5 writes
+        the real shapes.
+      - **The scaffold could not be green, and that was the template's fault.**
+        `tools.test.ts` asserted `files.length > 0` and read `src/tools/`
+        unguarded, so an adapter with no tools yet failed its own suite —
+        the state every adapter passes through. The set comparison was always
+        the whole invariant. Dropped the length assertion, made a missing
+        directory mean "no tools" while anything else still throws, and copied
+        the same bytes into all five adapters so they stay identical.
+      Proof: an unregistered tool file still fails it (`expected [] to deeply
+      equal [ 'ghost_tool' ]`), so it did not become vacuous. `conduit inspect`
+      lists duin with `packages/cli/package.json` untouched — the first real
+      exercise of bcf6d2c. `pnpm typecheck` and `pnpm test` green across all
+      nine packages.
 - [ ] **T3 — auth.** `AuthFlow` for the three-step login: form post for the
       session cookie, then `GET .../tokens/FLS` for the eGym bearer. The login
       response read through `mappers.json` like every other. No hand-rolled
@@ -118,9 +140,13 @@ member. No panel work.
 ## Checks
 
 TDD is not configured in this repository and no runner is declared beyond
-`vitest run`, so: ordinary functional checks per task — `pnpm typecheck`,
-`pnpm test`, `pnpm lint` — plus a RED proof before each fix where one is cheap,
-and `conduit inspect` run against the built adapter.
+`vitest run`, so: ordinary functional checks per task — `pnpm typecheck` and
+`pnpm test` — plus a RED proof before each fix where one is cheap, and
+`conduit inspect` run against the built adapter.
+
+`pnpm lint` is **not** a check here and must not be reported as one. The root
+script is `pnpm -r lint` and no package in this repository declares a `lint`
+script, so it recurses, finds nothing, and exits 0 having run nothing.
 
 ## Delivery
 
@@ -136,4 +162,4 @@ tools are the second.
 
 ## Progress
 
-T1 done. Next: T2, the scaffold.
+T1 and T2 done. Next: T3, the three-step login.
