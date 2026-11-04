@@ -203,6 +203,25 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
         before finding the right one is exercised only incidentally.
 - [ ] **T6 — `duin_list_plans`.** The ~1.2 MB `available-plans` response has to
       be reduced to something a model can read; decide what a plan summary is.
+      Carried from T5's last review, after four rounds, none a regression:
+      - **One unreadable row fails the whole call.** `toWorkoutList` maps and
+        parses every entry, so a single row missing an id costs all of them,
+        out of a response that can hold hundreds. Loud is right when every row
+        fails — that is drift. When three of five hundred fail, the member
+        loses the other 497. Raised twice and still undecided: tolerating rows
+        hides drift, so whichever way it goes needs a count in the output, the
+        way `undated` carries its own bad news.
+      - A compact `+0200` offset is let through to `Date.parse` unchanged, and
+        that form is not in the ECMAScript grammar either — so the test titled
+        "the same way on any runtime" overclaims for that one case. The
+        date-only fix it sits beside is sound; the label is not.
+      - Upstream timestamps get no calendar check, though arguments do: an
+        impossible upstream day rolls silently.
+      - `ZONED` is declared after the function that uses it, unlike its
+        siblings. Hoisting makes it work; consistency would make it obvious.
+      - The Spanish description mixes tú and voseo. The tool asks the service
+        for `es-ES`, so it should read as one register.
+      - Nothing proves `execute` forwards `limit` or returns what it mapped.
 - [ ] **T7 — `duin_search_activities`.** Paginated catalogue search.
 - [ ] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
       root `README.md` adapter list.
@@ -300,6 +319,6 @@ then `verifiedAt`.
 
 ## Progress
 
-T1 through T5 done, as commits 2e37b25, 65bf5b3, 682f8d5 and f8fb76a.
+T1 through T5 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a and 64c6b65.
 Next: T6, `duin_list_plans` — whose `available-plans` response is about 1.2 MB,
 so deciding what a plan summary is comes before writing anything.
