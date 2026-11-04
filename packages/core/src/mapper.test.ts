@@ -19,6 +19,7 @@ const SET: MapperSet = {
       status: { from: ["status", "state"], as: "text" },
       totalEur: { from: ["total", "amount"], as: "money" },
       itemCount: { from: ["item_count", "lines"], as: "count" },
+      cancellable: { from: ["cancellable", "can_cancel"], as: "boolean" },
     },
   },
   orderPage: {
@@ -120,6 +121,28 @@ describe("coercions, which stay in code", () => {
 
   it("turns a number into text, because an id may arrive either way", () => {
     expect(map("order", { id: 9001 })["id"]).toBe("9001");
+  });
+
+  it("reads a flag, keeping a no apart from a silence", () => {
+    // The distinction `present` cannot make: it answers true for any value
+    // that exists, so a field whose `false` is the answer — an order that
+    // cannot be cancelled, a plan that cannot be edited — would come back
+    // saying the opposite of what the service said.
+    expect(map("order", { id: "a", cancellable: false })["cancellable"]).toBe(false);
+    expect(map("order", { id: "a", cancellable: true })["cancellable"]).toBe(true);
+    // Not reported at all is neither yes nor no.
+    expect(map("order", { id: "a" })["cancellable"]).toBeNull();
+  });
+
+  it("reads a flag an API wrote as text, and only where it is unambiguous", () => {
+    expect(map("order", { id: "a", cancellable: "false" })["cancellable"]).toBe(false);
+    expect(map("order", { id: "a", cancellable: "true" })["cancellable"]).toBe(true);
+    // Somebody's convention, not a boolean: guessing which way "1" or "no"
+    // goes is how a connector tells a member the opposite of the truth.
+    for (const raw of ["1", "0", "yes", "no", "TRUE", 1, 0, [], {}]) {
+      expect(map("order", { id: "a", cancellable: raw })["cancellable"], JSON.stringify(raw))
+        .toBeNull();
+    }
   });
 
   it("reads presence as presence, not as truth", () => {
@@ -285,13 +308,17 @@ describe("recording which key a field actually read from", () => {
       applyMapper(
         SET,
         "order",
-        { id: "9001", state: "sent", total: "1.284,35", item_count: 27 },
+        // Not "sent" for the status, although that is the natural word: a
+        // field that matches nothing records the keys that were there under
+        // `present`, and "present" contains "sent", so the check below would
+        // fail on the recorder's own vocabulary rather than on a leak.
+        { id: "9001", state: "dispatched", total: "1.284,35", item_count: 27 },
         "test",
       ),
     );
 
     const serialised = JSON.stringify(observed);
-    for (const value of ["9001", "sent", "1.284,35", "27"]) {
+    for (const value of ["9001", "dispatched", "1.284,35", "27"]) {
       expect(serialised, value).not.toContain(value);
     }
   });

@@ -201,9 +201,43 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       - `readSessionCookie` refuses a `JSESSIONID=` with an empty value and a
         test now covers it, but the branch that skips a *different* cookie name
         before finding the right one is exercised only incidentally.
-- [ ] **T6 — `duin_list_plans`.** The ~1.2 MB `available-plans` response has to
-      be reduced to something a model can read; decide what a plan summary is.
-      Carried from T5's last review, after four rounds, none a regression:
+- [x] **T6 — `duin_list_plans`.** Route: delegated writer, then a core addition
+      it stopped on. The adapter runs 96 tests.
+      - The summary drops every embedded activity. That is where the 1.2 MB
+        lives: each planned exercise carries a full activity object — names in
+        every language, muscle mapping, images, videos — and none of it is read.
+      - **The member's own plans sort first**, then trainer-assigned, then the
+        gym's catalogue, and `groups` counts each. A brand catalogue of
+        hundreds must not push somebody's three own plans past the limit, and a
+        model can say "you have 3 and the gym offers 180" without being handed
+        180 rows.
+      - Unlike `workout`, these field names came off a real response. The
+        mapper's `$comment` says which is which, because in six months nobody
+        will remember that one file holds both recorded names and guesses.
+      - **`boolean` added to core's coercions.** The writer stopped here rather
+        than work around it, correctly: `editable: false` read through
+        `present` answers *true*, because `present` asks whether a key exists.
+        Every one of the gym's own plans would have told the member they could
+        edit it. `null` is kept as a third answer — the service said nothing —
+        because a plan nobody asked about and a plan that cannot be edited lead
+        somewhere different.
+      - Adding a field to the test mapper broke an unrelated core test, and not
+        for a real reason: a field matching nothing records the keys that were
+        there under `present`, and `"present"` contains `"sent"`, which was the
+        status value the privacy check searched for. The payload says
+        `dispatched` now, with a note, because the check is a substring scan
+        over the whole observation and the next person will hit it too.
+      - **One unreadable row still fails the whole call, now decided rather
+        than deferred.** Raised in two separate T5 reviews. `mapper.ts:353`
+        maps rows atomically; the rows come from one API down one code path, so
+        one bad row among hundreds is far less likely than all of them being
+        bad, which is drift and must be loud. `upstreamChanged` already names
+        the keys received. Tolerating rows would need a second count beside
+        `undated`, and an output that is mostly diagnostics teaches a model to
+        ignore all of them. A capture showing genuinely mixed rows is the
+        evidence that would change this; the reasoning lives in a comment on
+        `toPlanList` so it is met where it is asked.
+      Also carried from T5's last review and closed here, none a regression:
       - **One unreadable row fails the whole call.** `toWorkoutList` maps and
         parses every entry, so a single row missing an id costs all of them,
         out of a response that can hold hundreds. Loud is right when every row
@@ -320,5 +354,4 @@ then `verifiedAt`.
 ## Progress
 
 T1 through T5 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a and 64c6b65.
-Next: T6, `duin_list_plans` — whose `available-plans` response is about 1.2 MB,
-so deciding what a plan summary is comes before writing anything.
+Next: T7, `duin_search_activities`, then T8's documentation.

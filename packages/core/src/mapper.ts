@@ -21,7 +21,14 @@ import { asUtcInstant } from "./instant.js";
  * arbitrary expression in a definition file is a program, and a program that
  * arrives over the wire is a different kind of project.
  */
-export type Coercion = "text" | "instant" | "number" | "money" | "count" | "present";
+export type Coercion =
+  | "text"
+  | "instant"
+  | "number"
+  | "money"
+  | "count"
+  | "present"
+  | "boolean";
 
 export interface FieldRule {
   /**
@@ -220,6 +227,23 @@ function count(value: unknown): number | null {
   return null;
 }
 
+/**
+ * A flag, keeping "said no" apart from "said nothing".
+ *
+ * Anything unrecognised is null rather than false, because those are different
+ * answers: a plan the service says cannot be edited and a plan it did not
+ * mention lead somewhere different, and collapsing them hands a model a
+ * confident no it was never told.
+ */
+function flag(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  // JSON APIs do send flags as text. Only the two unambiguous spellings are
+  // taken; "yes", "1" and "" are somebody's convention, not a boolean.
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
+}
+
 function coerce(rule: FieldRule, raw: unknown): unknown {
   switch (rule.as) {
     case "text":
@@ -238,6 +262,12 @@ function coerce(rule: FieldRule, raw: unknown): unknown {
     case "present":
       // A pagination cursor is meaningful by existing, not by its value.
       return raw !== undefined;
+    case "boolean":
+      // Not `present`, which answers true for any value that exists at all —
+      // including `false`. A field whose `false` is the answer needs reading,
+      // not detecting, or a plan that says it cannot be edited is reported as
+      // editable.
+      return flag(raw);
   }
 }
 

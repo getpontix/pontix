@@ -71,3 +71,62 @@ export const workoutList = z.object({
 
 export type Workout = z.infer<typeof workout>;
 export type WorkoutList = z.infer<typeof workoutList>;
+
+/**
+ * One plan, summarised.
+ *
+ * Enough to answer "which plans do I have" and "how big is it". The embedded
+ * activities are what make the response 1.2 MB, and the sets are per-exercise
+ * detail, so neither is here: a tool that is asked for a plan's exercises can
+ * fetch them.
+ */
+export const plan = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  /**
+   * `USER_OWN`, `TRAINER_ASSIGNED` or `BRAND_SPECIFIC` as recorded. A plain
+   * string rather than an enum: a fourth value from the service should reach
+   * the model, not fail the whole list.
+   */
+  groupType: z.string().nullable(),
+  /** `MANUAL_INPUT` or `HISTORIC` as recorded; the same reasoning as `groupType`. */
+  exerciseValueSource: z.string().nullable(),
+  /**
+   * Whether the service says the member may change this plan, and whether they
+   * may remove it.
+   *
+   * Null is a third answer and not a no: it means the service did not say. A
+   * plan the member cannot edit and a plan nobody asked about lead somewhere
+   * different, so they are not collapsed.
+   */
+  editable: z.boolean().nullable(),
+  deletable: z.boolean().nullable(),
+  /** How many exercises the plan holds; null when the entry does not list them. */
+  exerciseCount: z.number().int().nullable(),
+});
+
+export const planList = z.object({
+  /** How many plans matched the filter, before `limit` was applied. */
+  total: z.number().int(),
+  returned: z.number().int(),
+  truncated: z.boolean(),
+  /**
+   * How many plans the service sent in each group, whatever the filter.
+   *
+   * So "you have 3 of your own and the gym offers 180" can be said without
+   * 180 rows. `other` holds plans with no `groupType` or one that is not
+   * among the three recorded: above zero means the service has a group this
+   * code does not know.
+   */
+  groups: z.object({
+    USER_OWN: z.number().int(),
+    TRAINER_ASSIGNED: z.number().int(),
+    BRAND_SPECIFIC: z.number().int(),
+    other: z.number().int(),
+  }),
+  /** The member's own plans first, then trainer-assigned, then the gym's catalogue. */
+  plans: z.array(plan),
+});
+
+export type Plan = z.infer<typeof plan>;
+export type PlanList = z.infer<typeof planList>;

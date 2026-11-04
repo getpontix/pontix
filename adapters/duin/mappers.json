@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The two authentication responses are captured (docs/research/duin-egym.md) and their names are real. The workout definitions are NOT: the capture records the endpoint and its query parameters but no field name of a workout entry, so every name under `workout` and `workoutList` is UNVERIFIED. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `conduit capture duin` has run against a real account.",
+  "$comment": "Where each field is read from. Data, not code. The two authentication responses are captured (docs/research/duin-egym.md) and their names are real. The `plan` definitions are recorded names (see its own comment); the workout definitions are NOT: the capture records the endpoint and its query parameters but no field name of a workout entry, so every name under `workout` and `workoutList` is UNVERIFIED. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `conduit capture duin` has run against a real account.",
   "login": {
     "kind": "object",
     "describe": "The login response",
@@ -114,6 +114,72 @@
       ],
       "of": "workout",
       "into": "workouts"
+    }
+  },
+  "plan": {
+    "kind": "object",
+    "describe": "A plan in the response",
+    "$comment": "Unlike `workout`, these names came off a real response: the capture notes record `id`, `name`, `groupType`, `exerciseValueSource`, `editable`, `deletable` and `plannedExercises[]` on each plan. They are still one-element candidate lists that `conduit capture duin --write` has not collapsed. Only the length of `plannedExercises` is taken; each entry carries a full activity object (names in every language, muscle mapping, images, videos), which is what makes the response about 1.2 MB, and none of it is read.",
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "from": [
+          "name"
+        ],
+        "as": "text"
+      },
+      "groupType": {
+        "from": [
+          "groupType"
+        ],
+        "as": "text"
+      },
+      "exerciseValueSource": {
+        "from": [
+          "exerciseValueSource"
+        ],
+        "as": "text"
+      },
+      "editable": {
+        "from": [
+          "editable"
+        ],
+        "as": "boolean"
+      },
+      "deletable": {
+        "from": [
+          "deletable"
+        ],
+        "as": "boolean"
+      },
+      "exerciseCount": {
+        "from": [
+          "plannedExercises"
+        ],
+        "as": "count"
+      }
+    }
+  },
+  "planList": {
+    "kind": "page",
+    "describe": "The available plans response",
+    "$comment": "The capture records the plans themselves but not whether they arrive bare or wrapped, so a bare array is handled by the engine and the envelope keys below are guesses for the day it is wrapped. No `fields`: the totals are counted in code.",
+    "rows": {
+      "from": [
+        "plans",
+        "items",
+        "content",
+        "data",
+        "results"
+      ],
+      "of": "plan",
+      "into": "plans"
     }
   }
 }

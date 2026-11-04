@@ -127,7 +127,6 @@ describe("toWorkoutList", () => {
 
   it.each([
     ["a bare day", "2026-10-15", 1],
-    ["a compact offset", "2026-10-15T10:00:00+0200", 1],
     ["a day outside the window", "2026-09-15", 0],
   ])("dates %s the same way on any runtime", (_label, completedAt, inWindow) => {
     // `2026-10-15Z` is what appending a bare Z would make, which V8 accepts and
@@ -137,6 +136,30 @@ describe("toWorkoutList", () => {
 
     expect(list).toMatchObject({ total: inWindow, undated: 0 });
   });
+
+  it("reads a compact offset, which is outside the ISO grammar, the way V8 does", () => {
+    // `+0200` is not in the ECMAScript date-time grammar, so this is NOT
+    // runtime-independent: it pins what V8 does today, so a change shows up
+    // here instead of as quietly different counts.
+    const list = toWorkoutList([entry(1, "2026-10-15T10:00:00+0200")], WINDOW, 20);
+
+    expect(list).toMatchObject({ total: 1, undated: 0 });
+  });
+
+  it.each(["2026-02-30T10:00:00Z", "2026-04-31T10:00:00", "2026-02-30", "2025-02-29T10:00:00+02:00"])(
+    "treats %j, a day the calendar lacks, as undated instead of rolling it over",
+    (impossible) => {
+      // `Date` reads 30 February as 2 March. Inside this window that would
+      // count a workout in a month it never happened in.
+      const window = { from: new Date("2025-01-01T00:00:00Z"), to: new Date("2026-12-31T00:00:00Z") };
+
+      expect(toWorkoutList([entry(1, impossible)], window, 20)).toMatchObject({
+        total: 0,
+        returned: 0,
+        undated: 1,
+      });
+    },
+  );
 
   it("tells the model apart a month off the gym from dates it could not read", () => {
     // The description leans on exactly this pair: `total` zero with `undated`
@@ -311,6 +334,22 @@ describe("list_workouts", () => {
       listWorkouts.execute(fake, listWorkoutsInput.parse({ from: "2026-10-31", to: "2026-10-01" }), {} as never),
     ).rejects.toMatchObject({ code: "invalid_input" });
     expect(requestJson).not.toHaveBeenCalled();
+  });
+
+  it("forwards the caller's limit and returns what the mapping produced", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-03T12:00:00Z") });
+    const rows = Array.from({ length: 30 }, (_, n) => entry(n, `2026-10-${String(n + 1).padStart(2, "0")}T10:00:00Z`));
+    const { session: fake } = session(rows);
+    const input = listWorkoutsInput.parse({ limit: 5, from: "2026-10-01" });
+
+    const result = await listWorkouts.execute(fake, input, {} as never);
+
+    // Compared with the mapping run directly: the numbers alone would pass
+    // for a tool that ignored `limit` and happened to default to 5.
+    expect(result).toEqual(
+      toWorkoutList(rows, resolveWindow(input, new Date("2026-11-03T12:00:00Z")), 5),
+    );
+    expect(result).toMatchObject({ total: 30, returned: 5, truncated: true });
   });
 
   it("is read-only, declares no third-party data and is not cached", () => {

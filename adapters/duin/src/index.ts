@@ -1,6 +1,7 @@
 import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DuinSession } from "./session.js";
+import { listPlans } from "./tools/list-plans.js";
 import { listWorkouts } from "./tools/list-workouts.js";
 
 /**
@@ -63,6 +64,6 @@ export default defineAdapter<DuinSession>({
       },
     ],
   },
-  tools: [listWorkouts],
+  tools: [listWorkouts, listPlans],
   createSession,
 });

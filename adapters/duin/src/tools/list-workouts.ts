@@ -46,6 +46,26 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
  */
 const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
+/** Whether an upstream timestamp says which moment it means. `+0200` counts. */
+const ZONED = /(Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Whether the day a string starts with is one the calendar has.
+ *
+ * `Date` answers 2 March for 30 February instead of refusing it, so a shape
+ * check alone lets an impossible day through as a different, real one. Only the
+ * leading calendar day is read, so the offset is none of this check's business
+ * and an evening timestamp west of Greenwich is not mistaken for a rollover.
+ * Anything that does not start with a day is not this check's to judge.
+ */
+function dayExists(value: string): boolean {
+  const lead = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (lead === null) return true;
+  const [, year, month, day] = lead.map(Number) as [number, number, number, number];
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
+}
+
 function parseBound(value: string, name: string, endOfDay: boolean): Date {
   const invalid = (): ConduitError =>
     new ConduitError(
@@ -66,12 +86,8 @@ function parseBound(value: string, name: string, endOfDay: boolean): Date {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) throw invalid();
   // The shape being right does not make the day real: `2026-02-30T00:00:00Z`
-  // matches the pattern and becomes 2 March without a word. Only the calendar
-  // part is checked, so the offset is none of this check's business and a
-  // legitimate `2026-10-01T23:00:00-05:00` is not mistaken for a rollover.
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  if (calendar.getUTCMonth() + 1 !== month || calendar.getUTCDate() !== day) throw invalid();
+  // matches the pattern and becomes 2 March without a word.
+  if (!dayExists(value)) throw invalid();
   return parsed;
 }
 
@@ -122,11 +138,12 @@ function completedMs(entry: { completedAt: string | null }): number | undefined 
   // on one runtime and `undated` on another.
   const named = ZONED.test(raw) ? raw : DATE_ONLY.test(raw) ? `${raw}T00:00:00Z` : `${raw}Z`;
   const ms = Date.parse(named);
-  return Number.isNaN(ms) ? undefined : ms;
+  // An upstream day the calendar lacks is unreadable, not a different day:
+  // rolled over to 2 March it would be counted in a month the member may not
+  // have trained in, with nothing saying so. `undated` is where that shows.
+  if (Number.isNaN(ms) || !dayExists(raw)) return undefined;
+  return ms;
 }
-
-/** Whether an upstream timestamp says which moment it means. `+0200` counts. */
-const ZONED = /(Z|[+-]\d{2}:?\d{2})$/;
 
 /**
  * Sorting, counting, filtering and truncating are computed, so they live here
@@ -186,10 +203,10 @@ export const listWorkouts = defineTool<DuinSession, typeof listWorkoutsInput>({
     "Use this for how often they trained or what they did on a day; it carries no per-set detail.",
   descriptions: {
     es:
-      `Lista tus propios entrenamientos del gimnasio en un rango de fechas, del más reciente al más antiguo (por defecto, los últimos ${DEFAULT_WINDOW_DAYS} días). ` +
+      `Lista los entrenamientos propios del gimnasio de la persona que ha iniciado sesión en un rango de fechas, del más reciente al más antiguo (por defecto, los últimos ${DEFAULT_WINDOW_DAYS} días). ` +
       "Cada uno trae identificador, cuándo se completó, nombre, cuánto duró y cuántos ejercicios tenía. " +
-      "`total` es cuántos cayeron en el rango y `returned` cuántos te devolvió, así que avisá cuando se truncó. " +
-      "`undated` cuenta las entradas cuya fecha no se pudo leer: si es mayor que cero, decí que algunas no se pudieron fechar en vez de contarlas, " +
+      "`total` es cuántos cayeron en el rango y `returned` cuántos se devolvieron, así que avisa cuando se haya truncado. " +
+      "`undated` cuenta las entradas cuya fecha no se pudo leer: si es mayor que cero, di que algunas no se pudieron fechar en vez de contarlas, " +
       "y si `total` es cero mientras `undated` no lo es, no respondas cuántas veces entrenó — las fechas no se pudieron leer, que no es lo mismo que un mes sin ir. " +
       "No incluye el detalle de cada serie.",
   },

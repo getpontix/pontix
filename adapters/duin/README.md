@@ -1,6 +1,6 @@
 # @conduit/adapter-duin
 
-Status: **in progress**. It signs in and has one tool; no request has been
+Status: **in progress**. It signs in and has two tools; no request has been
 captured against a real account, so `verifiedAt` is unset and the field names a
 workout is read from are unverified.
 The research behind it is in `docs/research/duin-egym.md`.
@@ -26,8 +26,9 @@ All read-only, and all about your own data.
 | Tool | Returns |
 | --- | --- |
 | `duin_list_workouts` | Your workouts in a date range (default: the last 30 days), most recent first: id, when completed, name, duration and exercise count. `limit` defaults to 20 (at most 100) and the result says how many the window held, because the service sends the whole window in one response and this tool does the bounding. No per-set detail. |
+| `duin_list_plans` | The plans you can start: id, name, kind (`USER_OWN`, `TRAINER_ASSIGNED` or `BRAND_SPECIFIC`), where its exercise values come from and how many exercises it holds. Your own plans come first, then those a trainer assigned, then the gym's catalogue, and `groups` counts each kind so the catalogue is not listed to be counted. Optional `groupType` filter; `limit` defaults to 20 (at most 100). The service sends about 1.2 MB, almost all of it exercise detail, which is dropped. Whether a plan can be edited or deleted is not reported yet. |
 
-Planned: the plans you can start, and a search of your gym's exercise catalogue.
+Planned: a search of your gym's exercise catalogue.
 
 ## Implementation notes
 
