@@ -137,9 +137,60 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       Carried from T2's review and done here: tests prove `baseUrl` reaches
       NetPulse and `egymBaseUrl` reaches eGym, that the defaults apply when
       unset, and that the password only ever goes to the NetPulse host.
-- [ ] **T5 — `duin_list_workouts`.** Date range, mapper, shape, fixtures, tests.
-      Carry these three test gaps from T3's review into this task; none is a
-      behaviour change and each is a hole in what the suite can prove:
+- [x] **T5 — `duin_list_workouts`.** Route: delegated writer, then three
+      correction passes from review. The adapter runs 76 tests, up from 30.
+      - The tool bounds the answer because the API does not: 556 entries came
+        back in one response with no pagination. Default window of 30 days,
+        `limit` of 20 (max 100), newest first, and `total` alongside `returned`
+        so a model can say it was truncated instead of concluding the member
+        trained twenty times.
+      - A summary per workout, never the per-set detail: this is health data,
+        and the rule is to forward no raw upstream payload.
+      - Sorting, counting, filtering and truncating live in the exported
+        `toWorkoutList`, which `execute` calls. A mapper says where a value
+        comes from, not what we work out from it.
+      - **The window is applied here, not trusted to the query parameters.**
+        Review found the tool echoed the window it asked for while counting
+        whatever came back. Nobody has watched the service honour
+        `completedAfter`, and the field it would honour them on is a guess on
+        our side — so either mistake would have become a confident wrong
+        number, a member told they trained five hundred times in October.
+      - Entries that cannot be dated are counted as `undated`, not dropped and
+        not counted as inside the window. If the `completedAt` guess is wrong
+        that is where it shows, instead of in rows silently sorted and
+        truncated on a date nobody could read. "We could not read the dates"
+        and "you did not train" are different answers.
+      - **Nothing in this tool depends on where the process runs.** A datetime
+        input must name its offset, and an upstream timestamp that names none
+        is read as UTC rather than as the host's. `new Date("…T23:30:00")` uses
+        whatever zone the machine is in, so a late-evening session landed in a
+        different month on a laptop and on a server, and nothing reported it.
+        Choosing UTC can still be wrong — the service may mean a gym-local wall
+        clock — but then it is wrong by a fixed, nameable amount instead of by
+        the deployment. Proved by running the suite under `TZ=UTC`,
+        `Europe/Madrid`, `America/New_York` and `Pacific/Kiritimati`: 76 tests,
+        identical. The UTC reading itself is pinned by a test that forces
+        `TZ=America/New_York`, because on a host already in UTC no assertion
+        could tell the two readings apart.
+      - A datetime whose day the calendar does not have is refused.
+        `2026-02-30T00:00:00Z` otherwise became 2 March with no error, starting
+        a window somewhere nobody asked for. Only the calendar part is checked,
+        so `2026-10-01T23:00:00-05:00` is not mistaken for a rollover.
+      - `undated` is explained in the tool description the model reads, not
+        only in a source comment. A number the model never sees cannot change
+        what it answers.
+      - **Every field name is a guess, and `mappers.json` says so.** The capture
+        records this endpoint and its query parameters but not the shape of one
+        entry. Candidates are built from vocabulary the capture does record —
+        `completedAfter` as evidence for a completed-timestamp, eGym's set and
+        activity vocabulary — not invented. Fixtures are `*.hypothesis.json`.
+        `conduit capture duin --write` collapses the lists; this is the only
+        possible order, because capture calls a tool that has to exist first.
+      - Spot-checked by hand rather than assumed: a malformed page payload
+        (a string, null, a number, an empty object) comes back as a clean
+        `upstream_changed` from `applyMapper`, not a TypeError.
+      Three test gaps carried from T3's review, all closed here, each verified
+      by mutation rather than by reading:
       - Nothing asserts that a successful login clears
         `tokenRouteFailedOnAFreshSession`. Delete that line and every test still
         passes, while the connector quietly loses its recovery from a dead
@@ -231,7 +282,24 @@ anything further would be tuning a recovery against an API whose failure modes
 are still guesses. `conduit capture duin` against a real account is worth more
 than another round of this.
 
+## What the first live run should look at first
+
+**`undated` in a `duin_list_workouts` answer.** It is the tool's own report
+that the `completedAt` guess did not work: a non-zero value means entries came
+back that could not be read as a date, and a count equal to the number returned
+means the field matched something that is not a date at all. That used to be
+silent — everything sorting equal, `limit` truncating the wrong end — and is
+now the first number worth looking at.
+
+**The unit of `duration`.** Unknown. The shape says so rather than claiming
+seconds, and nothing in the tool depends on it, so this is a label to correct
+rather than a bug to find.
+
+Then `conduit capture duin --write` to collapse the candidate lists, and only
+then `verifiedAt`.
+
 ## Progress
 
-T1, T2, T3 and T4 done, as commits 2e37b25, 65bf5b3 and 682f8d5.
-Next: T5, `duin_list_workouts`.
+T1 through T5 done, as commits 2e37b25, 65bf5b3, 682f8d5 and f8fb76a.
+Next: T6, `duin_list_plans` — whose `available-plans` response is about 1.2 MB,
+so deciding what a plan summary is comes before writing anything.

@@ -135,6 +135,28 @@ describe("Duin login", () => {
     });
   });
 
+  it("skips cookies with other names, including one that only starts like ours", async () => {
+    // `JSESSIONIDX` begins with the name we want and is not it. Matching on the
+    // bare prefix would send this value to the token route as the session.
+    stub(
+      json(LOGIN, {
+        cookies: ["AWSALB=lb-1; Path=/", "JSESSIONIDX=impostor; Path=/", "JSESSIONID=sess-1; Path=/; HttpOnly"],
+      }),
+    );
+
+    const result = await createAuthFlow(client()).login(context());
+
+    expect(result.token.cookie).toBe("JSESSIONID=sess-1");
+  });
+
+  it("reports drift when only other cookies are set", async () => {
+    stub(json(LOGIN, { cookies: ["AWSALB=lb-1; Path=/", "JSESSIONIDX=impostor"] }));
+
+    await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({
+      code: "upstream_changed",
+    });
+  });
+
   it("refuses a session cookie that is present but empty", async () => {
     // `JSESSIONID=` is not a session. Accepting it would send a blank cookie to
     // the token route and report whatever came back as the member's problem.
@@ -279,6 +301,39 @@ describe("Duin renewal", () => {
     await expect(flow.renew?.(current, context())).rejects.toMatchObject({
       code: "upstream_changed",
     });
+  });
+
+  it("forgets a failed login once a later one succeeds, so a dead cookie can recover again", async () => {
+    // `tokenRouteFailedOnAFreshSession` is what stops renewal offering "sign in
+    // again". If a successful login did not clear it, one bad moment on the
+    // token route would turn off the recovery from a dead cookie for the rest of
+    // the process, and nothing else would notice.
+    const flow = createAuthFlow(client());
+
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(json(LOGIN, { cookies: ["JSESSIONID=sess-2; Path=/"] }))
+        .mockResolvedValueOnce(json({ nothing: "useful" })),
+    );
+    await expect(flow.login(context())).rejects.toMatchObject({ code: "upstream_changed" });
+    vi.unstubAllGlobals();
+
+    // The route works again, and a login gets a token through it.
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(json(LOGIN, { cookies: ["JSESSIONID=sess-3; Path=/"] }))
+        .mockResolvedValueOnce(json({ accessToken: "access-3" })),
+    );
+    await flow.login(context());
+    vi.unstubAllGlobals();
+
+    // Now a sign-in page where a token should be reads as an ended session.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>sign in</html>")));
+    await expect(flow.renew?.(current, context())).rejects.toMatchObject({ code: "auth_failed" });
   });
 
   it("still reports an unreadable token route during login as a shape change", async () => {

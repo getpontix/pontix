@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. Only the two authentication responses are captured so far (docs/research/duin-egym.md), so only they are defined; the tools add their own as they are written. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `conduit capture duin` has run against a real account.",
+  "$comment": "Where each field is read from. Data, not code. The two authentication responses are captured (docs/research/duin-egym.md) and their names are real. The workout definitions are NOT: the capture records the endpoint and its query parameters but no field name of a workout entry, so every name under `workout` and `workoutList` is UNVERIFIED. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `conduit capture duin` has run against a real account.",
   "login": {
     "kind": "object",
     "describe": "The login response",
@@ -33,6 +33,87 @@
         "as": "text",
         "required": true
       }
+    }
+  },
+  "workout": {
+    "kind": "object",
+    "describe": "A workout in the response",
+    "$comment": "Every name here is UNVERIFIED. Candidates come from the vocabulary the capture does record for eGym activities and sets, plus the `completedAfter`/`completedBefore` query parameters, which are the only evidence for a completed-flavoured timestamp. `conduit capture duin --write` collapses each list to the name that hit. A field that hits nothing keeps its whole list. `duration` is read as a bare number and its unit is unknown, which src/shapes.ts says too. `name` tries a localized map first because eGym publishes activity names as `{ es: ..., en: ... }`; whether a workout does is a guess, and a plain string falls through to the second rule. Counting exercises is `count`, which takes an array or an integer. Sorting and the totals are computed in code and are not here.",
+    "fields": {
+      "id": {
+        "from": [
+          "id",
+          "workoutId",
+          "uuid"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "completedAt": {
+        "from": [
+          "completedAt",
+          "completedDate",
+          "completedOn",
+          "completionDate"
+        ],
+        "as": "text"
+      },
+      "name": {
+        "in": [
+          [
+            "name",
+            "title"
+          ]
+        ],
+        "from": [
+          "es",
+          "es-ES",
+          "en",
+          "en-US"
+        ],
+        "as": "text",
+        "or": {
+          "from": [
+            "name",
+            "title",
+            "category"
+          ],
+          "as": "text"
+        }
+      },
+      "duration": {
+        "from": [
+          "duration",
+          "durationSeconds",
+          "totalDuration"
+        ],
+        "as": "number"
+      },
+      "exerciseCount": {
+        "from": [
+          "exercises",
+          "performedExercises",
+          "activities",
+          "exerciseCount"
+        ],
+        "as": "count"
+      }
+    }
+  },
+  "workoutList": {
+    "kind": "page",
+    "describe": "The workout history response",
+    "$comment": "The endpoint answered 556 entries in one response with no pagination envelope observed, so a bare array is the expected case and the engine reads it directly. The envelope keys below are guesses for the day it is wrapped. No `fields`: there is no cursor to read, and the total is counted in code.",
+    "rows": {
+      "from": [
+        "workouts",
+        "items",
+        "content",
+        "data",
+        "results"
+      ],
+      "of": "workout",
+      "into": "workouts"
     }
   }
 }

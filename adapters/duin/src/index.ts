@@ -1,9 +1,10 @@
 import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DuinSession } from "./session.js";
+import { listWorkouts } from "./tools/list-workouts.js";
 
 /**
- * DUIN connector — stub. `adapters/playtomic` is the worked example.
+ * DUIN connector. `adapters/playtomic` is the worked example.
  *
  * DUIN publishes no API. Its app is a NetPulse white label and the training
  * data comes from eGym, so this adapter talks to the endpoints those two
@@ -62,6 +63,6 @@ export default defineAdapter<DuinSession>({
       },
     ],
   },
-  tools: [],
+  tools: [listWorkouts],
   createSession,
 });

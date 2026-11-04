@@ -1,0 +1,23 @@
+[
+  {
+    "$comment": "NOT a recording. Key names are the first candidates in mappers.json, unverified; every value is invented. Deliberately out of date order, with one localized name, one plain name and one entry that lacks most fields.",
+    "id": "w-0002",
+    "completedAt": "2026-10-20T17:45:00Z",
+    "name": { "es": "Pierna y core", "en": "Legs and core" },
+    "duration": 3300,
+    "exercises": [{ "activityId": 101 }, { "activityId": 102 }, { "activityId": 103 }]
+  },
+  {
+    "id": "w-0003",
+    "completedAt": "2026-10-27T08:10:00Z",
+    "name": "Full body",
+    "duration": 2700,
+    "exercises": [{ "activityId": 201 }, { "activityId": 202 }],
+    "sets": [{ "setType": "REP_BASED", "numberOfReps": 10, "weight": 40 }]
+  },
+  {
+    "id": "w-0001",
+    "completedAt": "2026-10-13T19:00:00Z",
+    "category": "FITNESS_CLASS"
+  }
+]

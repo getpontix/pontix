@@ -32,6 +32,8 @@ interface Behaviour {
    * on the first login would mean it was never dead at all.
    */
   readonly deadCookieFrom?: number;
+  /** NetPulse refuses the login itself, as it would a wrong password. */
+  readonly refuseLogin?: boolean;
 }
 
 /**
@@ -52,6 +54,7 @@ function stubServices(behaviour: Behaviour): Seen[] {
 
       if (url.pathname === "/np/exerciser/login") {
         logins += 1;
+        if (behaviour.refuseLogin === true) return new Response("{}", { status: 401 });
         const reply = new Headers({ "content-type": "application/json" });
         reply.append("set-cookie", `JSESSIONID=sess-${logins}; Path=/; HttpOnly`);
         return new Response(JSON.stringify({ uuid: "exerciser-1", homeClubUuid: "club-9" }), {
@@ -212,5 +215,29 @@ describe("Duin healthcheck", () => {
     expect((toEgym(seen)[0]?.init.headers as Record<string, string>)["authorization"]).toBe(
       "Bearer access-1",
     );
+  });
+
+  it("reads the opt-ins route, which is what it calls cheap", async () => {
+    const seen = stubServices({ tokens: ["access-1"] });
+    const session = await createSession(context());
+
+    await session.healthcheck();
+
+    expect(toEgym(seen).map((s) => s.url.pathname)).toEqual(["/mwa/api/users/v1.0/opt-ins"]);
+  });
+
+  it("reports a refused password as such, before the endpoint is ever called", async () => {
+    // What this pins is the observable result: the refusal is reported as an
+    // authentication problem and nothing reaches eGym. It cannot tell a
+    // healthcheck that signs in explicitly from one whose first eGym request
+    // would sign in on its own, because core's `AuthSession` fails that request
+    // before sending it; the explicit `auth.token()` is a statement about intent.
+    const seen = stubServices({ tokens: ["access-1"], refuseLogin: true });
+    const session = await createSession(context());
+
+    // Core reports a refused login as the operator-action state, not a bare 401.
+    await expect(session.healthcheck()).rejects.toMatchObject({ code: "auth_required" });
+    expect(toEgym(seen)).toHaveLength(0);
+    expect(toNetpulse(seen).map((s) => s.url.pathname)).toEqual(["/np/exerciser/login"]);
   });
 });
