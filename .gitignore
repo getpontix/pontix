@@ -10,6 +10,14 @@ coverage/
 # between checkouts, and would otherwise pollute every review's file scope.
 .codegraph/
 
+# Capture notes. Recording what a private API does means writing down its
+# hosts, its routes and the exact shape of a real account's responses — so
+# these read like a map to somebody else's service and to one member's data.
+# What the connector needs from them ends up in mappers.json and in comments,
+# with invented values. The notes themselves stay on the machine that made
+# them. Untracked was never enough: one `git add -A` commits them.
+docs/research/
+
 # Credentials never belong in the repository.
 .env
 .env.*
