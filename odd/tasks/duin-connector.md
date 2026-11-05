@@ -322,8 +322,35 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       if the token key does drift. `conduit capture duin` reports which
       candidate key each field hit, which is where that would surface, and it
       cannot run until the operator runs it against a real account.
-- [ ] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
-      root `README.md` adapter list.
+- [x] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
+      root `README.md` adapter list. Route: delegated writer (four files).
+      Review: assessed medium, `review_due: false`, reason `under_budget` —
+      159 authored lines against the ~400 delivery budget — so this slice
+      carries forward to the next commit rather than being reviewed on its
+      own. Structural readback done here: every diff read against the source
+      it describes.
+
+      Two things the documentation pass found, which is what a documentation
+      pass is for:
+      - **The adapter README had gone stale into untruth**, not just
+        incompleteness. It said two tools and "Planned: a search of your gym's
+        exercise catalogue" when that search had shipped, and that whether a
+        plan can be edited is "not reported yet" when T6 added exactly that.
+        It also said NetPulse serves "login, profile"; `src/session.ts` says
+        the NetPulse client carries no session and fetches no profile today.
+      - **`docs/connectors.md` disagreed with itself** on tool names. Its own
+        rule is that `conduit inspect` wins, and inspect prints the prefixed
+        name a client calls (`mercadona_list_orders`); the playtomic and
+        mercadona tables listed the unprefixed name an adapter declares. The
+        older rows now carry the prefix, and the rule is written down, because
+        `docs/adapter-guide.md` uses the unprefixed form correctly — there it
+        is what you type into `defineTool`.
+
+      Carried: **`conduit inspect` does not print `cacheTtlMs`.** It prints
+      `readOnly` and `thirdPartyData` beside it, so a page regenerated from
+      inspect — which that page tells you to do — silently loses whether a
+      tool caches. Noted in `docs/connectors.md` for now; the fix belongs to
+      the CLI, not to this connector.
 
 ## Authorized scope
 
@@ -418,8 +445,17 @@ then `verifiedAt`.
 
 ## Progress
 
-T1 through T7a done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a, 64c6b65,
+T1 through T8 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a, 64c6b65,
 eed4c31 and 4f24535, plus T7's own.
 
-Next: T8's documentation — the adapter README, `docs/connectors.md`,
-`.env.example` and the adapter list in the root `README.md`.
+Every task is done. What is left is not ours to do:
+
+1. `conduit capture duin --env-file <path>` against a real account, then
+   `--write` to collapse the candidate key lists. This is the run that settles
+   whether `list_workouts` reads anything real.
+2. `verifiedAt`, only after that run.
+
+Open elsewhere, recorded so they are not lost: `conduit inspect` does not
+print `cacheTtlMs` (T8); nothing proves what a drifted `nextPageToken` key
+looks like from outside (T7a); the panel still omits a broken connector
+rather than reporting it unavailable.
