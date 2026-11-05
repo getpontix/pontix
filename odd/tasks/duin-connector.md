@@ -256,7 +256,50 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
       - The Spanish description mixes tú and voseo. The tool asks the service
         for `es-ES`, so it should read as one register.
       - Nothing proves `execute` forwards `limit` or returns what it mapped.
-- [ ] **T7 — `duin_search_activities`.** Paginated catalogue search.
+- [x] **T7 — `duin_search_activities`.** Paginated catalogue search, one page
+      per call. Route: delegated writer (five files, two of them new, so the
+      writer trigger fired). Evidence: 24 new tests, 120 in the adapter and 610
+      across the repository, `pnpm typecheck` clean. Review: medium risk,
+      granted, one lens (`review-reliability`), approved with no blocking
+      finding, acknowledged and burned (`review-d54281b38a1c025b`).
+
+      Decided before the work started, so they are recorded rather than
+      rediscovered:
+      - **Two vocabularies both called `category`.** The query parameter takes
+        `STRENGTH`, `COORDINATION`, `MOBILITY`, `FITNESS_CLASS`; the field on a
+        row answers `FREE_WEIGHTS`, `EGYM_MACHINE`, `TREADMILL` and friends.
+        The row keeps the name the service gave it, and both the shape and the
+        tool description say outright that a `STRENGTH` search returning
+        `FREE_WEIGHTS` rows is the filter working — otherwise a model re-filters
+        client-side and throws away correct results.
+      - **The catalogue is not the gym's inventory.** It lists the whole eGym
+        line, machines this gym does not own included. In the description,
+        because it is the easiest way for this tool to make a model lie.
+      - **No auto-pagination.** One page per call. `total` is nullable: when the
+        envelope carries no `count` the answer is null, never `items.length`,
+        which would turn a missing total into a confident wrong one.
+      - **First tool with a cache** (one hour). Right here and wrong for plans
+        and workouts: this is eGym's static library, not the member's data, and
+        the runtime keys the cache by the input, so each page and filter is
+        separate.
+
+      Carried out of the review, none blocking, all introduced here:
+      - `hasMore`'s count fallback measures coverage as
+        `(page + 1) * requested.limit`, the page size *asked for*, not the rows
+        that came back. If the service ever clamps `pageSize`, a short page
+        overstates coverage, `hasMore` goes false early with no token, and
+        pagination stops — the exact failure the fallback exists to prevent.
+        `page * limit + returned` is never worse and is right when a page is
+        short. No test covers a short page with a larger total.
+      - A name of nothing but whitespace trims to `""`, which the schema still
+        accepts, and `""` is forwarded as a real query parameter — only
+        `undefined` is dropped by `HttpClient`. The description promises that
+        omitting the name lists everything; an empty one sends a filter whose
+        effect was never observed.
+      - A localized name map holding none of `es`, `es-ES`, `en`, `en-US` falls
+        through to reading `name` as text on an object, and nothing proves
+        whether that yields null, a stringified object, or a failure of the
+        whole list.
 - [ ] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
       root `README.md` adapter list.
 
@@ -353,5 +396,8 @@ then `verifiedAt`.
 
 ## Progress
 
-T1 through T5 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a and 64c6b65.
-Next: T7, `duin_search_activities`, then T8's documentation.
+T1 through T7 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a, 64c6b65,
+eed4c31 and 4f24535, plus T7's own.
+
+Next: close T7's three carried review findings as one small work unit — the
+first is a real pagination defect, not a style note — then T8's documentation.
