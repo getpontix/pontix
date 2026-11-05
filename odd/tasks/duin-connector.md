@@ -283,23 +283,45 @@ Verified against `packages/core/src/http.ts` on 2026-11-03.
         the runtime keys the cache by the input, so each page and filter is
         separate.
 
-      Carried out of the review, none blocking, all introduced here:
-      - `hasMore`'s count fallback measures coverage as
-        `(page + 1) * requested.limit`, the page size *asked for*, not the rows
-        that came back. If the service ever clamps `pageSize`, a short page
-        overstates coverage, `hasMore` goes false early with no token, and
-        pagination stops — the exact failure the fallback exists to prevent.
-        `page * limit + returned` is never worse and is right when a page is
-        short. No test covers a short page with a larger total.
-      - A name of nothing but whitespace trims to `""`, which the schema still
-        accepts, and `""` is forwarded as a real query parameter — only
-        `undefined` is dropped by `HttpClient`. The description promises that
-        omitting the name lists everything; an empty one sends a filter whose
-        effect was never observed.
-      - A localized name map holding none of `es`, `es-ES`, `en`, `en-US` falls
-        through to reading `name` as text on an object, and nothing proves
-        whether that yields null, a stringified object, or a failure of the
-        whole list.
+      Its three review findings are closed in T7a below.
+- [x] **T7a — close T7's review findings.** Route: inline (two files, both
+      already understood, the exact changes specified before starting).
+      Evidence: 122 tests in the adapter, 612 across the repository, typecheck
+      clean, each new guard broken and caught by a named test.
+
+      - A whitespace-only name trimmed to `""` and went out as a real query
+        parameter, because `HttpClient` only leaves out `undefined`. It is now
+        read as the omission it is. Refusing it outright was tried first and
+        taken back out: `""` has exactly one possible meaning here, so there is
+        nothing to be loud about, and a tool-calling model that sends it to
+        mean "no filter" meant precisely that.
+      - A localized name map in no language the mapper reads now has a test
+        pinning it to null — not a stringified object, and not a failure of the
+        list.
+      - **`hasMore` took four rounds and ended simpler than it began.** It is
+        now the service's own `nextPageToken` and nothing else. Measuring
+        coverage with the page size asked for ends pagination early on a short
+        page and loses rows; measuring it with the rows in hand calls the
+        ordinary last partial page unfinished, costing a request on every
+        search whose total is not a multiple of the limit, and leans on the
+        service answering an out-of-range page with no rows, which nothing has
+        observed it do. One page is all there ever is, so every arithmetic over
+        `count` is a guess — and this connector does not invent a value it was
+        not given.
+
+      **Where it stopped, and why.** Five review rounds on one work unit, the
+      last two on the same boolean. The fifth re-raised the cost of the choice
+      above — a renamed token key stops paging after the first page — which is
+      the trade-off this task decided and wrote down, not a regression. By the
+      rule recorded under T3: stop when the remaining findings are the decision
+      rather than a defect in it. The one real finding it also raised, a test
+      comment that misstated what the suite asserts, was corrected after that
+      receipt was burned and is the only byte in this commit no review saw.
+
+      Carried, unclosed: nothing proves what the operator or the model observes
+      if the token key does drift. `conduit capture duin` reports which
+      candidate key each field hit, which is where that would surface, and it
+      cannot run until the operator runs it against a real account.
 - [ ] **T8 — docs.** Adapter README, `docs/connectors.md`, `.env.example`,
       root `README.md` adapter list.
 
@@ -396,8 +418,8 @@ then `verifiedAt`.
 
 ## Progress
 
-T1 through T7 done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a, 64c6b65,
+T1 through T7a done, as commits 2e37b25, 65bf5b3, 682f8d5, f8fb76a, 64c6b65,
 eed4c31 and 4f24535, plus T7's own.
 
-Next: close T7's three carried review findings as one small work unit — the
-first is a real pagination defect, not a style note — then T8's documentation.
+Next: T8's documentation — the adapter README, `docs/connectors.md`,
+`.env.example` and the adapter list in the root `README.md`.
