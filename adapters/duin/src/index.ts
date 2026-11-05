@@ -3,6 +3,7 @@ import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DuinSession } from "./session.js";
 import { listPlans } from "./tools/list-plans.js";
 import { listWorkouts } from "./tools/list-workouts.js";
+import { searchActivities } from "./tools/search-activities.js";
 
 /**
  * DUIN connector. `adapters/playtomic` is the worked example.
@@ -64,6 +65,6 @@ export default defineAdapter<DuinSession>({
       },
     ],
   },
-  tools: [listWorkouts, listPlans],
+  tools: [listWorkouts, listPlans, searchActivities],
   createSession,
 });

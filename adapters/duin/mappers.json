@@ -181,5 +181,89 @@
       "of": "plan",
       "into": "plans"
     }
+  },
+  "activity": {
+    "kind": "object",
+    "describe": "An activity in the response",
+    "$comment": "Names come off a real response: the capture notes record `activityId`, `name` (a map keyed by language), `category`, `difficulty` and `met` on an activity. They are still one-element candidate lists that `conduit capture duin --write` has not collapsed, except `name`, whose language keys follow `workout.name`. `activityId` is an integer upstream and `text` stringifies numbers, so it reads as it is. `category` here is the row's own vocabulary (WEIGHT_MACHINE_BASED, FREE_WEIGHTS, ...), not the STRENGTH/COORDINATION/... the search filters by. Deliberately left out: description, synonyms, images, videos, muscleMapping and equipmentsV2. The tool's job is to find an activity and its id; equipment and muscle mapping could be added by a tool that is asked for one activity.",
+    "fields": {
+      "id": {
+        "from": [
+          "activityId"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "in": [
+          [
+            "name"
+          ]
+        ],
+        "from": [
+          "es",
+          "es-ES",
+          "en",
+          "en-US"
+        ],
+        "as": "text",
+        "or": {
+          "from": [
+            "name"
+          ],
+          "as": "text"
+        }
+      },
+      "category": {
+        "from": [
+          "category"
+        ],
+        "as": "text"
+      },
+      "difficulty": {
+        "from": [
+          "difficulty"
+        ],
+        "as": "text"
+      },
+      "met": {
+        "from": [
+          "met"
+        ],
+        "as": "number"
+      }
+    }
+  },
+  "activityList": {
+    "kind": "page",
+    "describe": "The activity catalogue response",
+    "$comment": "The envelope keys are recorded in the capture: `count`, `page`, `items`, `nextPageToken` and `categories`. `categories` is left out because its content was not recorded, and guessing a shape for it would be a claim about somebody else's API. `nextPageToken` is read so the tool can say whether there is more, and is not handed on: the tool pages by number. `fields` run against the payload root, so a bare array (which the engine reads as rows) would leave `total`, `page` and `nextPageToken` null; the code treats each of those as absent, not as a value.",
+    "rows": {
+      "from": [
+        "items"
+      ],
+      "of": "activity",
+      "into": "activities"
+    },
+    "fields": {
+      "total": {
+        "from": [
+          "count"
+        ],
+        "as": "count"
+      },
+      "page": {
+        "from": [
+          "page"
+        ],
+        "as": "count"
+      },
+      "nextPageToken": {
+        "from": [
+          "nextPageToken"
+        ],
+        "as": "text"
+      }
+    }
   }
 }

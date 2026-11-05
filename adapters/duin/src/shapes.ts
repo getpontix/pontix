@@ -130,3 +130,58 @@ export const planList = z.object({
 
 export type Plan = z.infer<typeof plan>;
 export type PlanList = z.infer<typeof planList>;
+
+/**
+ * One catalogue activity, summarised.
+ *
+ * Enough to find an activity and its id, and no more. The catalogue row also
+ * carries localized `name`/`description`/`synonyms` maps, `muscleMapping`,
+ * `images[]`, `videos[]` and `equipmentsV2[]`; none of it is here, for the same
+ * reason `plan` drops its embedded activities. A tool that is asked for one
+ * activity can fetch the rest.
+ */
+export const activity = z.object({
+  /** `activityId` upstream, an integer there; it is a string here, like every id this connector returns. */
+  id: z.string(),
+  /** In the first language the service published, Spanish preferred. Null when none came. */
+  name: z.string().nullable(),
+  /**
+   * What the service calls this activity's `category`: `WEIGHT_MACHINE_BASED`,
+   * `EGYM_MACHINE`, `FREE_WEIGHTS`, `BODY_WEIGHT_BASED`, `ELLIPTICAL`,
+   * `TREADMILL` or `BIKES`, as recorded.
+   *
+   * **Not the `category` the search filters by.** That one is `STRENGTH`,
+   * `COORDINATION`, `MOBILITY` or `FITNESS_CLASS`; both are the service's own
+   * words for two different things. A row read back as `FREE_WEIGHTS` from a
+   * search filtered by `STRENGTH` is the filter working, not being ignored.
+   * Kept under the service's name so a recorded field is not renamed out of
+   * sight of where it came from. A plain string, not an enum: a new value
+   * should reach the model, not fail the whole list.
+   */
+  category: z.string().nullable(),
+  difficulty: z.string().nullable(),
+  /** The metabolic equivalent the service reports for the activity. */
+  met: z.number().nullable(),
+});
+
+export const activityList = z.object({
+  /**
+   * The page the service says it answered, not the page that was asked for, so
+   * a mismatch shows instead of being assumed away. When the response carries
+   * no page the requested one stands in, because there is nothing else to say.
+   */
+  page: z.number().int(),
+  /**
+   * How many activities match the search, across all pages, as the service
+   * counts them. Null when the response carried no count: `returned` would
+   * turn a missing total into a confident wrong one.
+   */
+  total: z.number().int().nullable(),
+  returned: z.number().int(),
+  /** Whether asking for the next page would return more. */
+  hasMore: z.boolean(),
+  activities: z.array(activity),
+});
+
+export type Activity = z.infer<typeof activity>;
+export type ActivityList = z.infer<typeof activityList>;
