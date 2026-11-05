@@ -178,7 +178,15 @@ export const activityList = z.object({
    */
   total: z.number().int().nullable(),
   returned: z.number().int(),
-  /** Whether asking for the next page would return more. */
+  /**
+   * Whether the service offered a next page, and only that: it is its own
+   * next-page token, never arithmetic over `total`.
+   *
+   * Which means it can be false while `total` is far above the rows in hand —
+   * and that is the ordinary last page of a large result, not a fault. The
+   * reasoning, and what the connector gives up by not inferring more, is on
+   * `toActivityList`.
+   */
   hasMore: z.boolean(),
   activities: z.array(activity),
 });

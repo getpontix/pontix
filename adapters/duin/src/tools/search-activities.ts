@@ -52,19 +52,35 @@ export const searchActivitiesInput = z.object({
 type Input = z.infer<typeof searchActivitiesInput>;
 
 /**
- * Paging arithmetic is computed, so it lives here and not in `mappers.json`,
- * as in `toPlanList`.
+ * Reading the envelope and the rows together is computed, so it lives here
+ * and not in `mappers.json`, as in `toPlanList`.
  *
  * **One unreadable row fails the whole call, on purpose**: the decision, and
  * what it would take to re-open it, is written up on `toPlanList`.
  *
- * `hasMore` has two ways to be true. The service's own `nextPageToken` is the
- * direct answer, but if that key is ever renamed it would read as absent and
- * `hasMore` would silently go false, stopping pagination dead. The count gives
- * it a second way to be right: when the total is known and the pages so far do
- * not reach it, there is more.
+ * `hasMore` is the service's own `nextPageToken` and nothing else.
+ *
+ * Deriving it from `count` as well was tried and taken back out. One page is
+ * all that is ever in hand: nothing in a response says how many rows the pages
+ * behind it held, and `MAX_LIMIT` is the size one capture used rather than a
+ * published contract. Every arithmetic that fills that gap guesses. Measuring
+ * earlier pages at the size requested ends pagination early whenever the
+ * service hands back a short page, losing rows; measuring them at the size of
+ * the page in hand calls the ordinary last partial page unfinished, costing a
+ * request on every search whose total is not a multiple of the limit, and
+ * leans on the service answering an out-of-range page with no rows — which
+ * nothing here has observed it do.
+ *
+ * So this reports what the service said and does not invent the rest, which is
+ * what the rest of this connector does with a value it was not given. The cost
+ * is named: if that key is renamed, `hasMore` goes false and paging stops
+ * early. That is drift for the operator to catch — `conduit capture duin`
+ * reports which candidate key each field hit — and deliberately not something
+ * the model is asked to infer, because the comparison that would reveal it,
+ * `total` against the rows in hand, is equally true on the ordinary last page
+ * of a large result, where nothing is wrong at all.
  */
-export function toActivityList(payload: unknown, requested: Pick<Input, "page" | "limit">): ActivityList {
+export function toActivityList(payload: unknown, requested: Pick<Input, "page">): ActivityList {
   const mapped = applyMapper(MAPPERS, "activityList", payload, ADAPTER_ID);
   const rows = (mapped["activities"] as unknown[]).map((row) => activity.parse(row));
 
@@ -76,7 +92,7 @@ export function toActivityList(payload: unknown, requested: Pick<Input, "page" |
   const total = mapped["total"] as number | null;
   const token = mapped["nextPageToken"] as string | null;
 
-  const hasMore = token !== null || (total !== null && (page + 1) * requested.limit < total);
+  const hasMore = token !== null;
 
   return activityList.parse({ page, total, returned: rows.length, hasMore, activities: rows });
 }
@@ -91,7 +107,8 @@ export const searchActivities = defineTool<DuinSession, typeof searchActivitiesI
     "The `category` filter (STRENGTH, COORDINATION, MOBILITY, FITNESS_CLASS) is not the `category` field on each result " +
     "(FREE_WEIGHTS, EGYM_MACHINE, TREADMILL, ...): they are two different vocabularies, so a STRENGTH search returning FREE_WEIGHTS rows means the filter worked; do not filter again yourself. " +
     "`total` is how many matched across all pages (null when the service did not say), `returned` how many this page holds, " +
-    "and `hasMore` whether to ask for the next `page`. It carries no description, images, videos, muscles or equipment: use it to find an activity, not to describe one.",
+    "and `hasMore` whether the service offered a next page: follow it to page through, and when it is false there are no more pages on offer. " +
+    "It carries no description, images, videos, muscles or equipment: use it to find an activity, not to describe one.",
   descriptions: {
     es:
       "Busca en el catálogo de ejercicios de eGym, una página por llamada: sirve para encontrar una actividad y su identificador por nombre o tipo. " +
@@ -101,7 +118,8 @@ export const searchActivities = defineTool<DuinSession, typeof searchActivitiesI
       "El filtro `category` (STRENGTH, COORDINATION, MOBILITY, FITNESS_CLASS) no es el campo `category` de cada resultado " +
       "(FREE_WEIGHTS, EGYM_MACHINE, TREADMILL, ...): son dos vocabularios distintos, así que una búsqueda STRENGTH que devuelve filas FREE_WEIGHTS indica que el filtro funcionó; no vuelvas a filtrar por tu cuenta. " +
       "`total` es cuántas coinciden en todas las páginas (nulo cuando el servicio no lo indicó), `returned` cuántas trae esta página " +
-      "y `hasMore` si conviene pedir la siguiente `page`. No incluye descripción, imágenes, vídeos, músculos ni equipamiento: sirve para encontrar una actividad, no para describirla.",
+      "y `hasMore` si el servicio ofreció una página siguiente: seguilo para ir paginando, y cuando sea falso no hay más páginas ofrecidas. " +
+      "No incluye descripción, imágenes, vídeos, músculos ni equipamiento: sirve para encontrar una actividad, no para describirla.",
   },
   input: searchActivitiesInput,
   readOnly: true,
@@ -115,7 +133,14 @@ export const searchActivities = defineTool<DuinSession, typeof searchActivitiesI
       query: {
         gymLocationId,
         locale: "es-ES",
-        name: input.name,
+        // A name of nothing but whitespace trims to "", and "" would go out as
+        // a real query parameter: `HttpClient` only leaves out `undefined`. An
+        // empty `name` filter is a request nobody has observed this service
+        // answer, and it has exactly one possible meaning anyway — no name
+        // filter — so it is read as the omission it is rather than refused.
+        // Nothing is being guessed on the member's behalf: there is no second
+        // reading of searching for the empty string.
+        name: input.name === "" ? undefined : input.name,
         category: input.category,
         page: input.page,
         pageSize: input.limit,
