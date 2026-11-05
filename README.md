@@ -67,9 +67,19 @@ Then point your MCP client at conduit — **one entry, every module**:
 ```
 
 `serve` with no module named loads the modules you enabled in the control panel,
-or every module installed if you have never used it. So adding a service is
-`pnpm add @conduit/adapter-<id>` and a switch — not another entry here. Tools
-stay namespaced by module: `mercadona_list_orders`, `playtomic_get_player`.
+or every module installed if you have never used it. So adding a service is a
+connector under `adapters/` and a switch — not another entry here. Tools stay
+namespaced by module: `mercadona_list_orders`, `playtomic_get_player`,
+`duin_search_activities`.
+
+The CLI also loads `@conduit/adapter-<id>` installed beside it, which is how a
+connector would arrive from a registry. Nothing is published there, and every
+adapter that handles credentials is marked `private` so it cannot be. That is
+deliberate rather than unfinished: a connector receives a real password and
+decides which host it is sent to, so the commit you merged is what stands
+between you and a hostile one. From a registry, a typo in the name would be
+enough. Curation is the security control; see
+[docs/architecture.md](docs/architecture.md) for how modules resolve.
 
 No `env` block, so credentials never enter a synced file — and the file must be
 named, because an implicit `.env` in whatever directory you run from could
