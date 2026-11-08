@@ -1,0 +1,274 @@
+# google calendar connector
+
+## Objective
+
+A `@conduit/adapter-google-calendar` that reads the operator's own calendar and
+writes events into it, so an assistant holding conduit's other connectors can
+put what it finds there — starting with the padel matches Playtomic schedules
+and never syncs anywhere.
+
+## Problem
+
+Two problems, and only the second one is about Google.
+
+**The small one.** Playtomic knows when you play and tells no calendar. The app
+has no export and no sync. `playtomic_list_upcoming_matches` already answers
+what the matches are (`adapters/playtomic/src/tools/list-upcoming-matches.ts:16`,
+`readOnly: true`), so half of this already works today. What is missing is
+somewhere to put the answer.
+
+**The real one.** Every connector in this project so far has been a way to
+*read* one service. Twelve tools across four adapters, all `readOnly: true`.
+That makes conduit a catalogue. The thing that makes it worth more than the sum
+of its connectors is composition — `playtomic_list_upcoming_matches` and
+`calendar_create_event` on the same table, with the model as the integration
+layer — and composition needs somewhere to write.
+
+This connector is the first one that writes. That is the point of it, not a
+feature of it.
+
+## Why
+
+Because the composition is the product, and nothing in the repository has ever
+tested that claim.
+
+`docs/positioning.md` argues conduit is worth owning because a gateway cannot
+parse a payload. True, and incomplete: a gateway also cannot give a model two
+services that never heard of each other and let it join them in a sentence. No
+sync engine, no scheduler, no stored mapping — the integration *is* the request.
+Nobody has run that end to end here, because until now there was nothing to
+write to.
+
+It is also the first `official_api` connector in the project. Everything else is
+`private_api` with guessed field names; Google publishes a schema. Half the
+machinery this repo built for undocumented services — `verifiedAt`, candidate
+key lists, `conduit capture` — means something different when the service
+documents itself, and finding out what is part of the work.
+
+## Scope
+
+**In.**
+
+- Per-module write permission, before the first write tool exists (T1).
+- `calendar` added to `AdapterCategory` (T2).
+- The connector: OAuth2 refresh-token exchange, no browser flow (T3).
+- `calendar_list_events` — read (T4).
+- `calendar_create_event` — **write**, the first in the project (T5).
+- The documentation that stops contradicting the code (T6).
+
+**Out, deliberately.**
+
+- **The panel's OAuth button.** It is the right thing and it is not this slice.
+  It needs the adapter to declare its OAuth shape as *data* — consent URL, token
+  URL, scopes — because `packages/panel/src/modules.ts:99` forbids the panel
+  from loading adapter code, and that is an `Adapter` interface change plus an
+  `inspect` contract change plus a callback route. It also cannot be designed
+  honestly until one OAuth connector exists to design it against. Recorded in
+  full under *What comes after this*, so the reasoning is not lost.
+- **Updating and deleting events.** Creating is the composition case. Changing
+  and removing are a second write surface with a destructive failure mode, and
+  nothing yet needs them.
+- **Gmail, Drive, Sheets.** Same OAuth plumbing, different scopes, later. The
+  point of doing Calendar first is that it is the one with a use case waiting.
+
+## Constraints
+
+- `sourceKind: "official_api"`. The first in the project. The README's opening
+  sentence — *"services that never shipped an official API"* — stops being true
+  of the whole catalogue the moment this lands, and T6 owns that.
+- `category: "calendar"`, a new member. `AdapterCategory`
+  (`packages/core/src/adapter.ts:71`) is a closed set and its own comment says
+  *"Add a member here before adding a connector that needs it."* Not `other`:
+  `other` is the template's placeholder, and the house names things specifically
+  (`supermarket`, not `retail`).
+- **No `country`.** Google Calendar is not national. `Adapter.country`'s comment
+  is explicit that absent is a real answer rather than a gap to fill.
+- `private: true` in `package.json`, like every adapter that handles
+  credentials. This one holds an OAuth client secret and a refresh token, which
+  is a stronger reason than most.
+- **conduit cannot ship an OAuth client.** The repository is public and
+  AGPL-3.0-only; a `client_id`/`client_secret` committed here is not a secret.
+  Every operator creates their own Google Cloud project. This is not a gap to
+  close later — it is a property of self-hosting an OAuth integration, and the
+  same reason `gcloud` and `rclone` make you do it.
+- **Refresh tokens die in 7 days while the Cloud project is in Testing.**
+  Verified 2026-11-08 against developer sources, *not* against Google's own
+  documentation: an external app in Testing publishing status issues refresh
+  tokens that expire after a week unless its scopes are a subset of
+  name/email/profile. Calendar scopes are not. Moving to production reportedly
+  stops the expiry but Calendar scopes are classified sensitive, which brings
+  verification (3–5 business days per Google, 4–6 weeks per one vendor). The
+  connector must therefore treat `invalid_grant` as an ordinary operator action,
+  not a bug.
+- Event attendees are other people's names and email addresses. Any tool that
+  returns them declares `thirdPartyData` and stays unregistered without
+  `--allow-third-party-data`, like
+  `playtomic_list_match_players` (`adapters/playtomic/src/tools/list-match-players.ts:75`).
+- `verifiedAt` stays unset until a real run against a real account.
+
+## Known gaps between core and this API
+
+Verified against `packages/core/` on 2026-11-08.
+
+| # | Gap | Needed here |
+| --- | --- | --- |
+| 1 | `allowWrites` is one global boolean (`packages/mcp-runtime/src/options.ts:63`, `tools.ts:52`) | **Core change required, and it is T1.** See below. |
+| 2 | `CredentialSpec` fields are flat strings | **No change.** `clientId`, `clientSecret`, `refreshToken` are three ordinary fields. |
+| 3 | `AuthFlow` has `login` + optional `renew` | **No change.** `login` is the refresh-token exchange; playtomic already does one (`adapters/playtomic/src/auth.ts:133`). There is no browser step at runtime. |
+| 4 | `RequestOptions.method` is `"GET" \| "POST"` | **No change** for create. Update/delete would need `PATCH`/`DELETE`, and they are out of scope. |
+
+### Why gap 1 is first, and not last
+
+`registrable()` reads:
+
+```ts
+if (!tool.readOnly && options.allowWrites !== true) return false;
+```
+
+One flag, every module. Today that is harmless, because the project has zero
+write tools and the flag is inert. The moment `calendar_create_event` exists and
+a second write tool follows, `--allow-writes` turns on *both* — there is no way
+to say "the model may touch my calendar and must never touch my shopping cart."
+
+**And module granularity is already not enough.** The intended direction of this
+project is composition across services, and the worked example is: read a
+training plan, choose the food that matches it, put it in the supermarket
+basket, leave the paying to a human. Adding to a basket and paying for it are
+the *same module*. One is reversible and costs nothing if the model is wrong;
+the other spends real money. A flag that cannot separate them forces the
+operator to choose between granting both and granting neither.
+
+So the set accepts a qualified tool name as well as a module id. It costs almost
+nothing — tools are already namespaced through `qualifiedToolName` — and it is
+the difference between a permission model that survives this project's own
+roadmap and one that does not.
+
+That is a limitation this feature's own premise creates. Composition means more
+write surface, by design. And **this is the last cheap moment to fix it**: no
+operator config depends on the current semantics, no documentation describes it
+in use, and no tool has ever been gated by it. After this connector ships, it is
+a breaking change.
+
+So the first task is not the connector.
+
+## Tasks
+
+- [ ] **T1 — write permission names what it opens.** `--allow-writes` becomes
+      `--allow-writes` (all, as today) or `--allow-writes=<name>[,<name>]`, where
+      a name is **either a module id or a qualified tool name**:
+      `--allow-writes=google-calendar,mercadona_add_to_cart`. `registrable()`
+      takes the module id and the qualified name and consults the set against
+      both. Touches `packages/mcp-runtime/src/options.ts`, `tools.ts`,
+      `packages/cli/src/index.ts` usage text, and whatever the panel renders
+      about write tools.
+      Bare `--allow-writes` must keep meaning exactly what it means today.
+      A name matching no module and no tool must be reported, not ignored: a
+      typo in this flag silently grants nothing, and silence is the wrong
+      answer when the operator was trying to grant something.
+      Route: delegated writer — 4+ non-trivial files across three packages.
+- [ ] **T2 — `calendar` joins `AdapterCategory`.** The enum, plus every consumer
+      that enumerates it, plus `docs/architecture.md` if it lists the members.
+      Route: inline — mechanical, already understood.
+- [ ] **T3 — scaffold the connector and sign in.** `package.json` (`private: true`),
+      `index.ts`, `session.ts`, `auth.ts`, `shapes.ts`, `mappers.json`.
+      `login` POSTs `grant_type=refresh_token` to `https://oauth2.googleapis.com/token`
+      and returns an access token with its expiry, so `AuthSession` renews on
+      schedule rather than on rejection. `invalid_grant` must surface as an
+      operator action naming the 7-day expiry, because that is the failure every
+      operator will actually hit.
+      Route: delegated writer — 6 files, new auth shape.
+- [ ] **T4 — `calendar_list_events`.** A time window in, the operator's own
+      events out. Attendees are **not** in the default shape; if they are
+      returned at all it is behind `thirdPartyData`.
+      Route: delegated writer — tool plus shape plus fixtures.
+- [ ] **T5 — `calendar_create_event`.** `readOnly: false`. The first write tool
+      in the project, so it is also the first real exercise of T1.
+      Route: delegated writer.
+- [ ] **T6 — the documentation stops disagreeing with the code.** The README's
+      opening claim, `docs/connectors.md`'s inventory, the architecture page's
+      category list, and `--allow-writes` wherever it is described.
+      Route: delegated writer — 3+ documents.
+
+## Authorized scope
+
+Everything under **Tasks**. Writing into the operator's real Google Calendar is
+authorized as the purpose of the feature. Creating a Google Cloud project,
+obtaining the OAuth client, and producing the first refresh token are the
+operator's to do and are not automated here.
+
+## Acceptance criteria
+
+1. `conduit serve` with no flags registers `calendar_list_events` and **not**
+   `calendar_create_event`.
+2. `conduit serve --allow-writes=google-calendar` registers both.
+3. `conduit serve --allow-writes=calendar_create_event` registers both — a
+   qualified tool name grants exactly that tool.
+4. `conduit serve --allow-writes` still registers every write tool, unchanged.
+5. `conduit serve --allow-writes=nonsense` reports that nothing matched rather
+   than starting quietly with no write tools.
+6. A bad or expired refresh token produces `auth_required` naming what the
+   operator must do, not a retry loop.
+7. `conduit inspect` reports the module with `category: "calendar"` and
+   `sourceKind: "official_api"`.
+8. An assistant given both modules can answer "put my upcoming padel matches in
+   my calendar" with no code written for that pairing.
+
+## Checks
+
+TDD on, inherited from this repository's practice (`odd/tasks/duin-connector.md`
+records RED-first proof per task). Runner: `pnpm test` (vitest 2.1, 8 packages).
+Per task: `pnpm test`, `pnpm typecheck`, `pnpm lint`.
+
+## Delivery
+
+Forecast ~800–900 authored changed lines across six tasks, which is over the
+~400-line slice budget. **No chain strategy applies: the repository has no git
+remote**, so there are no pull requests to slice into. Each task closes with one
+work-unit commit on `feat/google-calendar-connector`, and merging is the
+operator's decision as always.
+
+Branched from `feat/adapter-directory-discovery` (faf7c9f) rather than
+`feat/duin-connector`, which is stacked on it with 14 further commits of
+unrelated, unmerged work. Discovery is needed — without bcf6d2c a new adapter in
+the checkout is not found without installing it — and duin is not.
+
+## What comes after this
+
+**The panel's OAuth button**, and it is worth doing for a better reason than
+"so anyone can use it". Anyone *cannot*: every operator still has to create a
+Cloud project, enable the API, configure a consent screen and paste a client id
+and secret. The button removes the last step of seven.
+
+The reason to build it is the 7-day expiry. If a refresh token has to be
+replaced weekly, by hand that is five minutes of fighting the OAuth playground
+every week; with a button it is ten seconds. The shape it needs:
+
+- `Adapter` declares its OAuth as data — consent URL, token URL, scopes.
+- `conduit inspect` carries that declaration, like it carries `credentials`.
+- The panel runs the flow itself and writes the refresh token into the store,
+  never loading adapter code (`packages/panel/src/modules.ts:99`).
+- The redirect is loopback on the panel's own port, which is what Google's
+  Desktop client type is for.
+
+Built that way it is not Google-specific. It is authorization-code + PKCE, which
+is an RFC, and the same route serves Gmail, Drive, Strava, Notion and Spotify.
+
+**Write tools in the other connectors.** The direction this feature serves is
+not "conduit can write to Google" but "conduit can write anywhere it can read" —
+read a training plan from duin, choose food against it, put it in the Mercadona
+basket. Calendar is first because it has a use case waiting and the lowest
+possible blast radius: a wrong event is deleted in two seconds.
+
+A basket is the next honest step. **Paying is not**, and it is worth writing down
+why while nobody is asking for it yet. Every write this project has considered is
+reversible by the operator in the service's own UI. A payment is not: it moves
+money on a model's inference, with no transaction and no rollback, and the
+failure is not "wrong answer" but "wrong answer that cost €90". If it is ever
+built it belongs behind something stronger than a flag — a confirmation the
+operator gives per call, not per session — and that mechanism does not exist
+here and is not designed. Until then the line is: conduit fills the basket, a
+human presses pay.
+
+## Progress
+
+Not started. Branch created at faf7c9f.
