@@ -58,6 +58,10 @@ function headersOf(fetchMock: ReturnType<typeof vi.fn>, call: number): Record<st
   return (init?.headers ?? {}) as Record<string, string>;
 }
 
+function bodyOf(fetchMock: ReturnType<typeof vi.fn>, call: number): unknown {
+  return (fetchMock.mock.calls[call]?.[1] as RequestInit | undefined)?.body;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -82,6 +86,43 @@ describe("HttpClient without an auth session", () => {
 
     expect(headersOf(fetchMock, 0)["content-type"]).toBe("application/json");
     expect(headersOf(fetchMock, 1)["content-type"]).toBeUndefined();
+  });
+
+  it("encodes an object body as JSON", async () => {
+    const fetchMock = stubFetch(ok());
+
+    await client().request("/cart", { method: "POST", body: { quantity: 1 } });
+
+    expect(bodyOf(fetchMock, 0)).toBe(`{"quantity":1}`);
+  });
+
+  it("sends a string body exactly as the caller wrote it", async () => {
+    // A form login is not JSON, and encoding one is the caller's job: the
+    // service decides the shape. Stringifying it here would quote the whole
+    // thing — `"a=1&b=2"` — and every such login would fail on a body the
+    // adapter never wrote.
+    const fetchMock = stubFetch(ok());
+
+    await client().request("/login", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "username=someone%40example.test&password=hunter2",
+    });
+
+    expect(bodyOf(fetchMock, 0)).toBe("username=someone%40example.test&password=hunter2");
+    expect(headersOf(fetchMock, 0)["content-type"]).toBe("application/x-www-form-urlencoded");
+  });
+
+  it("leaves the content type of a string body to the caller", async () => {
+    // This client defaults nothing for an encoded body. What reaches the wire
+    // for a header-less string is `text/plain;charset=UTF-8`, which fetch puts
+    // there, not this client — so the assertion below is about what is not
+    // claimed here, and a caller sending a form still has to say so.
+    const fetchMock = stubFetch(ok());
+
+    await client().request("/login", { method: "POST", body: "username=a&password=b" });
+
+    expect(headersOf(fetchMock, 0)["content-type"]).toBeUndefined();
   });
 });
 

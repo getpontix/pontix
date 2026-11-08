@@ -224,6 +224,21 @@ So the first task is not the connector.
       `under_budget` — 4 files, 31 lines. It stays pending inside this slice and
       is covered by the next review that reaches the budget, so the reviewed
       boundary stays at 02d654d.
+- [x] **T2b — core can post a body it encoded itself.** Not in the original
+      plan, and found while briefing T3: `packages/core/src/http.ts:204` ran
+      every body through `JSON.stringify`, so the form-encoded token request
+      Google requires would have gone out quoted. The fix already existed as
+      `2e37b25` on `feat/duin-connector` — the same gap, hit there by a form
+      login too — so it was cherry-picked rather than rewritten, without that
+      branch's task document. One history for one change when the branches
+      eventually meet.
+      Route: inline — a cherry-pick, reviewed where it was written.
+      Proof: `pnpm test` green, core 116 → 119 (the three string-body tests
+      came with the commit).
+      **This is the second thing the branch base cost.** `.gitignore` was the
+      first. Both are general-purpose improvements that happen to live on a
+      branch named after a connector, which is worth remembering before
+      branching from a base older than `feat/duin-connector` again.
 - [ ] **T3 — scaffold the connector and sign in.** `package.json` (`private: true`),
       `index.ts`, `session.ts`, `auth.ts`, `shapes.ts`, `mappers.json`.
       `login` POSTs `grant_type=refresh_token` to `https://oauth2.googleapis.com/token`
@@ -338,7 +353,7 @@ human presses pay.
 
 ## Progress
 
-**T1 and T2 done.** T3 is next: scaffold the connector and sign in.
+**T1, T2 and T2b done.** T3 is next: scaffold the connector and sign in.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
 `docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which
