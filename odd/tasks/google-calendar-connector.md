@@ -542,6 +542,17 @@ minting any state, and `exchangeCode` refuses before the request rather than
 after. A threat model applied to half a surface is worse than none, because it
 tells the next reader the whole surface was considered.
 
+The T9 review found one real defect and one real gap, both fixed in a
+follow-up commit. `exchangeCode` read the body with `response.json()`, which
+hides two different failures behind one `undefined`: the 15s timeout and the
+connection both still apply while the body streams, so a body that timed out or
+reset arrived as `refused`. The operator would have read "the token endpoint
+refused the code" about an endpoint that never answered — exactly the
+misdiagnosis the typed `ExchangeFailure` exists to prevent. It now reads
+`response.text()` and parses separately, so a failed read is `unreachable` and
+an unparseable body is `refused`. The gap was that `bad_oauth_declaration` was
+proved only at the unit level; a route test now pins the 500 and its body.
+
 **Known gap, deliberately not handled:** a panel bound to a LAN address rather
 than loopback or a wildcard produces a `redirect_uri` with that address, and
 Google refuses a non-loopback `http` redirect. The same applies to a container

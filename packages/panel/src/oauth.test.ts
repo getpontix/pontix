@@ -359,4 +359,29 @@ describe("exchanging the code", () => {
 
     expect(failure.kind).toBe("unreachable");
   });
+
+  it("says the endpoint could not be reached when the body never arrives", async () => {
+    // The timeout and the connection both still apply after the headers. A
+    // body that times out or resets is the endpoint not answering, and calling
+    // that a refusal would tell the operator their code was rejected when it
+    // was never read.
+    stub(
+      () =>
+        ({
+          ok: true,
+          status: 200,
+          text: () => Promise.reject(new DOMException("The operation was aborted.", "TimeoutError")),
+        }) as unknown as Response,
+    );
+
+    expect((await failureOf(exchangeCode(SPEC, PARAMS))).kind).toBe("unreachable");
+  });
+
+  it("still calls a refusal a refusal when the body does arrive", async () => {
+    // The other half of the pair above: the distinction is between a body that
+    // could not be read and one that was read and says no.
+    stub(() => json({ error: "invalid_grant" }, 400));
+
+    expect((await failureOf(exchangeCode(SPEC, PARAMS))).kind).toBe("refused");
+  });
 });

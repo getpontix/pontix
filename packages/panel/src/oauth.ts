@@ -273,7 +273,21 @@ export async function exchangeCode(spec: PanelOAuth, params: ExchangeParams): Pr
     throw new OAuthExchangeError("unreachable");
   }
 
-  const parsed = await readObject(response);
+  // Read as text and parsed here rather than through `response.json()`,
+  // because the two failures that call hides are not the same failure. The
+  // timeout and the connection both still apply while the body streams: a read
+  // that fails is the endpoint not answering, while a body that is not JSON is
+  // the endpoint answering something this code cannot use. Collapsing them
+  // tells the operator their code was refused when the endpoint actually hung,
+  // which is the misdiagnosis the typed failure exists to prevent.
+  let raw: string;
+  try {
+    raw = await response.text();
+  } catch {
+    throw new OAuthExchangeError("unreachable");
+  }
+
+  const parsed = asObject(raw);
   if (!response.ok || parsed === undefined) {
     const code = parsed?.["error"];
     throw new OAuthExchangeError("refused", typeof code === "string" && PLAIN_TOKEN.test(code) ? code : undefined);
@@ -284,9 +298,9 @@ export async function exchangeCode(spec: PanelOAuth, params: ExchangeParams): Pr
   return { refreshToken: token };
 }
 
-async function readObject(response: Response): Promise<Record<string, unknown> | undefined> {
+function asObject(raw: string): Record<string, unknown> | undefined {
   try {
-    const parsed: unknown = await response.json();
+    const parsed: unknown = JSON.parse(raw);
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined;
   } catch {
     return undefined;

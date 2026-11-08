@@ -19,9 +19,16 @@ let dir: string;
 let base: string;
 let close: () => Promise<void>;
 
-/** Stands in for the CLI, so the panel never loads adapter code in a test either. */
-function fakeCli(dir: string): string {
-  const path = join(dir, "fake-conduit");
+/**
+ * Stands in for the CLI, so the panel never loads adapter code in a test either.
+ *
+ * `oauthOverride` exists because the declaration is data the panel does not
+ * control: a test has to be able to hand it one it would refuse. Each override
+ * gets its own file, so fixtures cannot overwrite one another.
+ */
+function fakeCli(dir: string, oauthOverride: Record<string, unknown> = {}): string {
+  const suffix = Object.keys(oauthOverride).length === 0 ? "" : `-${Object.keys(oauthOverride).sort().join("-")}`;
+  const path = join(dir, `fake-conduit${suffix}`);
   writeFileSync(
     path,
     `#!/bin/sh
@@ -129,6 +136,7 @@ cat <<'JSON'\n${JSON.stringify({
             clientSecretField: "clientSecret",
             refreshTokenField: "refreshToken",
             extraAuthorizationParams: { prompt: "consent" },
+            ...oauthOverride,
           },
           tools: [],
         },
@@ -903,6 +911,34 @@ describe("signing in from the browser", () => {
       const response = await start("nothing");
 
       expect(response.status).toBe(404);
+    });
+
+    it("refuses a declaration naming an endpoint it would not send a credential to", async () => {
+      // The unit tests prove `checkEndpoints` throws. This proves the route
+      // calls it, and calls it before any state exists to be redeemed later.
+      const panel = createPanel({
+        openAccess: true,
+        configPath: join(dir, "cleartext.json"),
+        secrets: store,
+        sources: {
+          cli: fakeCli(dir, { authorizationUrl: "http://accounts.example.test/auth" }),
+          envFile: join(dir, "conduit.env"),
+          statusFile: join(dir, "status.json"),
+          iconDir: join(dir, "icons"),
+        },
+        port: 0,
+      });
+      const { port: bound } = await panel.listen();
+      const server = panel.server;
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const started = await realFetch(`http://127.0.0.1:${bound}/api/modules/gcal/oauth/start`, { method: "POST" });
+      const body = (await started.json()) as { error: string; reason: string };
+      await new Promise((done) => server.close(() => done(undefined)));
+
+      expect(started.status).toBe(500);
+      expect(body.error).toBe("bad_oauth_declaration");
+      expect(body.reason).toMatch(/https/);
     });
 
     it("answers 503 until the panel knows which port it is on", async () => {
