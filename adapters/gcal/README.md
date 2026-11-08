@@ -55,7 +55,9 @@ Two details are load-bearing, and both are pinned by tests:
   this connector raises `auth_required` carrying its own sentence about a
   project left in Testing. `AuthSession` latches that failure and keeps the
   connector's wording instead of substituting its generic one, so the operator
-  reads the reason rather than "correct them in the control panel".
+  reads the reason rather than "correct them in the control panel". Pinned in
+  `packages/core/src/auth.test.ts` and `src/session.test.ts`, because the
+  behaviour lives in core and only the wording is this connector's.
 
 ## Healthcheck
 

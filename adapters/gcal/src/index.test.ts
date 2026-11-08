@@ -65,7 +65,7 @@ describe("the Google Calendar manifest", () => {
       expect(oauth?.extraAuthorizationParams).toEqual({ prompt: "consent" });
     });
 
-    it("carries no secret value, because it crosses the inspect boundary", () => {
+    it("names credential fields by their logical names, never by an environment variable", () => {
       expect(JSON.stringify(oauth)).not.toMatch(/CONDUIT_GCAL/);
     });
   });

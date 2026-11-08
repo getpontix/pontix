@@ -9,6 +9,13 @@ import {
 } from "@conduit/core";
 import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 
+/**
+ * The path this flow posts to, exported because the manifest has to name the
+ * same endpoint and `session.ts` owns only the host. Host and path each have
+ * one owner; spelling either a second time is how the two drift apart.
+ */
+export const TOKEN_PATH = "/token";
+
 export interface GcalToken {
   readonly access: string;
 }
@@ -100,7 +107,7 @@ export function createAuthFlow(client: HttpClient): AuthFlow<GcalToken> {
 
       let payload: unknown;
       try {
-        payload = await client.requestJson<unknown>("/token", {
+        payload = await client.requestJson<unknown>(TOKEN_PATH, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
           body,

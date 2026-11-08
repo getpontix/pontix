@@ -93,13 +93,33 @@ cat <<'JSON'\n${JSON.stringify({
           homepage: "https://calendar.google.com",
           sourceKind: "official_api",
           category: "calendar",
-          credentials: [{
+          // All three fields, because `oauth` below names all three. A fixture
+          // whose declaration points at credentials it does not declare models
+          // a manifest the real adapter forbids, and the flow tests that come
+          // next resolve exactly those names.
+          credentials: [
+            {
               name: "clientId",
               env: "CONDUIT_GCAL_CLIENT_ID",
               required: true,
               secret: false,
               description: "",
-            }],
+            },
+            {
+              name: "clientSecret",
+              env: "CONDUIT_GCAL_CLIENT_SECRET",
+              required: true,
+              secret: true,
+              description: "",
+            },
+            {
+              name: "refreshToken",
+              env: "CONDUIT_GCAL_REFRESH_TOKEN",
+              required: true,
+              secret: true,
+              description: "",
+            },
+          ],
           oauth: {
             authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
             tokenUrl: "https://oauth2.googleapis.com/token",
