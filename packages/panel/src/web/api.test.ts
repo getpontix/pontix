@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SIGNED_OUT, loadAll, saveCredentials, signIn, switchModule } from "./api.js";
+import { SIGNED_OUT, SignInError, loadAll, saveCredentials, signIn, startSignIn, switchModule } from "./api.js";
 
 /**
  * The page's requests, against a stub.
@@ -131,5 +131,65 @@ describe("changing something", () => {
     serve({ "/api/modules": { status: 403, body: { error: "csrf_check_failed" } } });
 
     return expect(saveCredentials("mercadona", { password: "x" }, "tok")).rejects.toThrow("403");
+  });
+});
+
+describe("starting a browser sign-in", () => {
+  it("posts to the module's start route with the CSRF header and returns the URL", async () => {
+    const calls: { path: string; init: { method?: string; headers?: Record<string, string> } }[] = [];
+    vi.stubGlobal("fetch", (path: string, init: { method?: string; headers?: Record<string, string> }) => {
+      calls.push({ path, init });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ url: "https://accounts.example.com/authorize?state=s" }),
+      });
+    });
+
+    const started = await startSignIn("notebook", "tok");
+
+    expect(started.url).toBe("https://accounts.example.com/authorize?state=s");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe("/api/modules/notebook/oauth/start");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.headers?.["x-conduit-token"]).toBe("tok");
+  });
+
+  it("keeps the field a missing client id names, rather than a bare status", async () => {
+    serve({ "/api/modules/notebook/oauth/start": { status: 400, body: { error: "client_id_missing", field: "client_id" } } });
+
+    const failure = await startSignIn("notebook", "tok").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SignInError);
+    expect((failure as SignInError).error).toBe("client_id_missing");
+    expect((failure as SignInError).field).toBe("client_id");
+    expect((failure as SignInError).status).toBe(400);
+  });
+
+  it("still fails with a code when the body is not the one it expected", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error("not json")) }),
+    );
+
+    const failure = await startSignIn("notebook", "tok").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SignInError);
+    expect((failure as SignInError).status).toBe(502);
+  });
+
+  it("refuses an address that is not a web page, so it never reaches a link", async () => {
+    // The server only builds https addresses from a checked declaration. This is
+    // the browser not trusting that on its own, because an href runs script.
+    serve({ "/api/modules/notebook/oauth/start": { body: { url: "javascript:alert(1)" } } });
+
+    await expect(startSignIn("notebook", "tok")).rejects.toBeInstanceOf(SignInError);
+  });
+
+  it("encodes the module id into the path", async () => {
+    const { asked } = serve({ "/api/modules/": { body: { url: "https://accounts.example.com/a" } } });
+
+    await startSignIn("a/b", "tok");
+
+    expect(asked[0]).toBe("/api/modules/a%2Fb/oauth/start");
   });
 });

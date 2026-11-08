@@ -4,10 +4,12 @@ import {
   loadAll,
   saveCredentials,
   signIn,
+  SignInError,
   signOut,
+  startSignIn,
   switchModule,
 } from "./api.js";
-import { applyLocale, el, fillLanguagePicker, show, toast } from "./dom.js";
+import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
 import { checkVerdict } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -55,6 +57,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-check]")) {
     button.addEventListener("click", () => {
       void check(button.getAttribute("data-check") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-signin]")) {
+    button.addEventListener("click", () => {
+      void connect(button.getAttribute("data-signin") ?? "", button);
     });
   }
   // Touched, not merely present: which boxes travel is decided by whether
@@ -169,6 +176,93 @@ async function check(id: string, button: HTMLButtonElement): Promise<void> {
   } finally {
     button.disabled = false;
     button.textContent = t.checkNow;
+  }
+}
+
+/**
+ * The sign-in that is waiting for its owner to come back, if there is one.
+ *
+ * Held so that starting a second sign-in can take the first one's listener
+ * away: each press would otherwise leave another behind, and one return to the
+ * page would reload it once per press.
+ */
+let awaiting: { readonly id: string; readonly listener: () => void } | undefined;
+
+/**
+ * Reloads once, the next time this page is looked at again.
+ *
+ * The sign-in finishes in another tab, which this page cannot see into, and
+ * polling for it would keep a timer running for a sign-in somebody may never
+ * finish. Coming back is the moment the answer is wanted, so that is when to ask.
+ */
+function reloadOnReturn(id: string): void {
+  if (awaiting !== undefined) window.removeEventListener("focus", awaiting.listener);
+  const listener = (): void => {
+    window.removeEventListener("focus", listener);
+    awaiting = undefined;
+    // A reload redraws every row closed, and the row the operator was working in
+    // is the one they came back to.
+    const open = new Set(
+      [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
+    );
+    open.add(id);
+    void load().then(() => {
+      for (const row of document.querySelectorAll<HTMLElement>(".row")) {
+        if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
+      }
+    });
+  };
+  awaiting = { id, listener };
+  window.addEventListener("focus", listener);
+}
+
+/**
+ * Opens the provider's sign-in page for a connector, and waits for the return.
+ *
+ * Named apart from `signIn`, which is the panel's own passphrase gate.
+ */
+async function connect(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const module = state.modules.find((candidate) => candidate.id === id);
+  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  if (module === undefined || note === null) return;
+
+  button.disabled = true;
+  button.textContent = t.signInStarting;
+  note.className = "verdict";
+  note.textContent = "";
+
+  try {
+    const { url } = await startSignIn(id, state.token);
+    // Armed before the tab opens: a fast provider can hand focus back before
+    // the next line runs.
+    reloadOnReturn(id);
+    if (openTab(url)) {
+      note.textContent = fmt(t.signInOpened, { a: module.displayName });
+    } else {
+      // The request came after an await, which is exactly when a popup blocker
+      // acts. Doing nothing would look like a button that does not work.
+      note.textContent = `${t.signInBlocked} `;
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = fmt(t.signInOpenLink, { a: module.displayName });
+      note.append(link);
+    }
+  } catch (error) {
+    note.className = "verdict bad";
+    if (error instanceof SignInError && error.error === "client_id_missing") {
+      // The table names variables, not fields, so that is the name the operator
+      // can find on the page.
+      const env = module.credentials.find((field) => field.name === error.field)?.env;
+      note.textContent = fmt(t.signInClientMissing, { a: env ?? error.field ?? "" });
+    } else {
+      note.textContent = t.signInFailed;
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = fmt(t.signInWith, { a: module.displayName });
   }
 }
 

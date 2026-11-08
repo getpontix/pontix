@@ -364,7 +364,7 @@ stable handles, not a running order.
       stores the result. The panel **still never loads adapter code** — it
       works entirely from the declaration T8 handed it.
       Route: delegated writer — a new `oauth.ts` plus `server.ts` and tests.
-- [ ] **T10 — the button.** `credentials()` renders a connect button when the
+- [x] **T10 — the button.** `credentials()` renders a connect button when the
       module declares `oauth` and the store is open; `main.ts` wires it;
       `api.ts` posts to the start route; `i18n.ts` carries the wording in both
       locales, phrased from the module's own `displayName` so it is not
@@ -508,7 +508,42 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b, T7, T8 and T9 done.** T10 is next: the button.
+**T1, T2, T2b, T3, T3b, T7, T8, T9 and T10 done.** T4, T5 and T6 are what
+remain: the two tools and the documentation.
+
+T10 landed in one delegated writer, RED first (9 failing web cases on absent
+`data-signin`, `data-signin-note` and a missing `startSignIn`), 642 tests green.
+The button is decided by `module.oauth !== undefined` and nothing else, and its
+wording is built from `displayName`, so the same route serves Gmail, Drive,
+Strava or Spotify without a word of it changing.
+
+**The brief was wrong about one thing, and the writer was right to say so.**
+It specified `window.open(url, "_blank", "noopener")` and a `null` return as the
+popup-blocked signal. Per the HTML standard, requesting `noopener` makes
+`window.open` return `null` **whether or not a tab opened**, so that check would
+have reported every successful sign-in as blocked. `dom.ts` now opens without
+the feature string and severs `opener` on the returned window instead: the new
+document cannot run script before that synchronous line, so the isolation is
+the same and the return value stays meaningful. Pinned in `dom.test.ts`.
+
+Two more decisions the writer made and that are kept. `startSignIn` refuses a
+returned URL that is not `http(s)`, because that address becomes an `href` when
+a popup is blocked and a `javascript:` href would run script — the server
+already checks the declaration, and the page does not lean on that alone. And
+the `client_id_missing` message names the **environment variable** rather than
+the credential field, because the table beside it lists variables, so that is
+the name the operator can actually find on the page.
+
+The sign-in finishes in a tab this page cannot see into. A one-shot `focus`
+listener reloads once when the operator comes back, and re-opens the row they
+were working in; a second sign-in removes the first listener before adding its
+own. No polling: a timer would keep running for a sign-in nobody ever finishes.
+
+**Open question, not this task's to answer:** the Spanish copy in `i18n.ts`
+already uses voseo (`probá`, `ejecutá` in `checkWhy`), while the file's own
+opening comment says Spanish is "neutral and professional rather than
+regional". T10's new strings follow the comment. One of the two is wrong and
+the operator decides which.
 
 T9 landed in one delegated writer, RED first (`oauth.test.ts` failing to load
 at all, 24 of the new route tests failing on 404s from routes that did not

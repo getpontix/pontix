@@ -61,6 +61,30 @@ const PLAYTOMIC: PanelModule = {
   tools: [{ name: "playtomic_find_matches", readOnly: true, description: "Find matches." }],
 };
 
+// Named for nothing real on purpose: what is asserted below is that the panel
+// words the button from the module's own name and never from a provider's.
+const NOTEBOOK: PanelModule = {
+  id: "notebook",
+  displayName: "Notebook",
+  homepage: "https://notebook.example",
+  sourceKind: "official_api",
+  category: "productivity",
+  enabled: true,
+  configured: false,
+  oauth: {
+    authorizationUrl: "https://accounts.example.com/authorize",
+    tokenUrl: "https://accounts.example.com/token",
+    scopes: ["read"],
+    clientIdField: "client_id",
+    refreshTokenField: "refresh_token",
+  },
+  credentials: [
+    { name: "client_id", env: "CONDUIT_NOTEBOOK_CLIENT_ID", required: true, secret: false, set: false },
+    { name: "refresh_token", env: "CONDUIT_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false },
+  ],
+  tools: [{ name: "notebook_list", readOnly: true, description: "List notes." }],
+};
+
 const CATALOG: readonly CatalogEntry[] = [
   { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", brand: { tint: "#0b3b8c", mark: "l" } },
   { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@conduit/adapter-masmovil" },
@@ -150,6 +174,53 @@ describe("the modules pane", () => {
     // typing in that box would do.
     expect(html).toContain('placeholder="escribe para reemplazar"');
     expect(html).toContain('placeholder="escribe para guardar"');
+  });
+});
+
+describe("signing in through the browser", () => {
+  it("offers the button on a module that declares oauth, and on no other", () => {
+    const html = modulesView(state({ canStore: true, modules: [NOTEBOOK, MERCADONA] }));
+
+    expect(html).toContain('data-signin="notebook"');
+    // The declaration is the only thing the panel decides from.
+    expect(html).not.toContain('data-signin="mercadona"');
+  });
+
+  it("offers it with no client id stored yet, because the click explains what is missing", () => {
+    // NOTEBOOK's client id is unset. A button that vanished here would teach
+    // nothing; the start route answers `client_id_missing` and the page says so.
+    expect(modulesView(state({ canStore: true, modules: [NOTEBOOK] }))).toContain('data-signin="notebook"');
+  });
+
+  it("offers nothing when credentials cannot be stored", () => {
+    // Nowhere to put the refresh token, so starting would only fail at the end.
+    const html = modulesView(state({ canStore: false, modules: [NOTEBOOK] }));
+
+    expect(html).not.toContain("data-signin");
+  });
+
+  it("words the button from the module's own name, in either language", () => {
+    const en = modulesView(state({ canStore: true, modules: [NOTEBOOK], locale: "en" }));
+    const es = modulesView(state({ canStore: true, modules: [NOTEBOOK], locale: "es" }));
+
+    expect(en).toContain("Sign in with Notebook");
+    expect(es).toContain("Iniciar sesión con Notebook");
+    // The route is reusable, so the copy cannot belong to one provider.
+    expect(`${en}${es}`).not.toMatch(/google/i);
+  });
+
+  it("gives the outcome somewhere to be written, beside the other buttons", () => {
+    const html = modulesView(state({ canStore: true, modules: [NOTEBOOK] }));
+
+    expect(html).toContain('data-signin-note="notebook"');
+    expect(html.indexOf('data-save="notebook"')).toBeLessThan(html.indexOf('data-signin="notebook"'));
+  });
+
+  it("escapes what it interpolates", () => {
+    const hostile = { ...NOTEBOOK, id: "notebook", displayName: '<img src=x onerror="alert(1)">' };
+    const html = modulesView(state({ canStore: true, modules: [hostile] }));
+
+    expect(html).not.toContain("<img");
   });
 });
 

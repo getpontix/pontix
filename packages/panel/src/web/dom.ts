@@ -62,6 +62,22 @@ export function show(which: "gate" | "shell"): void {
   el("shell").classList.toggle("hidden", which !== "shell");
 }
 
+/**
+ * Opens an address in a new tab, and says whether the browser allowed it.
+ *
+ * `noopener` would be the obvious way to keep the new page from reaching back
+ * here, and it cannot be used: with it `window.open` returns null whether or not
+ * a tab opened, which is indistinguishable from a popup blocker and would show
+ * every successful sign-in as blocked. Severing the link afterwards gives the
+ * same protection and keeps the return value meaningful.
+ */
+export function openTab(url: string): boolean {
+  const opened = window.open(url, "_blank");
+  if (opened === null) return false;
+  opened.opener = null;
+  return true;
+}
+
 let fading: ReturnType<typeof setTimeout> | undefined;
 
 /** A short message at the bottom of the page. */

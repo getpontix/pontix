@@ -48,6 +48,19 @@ export interface Strings {
   readonly checking: string;
   readonly checkOk: string;
   readonly checkFailed: string;
+  /**
+   * Browser sign-in. `{a}` is the connector's own display name in all of these:
+   * the same wording serves every service that offers it, so none of it may
+   * name a provider.
+   */
+  readonly signInWith: string;
+  readonly signInStarting: string;
+  readonly signInOpened: string;
+  readonly signInBlocked: string;
+  readonly signInOpenLink: string;
+  /** `{a}` is the variable to save first, as the table above it names it. */
+  readonly signInClientMissing: string;
+  readonly signInFailed: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
@@ -184,6 +197,13 @@ export const STRINGS: Record<Locale, Strings> = {
     checking: "signing in…",
     checkOk: "signed in — this connector will start",
     checkFailed: "could not sign in",
+    signInWith: "Sign in with {a}",
+    signInStarting: "opening…",
+    signInOpened: "Finish signing in to {a} in the new tab, then come back here.",
+    signInBlocked: "Your browser blocked the new tab.",
+    signInOpenLink: "Open the {a} sign-in page",
+    signInClientMissing: "Save {a} first, then sign in.",
+    signInFailed: "could not start the sign-in",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -306,6 +326,13 @@ export const STRINGS: Record<Locale, Strings> = {
     checking: "entrando…",
     checkOk: "sesión iniciada — este conector va a arrancar",
     checkFailed: "no se pudo iniciar sesión",
+    signInWith: "Iniciar sesión con {a}",
+    signInStarting: "abriendo…",
+    signInOpened: "Termina de iniciar sesión en {a} en la pestaña nueva y vuelve aquí.",
+    signInBlocked: "El navegador bloqueó la pestaña nueva.",
+    signInOpenLink: "Abrir el inicio de sesión de {a}",
+    signInClientMissing: "Guarda primero {a} y vuelve a intentarlo.",
+    signInFailed: "no se pudo comenzar el inicio de sesión",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

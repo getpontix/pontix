@@ -121,7 +121,15 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
         // Offered beside Save rather than instead of it: what this does is log
         // in to somebody's real account, so it is pressed on purpose.
         `<button class="quiet narrow" data-check="${esc(module.id)}">${esc(t.checkNow)}</button>` +
-        `<span class="verdict" data-verdict="${esc(module.id)}"></span>`
+        `<span class="verdict" data-verdict="${esc(module.id)}"></span>` +
+        // Decided by the declaration alone. Shown before a client id is stored
+        // on purpose: pressing it then says which field is missing, where a
+        // button that appeared later would say nothing.
+        (module.oauth === undefined
+          ? ""
+          : `<button class="quiet narrow" data-signin="${esc(module.id)}">` +
+            `${esc(fmt(t.signInWith, { a: module.displayName }))}</button>` +
+            `<span class="verdict" data-signin-note="${esc(module.id)}"></span>`)
       : `<p class="hint">${esc(t.noStore)}</p>`)
   );
 }

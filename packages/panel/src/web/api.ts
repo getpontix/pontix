@@ -149,3 +149,54 @@ export async function checkModule(id: string, token: string | null): Promise<Che
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as CheckResult;
 }
+
+/**
+ * A refused sign-in start, with what the server said about why.
+ *
+ * `change()` reduces every failure to its status, which is enough for a save.
+ * Here the body is the point: `client_id_missing` has to name the field the
+ * operator must fill in, and a status cannot carry that.
+ */
+export class SignInError extends Error {
+  constructor(
+    readonly status: number,
+    readonly error: string,
+    readonly field?: string,
+  ) {
+    super(error);
+    this.name = "SignInError";
+  }
+}
+
+/**
+ * Asks the panel for the provider's sign-in address.
+ *
+ * Only the address comes back; nothing in it is kept. The panel holds the
+ * matching state and verifier, so the page has nothing to remember but that a
+ * sign-in is under way.
+ */
+export async function startSignIn(id: string, token: string | null): Promise<{ readonly url: string }> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/oauth/start`, {
+    method: "POST",
+    headers: header(token),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    url?: unknown;
+    error?: unknown;
+    field?: unknown;
+  };
+  if (!response.ok) {
+    throw new SignInError(
+      response.status,
+      typeof body.error === "string" ? body.error : `http_${response.status}`,
+      typeof body.field === "string" ? body.field : undefined,
+    );
+  }
+  // The address becomes an href when a popup blocker gets in the way, and a
+  // `javascript:` href runs script. The server builds https addresses from a
+  // checked declaration; the page does not lean on that alone.
+  if (typeof body.url !== "string" || !/^https?:\/\//i.test(body.url)) {
+    throw new SignInError(response.status, "bad_authorization_url");
+  }
+  return { url: body.url };
+}
