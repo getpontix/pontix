@@ -239,7 +239,7 @@ So the first task is not the connector.
       first. Both are general-purpose improvements that happen to live on a
       branch named after a connector, which is worth remembering before
       branching from a base older than `feat/duin-connector` again.
-- [ ] **T3 — scaffold the connector and sign in.** `package.json` (`private: true`),
+- [x] **T3 — scaffold the connector and sign in.** `package.json` (`private: true`),
       `index.ts`, `session.ts`, `auth.ts`, `shapes.ts`, `mappers.json`.
       `login` POSTs `grant_type=refresh_token` to `https://oauth2.googleapis.com/token`
       and returns an access token with its expiry, so `AuthSession` renews on
@@ -247,6 +247,35 @@ So the first task is not the connector.
       operator action naming the 7-day expiry, because that is the failure every
       operator will actually hit.
       Route: delegated writer — 6 files, new auth shape.
+      Healthcheck is `GET /calendars/primary/events?maxResults=1`, **not** the
+      `calendarList` this document first suggested: `calendarList.list` is
+      authorised only by the `calendar*` scopes, and a token carrying just
+      `calendar.events` — the least scope that can create an event — would 403
+      it and the module would refuse to start on a credential that works.
+      `expires_in` missing, zero, negative or unreadable yields no `expiresAt`,
+      so core falls back to recovering on rejection rather than trusting a
+      number it could not read.
+      No `baseUrl` credential, unlike mercadona and playtomic: three
+      credentials was the contract, and the tests stub `fetch`.
+      `shapes.ts` was deliberately not created — with no tools there is nothing
+      for it to promise, and an empty file is filler. T4 creates it, along with
+      the manifest test the template carries (it asserts a non-empty tools
+      directory and would fail here).
+      Proof: RED first — all three test files written before any source, giving
+      `Test Files 3 failed (3)` with `Failed to load url ./auth.js`. That is a
+      load-failure RED rather than an assertion RED, so it was backed by a
+      mutation: deleting the line that records the refusal failed exactly one
+      test, and restoring it went green. Then `pnpm -r build` clean across 9
+      packages, `pnpm test` 551 passing with gcal at 29, `pnpm typecheck` clean
+      in all 9, and `conduit inspect` listing `gcal` with
+      `sourceKind: "official_api"`, `category: "calendar"`, three credentials,
+      no `country` and `"tools": []`.
+      An empty `tools` array is tolerated end to end: `inspect` prints it, and
+      `buildServer` was run against the built adapter with `fetch` stubbed —
+      the module started, the healthcheck ran and a server was returned.
+      `pnpm-lock.yaml` moves with this commit; registering a workspace package
+      cannot avoid it.
+      **Carries two workarounds over core defects, removed in T3b.**
 - [ ] **T4 — `gcal_list_events`.** A time window in, the operator's own
       events out. Attendees are **not** in the default shape; if they are
       returned at all it is behind `thirdPartyData`.
@@ -353,7 +382,7 @@ human presses pay.
 
 ## Progress
 
-**T1, T2 and T2b done.** T3 is next: scaffold the connector and sign in.
+**T1, T2, T2b and T3 done.** T3b is next: remove T3 workarounds from core.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
 `docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which

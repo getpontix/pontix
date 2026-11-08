@@ -1,0 +1,66 @@
+# @conduit/adapter-gcal
+
+Status: **signs in and starts; offers no tools yet.** Nothing here has been run
+against a live account, so `verifiedAt` is unset.
+
+- Source kind: `official_api` — Google publishes the API, its schema and its terms.
+- Access: your own calendar, with an OAuth client you create yourself.
+- Hosts: `https://oauth2.googleapis.com` (tokens), `https://www.googleapis.com/calendar/v3` (everything else).
+
+## Credentials
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `CONDUIT_GCAL_CLIENT_ID` | yes | OAuth client id of **your own** Google Cloud project |
+| `CONDUIT_GCAL_CLIENT_SECRET` | yes | Secret. Stays in your environment, never in the repo |
+| `CONDUIT_GCAL_REFRESH_TOKEN` | yes | Secret. Obtained out of band; see below |
+
+conduit cannot ship an OAuth client. The repository is public, so a client
+secret committed here would not be one — the same reason `gcloud` and `rclone`
+make you create your own.
+
+## Getting a refresh token
+
+There is no browser step at runtime. Create an OAuth client in your own Google
+Cloud project, enable the Calendar API, and obtain a refresh token for it with
+the scopes the tools will need (`https://www.googleapis.com/auth/calendar.events`
+covers reading and creating events). The token is then a credential like any
+other.
+
+**A project in "Testing" publishing status issues refresh tokens that expire
+after 7 days.** This is the failure you will actually hit. When it happens the
+connector answers `auth_required` with a message naming that cause, and does not
+retry: obtain a new token and replace the credential, and a running server picks
+it up on its own. Moving the project out of "Testing" stops the expiry; Google
+classifies Calendar scopes as sensitive, which brings its own verification.
+
+## Authentication
+
+`login` is one request: `POST /token` with `grant_type=refresh_token`, sent as
+`application/x-www-form-urlencoded`. The response carries an access token and
+`expires_in`, which becomes the expiry core renews against — before a request
+fails, not after.
+
+There is no separate `renew`. The refresh token **is** the renewal: it never
+changes, and every new access token comes from this same exchange.
+
+Two details are load-bearing, and both are pinned by tests:
+
+- **A 400 from the token endpoint is reported as an operator action.**
+  `HttpClient` keeps only the status of a failed response, so the connector
+  reads `400` as `invalid_grant`. Left alone it would arrive as "the service did
+  not answer", and be retried on every call.
+- **The message survives core's latch.** `AuthSession` words a rejected login
+  itself, which would say the credentials were rejected — sending you to check a
+  password that is fine. `GcalAuthSession` keeps the specific message.
+
+## Healthcheck
+
+`GET /calendars/primary/events?maxResults=1`, after asking for a token. It is
+the event list rather than the calendar list because `calendarList.list`
+requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
+`calendar.events` — the least needed to create an event — is none of them.
+
+## Tools
+
+None yet. `gcal_list_events` and `gcal_create_event` are next.

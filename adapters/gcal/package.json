@@ -1,0 +1,22 @@
+{
+  "name": "@conduit/adapter-gcal",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@conduit/core": "workspace:*",
+    "zod": "^3.23.8"
+  },
+  "license": "AGPL-3.0-only",
+  "files": [
+    "dist",
+    "mappers.json"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "$comment": "Where each field is read from. Data, not code. Unlike the other connectors these names are DOCUMENTED rather than guessed — Google publishes the token response — so each list holds the one spelling the documentation gives, and none of them has been confirmed by a live run yet. If that ever changes, this is the file to correct.",
+  "token": {
+    "kind": "object",
+    "describe": "The token response",
+    "fields": {
+      "accessToken": { "from": ["access_token"], "as": "text", "required": true },
+      "expiresInSeconds": { "from": ["expires_in"], "as": "number" }
+    }
+  }
+}
