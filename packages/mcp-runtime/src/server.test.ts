@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
 import { buildServer } from "./server.js";
+import { unmatchedWriteGrants } from "./tools.js";
 
 /**
  * These tests drive the runtime through a real MCP client over an in-memory
@@ -450,6 +451,123 @@ describe("buildServer", () => {
     // failure: a client would otherwise connect to an empty, silent server.
     await expect(buildServer([buildAdapter()], { env: {} })).rejects.toMatchObject({
       code: "auth_required",
+    });
+  });
+});
+
+describe("naming what --allow-writes opens", () => {
+  /** `otherAdapter` only reads; this one also carries the write tool, so there are two to tell apart. */
+  function otherWithWrites(): Adapter<FakeSession> {
+    return defineAdapter<FakeSession>({ ...otherAdapter(), tools: buildAdapter().tools });
+  }
+
+  /** What a client sees, across both modules, without the status tool. */
+  async function served(allowWrites: ServeOptions["allowWrites"]): Promise<string[]> {
+    const { server, close } = await buildServer([buildAdapter(), otherWithWrites()], {
+      env: { ...BOTH },
+      allowWrites,
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    openConnections.push(async () => {
+      await client.close();
+      await close();
+    });
+    const { tools } = await client.listTools();
+    return tools.map((tool) => tool.name).filter((name) => name.endsWith("_erase_everything")).sort();
+  }
+
+  it("keeps bare allowWrites meaning every write tool in every module", async () => {
+    // Backward compatibility, pinned end to end: `true` is what `--allow-writes`
+    // has always meant, and no module or tool is named by it.
+    expect(await served(true)).toEqual(["fake_erase_everything", "other_erase_everything"]);
+  });
+
+  it("registers no write tool by default", async () => {
+    expect(await served(undefined)).toEqual([]);
+  });
+
+  it("opens one module's write tools when it is named by id, and not another's", async () => {
+    expect(await served(["other"])).toEqual(["other_erase_everything"]);
+  });
+
+  it("opens one tool when it is named by its qualified name", async () => {
+    expect(await served(["fake_erase_everything"])).toEqual(["fake_erase_everything"]);
+  });
+
+  it("accepts a module id and a qualified name together", async () => {
+    expect(await served(["fake", "other_erase_everything"])).toEqual([
+      "fake_erase_everything",
+      "other_erase_everything",
+    ]);
+  });
+
+  it("reports in status exactly the tools it registered", async () => {
+    // `registrable` is read twice, once to register and once to report. This is
+    // the test that notices if they ever stop being the same answer.
+    const { server, modules, close } = await buildServer([buildAdapter(), otherWithWrites()], {
+      env: { ...BOTH },
+      allowWrites: ["other_erase_everything"],
+    });
+    openConnections.push(close);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    openConnections.push(() => client.close());
+
+    const registered = (await client.listTools()).tools
+      .map((tool) => tool.name)
+      .filter((name) => name !== "conduit_status")
+      .sort();
+    const reported = modules.flatMap((entry) => entry.tools).sort();
+
+    expect(reported).toEqual(registered);
+    expect(reported).toContain("other_erase_everything");
+    expect(reported).not.toContain("fake_erase_everything");
+  });
+
+  describe("a name that opens nothing", () => {
+    const adapters = [buildAdapter(), otherWithWrites()];
+
+    it("is reported, because a typo would otherwise grant nothing and say nothing", () => {
+      expect(unmatchedWriteGrants(adapters, { allowWrites: ["fake", "ohter", "fake_erase_everythin"] })).toEqual([
+        "ohter",
+        "fake_erase_everythin",
+      ]);
+    });
+
+    it("is not reported when it names an installed module or a known tool", () => {
+      expect(
+        unmatchedWriteGrants(adapters, { allowWrites: ["fake", "other_erase_everything"] }),
+      ).toEqual([]);
+    });
+
+    it("has nothing to report for the bare flag or for no flag", () => {
+      expect(unmatchedWriteGrants(adapters, { allowWrites: true })).toEqual([]);
+      expect(unmatchedWriteGrants(adapters, { allowWrites: false })).toEqual([]);
+      expect(unmatchedWriteGrants(adapters, {})).toEqual([]);
+    });
+
+    it("is said on the server's log when it starts", async () => {
+      const written: string[] = [];
+      const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+        written.push(String(chunk));
+        return true;
+      });
+      try {
+        const { close } = await buildServer([buildAdapter()], {
+          env: { ...ENV },
+          allowWrites: ["fak"],
+        });
+        openConnections.push(close);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const line = written.map((text) => text.trim()).find((text) => text.includes('"fak"'));
+      expect(line).toBeDefined();
+      expect(JSON.parse(line ?? "{}")).toMatchObject({ level: "warn" });
     });
   });
 });

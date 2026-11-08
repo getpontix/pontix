@@ -8,7 +8,7 @@ import {
   type createLogger,
 } from "@conduit/core";
 import { z } from "zod";
-import type { ModuleStatus, ServeOptions } from "./options.js";
+import { refusal, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { ModuleRuntime } from "./runtime.js";
 import type { StatusReporter } from "./report.js";
 
@@ -44,17 +44,23 @@ export function registerTools(
   for (const tool of adapter.tools) {
     const name = qualifiedToolName(adapter.id, tool.name);
 
-    if (!tool.readOnly && options.allowWrites !== true) {
-      logger.warn("skipping write-capable tool; enable it explicitly with allowWrites", { tool: name });
+    const refused = refusal(tool, { moduleId: adapter.id, qualifiedName: name }, options);
+    if (refused?.gate === "writes") {
+      logger.warn(
+        refused.granted === "nothing"
+          ? "skipping write-capable tool; enable it explicitly with allowWrites"
+          : "skipping write-capable tool; allowWrites names other modules or tools, not this one",
+        { tool: name },
+      );
       continue;
     }
 
-    if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true) {
+    if (refused?.gate === "third_party_data") {
       // Named in the log, because "a tool is missing" is not a useful thing to
       // discover, and the kinds are what the operator has to weigh.
       logger.warn("skipping a tool that returns other people's data; enable it explicitly with allowThirdPartyData", {
         tool: name,
-        returns: tool.thirdPartyData.join(", "),
+        returns: refused.returns.join(", "),
       });
       continue;
     }
@@ -118,6 +124,29 @@ export function registerTools(
   }
 
   return registered;
+}
+
+/**
+ * The names in `allowWrites` that match no installed module and no known tool.
+ *
+ * A typo here grants nothing and, without this, says nothing — the wrong answer
+ * for someone who was trying to grant something. Matched against everything
+ * the server was given, not against what it ended up serving, so a name that
+ * is right but whose module could not start is not mistaken for a typo.
+ */
+export function unmatchedWriteGrants(
+  adapters: readonly Adapter<AdapterSession>[],
+  options: Pick<ServeOptions, "allowWrites">,
+): string[] {
+  const { allowWrites } = options;
+  if (typeof allowWrites !== "object") return [];
+
+  const known = new Set<string>();
+  for (const adapter of adapters) {
+    known.add(adapter.id);
+    for (const tool of adapter.tools) known.add(qualifiedToolName(adapter.id, tool.name));
+  }
+  return allowWrites.filter((name) => !known.has(name));
 }
 
 /**

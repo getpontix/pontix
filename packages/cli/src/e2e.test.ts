@@ -262,6 +262,25 @@ describe("conduit serve mercadona", () => {
     expect(stderrOutput).not.toContain("hunter2");
   });
 
+  it("says so on stderr when --allow-writes names something that does not exist", async () => {
+    // Through the real binary, because the parsing and the reporting live in
+    // different packages and a unit test of each would pass while the flag
+    // never reached the server. Served all the same: the name may belong to a
+    // module that is switched off, which is not a reason to refuse to start.
+    const connected = await serve({ args: ["--allow-writes=mercadonna"] });
+    await waitForStderr("mercadonna");
+
+    expect(stderrOutput).toContain("opens nothing");
+    expect((await connected.listTools()).tools.length).toBeGreaterThan(0);
+  });
+
+  it("refuses an --allow-writes= with no name rather than granting nothing in silence", async () => {
+    await expect(serve({ args: ["--allow-writes="] })).rejects.toThrow();
+    await stderrDrained;
+
+    expect(stderrOutput).toContain("at least one module id");
+  });
+
   it("reports a missing credential as an actionable failure rather than starting", async () => {
     await expect(serve({ env: { CONDUIT_MERCADONA_PASSWORD: "" } })).rejects.toThrow();
     // The child closing is a different event from its stderr ending, so

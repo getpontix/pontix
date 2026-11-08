@@ -6,7 +6,7 @@ import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./o
 import { watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { start } from "./startup.js";
-import { registerStatusTool } from "./tools.js";
+import { registerStatusTool, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
 const SHUTDOWN_GRACE_MS = 3_000;
@@ -90,6 +90,18 @@ export async function startModules(
 
   const resolved = adapters.map((adapter) => resolve(adapter, env, store.source));
   scrubDeclaredCredentials(adapters, env);
+
+  // Said once, before any module starts: an operator who typed a name meant to
+  // open something, and a warning is the lowest level that is still read.
+  // A warning, not a refusal to start — the name may belong to a module the
+  // panel has switched off, and that is not a reason to take the rest down.
+  const unmatched = unmatchedWriteGrants(adapters, options);
+  if (unmatched.length > 0) {
+    createLogger(options.logLevel ?? "info", "conduit").warn(
+      "allowWrites names no installed module and no known tool, so it opens nothing",
+      { names: unmatched.join(", ") },
+    );
+  }
 
   const closers: Array<() => Promise<void>> = [];
   const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile);

@@ -73,11 +73,14 @@ export async function start(
     };
 
     // Which tools will be served, decided without a server to register on.
-    // Same predicate `registerTools` applies, and the one place it is written
-    // twice — a test pins that the two agree.
+    // Same predicate `registerTools` applies — it is called, not copied, and a
+    // test pins that the two agree.
     const tools = adapter.tools
-      .filter((tool) => registrable(tool, options))
-      .map((tool) => qualifiedToolName(adapter.id, tool.name));
+      .map((tool) => ({ tool, qualifiedName: qualifiedToolName(adapter.id, tool.name) }))
+      .filter(({ tool, qualifiedName }) =>
+        registrable(tool, { moduleId: adapter.id, qualifiedName }, options),
+      )
+      .map(({ qualifiedName }) => qualifiedName);
 
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
     return { status: describe("ready", tools), register, runtime };

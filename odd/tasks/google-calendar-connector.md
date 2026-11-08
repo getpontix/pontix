@@ -2,7 +2,7 @@
 
 ## Objective
 
-A `@conduit/adapter-google-calendar` that reads the operator's own calendar and
+A `@conduit/adapter-gcal` that reads the operator's own calendar and
 writes events into it, so an assistant holding conduit's other connectors can
 put what it finds there — starting with the padel matches Playtomic schedules
 and never syncs anywhere.
@@ -21,7 +21,7 @@ somewhere to put the answer.
 *read* one service. Twelve tools across four adapters, all `readOnly: true`.
 That makes conduit a catalogue. The thing that makes it worth more than the sum
 of its connectors is composition — `playtomic_list_upcoming_matches` and
-`calendar_create_event` on the same table, with the model as the integration
+`gcal_create_event` on the same table, with the model as the integration
 layer — and composition needs somewhere to write.
 
 This connector is the first one that writes. That is the point of it, not a
@@ -52,8 +52,8 @@ documents itself, and finding out what is part of the work.
 - Per-module write permission, before the first write tool exists (T1).
 - `calendar` added to `AdapterCategory` (T2).
 - The connector: OAuth2 refresh-token exchange, no browser flow (T3).
-- `calendar_list_events` — read (T4).
-- `calendar_create_event` — **write**, the first in the project (T5).
+- `gcal_list_events` — read (T4).
+- `gcal_create_event` — **write**, the first in the project (T5).
 - The documentation that stops contradicting the code (T6).
 
 **Out, deliberately.**
@@ -76,6 +76,15 @@ documents itself, and finding out what is part of the work.
 - `sourceKind: "official_api"`. The first in the project. The README's opening
   sentence — *"services that never shipped an official API"* — stops being true
   of the whole catalogue the moment this lands, and T6 owns that.
+- **The adapter id is `gcal`, not `google-calendar` and not `calendar`.** The id
+  becomes the MCP tool prefix (`qualifiedToolName` is `${adapterId}_${toolName}`),
+  and `google-calendar` would produce `google-calendar_create_event` — a hyphen
+  and an underscore in one name, unlike every existing module. `calendar` was
+  the other candidate and is worse for a different reason: ids in this project
+  name the *service*, never its category (`mercadona`, not `supermarket`;
+  `playtomic`, not `padel`), so `calendar` would be squatting the generic noun
+  on Google's behalf and leave nothing for Outlook or Fastmail. `displayName` is
+  "Google Calendar", which is the same split `duin` already uses for "My DuIN".
 - `category: "calendar"`, a new member. `AdapterCategory`
   (`packages/core/src/adapter.ts:71`) is a closed set and its own comment says
   *"Add a member here before adding a connector that needs it."* Not `other`:
@@ -126,7 +135,7 @@ if (!tool.readOnly && options.allowWrites !== true) return false;
 ```
 
 One flag, every module. Today that is harmless, because the project has zero
-write tools and the flag is inert. The moment `calendar_create_event` exists and
+write tools and the flag is inert. The moment `gcal_create_event` exists and
 a second write tool follows, `--allow-writes` turns on *both* — there is no way
 to say "the model may touch my calendar and must never touch my shopping cart."
 
@@ -153,10 +162,10 @@ So the first task is not the connector.
 
 ## Tasks
 
-- [ ] **T1 — write permission names what it opens.** `--allow-writes` becomes
+- [x] **T1 — write permission names what it opens.** `--allow-writes` becomes
       `--allow-writes` (all, as today) or `--allow-writes=<name>[,<name>]`, where
       a name is **either a module id or a qualified tool name**:
-      `--allow-writes=google-calendar,mercadona_add_to_cart`. `registrable()`
+      `--allow-writes=gcal,mercadona_add_to_cart`. `registrable()`
       takes the module id and the qualified name and consults the set against
       both. Touches `packages/mcp-runtime/src/options.ts`, `tools.ts`,
       `packages/cli/src/index.ts` usage text, and whatever the panel renders
@@ -166,6 +175,28 @@ So the first task is not the connector.
       typo in this flag silently grants nothing, and silence is the wrong
       answer when the operator was trying to grant something.
       Route: delegated writer — 4+ non-trivial files across three packages.
+      Decided along the way: `refusal()` became the primitive and `registrable()`
+      a reading of it, because `tools.ts` needs to log *why* a tool is missing
+      and could not do that without a second copy of the rule — which is the
+      exact drift its own doc comment claimed did not exist. The two write
+      refusals differ: never opened writes at all, versus opened some and not
+      this one. Grants match by exact equality, never prefix, so
+      `mercadona_add` cannot open `mercadona_add_to_cart`.
+      An unmatched name warns at startup and does **not** abort: a name can be
+      valid and belong to a module the panel disabled or one that failed to
+      start, and refusing to boot would take the healthy connectors down with
+      it. Bare `--allow-writes` mixed with `--allow-writes=x` throws, because
+      either reading silently changes how much is granted.
+      Proof: RED first — `mcp-runtime` 16 failed / 60 passed (`refusal` did not
+      exist, `unmatchedWriteGrants is not a function`, grants opened nothing);
+      `cli` could not even load `allow-writes.test.ts`. Then `pnpm test` green
+      across 8 packages (mcp-runtime 60→76, cli 74→84, nothing else moved) and
+      `pnpm typecheck` clean after `pnpm -r build`. Re-run independently before
+      commit: cli 84/84.
+      Carried out of scope on purpose: `--allow-writes google-calendar` with a
+      space still parses as "serve that module", not as a grant — `partition()`
+      treats a non-dashed token as a module name. The `=` is required and USAGE
+      says so, but it will catch someone.
 - [ ] **T2 — `calendar` joins `AdapterCategory`.** The enum, plus every consumer
       that enumerates it, plus `docs/architecture.md` if it lists the members.
       Route: inline — mechanical, already understood.
@@ -177,11 +208,11 @@ So the first task is not the connector.
       operator action naming the 7-day expiry, because that is the failure every
       operator will actually hit.
       Route: delegated writer — 6 files, new auth shape.
-- [ ] **T4 — `calendar_list_events`.** A time window in, the operator's own
+- [ ] **T4 — `gcal_list_events`.** A time window in, the operator's own
       events out. Attendees are **not** in the default shape; if they are
       returned at all it is behind `thirdPartyData`.
       Route: delegated writer — tool plus shape plus fixtures.
-- [ ] **T5 — `calendar_create_event`.** `readOnly: false`. The first write tool
+- [ ] **T5 — `gcal_create_event`.** `readOnly: false`. The first write tool
       in the project, so it is also the first real exercise of T1.
       Route: delegated writer.
 - [ ] **T6 — the documentation stops disagreeing with the code.** The README's
@@ -198,10 +229,10 @@ operator's to do and are not automated here.
 
 ## Acceptance criteria
 
-1. `conduit serve` with no flags registers `calendar_list_events` and **not**
-   `calendar_create_event`.
-2. `conduit serve --allow-writes=google-calendar` registers both.
-3. `conduit serve --allow-writes=calendar_create_event` registers both — a
+1. `conduit serve` with no flags registers `gcal_list_events` and **not**
+   `gcal_create_event`.
+2. `conduit serve --allow-writes=gcal` registers both.
+3. `conduit serve --allow-writes=gcal_create_event` registers both — a
    qualified tool name grants exactly that tool.
 4. `conduit serve --allow-writes` still registers every write tool, unchanged.
 5. `conduit serve --allow-writes=nonsense` reports that nothing matched rather
@@ -217,7 +248,19 @@ operator's to do and are not automated here.
 
 TDD on, inherited from this repository's practice (`odd/tasks/duin-connector.md`
 records RED-first proof per task). Runner: `pnpm test` (vitest 2.1, 8 packages).
-Per task: `pnpm test`, `pnpm typecheck`, `pnpm lint`.
+Per task: `pnpm test`, then `pnpm typecheck`.
+
+Two things found while running them for T1, recorded so nobody re-discovers them:
+
+- **`pnpm lint` does nothing.** It exits 0 reporting *"None of the selected
+  packages has a lint script"*. No package defines one and there is no eslint,
+  biome or prettier configuration at the root. Treating its exit code as a
+  passing check is a lie, so it is dropped from this list rather than kept as
+  decoration. Whether this project wants a linter is a separate question and
+  not this feature's to answer.
+- **`pnpm typecheck` needs `pnpm -r build` first** after a change to a package
+  another one imports. `cli` typechecks against `mcp-runtime`'s emitted `.d.ts`,
+  and `dist/` is gitignored, so a stale build fails a correct change.
 
 ## Delivery
 
@@ -271,4 +314,11 @@ human presses pay.
 
 ## Progress
 
-Not started. Branch created at faf7c9f.
+**T1 done.** T2 is next.
+
+Also landed with T1, and not in its scope: `.gitignore` gained the
+`docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which
+is *after* this branch's base, so capture notes recording a real account's hosts
+and response shapes were sitting untracked and one `git add -A` away from the
+history. Branching from an earlier commit carried that hole in; closing it is
+not optional and does not wait for a task.

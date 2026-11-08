@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
@@ -22,13 +23,20 @@ const USAGE = `conduit — MCP connectors for services without an official API
 
 Usage:
   conduit capture <module> [--write] [--mappers <path>]
-  conduit serve [<module>...] [--allow-writes] [--allow-third-party-data]
+  conduit serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
+                [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
                 [--status-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
   conduit check <module> [--env-file <path>] [--secret-key-file <path>]
   conduit inspect [<module>...]
+
+Write-capable tools are off unless allowed. --allow-writes alone allows every
+one; --allow-writes=<name>[,<name>...] allows only those named, where a name is
+a module id (google-calendar) or one tool (mercadona_add_to_cart), mixed freely.
+A name that matches nothing installed is reported at startup. The names go after
+an equals sign: --allow-writes google-calendar would be read as a module to serve.
 
 With no module named, serve loads every module installed alongside conduit and
 exposes them all through one MCP entry. Name one or more to narrow it.
@@ -92,7 +100,9 @@ async function main(argv: readonly string[]): Promise<void> {
   });
 
   const shared = {
-    allowWrites: flags.includes("--allow-writes"),
+    // Bare opens every write tool; `=<name>[,<name>]` opens only what it names.
+    // A parser of its own, because `includes` never matches the `=` form.
+    allowWrites: readAllowWrites(flags),
     // Off unless asked for. What a tool returns goes to a model provider, and
     // a third party's name cannot be taken back once it has.
     allowThirdPartyData: flags.includes("--allow-third-party-data"),
