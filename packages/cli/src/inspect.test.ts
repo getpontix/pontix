@@ -61,6 +61,46 @@ describe("conduit inspect", () => {
     expect(byId.get("playtomic")).not.toHaveProperty("country");
   });
 
+  it("reports a connector's browser sign-in declaration, and omits it where there is none", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const byId = new Map(
+      (JSON.parse(stdout) as { modules: { id: string; oauth?: unknown }[] }).modules.map((m) => [m.id, m]),
+    );
+
+    // Emitted as declared: the panel runs the flow from this and nothing else,
+    // so a renamed or dropped member here is a sign-in that cannot start.
+    expect(byId.get("gcal")?.oauth).toEqual({
+      authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenUrl: "https://oauth2.googleapis.com/token",
+      scopes: ["https://www.googleapis.com/auth/calendar.events"],
+      clientIdField: "clientId",
+      clientSecretField: "clientSecret",
+      refreshTokenField: "refreshToken",
+      extraAuthorizationParams: { prompt: "consent" },
+    });
+    // Absent, not null and not {}: a panel offering a sign-in button to a
+    // connector that has no sign-in would be reading "{}" as "yes".
+    for (const id of ["mercadona", "wallapop"]) {
+      expect(byId.get(id), id).not.toHaveProperty("oauth");
+    }
+  });
+
+  it("carries no credential value in the sign-in declaration", async () => {
+    const secrets = {
+      CONDUIT_GCAL_CLIENT_ID: "client-id-value-9f2c",
+      CONDUIT_GCAL_CLIENT_SECRET: "client-secret-value-9f2c",
+      CONDUIT_GCAL_REFRESH_TOKEN: "refresh-token-value-9f2c",
+    };
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect", "gcal"], {
+      timeout: 30_000,
+      env: { ...process.env, ...secrets },
+    });
+
+    // Field names and URLs only. The whole output is checked, not just `oauth`,
+    // because the leak this guards against is any value reaching the boundary.
+    for (const value of Object.values(secrets)) expect(stdout).not.toContain(value);
+  });
+
   it("sees an adapter built in this repository and installed nowhere", async () => {
     // wallapop is built under `adapters/` and is not a dependency of the CLI.
     // Before the directory source existed it was invisible here, and the panel

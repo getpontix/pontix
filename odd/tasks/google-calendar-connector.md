@@ -347,7 +347,7 @@ stable handles, not a running order.
       declaration and the type, so nothing can run it yet.
       Route: delegated writer — `packages/core/src/adapter.ts`, the gcal
       manifest, and tests for both.
-- [ ] **T8 — `conduit inspect` carries the declaration.** `describeModule`
+- [x] **T8 — `conduit inspect` carries the declaration.** `describeModule`
       emits `oauth` when present, following the existing
       `...(x === undefined ? {} : { x })` convention. The panel's
       `InspectOutput` and `PanelModule` gain it and `listModules` passes it
@@ -508,8 +508,18 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b and T7 done.** T8 is next: `conduit inspect` carries
-the declaration to the panel.
+**T1, T2, T2b, T3, T3b, T7 and T8 done.** T9 is next: the panel runs the flow.
+
+T8 is 112 insertions and no deletions across four files, 566 tests green. The
+panel **restates** `OAuthSpec` as its own `PanelOAuth` instead of importing it
+from core, which is the same choice the file already made for `InspectOutput`:
+`conduit inspect` is the contract between them, and the CLI's contract test is
+what pins its shape. Importing the type would have coupled the panel to a
+package it does not otherwise need, for a guarantee the test already gives.
+
+The CLI test also pins the thing that matters most here: with all three
+`CONDUIT_GCAL_*` variables set to marker values, `conduit inspect gcal` emits
+none of them.
 
 T7 landed in one delegated writer, RED first (5 new gcal cases failing on an
 `undefined` `oauth`), 563 tests green. One thing it did beyond the brief and

@@ -357,6 +357,10 @@ async function describeModule(id: string) {
     // Absent means the field names are still guesses, which is what a person
     // needs to know before enabling anything.
     ...(adapter.verifiedAt === undefined ? {} : { verifiedAt: adapter.verifiedAt }),
+    // Absent when the connector has no browser sign-in. Emitted exactly as
+    // declared: it is URLs, scopes and credential field names, and the panel
+    // runs the flow from it without ever loading the adapter.
+    ...(adapter.oauth === undefined ? {} : { oauth: adapter.oauth }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

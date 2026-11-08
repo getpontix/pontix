@@ -5,6 +5,22 @@ import { ID, type PanelConfig } from "./config.js";
 
 const run = promisify(execFile);
 
+/**
+ * The adapter's `OAuthSpec`, restated rather than imported: this file never
+ * loads adapter code, and a type import from core would couple the panel's
+ * contract to a package it otherwise does not need. `conduit inspect` is the
+ * contract, and the CLI's contract test pins its shape.
+ */
+export interface PanelOAuth {
+  readonly authorizationUrl: string;
+  readonly tokenUrl: string;
+  readonly scopes: readonly string[];
+  readonly clientIdField: string;
+  readonly clientSecretField?: string;
+  readonly refreshTokenField: string;
+  readonly extraAuthorizationParams?: Readonly<Record<string, string>>;
+}
+
 /** What the panel shows for one module. Never a credential value. */
 export interface PanelModule {
   readonly id: string;
@@ -21,6 +37,14 @@ export interface PanelModule {
   readonly country?: string;
   /** Absent when no live account has confirmed this connector's field names. */
   readonly verifiedAt?: string;
+  /**
+   * How a browser signs in to this connector, when it can.
+   *
+   * Absent means the connector authenticates with something the operator
+   * pastes, so the presence of the key is what decides whether to offer a
+   * sign-in. It names credential fields and never holds a value.
+   */
+  readonly oauth?: PanelOAuth;
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
@@ -66,6 +90,7 @@ interface InspectOutput {
     category: string;
     country?: string;
     verifiedAt?: string;
+    oauth?: PanelOAuth;
     credentials: readonly {
       name: string;
       env: string;
@@ -131,6 +156,7 @@ export async function listModules(
         category: module.category,
         ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
+        ...(module.oauth === undefined ? {} : { oauth: module.oauth }),
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),
         credentials,

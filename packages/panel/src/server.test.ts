@@ -87,6 +87,30 @@ cat <<'JSON'\n${JSON.stringify({
             }],
           tools: [{ name: "playtomic_find_matches", readOnly: true, description: "" }],
         },
+        {
+          id: "gcal",
+          displayName: "Google Calendar",
+          homepage: "https://calendar.google.com",
+          sourceKind: "official_api",
+          category: "calendar",
+          credentials: [{
+              name: "clientId",
+              env: "CONDUIT_GCAL_CLIENT_ID",
+              required: true,
+              secret: false,
+              description: "",
+            }],
+          oauth: {
+            authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+            tokenUrl: "https://oauth2.googleapis.com/token",
+            scopes: ["https://www.googleapis.com/auth/calendar.events"],
+            clientIdField: "clientId",
+            clientSecretField: "clientSecret",
+            refreshTokenField: "refreshToken",
+            extraAuthorizationParams: { prompt: "consent" },
+          },
+          tools: [],
+        },
       ],
     })}\nJSON\n`,
     { mode: 0o755 },
@@ -686,6 +710,24 @@ describe("saying whether a connector's field names were ever confirmed", () => {
     // Absent, not "unknown" or an empty string: a connector nobody has
     // confirmed must not read as one that was checked and found fine.
     expect(body.modules.find((m) => m.id === "mercadona")?.verifiedAt).toBeUndefined();
+  });
+});
+
+describe("saying how a connector signs in from a browser", () => {
+  it("passes the declaration through, and its absence", async () => {
+    const { cookie } = await signIn();
+
+    const body = (await (await fetch(`${base}/api/modules`, { headers: { cookie } })).json()) as {
+      modules: { id: string; oauth?: { tokenUrl: string; scopes: string[]; refreshTokenField: string } }[];
+    };
+    const gcal = body.modules.find((m) => m.id === "gcal");
+
+    expect(gcal?.oauth?.tokenUrl).toBe("https://oauth2.googleapis.com/token");
+    expect(gcal?.oauth?.scopes).toEqual(["https://www.googleapis.com/auth/calendar.events"]);
+    expect(gcal?.oauth).toMatchObject({ extraAuthorizationParams: { prompt: "consent" } });
+    // Absent where there is none: the panel decides whether to offer a sign-in
+    // from the key's presence, so it must not appear as null or {}.
+    expect(body.modules.find((m) => m.id === "mercadona")).not.toHaveProperty("oauth");
   });
 });
 
