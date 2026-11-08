@@ -133,6 +133,8 @@ describe("a connector's state", () => {
 describe("naming a category", () => {
   it("translates the ones conduit declares", () => {
     expect(categoryLabel(STRINGS.es, "supermarket")).toBe("supermercado");
+    expect(categoryLabel(STRINGS.es, "calendar")).toBe("calendario");
+    expect(categoryLabel(STRINGS.en, "calendar")).toBe("calendar");
   });
 
   it("renders an unknown one as its slug rather than as a blank", () => {

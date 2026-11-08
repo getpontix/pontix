@@ -193,13 +193,37 @@ So the first task is not the connector.
       across 8 packages (mcp-runtime 60→76, cli 74→84, nothing else moved) and
       `pnpm typecheck` clean after `pnpm -r build`. Re-run independently before
       commit: cli 84/84.
+      Review: RDD on, assessed **high** (`process_boundary`, `shell_process` in
+      `packages/cli/src/index.ts`), consent **granted**, four lenses — risk,
+      resilience, readability, reliability — **approved** with no corroborated
+      blocking finding and no correction opened. Lineage
+      `review-d9c917e503981a59`, acknowledged, authority burned. That boundary
+      is the base for the next slice.
       Carried out of scope on purpose: `--allow-writes google-calendar` with a
       space still parses as "serve that module", not as a grant — `partition()`
       treats a non-dashed token as a module name. The `=` is required and USAGE
       says so, but it will catch someone.
-- [ ] **T2 — `calendar` joins `AdapterCategory`.** The enum, plus every consumer
+- [x] **T2 — `calendar` joins `AdapterCategory`.** The enum, plus every consumer
       that enumerates it, plus `docs/architecture.md` if it lists the members.
       Route: inline — mechanical, already understood.
+      Three places, not the whole repo: the enum
+      (`packages/core/src/adapter.ts:71`) and the panel's label table, which
+      names every member three times — the `Strings` interface and the English
+      and Spanish tables (`packages/panel/src/web/i18n.ts`). **No document
+      enumerates the categories**, so none needed touching;
+      `docs/adapter-guide.md` only says a connector must set one.
+      `categoryLabel` falls back to the raw slug for an unknown key, which is
+      what made the RED legible rather than blank.
+      Proof: RED first — `expected 'calendar' to be 'calendario'`, the fallback
+      returning the slug because no label existed. Then `pnpm test` green across
+      8 packages (519 tests) and `pnpm typecheck` clean in all 8.
+      Placed before `other` in the enum: `other` is the catch-all and stays
+      last.
+      Review: assessed **medium** (`executable_change` in
+      `packages/core/src/adapter.ts`), `review_due: false`, reason
+      `under_budget` — 4 files, 31 lines. It stays pending inside this slice and
+      is covered by the next review that reaches the budget, so the reviewed
+      boundary stays at 02d654d.
 - [ ] **T3 — scaffold the connector and sign in.** `package.json` (`private: true`),
       `index.ts`, `session.ts`, `auth.ts`, `shapes.ts`, `mappers.json`.
       `login` POSTs `grant_type=refresh_token` to `https://oauth2.googleapis.com/token`
@@ -314,7 +338,7 @@ human presses pay.
 
 ## Progress
 
-**T1 done.** T2 is next.
+**T1 and T2 done.** T3 is next: scaffold the connector and sign in.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
 `docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which

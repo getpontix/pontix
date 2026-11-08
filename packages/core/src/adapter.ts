@@ -76,6 +76,7 @@ export type AdapterCategory =
   | "delivery"
   | "utility"
   | "transport"
+  | "calendar"
   | "other";
 
 /**
