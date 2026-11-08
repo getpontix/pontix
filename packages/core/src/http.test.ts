@@ -212,6 +212,49 @@ describe("HttpClient with an auth session", () => {
   });
 });
 
+describe("HttpClient status reporting", () => {
+  it.each([
+    [400, "upstream_unavailable"],
+    [404, "upstream_unavailable"],
+    [429, "rate_limited"],
+  ])("puts a %i on the error as a number, not only in its message", async (code, expected) => {
+    stubFetch(status(code));
+
+    await expect(client({ maxRetries: 0 }).request("/orders")).rejects.toMatchObject({
+      code: expected,
+      upstreamStatus: code,
+    });
+  });
+
+  it("puts the status on a rejected credential too, so the field means one thing", async () => {
+    stubFetch(status(401));
+
+    await expect(client().request("/orders")).rejects.toMatchObject({
+      code: "auth_failed",
+      upstreamStatus: 401,
+    });
+  });
+
+  it("leaves it unset on an error that never had a response", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    const failure = await client({ maxRetries: 0 })
+      .request("/orders")
+      .then(
+        () => undefined,
+        (error: unknown) => error as ConduitError,
+      );
+
+    expect(failure).toMatchObject({ code: "upstream_unavailable" });
+    expect(failure?.upstreamStatus).toBeUndefined();
+  });
+});
+
 describe("HttpClient rate-limit signalling", () => {
   const throttled = (retryAfter: string): Response =>
     new Response("", { status: 429, headers: { "retry-after": retryAfter } });

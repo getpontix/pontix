@@ -88,6 +88,42 @@ describe("AuthSession — reactive flow (no published expiry, no renewal)", () =
     expect(login).toHaveBeenCalledTimes(1);
   });
 
+  it("says what a flow's own auth_required said, instead of its generic wording", async () => {
+    const own = "Your refresh token is a week old; replace it.";
+    const login = vi.fn(async () => {
+      throw new ConduitError("auth_required", own, { adapterId: "specific" });
+    });
+    const session = new AuthSession<string>({ login, authorize: bearer }, context(), "specific");
+
+    const first = await session.headers().then(
+      () => undefined,
+      (error: unknown) => error as ConduitError,
+    );
+
+    expect(first).toMatchObject({ code: "auth_required", adapterId: "specific", message: own });
+    // Still latched, and still saying it: the message must outlive the first call.
+    await expect(session.headers()).rejects.toMatchObject({ code: "auth_required", message: own });
+    await expect(session.token()).rejects.toMatchObject({ code: "auth_required", message: own });
+    expect(session.needsOperator).toBe(true);
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its generic wording for a bare rejection", async () => {
+    const login = vi.fn(async () => {
+      throw rejected();
+    });
+    const session = new AuthSession<string>({ login, authorize: bearer }, context(), "mercadona");
+
+    const failure = await session.headers().then(
+      () => undefined,
+      (error: unknown) => error as ConduitError,
+    );
+
+    expect(failure?.message).toContain('The service rejected the credentials for "mercadona"');
+    expect(failure?.cause).toBeInstanceOf(ConduitError);
+    await expect(session.headers()).rejects.toMatchObject({ message: failure?.message });
+  });
+
   it("does not latch when login fails for a transient reason", async () => {
     const login = vi
       .fn<() => Promise<{ token: string }>>()

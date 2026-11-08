@@ -18,17 +18,29 @@ export class ConduitError extends Error {
   readonly code: ConduitErrorCode;
   readonly adapterId: string | undefined;
   readonly retryAfterMs: number | undefined;
+  /**
+   * The HTTP status the upstream answered with, when it answered. The code
+   * folds every non-retryable status into `upstream_unavailable`, so this is
+   * the only place an adapter can tell a 400 from a 404 without reading prose.
+   */
+  readonly upstreamStatus: number | undefined;
 
   constructor(
     code: ConduitErrorCode,
     message: string,
-    options: { adapterId?: string; retryAfterMs?: number; cause?: unknown } = {},
+    options: {
+      adapterId?: string;
+      retryAfterMs?: number;
+      upstreamStatus?: number;
+      cause?: unknown;
+    } = {},
   ) {
     super(message, { cause: options.cause });
     this.name = "ConduitError";
     this.code = code;
     this.adapterId = options.adapterId;
     this.retryAfterMs = options.retryAfterMs;
+    this.upstreamStatus = options.upstreamStatus;
   }
 }
 

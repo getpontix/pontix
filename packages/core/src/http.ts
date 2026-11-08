@@ -134,6 +134,7 @@ export class HttpClient {
         if (response.status === 401 || response.status === 403) {
           throw new ConduitError("auth_failed", `Upstream rejected the credentials (${response.status})`, {
             adapterId: this.#options.adapterId,
+            upstreamStatus: response.status,
           });
         }
 
@@ -141,6 +142,7 @@ export class HttpClient {
           const code = response.status === 429 ? "rate_limited" : "upstream_unavailable";
           throw new ConduitError(code, `Upstream responded ${response.status} for ${path}`, {
             adapterId: this.#options.adapterId,
+            upstreamStatus: response.status,
             // Pass the upstream's own instruction on to the caller.
             ...(hintedDelayMs === undefined ? {} : { retryAfterMs: hintedDelayMs }),
           });

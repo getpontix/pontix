@@ -163,9 +163,17 @@ export class AuthSession<TToken> {
       if (!isAuthRejection(error)) throw error;
       // Only an actual rejection latches. A 500 or a dropped connection during
       // login is transient, and the next call deserves a fresh attempt.
+      //
+      // A flow that already raised `auth_required` knows why, and that is worth
+      // more than the generic sentence: "check your credentials" is wrong when
+      // they are fine and the token is merely old. `auth_failed` is what an
+      // `HttpClient` raises for a bare 401, which knows nothing, so it still
+      // gets the generic wording.
       this.#operatorAction =
-        `The service rejected the credentials for "${this.#adapterId}". Correct them in the ` +
-        `control panel or the environment file; a running server picks up the change on its own.`;
+        error instanceof ConduitError && error.code === "auth_required"
+          ? error.message
+          : `The service rejected the credentials for "${this.#adapterId}". Correct them in the ` +
+            `control panel or the environment file; a running server picks up the change on its own.`;
       throw new ConduitError("auth_required", this.#operatorAction, {
         adapterId: this.#adapterId,
         cause: error,

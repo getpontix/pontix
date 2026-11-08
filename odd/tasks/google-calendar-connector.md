@@ -276,6 +276,51 @@ So the first task is not the connector.
       `pnpm-lock.yaml` moves with this commit; registering a workspace package
       cannot avoid it.
       **Carries two workarounds over core defects, removed in T3b.**
+- [x] **T3b — core learns what gcal had to work around.** Not in the original
+      plan. T3 shipped two workarounds, both over real core defects, and both
+      would be copied into the next OAuth connector — which is how a workaround
+      becomes architecture.
+      1. **`ConduitError` carries no HTTP status**, so the adapter recognises a
+         refused refresh token by matching core's prose
+         (`/ responded 400 for /` on `error.message`,
+         `adapters/gcal/src/auth.ts:60`). An auth path that greps an error
+         message is one reworded sentence from silently never firing. Core
+         builds that error at `packages/core/src/http.ts:142` and already has
+         the status in hand.
+      2. **`AuthSession` discards a flow's own `auth_required` message**,
+         replacing it with "The service rejected the credentials for …" and
+         keeping the original only as `cause`, which nothing renders. The
+         7-day explanation survives only because `GcalAuthSession`
+         (`adapters/gcal/src/auth.ts:154`) subclasses `AuthSession` and
+         re-throws on every call.
+      Both fixes delete adapter code rather than add any.
+      Route: delegated writer — core plus the adapter, 5 non-trivial files.
+      The field is `upstreamStatus`, not `status`: it names the status an
+      upstream answered with, sits beside `upstream_unavailable` and
+      `upstream_changed`, and cannot be read as an operation's own status. It
+      is also set on the 401/403 `auth_failed` error, which this task did not
+      ask for — a field present on some upstream errors and absent on others is
+      a trap. The "no response at all" path leaves it unset, pinned by a test.
+      Only a `ConduitError` with code `auth_required` keeps its own message;
+      `auth_failed` from a bare 401 still gets core's generic sentence, because
+      an `HttpClient` that saw a 401 knows nothing about why.
+      Proof: RED first — core 5 failed / 121 passed. Defect 1 as four missing
+      `upstreamStatus` assertions across 400, 404, 429 and 401; defect 2 as
+      `received ConduitError: The service rejected the cr…` where
+      `"Your refresh token is a week old; replace it."` was expected. Two
+      characterization tests passed immediately on purpose, pinning the
+      behaviour that must NOT change. Then `pnpm -r build` clean, `pnpm test`
+      558 passing with core 119 → 126 and every other package unmoved, and
+      `pnpm typecheck` clean.
+      Net in `adapters/gcal/`: **9 insertions, 74 deletions.** The subclass and
+      its comment are gone and `session.ts` builds a plain `AuthSession` again.
+      **Merge hazard, recorded rather than fixed here.**
+      `adapters/duin/src/auth.ts:51` raises its own `auth_required` —
+      `No "<field>" credential for duin.` — so once that branch meets this one
+      duin's message survives where core's generic one used to replace it. That
+      is an improvement there (the credential is missing, not rejected, and the
+      generic sentence says the wrong thing), but no test on this branch covers
+      it, because duin is not on this branch.
 - [ ] **T4 — `gcal_list_events`.** A time window in, the operator's own
       events out. Attendees are **not** in the default shape; if they are
       returned at all it is behind `thirdPartyData`.
@@ -382,7 +427,7 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b and T3 done.** T3b is next: remove T3 workarounds from core.
+**T1, T2, T2b, T3 and T3b done.** T4 is next: `gcal_list_events`.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
 `docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which

@@ -50,9 +50,6 @@ Two details are load-bearing, and both are pinned by tests:
   `HttpClient` keeps only the status of a failed response, so the connector
   reads `400` as `invalid_grant`. Left alone it would arrive as "the service did
   not answer", and be retried on every call.
-- **The message survives core's latch.** `AuthSession` words a rejected login
-  itself, which would say the credentials were rejected — sending you to check a
-  password that is fine. `GcalAuthSession` keeps the specific message.
 
 ## Healthcheck
 

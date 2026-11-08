@@ -1,5 +1,4 @@
 import {
-  AuthSession,
   ConduitError,
   applyMapper,
   bearer,
@@ -14,12 +13,7 @@ export interface GcalToken {
   readonly access: string;
 }
 
-/**
- * Google's token endpoint answered 400: the refresh token is no good.
- *
- * Its own class rather than a `ConduitError` thrown in place, because core
- * cannot carry this message to the operator on its own — see `GcalAuthSession`.
- */
+/** Google's token endpoint answered 400: the refresh token is no good. */
 export class RefreshTokenRefused extends ConduitError {
   constructor(options: { adapterId?: string; cause?: unknown } = {}) {
     super(
@@ -38,27 +32,17 @@ export class RefreshTokenRefused extends ConduitError {
 }
 
 /**
- * `HttpClient` reports a non-retryable status as `upstream_unavailable` and
- * keeps nothing but the number, in the message — the response body, which is
- * where Google says `invalid_grant`, is gone by the time it reaches here.
- *
- * So this reads the status off the message. It is a coupling to core's wording,
- * and `auth.test.ts` pins it against the real `HttpClient` rather than a copy
- * of the sentence, so a reworded message fails there instead of quietly turning
- * the operator's most common failure into "the service did not answer".
- *
  * A 400 from this endpoint is almost always `invalid_grant`. The request is
  * built entirely by this file, so `invalid_request` and
  * `unsupported_grant_type` would mean a bug here rather than anything an
  * operator did. The 401 for a wrong client id or secret (`invalid_client`) is
  * a different chore and is deliberately left to core.
+ *
+ * The status is the only thing to go on: `HttpClient` does not keep the
+ * response body, which is where Google says `invalid_grant`.
  */
 function isBadRequest(error: unknown): boolean {
-  return (
-    error instanceof ConduitError &&
-    error.code === "upstream_unavailable" &&
-    / responded 400 for /.test(error.message)
-  );
+  return error instanceof ConduitError && error.upstreamStatus === 400;
 }
 
 /**
@@ -135,50 +119,4 @@ export function createAuthFlow(client: HttpClient): AuthFlow<GcalToken> {
 
     authorize: (token: GcalToken) => bearer(token.access),
   };
-}
-
-/**
- * An `AuthSession` that does not lose the reason a refresh token was refused.
- *
- * Core latches a rejected login and then words it itself — "the service
- * rejected the credentials" — discarding the message the flow threw and keeping
- * it only as `cause`, which nothing downstream ever displays. For a password
- * that is accurate. Here it sends the operator to check credentials that are
- * fine, when the real answer is "your token is a week old". So the specific
- * message is kept on the way out, for every call after the first as well.
- *
- * The latch itself is still core's: this only changes what is said, never
- * whether Google is asked again. If core ever keeps a flow's own message, this
- * class has nothing left to do and should be deleted.
- */
-export class GcalAuthSession extends AuthSession<GcalToken> {
-  #refusal: string | undefined;
-
-  override async headers(): Promise<Record<string, string>> {
-    try {
-      return await super.headers();
-    } catch (error) {
-      throw this.#explain(error);
-    }
-  }
-
-  override async token(): Promise<GcalToken> {
-    try {
-      return await super.token();
-    } catch (error) {
-      throw this.#explain(error);
-    }
-  }
-
-  #explain(error: unknown): unknown {
-    if (!(error instanceof ConduitError) || error.code !== "auth_required") return error;
-
-    if (error.cause instanceof RefreshTokenRefused) this.#refusal = error.cause.message;
-    if (this.#refusal === undefined) return error;
-
-    return new ConduitError("auth_required", this.#refusal, {
-      adapterId: ADAPTER_ID,
-      cause: error,
-    });
-  }
 }

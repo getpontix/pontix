@@ -1,5 +1,5 @@
-import { HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core";
-import { GcalAuthSession, createAuthFlow, type GcalToken } from "./auth.js";
+import { AuthSession, HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core";
+import { createAuthFlow, type GcalToken } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 
 const TOKEN_URL = "https://oauth2.googleapis.com";
@@ -14,7 +14,7 @@ const API_URL = "https://www.googleapis.com/calendar/v3";
  */
 export interface GcalSession extends AdapterSession {
   readonly http: HttpClient;
-  readonly auth: GcalAuthSession;
+  readonly auth: AuthSession<GcalToken>;
 }
 
 export async function createSession(context: AdapterContext): Promise<GcalSession> {
@@ -34,7 +34,7 @@ export async function createSession(context: AdapterContext): Promise<GcalSessio
   // credentials are all that this connector declares, and a field that decides
   // which host a client secret is sent to is not one to add for the sake of a
   // test. Tests stub `fetch` instead.
-  const auth = new GcalAuthSession(
+  const auth = new AuthSession(
     createAuthFlow(new HttpClient({ ...shared, baseUrl: TOKEN_URL })),
     context,
     ADAPTER_ID,
