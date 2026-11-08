@@ -1,6 +1,6 @@
 import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
-import { createSession, type GcalSession } from "./session.js";
+import { createSession, TOKEN_URL, type GcalSession } from "./session.js";
 
 /**
  * Google Calendar connector.
@@ -54,6 +54,26 @@ export default defineAdapter<GcalSession>({
         required: true,
       },
     ],
+  },
+  oauth: {
+    authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+    // Built from the host `session.ts` talks to; only the `/token` path is
+    // repeated here, and `auth.ts` is the other place that spells it.
+    tokenUrl: `${TOKEN_URL}/token`,
+    // The least scope that can both list and create events. `calendarList.list`
+    // is deliberately out of its reach — see `session.ts` for why that is fine.
+    scopes: ["https://www.googleapis.com/auth/calendar.events"],
+    clientIdField: "clientId",
+    clientSecretField: "clientSecret",
+    refreshTokenField: "refreshToken",
+    // Google's installed-app documentation says a refresh token is always
+    // returned for an installed application, so this is not what makes the
+    // first grant work. It is here for the grant after that: re-authorizing
+    // every 7 days means consenting to a grant that already exists, and
+    // `consent` is what the same documentation names for getting a fresh
+    // refresh token in that case. The cost is one extra screen; the cost of
+    // being wrong is a sign-in that silently returns no refresh token.
+    extraAuthorizationParams: { prompt: "consent" },
   },
   // Empty until `gcal_list_events` and `gcal_create_event` land. The module
   // still signs in and passes its healthcheck, which is what this slice proves.

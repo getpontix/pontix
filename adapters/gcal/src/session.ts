@@ -2,7 +2,12 @@ import { AuthSession, HttpClient, type AdapterContext, type AdapterSession } fro
 import { createAuthFlow, type GcalToken } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 
-const TOKEN_URL = "https://oauth2.googleapis.com";
+/**
+ * Exported so the manifest's `oauth.tokenUrl` is built from it rather than
+ * typed a second time: the host a client secret is sent to must be the same
+ * whether the runtime refreshes a token or the panel obtains the first one.
+ */
+export const TOKEN_URL = "https://oauth2.googleapis.com";
 const API_URL = "https://www.googleapis.com/calendar/v3";
 
 /**

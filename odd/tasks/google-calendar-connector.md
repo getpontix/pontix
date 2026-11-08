@@ -339,7 +339,7 @@ hand expires in seven days, so every day T4 and T5 are tested by hand is a day
 somebody re-fights the OAuth playground. The ids stay as written — they are
 stable handles, not a running order.
 
-- [ ] **T7 — an adapter declares its OAuth as data.** A new optional `oauth`
+- [x] **T7 — an adapter declares its OAuth as data.** A new optional `oauth`
       on `Adapter`: authorization URL, token URL, scopes, which credential
       field holds the client id, which holds the secret, which receives the
       refresh token, and a map of extra authorization parameters. `gcal`
@@ -508,7 +508,22 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3 and T3b done.** T4 is next: `gcal_list_events`.
+**T1, T2, T2b, T3, T3b and T7 done.** T8 is next: `conduit inspect` carries
+the declaration to the panel.
+
+T7 landed in one delegated writer, RED first (5 new gcal cases failing on an
+`undefined` `oauth`), 563 tests green. One thing it did beyond the brief and
+was right to: `adapters/gcal/src/session.ts` now **exports** its `TOKEN_URL`
+so the manifest builds `oauth.tokenUrl` from it instead of spelling the host a
+second time. The host a client secret is sent to should have one owner.
+
+One correction applied after the writer returned: its comment justified
+`prompt: "consent"` by claiming Google issues a refresh token only on the first
+grant. Google's installed-app documentation says the opposite — a refresh token
+is *always* returned for an installed application. The parameter stays, because
+the weekly re-authorization consents to a grant that already exists and that is
+the case the same documentation names it for, but the stated reason was wrong
+and a wrong reason in a comment outlives the person who wrote it.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
 `docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which

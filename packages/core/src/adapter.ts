@@ -38,6 +38,16 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
   readonly country?: CountryCode;
   readonly credentials: CredentialSpec;
   /**
+   * How a person can obtain this connector's refresh token in a browser, when
+   * the service signs in with OAuth.
+   *
+   * Optional, and absent means the connector has no browser sign-in to offer —
+   * every other connector authenticates with a cookie or a key the operator
+   * pastes. Declared as data rather than as a function so that something which
+   * must never load adapter code can still read it: see `OAuthSpec`.
+   */
+  readonly oauth?: OAuthSpec;
+  /**
    * When a live account last confirmed this connector's field names.
    *
    * `YYYY-MM-DD`, or absent. Absent is the honest default and it means
@@ -56,6 +66,46 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
 
   /** Builds an authenticated session. Called once per server start. */
   createSession(context: AdapterContext): Promise<TSession>;
+}
+
+/**
+ * A description of an OAuth 2.0 authorization-code sign-in, and nothing that
+ * performs one.
+ *
+ * It is a declaration because it crosses the `conduit inspect` boundary to a
+ * panel that must never load adapter code: the panel runs the flow, as a plain
+ * RFC 6749 + PKCE client, from this description alone. That is also why it
+ * carries no secret and no value of any credential — only where to send
+ * the person and which credential fields to read and write.
+ *
+ * The `*Field` members are the **logical** names from `credentials.fields`
+ * (`"clientId"`), not the environment variables behind them (`CONDUIT_…`).
+ * An env var is one of several places a credential can live, and the panel
+ * resolves where from the same `CredentialSpec` every other consumer uses;
+ * naming the variable here would give that decision a second owner.
+ */
+export interface OAuthSpec {
+  readonly authorizationUrl: string;
+  readonly tokenUrl: string;
+  readonly scopes: readonly string[];
+  readonly clientIdField: string;
+  /**
+   * Optional because a desktop client is a public client: Google's own
+   * installed-app documentation makes the secret optional on the token
+   * exchange, and a provider that issues none should not have to invent a field.
+   */
+  readonly clientSecretField?: string;
+  /** The credential field the refresh token obtained by the flow is written into. */
+  readonly refreshTokenField: string;
+  /**
+   * Parameters a provider wants on the authorization request that RFC 6749 does
+   * not define, such as `prompt: "consent"`.
+   *
+   * Data, so the panel stays one generic client: the alternative is a branch
+   * per provider in code that is supposed to know none of them, and each quirk
+   * would then be found in the panel instead of next to the adapter it belongs to.
+   */
+  readonly extraAuthorizationParams?: Readonly<Record<string, string>>;
 }
 
 /**

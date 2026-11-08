@@ -34,4 +34,39 @@ describe("the Google Calendar manifest", () => {
       { name: "refreshToken", env: "CONDUIT_GCAL_REFRESH_TOKEN", secret: true, required: true },
     ]);
   });
+
+  describe("its OAuth declaration", () => {
+    const oauth = adapter.oauth;
+
+    it("points at Google's endpoints and asks for the least scope that can list and create events", () => {
+      expect(oauth?.authorizationUrl).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+      expect(oauth?.tokenUrl).toBe("https://oauth2.googleapis.com/token");
+      // `calendarList.list` is deliberately out of reach of this scope.
+      expect(oauth?.scopes).toEqual(["https://www.googleapis.com/auth/calendar.events"]);
+    });
+
+    it("names only credential fields the manifest actually declares", () => {
+      // A field name that drifts from `credentials.fields` would send the
+      // refresh token nowhere, and nothing else would notice.
+      const declared = adapter.credentials.fields.map((field) => field.name);
+      expect(oauth).toBeDefined();
+      expect(declared).toContain(oauth?.clientIdField);
+      expect(declared).toContain(oauth?.clientSecretField);
+      expect(declared).toContain(oauth?.refreshTokenField);
+    });
+
+    it("writes the refresh token into a secret field and keeps the client id public", () => {
+      const byName = new Map(adapter.credentials.fields.map((field) => [field.name, field]));
+      expect(byName.get(oauth?.refreshTokenField ?? "")?.secret).toBe(true);
+      expect(byName.get(oauth?.clientIdField ?? "")?.secret).toBe(false);
+    });
+
+    it("forces the consent screen so a re-authorization still yields a refresh token", () => {
+      expect(oauth?.extraAuthorizationParams).toEqual({ prompt: "consent" });
+    });
+
+    it("carries no secret value, because it crosses the inspect boundary", () => {
+      expect(JSON.stringify(oauth)).not.toMatch(/CONDUIT_GCAL/);
+    });
+  });
 });
