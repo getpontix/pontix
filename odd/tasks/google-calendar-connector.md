@@ -333,12 +333,90 @@ So the first task is not the connector.
       category list, and `--allow-writes` wherever it is described.
       Route: delegated writer — 3+ documents.
 
+**T7 to T10 run before T4, T5 and T6.** The operator asked for the browser
+sign-in first, and the ordering is not arbitrary: a refresh token obtained by
+hand expires in seven days, so every day T4 and T5 are tested by hand is a day
+somebody re-fights the OAuth playground. The ids stay as written — they are
+stable handles, not a running order.
+
+- [ ] **T7 — an adapter declares its OAuth as data.** A new optional `oauth`
+      on `Adapter`: authorization URL, token URL, scopes, which credential
+      field holds the client id, which holds the secret, which receives the
+      refresh token, and a map of extra authorization parameters. `gcal`
+      declares it. **No flow code in core** — this task only adds the
+      declaration and the type, so nothing can run it yet.
+      Route: delegated writer — `packages/core/src/adapter.ts`, the gcal
+      manifest, and tests for both.
+- [ ] **T8 — `conduit inspect` carries the declaration.** `describeModule`
+      emits `oauth` when present, following the existing
+      `...(x === undefined ? {} : { x })` convention. The panel's
+      `InspectOutput` and `PanelModule` gain it and `listModules` passes it
+      through. The declaration holds **no secret** — URLs, scopes and field
+      names only — which is what makes it safe to cross this boundary at all.
+      Route: delegated writer — `packages/cli/src/index.ts`,
+      `packages/panel/src/modules.ts`, two test files.
+- [ ] **T9 — the panel runs the flow.** Authorization code + PKCE (S256),
+      loopback redirect on the panel's own port, the refresh token written
+      straight into `SecretStore`. Two routes:
+      `POST /api/modules/:id/oauth/start` (behind the session gate and the
+      CSRF header) mints `state` and `code_verifier`, builds the URL and
+      returns it; `GET /oauth/callback` takes the code back, exchanges it and
+      stores the result. The panel **still never loads adapter code** — it
+      works entirely from the declaration T8 handed it.
+      Route: delegated writer — a new `oauth.ts` plus `server.ts` and tests.
+- [ ] **T10 — the button.** `credentials()` renders a connect button when the
+      module declares `oauth` and the store is open; `main.ts` wires it;
+      `api.ts` posts to the start route; `i18n.ts` carries the wording in both
+      locales, phrased from the module's own `displayName` so it is not
+      Google-specific.
+      Route: delegated writer — four web files plus tests.
+
+### What T9 has to get right, and why
+
+Three decisions are load-bearing enough to write down before anybody codes
+them. All three were checked against Google's own installed-app documentation
+(`developers.google.com/identity/protocols/oauth2/native-app`) rather than
+assumed.
+
+**The callback route cannot be authenticated.** The panel's session cookie is
+`SameSite=Strict` (`packages/panel/src/server.ts:193-201`), and the redirect
+back from Google is a cross-site top-level navigation, so the browser will not
+send that cookie. A callback that checks the session would reject every real
+sign-in. Its security is the `state` parameter instead, which is what `state`
+is for in a loopback flow: high entropy, single use, short lived, bound to one
+module id, and discarded the moment it is redeemed. Anything weaker is a route
+that writes a credential for whoever guesses a string.
+
+**The bound port is plumbed, not sniffed.** `redirect_uri` must be byte-identical
+in the authorization request and the token exchange, and `handle()` does not
+know the port it answered on — only `listen()` does
+(`packages/panel/src/server.ts:76-87`). Reading it off the `Host` header would
+work and would also let a header decide where a credential flow points. The
+real bound address is carried from `listen()` into the handler, and the routes
+answer 503 before it exists.
+
+**Provider quirks stay in the declaration.** The panel implements RFC 6749
+authorization code plus PKCE and nothing else; `prompt=consent` and anything
+like it arrives through the adapter's `extraAuthorizationParams`. That is what
+keeps this route reusable for Gmail, Drive, Strava, Notion or Spotify instead
+of becoming a Google feature that happens to live in the panel.
+
+Verified from that documentation: the endpoints are
+`https://accounts.google.com/o/oauth2/v2/auth` and
+`https://oauth2.googleapis.com/token`; a Desktop client may redirect to
+`http://127.0.0.1:<any free port>`; PKCE with `S256` is called for explicitly;
+`client_secret` is **optional** on the exchange because "desktop apps are public
+clients and cannot keep secrets confidential"; and a refresh token is always
+returned for installed applications, so `access_type=offline` is not needed.
+
 ## Authorized scope
 
 Everything under **Tasks**. Writing into the operator's real Google Calendar is
 authorized as the purpose of the feature. Creating a Google Cloud project,
-obtaining the OAuth client, and producing the first refresh token are the
-operator's to do and are not automated here.
+obtaining the OAuth client and pasting the client id and secret are the
+operator's to do and are not automated here. Producing the refresh token
+**is** automated, from T7 on: that is the one step of the seven a button can
+remove, and the only one that recurs weekly.
 
 ## Acceptance criteria
 
@@ -356,6 +434,12 @@ operator's to do and are not automated here.
    `sourceKind: "official_api"`.
 8. An assistant given both modules can answer "put my upcoming padel matches in
    my calendar" with no code written for that pairing.
+9. The panel shows a connect button for `gcal` and none for `mercadona`,
+   decided entirely by the declaration `conduit inspect` reports.
+10. Completing the browser flow leaves a usable refresh token in the store, and
+    `conduit check gcal` passes afterwards with no environment variable set.
+11. A callback carrying an unknown, reused or expired `state` writes nothing
+    and says so.
 
 ## Checks
 
@@ -377,8 +461,9 @@ Two things found while running them for T1, recorded so nobody re-discovers them
 
 ## Delivery
 
-Forecast ~800–900 authored changed lines across six tasks, which is over the
-~400-line slice budget. **No chain strategy applies: the repository has no git
+Forecast ~1400–1600 authored changed lines across ten tasks, which is over the
+~400-line slice budget. The first six were forecast at ~800–900; T7 to T10 add
+roughly another 600, most of it in T9 and its tests. **No chain strategy applies: the repository has no git
 remote**, so there are no pull requests to slice into. Each task closes with one
 work-unit commit on `feat/google-calendar-connector`, and merging is the
 operator's decision as always.
@@ -390,24 +475,20 @@ the checkout is not found without installing it — and duin is not.
 
 ## What comes after this
 
-**The panel's OAuth button**, and it is worth doing for a better reason than
-"so anyone can use it". Anyone *cannot*: every operator still has to create a
-Cloud project, enable the API, configure a consent screen and paste a client id
-and secret. The button removes the last step of seven.
+**The panel's OAuth button moved into this feature** as T7 to T10, at the
+operator's request. What stays true is the honest part of the old note: the
+button removes the last step of seven, not the first six. Every operator still
+creates a Cloud project, enables the API, configures a consent screen, adds
+themselves as a test user, creates a Desktop client and pastes an id and a
+secret. conduit cannot ship an OAuth client of its own, because this repository
+is public and a committed `client_secret` is not a secret.
 
-The reason to build it is the 7-day expiry. If a refresh token has to be
-replaced weekly, by hand that is five minutes of fighting the OAuth playground
-every week; with a button it is ten seconds. The shape it needs:
+What the button is actually worth is the seventh step, which is the one that
+comes back every week while the project sits in Testing.
 
-- `Adapter` declares its OAuth as data — consent URL, token URL, scopes.
-- `conduit inspect` carries that declaration, like it carries `credentials`.
-- The panel runs the flow itself and writes the refresh token into the store,
-  never loading adapter code (`packages/panel/src/modules.ts:99`).
-- The redirect is loopback on the panel's own port, which is what Google's
-  Desktop client type is for.
-
-Built that way it is not Google-specific. It is authorization-code + PKCE, which
-is an RFC, and the same route serves Gmail, Drive, Strava, Notion and Spotify.
+Built as T7 to T10 describe it, it is not Google-specific: authorization code
+plus PKCE is an RFC, and the same route serves Gmail, Drive, Strava, Notion and
+Spotify.
 
 **Write tools in the other connectors.** The direction this feature serves is
 not "conduit can write to Google" but "conduit can write anywhere it can read" —

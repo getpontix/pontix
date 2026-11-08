@@ -51,6 +51,12 @@ Two details are load-bearing, and both are pinned by tests:
   reads `400` as `invalid_grant`. Left alone it would arrive as "the service did
   not answer", and be retried on every call.
 
+- **The 7-day explanation survives the latch.** When the exchange is refused
+  this connector raises `auth_required` carrying its own sentence about a
+  project left in Testing. `AuthSession` latches that failure and keeps the
+  connector's wording instead of substituting its generic one, so the operator
+  reads the reason rather than "correct them in the control panel".
+
 ## Healthcheck
 
 `GET /calendars/primary/events?maxResults=1`, after asking for a token. It is
