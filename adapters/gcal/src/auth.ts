@@ -11,7 +11,7 @@ import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 
 /**
  * The path this flow posts to, exported because the manifest has to name the
- * same endpoint and `session.ts` owns only the host. Host and path each have
+ * same endpoint and `session.ts` owns only the origin. Origin and path each have
  * one owner; spelling either a second time is how the two drift apart.
  */
 export const TOKEN_PATH = "/token";

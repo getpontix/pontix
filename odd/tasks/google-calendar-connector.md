@@ -523,7 +523,7 @@ none of them.
 
 T7 landed in one delegated writer, RED first (5 new gcal cases failing on an
 `undefined` `oauth`), 563 tests green. One thing it did beyond the brief and
-was right to: `adapters/gcal/src/session.ts` now **exports** its `TOKEN_URL`
+was right to: `adapters/gcal/src/session.ts` now **exports** its token origin
 so the manifest builds `oauth.tokenUrl` from it instead of spelling the host a
 second time. The host a client secret is sent to should have one owner.
 

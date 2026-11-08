@@ -1,7 +1,7 @@
 import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
 import { TOKEN_PATH } from "./auth.js";
-import { createSession, TOKEN_URL, type GcalSession } from "./session.js";
+import { createSession, TOKEN_ORIGIN, type GcalSession } from "./session.js";
 
 /**
  * Google Calendar connector.
@@ -59,9 +59,9 @@ export default defineAdapter<GcalSession>({
   oauth: {
     authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     // Composed from the two places that already own its halves: `session.ts`
-    // holds the host the runtime sends a client secret to, `auth.ts` holds the
+    // holds the origin the runtime sends a client secret to, `auth.ts` holds the
     // path it posts to. Neither is spelled a second time here.
-    tokenUrl: `${TOKEN_URL}${TOKEN_PATH}`,
+    tokenUrl: `${TOKEN_ORIGIN}${TOKEN_PATH}`,
     // The least scope that can both list and create events. `calendarList.list`
     // is deliberately out of its reach — see `session.ts` for why that is fine.
     scopes: ["https://www.googleapis.com/auth/calendar.events"],

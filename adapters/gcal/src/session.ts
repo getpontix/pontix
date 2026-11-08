@@ -3,11 +3,14 @@ import { createAuthFlow, type GcalToken } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 
 /**
- * Exported so the manifest's `oauth.tokenUrl` is built from it rather than
- * typed a second time: the host a client secret is sent to must be the same
- * whether the runtime refreshes a token or the panel obtains the first one.
+ * Scheme and host, no path — which is why it is an origin and not a URL: the
+ * manifest appends `TOKEN_PATH` to it.
+ *
+ * Exported so `oauth.tokenUrl` is built from this rather than typed a second
+ * time. The origin a client secret is sent to must be the same whether the
+ * runtime refreshes a token or the panel obtains the first one.
  */
-export const TOKEN_URL = "https://oauth2.googleapis.com";
+export const TOKEN_ORIGIN = "https://oauth2.googleapis.com";
 const API_URL = "https://www.googleapis.com/calendar/v3";
 
 /**
@@ -40,7 +43,7 @@ export async function createSession(context: AdapterContext): Promise<GcalSessio
   // which host a client secret is sent to is not one to add for the sake of a
   // test. Tests stub `fetch` instead.
   const auth = new AuthSession(
-    createAuthFlow(new HttpClient({ ...shared, baseUrl: TOKEN_URL })),
+    createAuthFlow(new HttpClient({ ...shared, baseUrl: TOKEN_ORIGIN })),
     context,
     ADAPTER_ID,
   );

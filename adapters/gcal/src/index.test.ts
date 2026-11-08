@@ -65,7 +65,7 @@ describe("the Google Calendar manifest", () => {
       expect(oauth?.extraAuthorizationParams).toEqual({ prompt: "consent" });
     });
 
-    it("names credential fields by their logical names, never by an environment variable", () => {
+    it("spells no environment variable: the panel resolves field names, not the environment", () => {
       expect(JSON.stringify(oauth)).not.toMatch(/CONDUIT_GCAL/);
     });
   });
