@@ -355,7 +355,7 @@ stable handles, not a running order.
       names only — which is what makes it safe to cross this boundary at all.
       Route: delegated writer — `packages/cli/src/index.ts`,
       `packages/panel/src/modules.ts`, two test files.
-- [ ] **T9 — the panel runs the flow.** Authorization code + PKCE (S256),
+- [x] **T9 — the panel runs the flow.** Authorization code + PKCE (S256),
       loopback redirect on the panel's own port, the refresh token written
       straight into `SecretStore`. Two routes:
       `POST /api/modules/:id/oauth/start` (behind the session gate and the
@@ -508,7 +508,47 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b, T7 and T8 done.** T9 is next: the panel runs the flow.
+**T1, T2, T2b, T3, T3b, T7, T8 and T9 done.** T10 is next: the button.
+
+T9 landed in one delegated writer, RED first (`oauth.test.ts` failing to load
+at all, 24 of the new route tests failing on 404s from routes that did not
+exist), 618 tests green, then 625 after the endpoint guard below. The three
+decisions written down before anybody coded them all survived contact:
+`GET /oauth/callback` sits above the session gate and a test calls it with no
+cookie and no header; the bound address is plumbed from `listen()` into a
+holder the handler reads, and both routes answer 503 until it exists; and the
+hostile-extras test sets `redirect_uri`, `state`, `client_id`,
+`code_challenge_method`, `response_type` and `scope` as `extraAuthorizationParams`
+and pins that every one of them loses to the protocol.
+
+Three things the writer decided that the brief did not, all kept:
+
+- **The token request uses `redirect: "error"` and a 15s `AbortSignal.timeout`.**
+  A redirect from a token endpoint would carry the client secret to wherever it
+  points, and a hung one holds the operator's tab open with no way to tell.
+- **Pending authorizations are capped at 32, oldest evicted first.** The TTL
+  sweep alone does not bound the map against a start route called repeatedly.
+- **A 200 that is not JSON counts as a refusal, not as a missing refresh
+  token.** The two need different sentences, and only one of them is the
+  "a grant already exists" case worth explaining.
+
+One guard added after the writer returned, because its own comments asked for
+it. `authorizationUrl` justified the parameter ordering by treating the
+declaration as data an attacker might control, but neither endpoint's scheme
+was checked: the authorization URL carries a client id and the token URL
+carries a client secret, so `http` puts one of them on the wire in cleartext.
+`checkEndpoints` now requires `https` for both, the start route calls it before
+minting any state, and `exchangeCode` refuses before the request rather than
+after. A threat model applied to half a surface is worse than none, because it
+tells the next reader the whole surface was considered.
+
+**Known gap, deliberately not handled:** a panel bound to a LAN address rather
+than loopback or a wildcard produces a `redirect_uri` with that address, and
+Google refuses a non-loopback `http` redirect. The same applies to a container
+publishing the port on a different host port than the one bound inside. Both
+fail visibly at the provider with its own message rather than silently, and
+both are configurations the operator chose; a `publicUrl` option is the answer
+if it ever comes up, and it is not this feature's to invent.
 
 T8 is 112 insertions and no deletions across four files, 566 tests green. The
 panel **restates** `OAuthSpec` as its own `PanelOAuth` instead of importing it

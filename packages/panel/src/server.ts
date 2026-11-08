@@ -9,6 +9,19 @@ import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
+import {
+  CALLBACK_PATH,
+  OAuthDeclarationError,
+  OAuthExchangeError,
+  PendingAuthorizations,
+  authorizationUrl,
+  checkEndpoints,
+  exchangeCode,
+  plainErrorCode,
+  redirectUriFor,
+  resultPage,
+  type BoundAddress,
+} from "./oauth.js";
 
 export interface PanelOptions {
   /** Required unless `openAccess` is set. */
@@ -59,15 +72,28 @@ export interface PanelOptions {
 const COOKIE = "conduit_panel";
 const MAX_BODY_BYTES = 4 * 1024;
 
+/**
+ * What the browser sign-in needs that no single request can supply.
+ *
+ * `bound` is filled by `listen()` and read by the handler, because only the
+ * `listen` callback knows which port the server really answered on. It stays
+ * undefined until then, and both OAuth routes refuse to run without it.
+ */
+interface OAuthFlow {
+  readonly pending: PendingAuthorizations;
+  bound: BoundAddress | undefined;
+}
+
 export function createPanel(options: PanelOptions): {
   server: Server;
   listen: () => Promise<{ host: string; port: number }>;
 } {
   const auth = options.openAccess === true ? undefined : buildAuth(options);
   const host = options.host ?? "127.0.0.1";
+  const flow: OAuthFlow = { pending: new PendingAuthorizations(), bound: undefined };
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options).catch(() => {
+    void handle(request, response, auth, options, flow).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -79,9 +105,14 @@ export function createPanel(options: PanelOptions): {
       new Promise((ready) => {
         server.listen(options.port ?? 7801, host, () => {
           const address = server.address();
-          ready(typeof address === "object" && address !== null
+          const bound = typeof address === "object" && address !== null
             ? { host: address.address, port: address.port }
-            : { host, port: options.port ?? 7801 });
+            : { host, port: options.port ?? 7801 };
+          // The redirect URI of a sign-in is derived from this and from nothing
+          // a request says. A `Host` header would work too, and would let
+          // whoever sends the request decide where a credential flow points.
+          flow.bound = bound;
+          ready(bound);
         });
       }),
   };
@@ -99,6 +130,7 @@ async function handle(
   response: ServerResponse,
   auth: PanelAuth | undefined,
   options: PanelOptions,
+  flow: OAuthFlow,
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
   const cookie = readCookie(request.headers.cookie, COOKIE);
@@ -205,6 +237,16 @@ async function handle(
     return;
   }
 
+  // Before the session gate, on purpose, and the reason is not obvious: the
+  // session cookie is `SameSite=Strict`, and the provider's redirect back is a
+  // cross-site navigation, so the browser does not send it. Behind the gate
+  // this route would reject every real sign-in. Its protection is `state`
+  // instead — see `PendingAuthorizations`.
+  if (request.method === "GET" && url.pathname === CALLBACK_PATH) {
+    await finishSignIn(url, response, options, flow);
+    return;
+  }
+
   if (!signedIn) {
     send(response, 401, { error: "sign_in_required" });
     return;
@@ -293,6 +335,68 @@ async function handle(
     return;
   }
 
+  const signingIn = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/oauth\/start$/.exec(url.pathname);
+  if (request.method === "POST" && signingIn !== null) {
+    if (options.secrets === undefined) {
+      send(response, 501, { error: "no_credential_store" });
+      return;
+    }
+    // Conditional on there being a session to compare with: with no front door
+    // there is no cookie, and an unconditional check would make the route
+    // unusable in that mode.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    if (flow.bound === undefined) {
+      send(response, 503, { error: "address_unknown" });
+      return;
+    }
+
+    const id = signingIn[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (module.oauth === undefined) {
+      send(response, 404, { error: "no_oauth" });
+      return;
+    }
+
+    // The client id is the operator's own, pasted into the panel beforehand:
+    // there is no shared OAuth client to fall back on. Only the store is
+    // consulted, because the environment is read for presence and never value.
+    const clientId = options.secrets.get(id, module.oauth.clientIdField);
+    if (clientId === undefined || clientId === "") {
+      send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
+      return;
+    }
+
+    // Checked before the state is minted: a declaration this panel will not
+    // send a credential to should cost nothing and leave nothing behind.
+    try {
+      checkEndpoints(module.oauth);
+    } catch (error) {
+      if (!(error instanceof OAuthDeclarationError)) throw error;
+      send(response, 500, { error: "bad_oauth_declaration", reason: error.message });
+      return;
+    }
+
+    const { state, challenge } = flow.pending.begin(id);
+    send(response, 200, {
+      url: authorizationUrl(module.oauth, {
+        clientId,
+        redirectUri: redirectUriFor(flow.bound),
+        state,
+        challenge,
+      }),
+    });
+    return;
+  }
+
   const switching = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/enabled$/.exec(url.pathname);
   const checking = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/check$/.exec(url.pathname);
   if (request.method === "POST" && checking !== null) {
@@ -331,6 +435,134 @@ async function handle(
   }
 
   send(response, 404, { error: "not_found" });
+}
+
+/**
+ * Where the provider's redirect lands: redeems the state, trades the code and
+ * stores the refresh token.
+ *
+ * Nothing taken from the request — the code, the state — and nothing taken from
+ * the exchange is ever written into a response or a log line. The page says
+ * what happened and what to do, never what was received.
+ */
+async function finishSignIn(
+  url: URL,
+  response: ServerResponse,
+  options: PanelOptions,
+  flow: OAuthFlow,
+): Promise<void> {
+  if (flow.bound === undefined) {
+    sendPage(response, 503, "The panel is still starting", "Wait a moment and sign in again from the panel.");
+    return;
+  }
+
+  // Redeemed before anything else is looked at, including a refusal from the
+  // provider: whatever the outcome, this link has been used.
+  const redeemed = flow.pending.redeem(url.searchParams.get("state") ?? "");
+  if (redeemed === undefined) {
+    // Says nothing about which of unknown, used or expired it was, because
+    // telling those apart would tell a guesser something.
+    sendPage(
+      response,
+      400,
+      "This sign-in link cannot be used",
+      "It was already used or has expired. Start the sign-in again from the panel.",
+    );
+    return;
+  }
+
+  const refused = url.searchParams.get("error");
+  if (refused !== null) {
+    const code = plainErrorCode(refused);
+    sendPage(
+      response,
+      400,
+      "Sign-in was not completed",
+      `The provider reported an error${code === undefined ? "" : `: ${code}`}. Nothing was saved. Start again from the panel.`,
+    );
+    return;
+  }
+
+  const code = url.searchParams.get("code");
+  if (code === null || code === "") {
+    sendPage(response, 400, "Sign-in was not completed", "The provider sent no authorization code. Nothing was saved.");
+    return;
+  }
+  if (options.secrets === undefined) {
+    sendPage(response, 501, "Sign-in cannot be saved", "This panel has no credential store to save it in.");
+    return;
+  }
+
+  try {
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === redeemed.moduleId,
+    );
+    const spec = module?.oauth;
+    if (module === undefined || spec === undefined) {
+      sendPage(response, 404, "Sign-in cannot be saved", "That connector no longer offers a browser sign-in.");
+      return;
+    }
+
+    const clientId = options.secrets.get(module.id, spec.clientIdField);
+    if (clientId === undefined || clientId === "") {
+      sendPage(
+        response,
+        400,
+        "Sign-in cannot be saved",
+        `The client id (${spec.clientIdField}) is no longer stored. Enter it in the panel and start again.`,
+      );
+      return;
+    }
+    const secret =
+      spec.clientSecretField === undefined ? undefined : options.secrets.get(module.id, spec.clientSecretField);
+
+    const { refreshToken } = await exchangeCode(spec, {
+      clientId,
+      clientSecret: secret,
+      code,
+      verifier: redeemed.verifier,
+      redirectUri: redirectUriFor(flow.bound),
+    });
+    options.secrets.set(module.id, spec.refreshTokenField, refreshToken);
+    sendPage(
+      response,
+      200,
+      `${module.displayName} is connected`,
+      "The refresh token is saved. You can close this tab and return to the panel.",
+    );
+  } catch (error) {
+    if (error instanceof OAuthDeclarationError) {
+      sendPage(response, 500, "Sign-in cannot be saved", `${error.message} Nothing was saved.`);
+      return;
+    }
+    if (!(error instanceof OAuthExchangeError)) {
+      sendPage(response, 500, "Sign-in failed", "Something went wrong inside the panel. Nothing was saved.");
+      return;
+    }
+    if (error.kind === "no_refresh_token") {
+      sendPage(
+        response,
+        502,
+        "No refresh token was returned",
+        "The provider accepted the sign-in but returned no refresh token, which usually means a grant already exists " +
+          "and consent was not asked for again. Remove the app's access in the provider's account settings, then start again.",
+      );
+      return;
+    }
+    const why = error.kind === "refused" ? "refused the code" : "could not be reached";
+    sendPage(
+      response,
+      502,
+      "Sign-in was not completed",
+      `The provider's token endpoint ${why}${error.detail === undefined ? "" : ` (${error.detail})`}. Nothing was saved. Start again from the panel.`,
+    );
+  }
+}
+
+function sendPage(response: ServerResponse, status: number, title: string, message: string): void {
+  if (response.headersSent) return;
+  response.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+  response.end(resultPage(title, message));
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {

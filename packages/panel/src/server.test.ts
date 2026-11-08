@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecretStore } from "@conduit/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPanel } from "./server.js";
 
 /**
@@ -748,6 +749,402 @@ describe("saying how a connector signs in from a browser", () => {
     // Absent where there is none: the panel decides whether to offer a sign-in
     // from the key's presence, so it must not appear as null or {}.
     expect(body.modules.find((m) => m.id === "mercadona")).not.toHaveProperty("oauth");
+  });
+});
+
+describe("signing in from the browser", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+  const CLIENT_ID = "client-id.apps.example.test";
+  const TOKEN_URL = "https://oauth2.googleapis.com/token";
+  const realFetch = globalThis.fetch;
+  let store: SecretStore;
+  let oauthBase: string;
+  let closeOauth: () => Promise<void>;
+  let token: string;
+  let cookie: string;
+  /** What the panel posted to the token endpoint, as the endpoint would have seen it. */
+  let exchanges: URLSearchParams[];
+  let tokenResponse: () => Response;
+
+  beforeEach(async () => {
+    store = SecretStore.open(join(dir, "oauth-secrets.json"), KEY);
+    exchanges = [];
+    tokenResponse = () => new Response(JSON.stringify({ access_token: "a", refresh_token: "refresh-from-google" }));
+    // Only the token endpoint is faked. The test talks to the panel with the
+    // same global `fetch`, so a blanket stub would swallow its own requests.
+    vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input) === TOKEN_URL) {
+        exchanges.push(new URLSearchParams(String(init?.body)));
+        return Promise.resolve(tokenResponse());
+      }
+      return realFetch(input, init);
+    });
+
+    const { server, listen } = createPanel({
+      passphrase: PASSPHRASE,
+      configPath: join(dir, "oauth.json"),
+      secrets: store,
+      sources: {
+        cli: fakeCli(dir),
+        envFile: join(dir, "conduit.env"),
+        statusFile: join(dir, "status.json"),
+        iconDir: join(dir, "icons"),
+      },
+      port: 0,
+    });
+    const address = await listen();
+    oauthBase = `http://127.0.0.1:${address.port}`;
+    closeOauth = () => new Promise((done) => server.close(() => done(undefined)));
+
+    const login = await realFetch(`${oauthBase}/api/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passphrase: PASSPHRASE }),
+    });
+    token = ((await login.json()) as { token: string }).token;
+    cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  });
+
+  afterEach(async () => {
+    await closeOauth();
+    vi.unstubAllGlobals();
+  });
+
+  const start = (id: string, headers: Record<string, string> = { cookie, "x-conduit-token": token }) =>
+    fetch(`${oauthBase}/api/modules/${id}/oauth/start`, { method: "POST", headers });
+
+  /** Begins a sign-in and returns what the browser would be sent to. */
+  async function begin(id = "gcal"): Promise<URL> {
+    const response = await start(id);
+    expect(response.status).toBe(200);
+    return new URL(((await response.json()) as { url: string }).url);
+  }
+
+  /** The request the provider's redirect makes: cross-site, so no cookie. */
+  const callback = (query: Record<string, string>) =>
+    fetch(`${oauthBase}/oauth/callback?${new URLSearchParams(query)}`, { redirect: "manual" });
+
+  describe("starting", () => {
+    it("builds the authorization URL from the declaration and the credential the operator pasted", async () => {
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const url = await begin();
+
+      expect(`${url.origin}${url.pathname}`).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+      expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
+      expect(url.searchParams.get("response_type")).toBe("code");
+      expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/calendar.events");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      // The port the panel really bound, not one read off a header.
+      expect(url.searchParams.get("redirect_uri")).toBe(`${oauthBase}/oauth/callback`);
+    });
+
+    it("hands the page the URL and nothing else, so the verifier never leaves the panel", async () => {
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const response = await start("gcal");
+      const text = await response.text();
+      const url = new URL((JSON.parse(text) as { url: string }).url);
+      // The state rides inside the URL because the browser has to carry it to
+      // the provider and back. The verifier is the half that makes a stolen
+      // code useless, so it goes only to the token endpoint — seen here by
+      // finishing the flow and reading what the endpoint received.
+      await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+      const verifier = exchanges[0]?.get("code_verifier") ?? "";
+
+      expect(Object.keys(JSON.parse(text))).toEqual(["url"]);
+      expect(verifier).not.toBe("");
+      expect(text).not.toContain(verifier);
+    });
+
+    it("says the credential store is missing rather than starting a flow that cannot finish", async () => {
+      const session = await signIn();
+
+      const response = await fetch(`${base}/api/modules/gcal/oauth/start`, {
+        method: "POST",
+        headers: { cookie: session.cookie, "x-conduit-token": session.token },
+      });
+
+      expect(response.status).toBe(501);
+      expect(await response.json()).toEqual({ error: "no_credential_store" });
+    });
+
+    it("refuses a start that carries the cookie but not the header", async () => {
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const response = await start("gcal", { cookie });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "csrf_check_failed" });
+    });
+
+    it("refuses a start with no session at all", async () => {
+      const response = await start("gcal", {});
+
+      expect(response.status).toBe(401);
+    });
+
+    it("names the field when the client id has not been pasted yet", async () => {
+      const response = await start("gcal");
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "client_id_missing", field: "clientId" });
+    });
+
+    it("answers 404 for a connector that declares no browser sign-in", async () => {
+      const response = await start("mercadona");
+
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "no_oauth" });
+    });
+
+    it("answers 404 for a connector that does not exist", async () => {
+      const response = await start("nothing");
+
+      expect(response.status).toBe(404);
+    });
+
+    it("answers 503 until the panel knows which port it is on", async () => {
+      // Started through the raw server, bypassing the wrapper that records the
+      // bound address, which is the state this guard exists for.
+      const { server } = createPanel({
+        openAccess: true,
+        configPath: join(dir, "unbound.json"),
+        secrets: store,
+        sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+        port: 0,
+      });
+      await new Promise<void>((ready) => server.listen(0, "127.0.0.1", () => ready()));
+      const port = (server.address() as { port: number }).port;
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const started = await realFetch(`http://127.0.0.1:${port}/api/modules/gcal/oauth/start`, { method: "POST" });
+      const called = await realFetch(`http://127.0.0.1:${port}/oauth/callback?code=c&state=s`);
+      await new Promise((done) => server.close(() => done(undefined)));
+
+      expect(started.status).toBe(503);
+      expect(called.status).toBe(503);
+    });
+  });
+
+  describe("coming back", () => {
+    beforeEach(() => {
+      store.set("gcal", "clientId", CLIENT_ID);
+      store.set("gcal", "clientSecret", "client-secret-value");
+    });
+
+    it("stores the refresh token under the declared field of that module, and nothing else", async () => {
+      const url = await begin();
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+
+      expect(response.status).toBe(200);
+      expect(set.mock.calls).toEqual([["gcal", "refreshToken", "refresh-from-google"]]);
+      expect(store.get("gcal", "refreshToken")).toBe("refresh-from-google");
+      expect(store.modules()).toEqual(["gcal"]);
+    });
+
+    it("needs no session, because the provider's redirect cannot carry one", async () => {
+      const url = await begin();
+
+      // `callback` sends no cookie and no header: exactly what a cross-site
+      // navigation does to a `SameSite=Strict` cookie.
+      const response = await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+
+      expect(response.status).toBe(200);
+    });
+
+    it("answers a page a browser can show, and puts none of the secrets in it", async () => {
+      const url = await begin();
+      const state = url.searchParams.get("state") ?? "";
+
+      const response = await callback({ code: "the-code-123", state });
+      const text = await response.text();
+
+      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(text).toMatch(/close this tab/i);
+      for (const secret of ["the-code-123", state, "refresh-from-google", "client-secret-value"]) {
+        expect(text).not.toContain(secret);
+      }
+      expect(text).not.toMatch(/<script/i);
+    });
+
+    it("exchanges with the redirect URI the authorization request carried, byte for byte", async () => {
+      const url = await begin();
+
+      await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+
+      expect(exchanges).toHaveLength(1);
+      expect(exchanges[0]?.get("redirect_uri")).toBe(url.searchParams.get("redirect_uri"));
+      expect(exchanges[0]?.get("grant_type")).toBe("authorization_code");
+      expect(exchanges[0]?.get("code")).toBe("the-code");
+      expect(exchanges[0]?.get("client_id")).toBe(CLIENT_ID);
+      expect(exchanges[0]?.get("client_secret")).toBe("client-secret-value");
+    });
+
+    it("proves the verifier whose challenge the authorization request carried", async () => {
+      const url = await begin();
+
+      await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+
+      const verifier = exchanges[0]?.get("code_verifier") ?? "";
+      expect(createHash("sha256").update(verifier).digest("base64url")).toBe(url.searchParams.get("code_challenge"));
+    });
+
+    it("leaves the client secret out when none was pasted", async () => {
+      store.forget("gcal", "clientSecret");
+      const url = await begin();
+
+      await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
+
+      expect(exchanges[0]?.has("client_secret")).toBe(false);
+    });
+
+    it("writes nothing for a state it never issued, and says so", async () => {
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ code: "the-code", state: "made-up-by-someone" });
+
+      expect(response.status).toBe(400);
+      expect(await response.text()).toMatch(/already (been )?used|expired/i);
+      expect(set).not.toHaveBeenCalled();
+      expect(exchanges).toHaveLength(0);
+    });
+
+    it("writes nothing when there is no state at all", async () => {
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ code: "the-code" });
+
+      expect(response.status).toBe(400);
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("redeems a state once: a replay of the same link writes nothing", async () => {
+      const state = (await begin()).searchParams.get("state") ?? "";
+      expect((await callback({ code: "first", state })).status).toBe(200);
+      const set = vi.spyOn(store, "set");
+
+      const replay = await callback({ code: "second", state });
+
+      expect(replay.status).toBe(400);
+      expect(set).not.toHaveBeenCalled();
+      expect(exchanges).toHaveLength(1);
+    });
+
+    it("burns the state even when the exchange then fails", async () => {
+      tokenResponse = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      const state = (await begin()).searchParams.get("state") ?? "";
+      await callback({ code: "stale", state });
+      tokenResponse = () => new Response(JSON.stringify({ refresh_token: "should-never-land" }));
+      const set = vi.spyOn(store, "set");
+
+      const retry = await callback({ code: "again", state });
+
+      expect(retry.status).toBe(400);
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("says so, and writes nothing, when the provider returns no refresh token", async () => {
+      tokenResponse = () => new Response(JSON.stringify({ access_token: "a", expires_in: 3599 }));
+      const state = (await begin()).searchParams.get("state") ?? "";
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ code: "the-code", state });
+
+      expect(response.status).toBe(502);
+      expect(await response.text()).toMatch(/no refresh token/i);
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("says the provider refused, with its error code, and writes nothing", async () => {
+      tokenResponse = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      const state = (await begin()).searchParams.get("state") ?? "";
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ code: "the-code", state });
+      const text = await response.text();
+
+      expect(response.status).toBe(502);
+      expect(text).toContain("invalid_grant");
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("reports a refusal at the provider without exchanging anything", async () => {
+      const state = (await begin()).searchParams.get("state") ?? "";
+      const set = vi.spyOn(store, "set");
+
+      const response = await callback({ error: "access_denied", state });
+
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("access_denied");
+      expect(exchanges).toHaveLength(0);
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("burns the state on a refusal too, so the link cannot be used afterwards", async () => {
+      const state = (await begin()).searchParams.get("state") ?? "";
+      await callback({ error: "access_denied", state });
+      const set = vi.spyOn(store, "set");
+
+      const retry = await callback({ code: "late", state });
+
+      expect(retry.status).toBe(400);
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it("does not reflect an error string it cannot vouch for", async () => {
+      const state = (await begin()).searchParams.get("state") ?? "";
+
+      const response = await callback({ error: "<img src=x onerror=alert(1)>", state });
+
+      expect(await response.text()).not.toContain("<img");
+    });
+
+    it("does not reflect anything from a request whose state is unknown", async () => {
+      const response = await callback({ error: "attacker-chosen-words", state: "unknown" });
+
+      expect(await response.text()).not.toContain("attacker-chosen-words");
+    });
+
+    it("refuses a state that has expired", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const state = (await begin()).searchParams.get("state") ?? "";
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1000);
+        const set = vi.spyOn(store, "set");
+
+        const response = await callback({ code: "the-code", state });
+
+        expect(response.status).toBe(400);
+        expect(set).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("with no front door", () => {
+    it("starts without a session or a header, as the other writes do", async () => {
+      // There is no cookie to compare a header with in this mode, so an
+      // unconditional CSRF check would make the route unusable here.
+      const open = createPanel({
+        openAccess: true,
+        configPath: join(dir, "open-oauth.json"),
+        secrets: store,
+        sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+        port: 0,
+      });
+      const address = await open.listen();
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const response = await realFetch(`http://127.0.0.1:${address.port}/api/modules/gcal/oauth/start`, { method: "POST" });
+      await new Promise((done) => open.server.close(() => done(undefined)));
+
+      expect(response.status).toBe(200);
+    });
   });
 });
 
