@@ -19,12 +19,37 @@ export interface HttpClientOptions {
   readonly auth?: AuthSession<unknown>;
 }
 
+type HttpMethod = "GET" | "POST";
+
 export interface RequestOptions {
-  readonly method?: "GET" | "POST";
+  readonly method?: HttpMethod;
   readonly query?: Readonly<Record<string, string | number | boolean | undefined>>;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: unknown;
+  /**
+   * The question to answer: if we cannot tell whether the first send arrived,
+   * is sending it again harmless? It is not the RFC's "idempotent", which asks
+   * whether the effect is the same, and an effect can be the same while the
+   * repeat still costs something, such as a second notification.
+   *
+   * Left unset, the method decides. Declare `true` only for a request whose
+   * repetition creates or changes nothing in the operator's account, such as a
+   * sign-in that mints a token; a call that creates a resource must leave it
+   * `false`, so a 503 returned after the upstream acted cannot become two.
+   */
+  readonly safeToRepeat?: boolean;
 }
+
+/**
+ * Keyed by method, as a `Record`, so that adding `PUT`, `DELETE` or `PATCH` to
+ * `HttpMethod` fails to compile until someone decides what repeating one means.
+ * A fallback value would answer for it silently, and a wrong `true` duplicates
+ * a write.
+ */
+const SAFE_TO_REPEAT_BY_METHOD: Record<HttpMethod, boolean> = {
+  GET: true,
+  POST: false,
+};
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
@@ -120,6 +145,7 @@ export class HttpClient {
     authHeaders: Readonly<Record<string, string>>,
   ): Promise<Response> {
     const url = this.#buildUrl(path, options.query);
+    const safeToRepeat = options.safeToRepeat ?? SAFE_TO_REPEAT_BY_METHOD[options.method ?? "GET"];
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.#options.maxRetries; attempt += 1) {
@@ -138,7 +164,13 @@ export class HttpClient {
           });
         }
 
-        if (!RETRYABLE_STATUS.has(response.status) || attempt === this.#options.maxRetries) {
+        // A 429 is the one status repeated whatever the request: the upstream
+        // is saying it did not process it, so a second send duplicates nothing,
+        // and the rate limiting this project is built around depends on it.
+        // Every other retryable status, like a timeout, can arrive after the
+        // upstream already acted.
+        const mayRepeat = safeToRepeat || response.status === 429;
+        if (!RETRYABLE_STATUS.has(response.status) || !mayRepeat || attempt === this.#options.maxRetries) {
           const code = response.status === 429 ? "rate_limited" : "upstream_unavailable";
           throw new ConduitError(code, `Upstream responded ${response.status} for ${path}`, {
             adapterId: this.#options.adapterId,
@@ -151,7 +183,7 @@ export class HttpClient {
         lastError = new Error(`status ${response.status}`);
       } catch (error) {
         if (error instanceof ConduitError && error.code === "auth_failed") throw error;
-        if (attempt === this.#options.maxRetries) {
+        if (attempt === this.#options.maxRetries || !safeToRepeat) {
           if (error instanceof ConduitError) throw error;
           throw new ConduitError("upstream_unavailable", `Request to ${path} failed`, {
             adapterId: this.#options.adapterId,

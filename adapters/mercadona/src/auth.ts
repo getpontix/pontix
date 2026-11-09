@@ -51,6 +51,8 @@ export function createAuthFlow(loginClient: HttpClient): AuthFlow<MercadonaToken
     async login(context: AdapterContext) {
       const payload = await loginClient.requestJson<unknown>("/auth/tokens/", {
         method: "POST",
+        // A login only mints another token, so repeating it creates nothing in the account.
+        safeToRepeat: true,
         body: {
           username: context.credentials["email"],
           password: context.credentials["password"],

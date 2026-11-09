@@ -330,3 +330,137 @@ describe("HttpClient URL building", () => {
     ).resolves.toBe("https://host.test/api/orders/?page=2");
   });
 });
+
+describe("HttpClient repeating a request that writes", () => {
+  const write = { method: "POST", body: { summary: "Dentist" } } as const;
+
+  /** Runs a request to completion under fake timers, settled either way. */
+  async function settle(pending: Promise<unknown>): Promise<unknown> {
+    const outcome = pending.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    return await outcome;
+  }
+
+  it.each([500, 502, 503, 504])("sends a POST answered %i once, because it may have been processed", async (code) => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(code), status(code), status(code));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The caller is told what the final attempt would have told it before:
+    // fewer sends must not change the error.
+    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: code });
+  });
+
+  it("still retries a GET answered 503", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), status(503), ok());
+
+    const pending = client({ maxRetries: 2 }).request("/events");
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a POST answered 429, because the upstream said it did not process it", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(429), status(429), ok());
+
+    const pending = client({ maxRetries: 2 }).request("/events", write);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("raises rate_limited when a POST keeps being throttled", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(429), status(429), status(429));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(failure).toMatchObject({ code: "rate_limited", upstreamStatus: 429 });
+  });
+
+  it("sends a POST that throws once, because a timeout does not say whether it arrived", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(failure).toMatchObject({ code: "upstream_unavailable" });
+    expect((failure as ConduitError).upstreamStatus).toBeUndefined();
+  });
+
+  it("retries a GET that throws", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(ok());
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = client({ maxRetries: 2 }).request("/events");
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("restores retrying for a POST that declares it safe to repeat", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), status(503), ok());
+
+    const pending = client({ maxRetries: 2 }).request("/token", { ...write, safeToRepeat: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("lets a GET declare itself unsafe to repeat", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), ok());
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", { safeToRepeat: false }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+  });
+
+  it.each([
+    ["GET", undefined],
+    ["POST", write],
+  ] as const)("honours maxRetries 0 for a %s", async (method, options) => {
+    const fetchMock = stubFetch(status(503));
+
+    await expect(
+      client({ maxRetries: 0 }).request("/events", { method, ...options }),
+    ).rejects.toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-sends a POST after a 401 with a fresh token, because a refusal means it was never processed", async () => {
+    // Do not fold this into the rule above. A 401 or 403 is the upstream
+    // refusing the credentials before it did anything, so sending the request
+    // again duplicates nothing, and the re-authentication is not a retry.
+    const fetchMock = stubFetch(status(401), ok());
+    const auth = rollingSession();
+
+    const response = await client({ auth, maxRetries: 0 }).request("/events", write);
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(headersOf(fetchMock, 1)["authorization"]).toBe("Bearer token-2");
+  });
+});

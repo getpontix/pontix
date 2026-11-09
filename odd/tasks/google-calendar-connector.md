@@ -654,7 +654,26 @@ the checkout is not found without installing it — and duin is not.
 
 ## Open, and not this feature's to close quietly
 
-**Core retries a POST.** `#sendWithRetries` has no notion of an idempotent
+**Core retries a GET that was refused outright.** Found twice now: once by the
+operator earlier on this branch, and again by the T5b writer. A non-retryable
+status like 400 or 404 is turned into a `ConduitError` **inside** the `try`
+block of `#sendWithRetries`, and the `catch` cannot tell that decision from a
+transient failure, so it loops. Measured against the built client: a GET
+answered 404 is sent **three** times, and so is a 400.
+
+T5b closed this for writes as a side effect — `!safeToRepeat` makes the catch
+rethrow on the first attempt, so a POST answered 400 is now sent once — but a
+GET still pays it. It endangers nothing in this connector; it wastes two
+requests and is exactly the impoliteness `readRetryAfter`'s own comment says
+this project does not want.
+
+Not this feature's to fix, and recorded rather than buried: it is three lines
+in a file this branch already touched, and the operator has been asked once
+whether it belongs here or in its own slice.
+
+## Closed by T5b
+
+**Core retried a POST.** `#sendWithRetries` has no notion of an idempotent
 method: a 5xx, a 429 or a thrown network error re-sends whatever it was given,
 `maxRetries` defaults to 2, and the single re-authentication on a 401 re-sends
 it again. Proved, not inferred — a stubbed `fetch` answering 503 receives three
@@ -671,8 +690,53 @@ duplicate with 409 — but it only covers this one connector, and the next write
 tool in another adapter would copy the workaround. T3b is the record of what
 that costs.
 
-Not done here because it changes retry behaviour for every adapter in the
-project, which is wider than this connector's scope.
+Fixed in T5b below.
+
+- [x] **T5b — core stops repeating a request that writes.** Not in the original
+      plan. Found by the T5 reliability lens, which could not see `packages/core`
+      and asked the question instead of assuming the answer.
+      Route: delegated writer — core plus three adapter auth files.
+      `RequestOptions` gains `safeToRepeat`, named for the question a
+      contributor can actually answer — "if we cannot tell whether the first
+      send arrived, is sending it again harmless?" — rather than `idempotent`,
+      which asks whether the effect is the same, and an effect can be the same
+      while the repeat still costs a second notification.
+      The default is keyed by method in a `Record<HttpMethod, boolean>`, so
+      adding `PUT`, `DELETE` or `PATCH` to the union **fails to compile** until
+      somebody decides what repeating one means. A fallback would have answered
+      for it silently, and a wrong `true` duplicates a write.
+      **A 429 is still retried whatever the method**, and it is the only
+      exception: a 429 is the upstream saying it did not process the request, so
+      a second send duplicates nothing, and the rate limiting this project is
+      built around depends on it. Every other retryable status, and every thrown
+      timeout, can arrive after the upstream already acted.
+      **The re-authentication in `request()` was deliberately left alone**, and
+      now has a test naming why: a 401 or 403 means the credentials were
+      refused, so the request was never processed and re-sending it with a fresh
+      token duplicates nothing. The parent had first said it needed the same
+      rule and was wrong.
+      `safeToRepeat: true` on the gcal refresh-token grant, the mercadona login
+      and the playtomic login — each only mints a token, which is not a resource
+      in the operator's account. **Playtomic's renewal was left `false` out of
+      doubt**, and that is the right answer: the file's own comment at
+      `adapters/playtomic/src/auth.ts:146` records that the service rotates the
+      refresh token *only sometimes*, so a repeat after a lost response could
+      present one already retired. The cost is that a transient failure on
+      renewal is no longer retried; the alternative was guessing about somebody
+      else's token rotation.
+      Proof: assertion RED, not a load failure — 6 of 140 failing with
+      `expected "spy" to be called 1 times, but got 3 times`. Backed by three
+      mutations, each restored: dropping `|| !safeToRepeat` from the catch failed
+      6 tests, dropping the 429 exception failed 2, and flipping `POST` to `true`
+      failed 5 plus the gcal regression test once core was rebuilt.
+      Then `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **724
+      passing** with core 126 → 140 and gcal 101 → 102, nothing else moved.
+      Re-run independently by the parent, and probed against the built client:
+      POST 503 now sends **once** (it sent three), POST 429 still sends three,
+      GET 503 still sends three, `safeToRepeat: true` on a POST restores three.
+      The regression test lives in `create-event.test.ts` and goes through the
+      real `createSession` with a stubbed `fetch`, because a stubbed
+      `requestJson` cannot count sends — the defect is in the layer below it.
 
 ## What comes after this
 

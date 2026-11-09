@@ -109,6 +109,8 @@ export function createAuthFlow(client: HttpClient): AuthFlow<GcalToken> {
       try {
         payload = await client.requestJson<unknown>(TOKEN_PATH, {
           method: "POST",
+          // A refresh-token grant only mints another access token, so repeating it creates nothing.
+          safeToRepeat: true,
           headers: { "content-type": "application/x-www-form-urlencoded" },
           body,
         });

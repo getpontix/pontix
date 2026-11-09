@@ -1,5 +1,6 @@
 import { RateLimiter, type AdapterContext } from "@conduit/core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import adapter from "../index.js";
 import { createEvent, createEventInput, toCreatedEvent } from "./create-event.js";
 import { isRealDate, isRealInstant } from "../instant.js";
 import type { GcalSession } from "../session.js";
@@ -320,5 +321,48 @@ describe("the create_event tool", () => {
 
     expect(out.message).toMatch(/exclusive/);
     expect(out.called).toBe(false);
+  });
+});
+
+describe("create_event when Google answers with a server error", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("sends the insert once, because a 503 can arrive after the event was created", async () => {
+    // Through the real session and client, not a stub of `requestJson`: the
+    // defect was in how many times `HttpClient` sent a POST, which a stub of
+    // the client cannot show. Before core stopped repeating a write, this sent
+    // three, and a 503 returned after Google acted left three events behind.
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (url: string) =>
+      String(url).startsWith("https://oauth2.googleapis.com/")
+        ? new Response(JSON.stringify({ access_token: "access-1", expires_in: 3599 }), { status: 200 })
+        : new Response("", { status: 503 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const context = {
+      credentials: Object.freeze({ clientId: "id", clientSecret: "secret", refreshToken: "refresh" }),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      limiter: new RateLimiter(600),
+    } as unknown as AdapterContext;
+    const session = (await adapter.createSession(context)) as unknown as GcalSession;
+
+    const outcome = createEvent
+      .execute(
+        session,
+        createEventInput.parse({ title: "Dentist", start: "2026-11-12T09:00:00+01:00", end: "2026-11-12T10:00:00+01:00" }),
+        context,
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await outcome).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+    const inserts = fetchMock.mock.calls.filter(([url]) => String(url).includes("/calendars/primary/events"));
+    expect(inserts).toHaveLength(1);
   });
 });

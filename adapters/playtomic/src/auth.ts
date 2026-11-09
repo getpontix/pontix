@@ -103,6 +103,8 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
     async login(context: AdapterContext) {
       const payload = await client.requestJson<unknown>("/v3/auth/login", {
         method: "POST",
+        // A login only mints another token, so repeating it creates nothing in the account.
+        safeToRepeat: true,
         body: {
           email: context.credentials["email"],
           password: context.credentials["password"],
@@ -130,6 +132,8 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
     async renew(current: PlaytomicToken) {
       const payload = await client.requestJson<unknown>("/v3/auth/token", {
         method: "POST",
+        // Left unsafe on purpose: the service may rotate the refresh token, so a repeat after a lost
+        // response could present one it already retired. Unconfirmed, so no retry.
         body: { refresh_token: current.refresh },
       });
 
