@@ -477,6 +477,36 @@ So the first task is not the connector.
       `conferenceData` the request never asked for; whether a `dateTime` sent in
       UTC comes back with that offset or the calendar's own; and whether
       `calendar.events` is really enough scope to insert.
+      Review: assessed **medium** (`configuration_change` in
+      `adapters/gcal/src/__fixtures__/event-insert.hypothesis.json`), consent
+      **granted**, one reliability lens, **approved** with three advisory
+      findings and no correction opened. Lineage `review-9ec6b814cacf31f6`,
+      acknowledged, authority burned. That boundary is the base for T6.
+      Two of the three were real and are fixed in the commit after this one.
+      `R3-whitespace-title-accepted`: `min(1)` let `"   "` through, which is
+      untitled with extra steps — the exact accident the required title exists
+      to refuse. It is now refused rather than trimmed, because nothing else in
+      this tool rewrites what it was given and a value quietly changed on the
+      way through is harder to notice than one that was never accepted.
+      `R3-daycheck-month-guard-unproved` was the better find: the month
+      comparison in `dayExists` was correct and **nothing pinned it**. Every
+      existing invalid case was already caught by the day comparison, so the
+      month check could have been deleted with the suite still green — and
+      `isRealDate` never reaches `Date.parse`, so a 13th month would have been
+      posted to Google, with `Date.parse` returning `NaN` so the ordering check
+      waved it through as well. A characterization test now pins it, proved by
+      deleting the guard and watching exactly that test fail.
+      **The third finding sent me to core, and core is wrong.**
+      `R3-insert-not-idempotent-on-retry` could not see `packages/core` and said
+      so (`evidence_class: inferential`, causal disposition `unknown`): it asked
+      whether a POST is retried. It is. `packages/core/src/http.ts:131-160`
+      retries on 429, 500, 502, 503 and 504 and on any thrown error, for every
+      method, twice. Proved against the built client with a stubbed `fetch`
+      returning 503: **three POSTs leave for one tool call.** A 503 from Google
+      after the event was already created means three events in the operator's
+      calendar. This was inert while every tool in the project was `readOnly`;
+      T5 is the commit that makes it real. The fix belongs in core, not here —
+      see the open item below.
 - [ ] **T6 — the documentation stops disagreeing with the code.** The README's
       opening claim, `docs/connectors.md`'s inventory, the architecture page's
       category list, and `--allow-writes` wherever it is described.
@@ -621,6 +651,28 @@ Branched from `feat/adapter-directory-discovery` (faf7c9f) rather than
 `feat/duin-connector`, which is stacked on it with 14 further commits of
 unrelated, unmerged work. Discovery is needed — without bcf6d2c a new adapter in
 the checkout is not found without installing it — and duin is not.
+
+## Open, and not this feature's to close quietly
+
+**Core retries a POST.** `#sendWithRetries` has no notion of an idempotent
+method: a 5xx, a 429 or a thrown network error re-sends whatever it was given,
+`maxRetries` defaults to 2, and the single re-authentication on a 401 re-sends
+it again. Proved, not inferred — a stubbed `fetch` answering 503 receives three
+POSTs for one `gcal_create_event` call.
+
+Harmless for the twelve read tools that came before, and a duplicate event the
+moment a write tool exists. Found by the T5 reliability lens, which could not
+see core and flagged the question rather than assuming the answer.
+
+The honest fix is in core: a request that is not idempotent is not retried, and
+`request()`'s re-authentication needs the same rule. A client-generated event id
+is the Google-specific belt — `events.insert` accepts one and answers a
+duplicate with 409 — but it only covers this one connector, and the next write
+tool in another adapter would copy the workaround. T3b is the record of what
+that costs.
+
+Not done here because it changes retry behaviour for every adapter in the
+project, which is wider than this connector's scope.
 
 ## What comes after this
 

@@ -23,8 +23,14 @@ export const createEventInput = z.object({
   title: z
     .string()
     .min(1)
+    // Refused, not trimmed. Whitespace is untitled with extra steps, and it is
+    // the same accident the field exists to refuse. Nothing else in this tool
+    // rewrites what it was given — the all-day `end` goes out untouched for the
+    // same reason — and a value quietly changed on the way through is harder to
+    // notice than one that was never accepted.
+    .refine((value) => value.trim().length > 0, "A title cannot be only whitespace.")
     .describe(
-      "Title of the event. Required: Google allows an untitled event, but one created by accident is worse than a refusal.",
+      "Title of the event. Required, and it cannot be only whitespace: Google allows an untitled event, but one created by accident is worse than a refusal.",
     ),
   start: z
     .string()

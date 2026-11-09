@@ -25,6 +25,17 @@ describe("the shared date checks", () => {
     expect(isRealDate("2026-11-14T09:00:00Z")).toBe(false);
     expect(isRealDate("14/11/2026")).toBe(false);
   });
+
+  it("refuses a month that does not exist, which only the month check catches", () => {
+    // The day check alone passes every one of these: `Date.UTC(2026, 12, 5)` is
+    // the 5th of January, and the 5th is what it compares. `isRealDate` never
+    // reaches `Date.parse`, so without the month check a 13th month would be
+    // posted to Google — and `Date.parse` of it is `NaN`, which compares false
+    // against everything, so the ordering check would wave it through too.
+    expect(isRealDate("2026-13-05")).toBe(false);
+    expect(isRealDate("2026-00-05")).toBe(false);
+    expect(isRealInstant("2026-13-05T09:00:00Z")).toBe(false);
+  });
 });
 
 describe("toCreatedEvent", () => {
@@ -83,6 +94,16 @@ describe("the create_event input", () => {
   it("refuses a missing or empty title, because an untitled event made by accident is the worse failure", () => {
     expect(createEventInput.safeParse({ ...valid, title: undefined }).success).toBe(false);
     expect(createEventInput.safeParse({ ...valid, title: "" }).success).toBe(false);
+  });
+
+  it("refuses a title that is only whitespace, which is untitled with extra steps", () => {
+    // Refused rather than trimmed. Nothing else in this tool rewrites what it
+    // was given — the all-day `end` goes out untouched for the same reason — and
+    // a value quietly changed on the way through is harder to notice than one
+    // that was never accepted.
+    expect(createEventInput.safeParse({ ...valid, title: "   " }).success).toBe(false);
+    expect(createEventInput.safeParse({ ...valid, title: "\t\n" }).success).toBe(false);
+    expect(createEventInput.safeParse({ ...valid, title: " Dentist " }).success).toBe(true);
   });
 
   it("refuses a missing start or end", () => {
