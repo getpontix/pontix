@@ -683,12 +683,14 @@ Harmless for the twelve read tools that came before, and a duplicate event the
 moment a write tool exists. Found by the T5 reliability lens, which could not
 see core and flagged the question rather than assuming the answer.
 
-The honest fix is in core: a request that is not idempotent is not retried, and
-`request()`'s re-authentication needs the same rule. A client-generated event id
-is the Google-specific belt — `events.insert` accepts one and answers a
-duplicate with 409 — but it only covers this one connector, and the next write
-tool in another adapter would copy the workaround. T3b is the record of what
-that costs.
+The honest fix is in core: a request that is not idempotent is not retried. The
+first reading of this also claimed `request()`'s re-authentication needed the
+same rule, and that was wrong — a 401 or 403 means the credentials were refused,
+so the request was never processed. T5b below left that path alone and added a
+test naming why. A client-generated event id is the Google-specific belt —
+`events.insert` accepts one and answers a duplicate with 409 — but it only
+covers this one connector, and the next write tool in another adapter would copy
+the workaround. T3b is the record of what that costs.
 
 Fixed in T5b below.
 
@@ -737,6 +739,53 @@ Fixed in T5b below.
       The regression test lives in `create-event.test.ts` and goes through the
       real `createSession` with a stubbed `fetch`, because a stubbed
       `requestJson` cannot count sends — the defect is in the layer below it.
+      Review: assessed **high** (`hot_path`, signal `auth`,
+      `adapters/gcal/src/auth.ts`), 8 paths, 371 lines, consent **granted**,
+      four lenses, **approved** with no blocker and six advisory findings.
+      Lineage `review-721892e92141c243`, authority burned. The findings are
+      recorded below rather than folded in silently, because an approved receipt
+      does not reopen and they are separate work.
+
+## What the T5b review found, and what it did not
+
+Approved with **zero blocking findings**. The risk lens returned none at all,
+and said why in the only way that matters here: the base retry loop already
+re-sent every request including the password logins, so marking them
+`safeToRepeat: true` changes nothing about credential re-transmission — it
+preserves behaviour rather than widening it. The change only ever *reduces* the
+number of sends that carry a credential or a body.
+
+Six advisory findings, none of which reopens anything:
+
+**The sharp one. `upstream_unavailable` now means two different things.** A POST
+that stops after one send still fails with the code that says "the upstream did
+not act" — but after a 503 the outcome is genuinely *unknown*, which is the
+whole reason the retry was removed. A caller that cannot tell "not created"
+from "maybe created" will call `gcal_create_event` again, and the duplicate this
+task existed to prevent reappears one layer up. The fix is a decision, not an
+edit: either an outcome-unknown signal on the error, or the client-generated
+event id that makes a repeat answer 409. Open.
+
+**The doc contradicted itself**, and that was the parent's own error of record:
+the "Closed by T5b" paragraph still carried the first, wrong claim that
+`request()`'s re-authentication needed the same rule, two screens above the T5b
+entry saying it did not. Corrected above.
+
+**`|| !safeToRepeat` in the catch does two jobs and says so nowhere.** It stops
+thrown network errors, and it is also the only thing stopping a POST from
+looping on the `ConduitError` the `try` block throws for a non-retryable status.
+A reader would take it for the first alone, and tidying it would bring the
+400/404 re-send back. One line at the catch would name it. Open.
+
+**A POST answered 400 is sent once, and nothing pins it.** Deterministic, not
+inferred — every new POST test uses a retryable status, a thrown fetch or a 401.
+The parent measured the behaviour against the built client; the suite does not.
+A one-line `it` closes it. Open.
+
+**Two cheap ones.** Playtomic's renewal relies on the method default for its
+`false` rather than stating it, so a later change to that default could flip a
+decision its comment calls deliberate. And the title test repeats the schema
+comment's reasoning almost word for word, which is two copies that will drift.
 
 ## What comes after this
 
