@@ -132,8 +132,9 @@ export function createAuthFlow(client: HttpClient): AuthFlow<PlaytomicToken> {
     async renew(current: PlaytomicToken) {
       const payload = await client.requestJson<unknown>("/v3/auth/token", {
         method: "POST",
-        // Left unsafe on purpose: the service may rotate the refresh token, so a repeat after a lost
-        // response could present one it already retired. Unconfirmed, so no retry.
+        // Stated rather than left to the POST default: the service may rotate the refresh token, so a
+        // repeat after a lost response could present one it already retired. Unconfirmed, so no retry.
+        safeToRepeat: false,
         body: { refresh_token: current.refresh },
       });
 

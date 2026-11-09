@@ -764,7 +764,7 @@ whole reason the retry was removed. A caller that cannot tell "not created"
 from "maybe created" will call `gcal_create_event` again, and the duplicate this
 task existed to prevent reappears one layer up. The fix is a decision, not an
 edit: either an outcome-unknown signal on the error, or the client-generated
-event id that makes a repeat answer 409. Open.
+event id that makes a repeat answer 409. **Closed by T5c.**
 
 **The doc contradicted itself**, and that was the parent's own error of record:
 the "Closed by T5b" paragraph still carried the first, wrong claim that
@@ -775,17 +775,62 @@ entry saying it did not. Corrected above.
 thrown network errors, and it is also the only thing stopping a POST from
 looping on the `ConduitError` the `try` block throws for a non-retryable status.
 A reader would take it for the first alone, and tidying it would bring the
-400/404 re-send back. One line at the catch would name it. Open.
+400/404 re-send back. One line at the catch would name it. **Closed by T5c.**
 
 **A POST answered 400 is sent once, and nothing pins it.** Deterministic, not
 inferred — every new POST test uses a retryable status, a thrown fetch or a 401.
 The parent measured the behaviour against the built client; the suite does not.
-A one-line `it` closes it. Open.
+A one-line `it` closes it. **Closed by T5c.**
 
 **Two cheap ones.** Playtomic's renewal relies on the method default for its
 `false` rather than stating it, so a later change to that default could flip a
 decision its comment calls deliberate. And the title test repeats the schema
 comment's reasoning almost word for word, which is two copies that will drift.
+**Both closed by T5c.**
+
+- [x] **T5c — a write that was not repeated says so.** Not in the original plan.
+      Every item is a T5b review finding; nothing here was invented.
+      Route: delegated writer — core plus two adapter files.
+      `ConduitErrorCode` gains **`outcome_unknown`**, because the taxonomy's own
+      reason for existing is that each code demands a different reaction, and
+      this one forbids the obvious reaction: do not send it again, go and look.
+      It had to be a code rather than a flag, which is a fact about this
+      codebase and not a preference — `packages/mcp-runtime/src/tools.ts:191`
+      hands the model `[${code}] ${message}`, so the code is what the caller
+      actually reads. A boolean on `ConduitError` would never have arrived.
+      **Where it is thrown is the whole task**, and each boundary has a test: a
+      retryable status we refused to repeat, and a thrown network error that
+      stopped on the first attempt. Not a 400 or 404 — the upstream answered and
+      refused, so the outcome is *known*. Not a 429 — the upstream is saying it
+      did not process the request. Not a 401 or 403. Not a request declared
+      `safeToRepeat` that merely exhausted its retries. A code that fires too
+      often is worse than no code: it sends the caller to look at state it
+      already knows.
+      **A 500 is a deliberate over-approximation.** It can be a clean failure
+      before the upstream did anything, and we cannot tell, so it reads as
+      unknown. The two mistakes are not symmetric: over-approximating costs one
+      unnecessary read, and under-approximating costs a duplicate event.
+      The rejected alternative was the client-generated event id. It fails here
+      for a structural reason, not a stylistic one: an MCP tool call carries no
+      state, so a model calling `gcal_create_event` again would get a **new**
+      id and the 409 would never happen. Deriving the id from the input would
+      make two legitimately identical events impossible; exposing it in the
+      schema hands the problem to the model. T3b already records what that
+      workaround costs.
+      Also closed: the `catch`'s `|| !safeToRepeat` now names both of its jobs,
+      playtomic's renewal states `safeToRepeat: false` instead of inheriting it,
+      and the title rationale lives in one place.
+      Proof: assertion RED, not a load failure — 5 of 45 in `http.test.ts` with
+      `expected ... Upstream responded 500 ... to match object { code:
+      'outcome_unknown' }`. Three existing assertions encoded the intent the
+      review overturned and were rewritten rather than worked around, including
+      the gcal end-to-end one, which is what proves the signal reaches a real
+      write tool.
+      Then `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **731
+      passing**, core 140 → 147. Re-run independently by the parent, and the new
+      guard mutated to prove it is load-bearing: deleting
+      `RETRYABLE_STATUS.has(response.status) &&` fails exactly the two tests that
+      should fail, the POST 400 and the POST 404. Restored.
 
 ## What comes after this
 

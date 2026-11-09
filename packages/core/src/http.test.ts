@@ -351,9 +351,60 @@ describe("HttpClient repeating a request that writes", () => {
     const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    // The caller is told what the final attempt would have told it before:
-    // fewer sends must not change the error.
-    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: code });
+    // The request was sent once and not repeated, so whether the upstream acted
+    // is not known. Reporting it as plain `upstream_unavailable` would let the
+    // caller send it again and recreate the duplicate one layer up.
+    expect(failure).toMatchObject({ code: "outcome_unknown", upstreamStatus: code });
+  });
+
+  it.each([400, 404])(
+    "sends a POST answered %i once and keeps upstream_unavailable, because the upstream answered and refused",
+    async (code) => {
+      vi.useFakeTimers();
+      const fetchMock = stubFetch(status(code), status(code), status(code));
+
+      const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: code });
+    },
+  );
+
+  it("keeps rate_limited for a POST that exhausts its 429s, because the upstream said it did not act", async () => {
+    vi.useFakeTimers();
+    stubFetch(status(429), status(429), status(429));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+    expect(failure).toMatchObject({ code: "rate_limited" });
+  });
+
+  it.each([401, 403])("keeps auth_failed for a POST answered %i, because credentials are refused before processing", async (code) => {
+    vi.useFakeTimers();
+    stubFetch(status(code));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+    expect(failure).toMatchObject({ code: "auth_failed" });
+  });
+
+  it("keeps upstream_unavailable for a request declared safe to repeat that exhausts its retries", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), status(503), status(503));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events", { ...write, safeToRepeat: true }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+  });
+
+  it("keeps upstream_unavailable for a GET that exhausts its retries", async () => {
+    vi.useFakeTimers();
+    stubFetch(status(503), status(503), status(503));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events"));
+
+    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
   });
 
   it("still retries a GET answered 503", async () => {
@@ -388,7 +439,7 @@ describe("HttpClient repeating a request that writes", () => {
     expect(failure).toMatchObject({ code: "rate_limited", upstreamStatus: 429 });
   });
 
-  it("sends a POST that throws once, because a timeout does not say whether it arrived", async () => {
+  it("sends a POST that throws once and reports outcome_unknown, because a timeout does not say whether it arrived", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn(async () => {
       throw new TypeError("fetch failed");
@@ -398,7 +449,7 @@ describe("HttpClient repeating a request that writes", () => {
     const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(failure).toMatchObject({ code: "upstream_unavailable" });
+    expect(failure).toMatchObject({ code: "outcome_unknown" });
     expect((failure as ConduitError).upstreamStatus).toBeUndefined();
   });
 
@@ -435,18 +486,20 @@ describe("HttpClient repeating a request that writes", () => {
     const failure = await settle(client({ maxRetries: 2 }).request("/events", { safeToRepeat: false }));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+    expect(failure).toMatchObject({ code: "outcome_unknown", upstreamStatus: 503 });
   });
 
   it.each([
-    ["GET", undefined],
-    ["POST", write],
-  ] as const)("honours maxRetries 0 for a %s", async (method, options) => {
+    ["GET", undefined, "upstream_unavailable"],
+    // Even with nothing to repeat, a POST that was not safe to repeat still
+    // does not know whether the upstream acted.
+    ["POST", write, "outcome_unknown"],
+  ] as const)("honours maxRetries 0 for a %s", async (method, options, code) => {
     const fetchMock = stubFetch(status(503));
 
     await expect(
       client({ maxRetries: 0 }).request("/events", { method, ...options }),
-    ).rejects.toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+    ).rejects.toMatchObject({ code, upstreamStatus: 503 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

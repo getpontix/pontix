@@ -98,10 +98,7 @@ describe("the create_event input", () => {
   });
 
   it("refuses a title that is only whitespace, which is untitled with extra steps", () => {
-    // Refused rather than trimmed. Nothing else in this tool rewrites what it
-    // was given — the all-day `end` goes out untouched for the same reason — and
-    // a value quietly changed on the way through is harder to notice than one
-    // that was never accepted.
+    // Refused rather than trimmed; the reasoning lives on the schema in create-event.ts.
     expect(createEventInput.safeParse({ ...valid, title: "   " }).success).toBe(false);
     expect(createEventInput.safeParse({ ...valid, title: "\t\n" }).success).toBe(false);
     expect(createEventInput.safeParse({ ...valid, title: " Dentist " }).success).toBe(true);
@@ -361,7 +358,7 @@ describe("create_event when Google answers with a server error", () => {
       );
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(await outcome).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 503 });
+    expect(await outcome).toMatchObject({ code: "outcome_unknown", upstreamStatus: 503 });
     const inserts = fetchMock.mock.calls.filter(([url]) => String(url).includes("/calendars/primary/events"));
     expect(inserts).toHaveLength(1);
   });

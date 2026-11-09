@@ -171,8 +171,18 @@ export class HttpClient {
         // upstream already acted.
         const mayRepeat = safeToRepeat || response.status === 429;
         if (!RETRYABLE_STATUS.has(response.status) || !mayRepeat || attempt === this.#options.maxRetries) {
-          const code = response.status === 429 ? "rate_limited" : "upstream_unavailable";
-          throw new ConduitError(code, `Upstream responded ${response.status} for ${path}`, {
+          // A retryable status we refused to repeat is the one case where the
+          // request was sent and may have been processed. A non-retryable one
+          // is the upstream answering and refusing, so that outcome is known.
+          const outcomeUnknown = RETRYABLE_STATUS.has(response.status) && !mayRepeat;
+          const code =
+            response.status === 429 ? "rate_limited" : outcomeUnknown ? "outcome_unknown" : "upstream_unavailable";
+          const message = outcomeUnknown
+            ? `Upstream responded ${response.status} for ${path}. The request was sent once and not sent again, ` +
+              `because repeating it was not safe, so whether the upstream acted on it is not known. ` +
+              `Check its state rather than resending the request.`
+            : `Upstream responded ${response.status} for ${path}`;
+          throw new ConduitError(code, message, {
             adapterId: this.#options.adapterId,
             upstreamStatus: response.status,
             // Pass the upstream's own instruction on to the caller.
@@ -183,8 +193,23 @@ export class HttpClient {
         lastError = new Error(`status ${response.status}`);
       } catch (error) {
         if (error instanceof ConduitError && error.code === "auth_failed") throw error;
+        // `!safeToRepeat` does two jobs. It stops a thrown network error, and
+        // it is the only thing stopping a request from looping on the
+        // ConduitError the `try` throws for a non-retryable status: dropping it
+        // would send a 400 or 404 again.
         if (attempt === this.#options.maxRetries || !safeToRepeat) {
           if (error instanceof ConduitError) throw error;
+          if (!safeToRepeat) {
+            // Stopped before a repeat that was never safe, so the request may
+            // have arrived even though nothing answered.
+            throw new ConduitError(
+              "outcome_unknown",
+              `Request to ${path} failed after it was sent once. It was not sent again, because repeating it ` +
+                `was not safe, so whether the upstream acted on it is not known. Check its state rather than ` +
+                `resending the request.`,
+              { adapterId: this.#options.adapterId, cause: error },
+            );
+          }
           throw new ConduitError("upstream_unavailable", `Request to ${path} failed`, {
             adapterId: this.#options.adapterId,
             cause: error,
