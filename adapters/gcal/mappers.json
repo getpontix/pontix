@@ -1,11 +1,48 @@
 {
-  "$comment": "Where each field is read from. Data, not code. Unlike the other connectors these names are DOCUMENTED rather than guessed — Google publishes the token response — so each list holds the one spelling the documentation gives, and none of them has been confirmed by a live run yet. If that ever changes, this is the file to correct.",
+  "$comment": "Where each field is read from. Data, not code. Unlike the other connectors these names are DOCUMENTED rather than guessed — Google publishes the token response and the event resource — so each list holds the one spelling the documentation gives, and none of them has been confirmed by a live run yet. If that ever changes, this is the file to correct.",
   "token": {
     "kind": "object",
     "describe": "The token response",
     "fields": {
       "accessToken": { "from": ["access_token"], "as": "text", "required": true },
       "expiresInSeconds": { "from": ["expires_in"], "as": "number" }
+    }
+  },
+  "event": {
+    "kind": "object",
+    "describe": "An event in the response",
+    "$comment": "Deliberately absent: attendees, organizer, creator, conferenceData and hangoutLink. They are other people's identities, and the tool promises only the operator's own data. start and end are read as text, not as instants: Google sends an offset with every dateTime, so the instant coercion would only ever have a chance to mislabel one. An all-day event has start.date instead of start.dateTime, which is what the or-rule and allDay read; its end.date is exclusive, and is passed on unchanged.",
+    "fields": {
+      "id": { "from": ["id"], "as": "text", "required": true },
+      "title": { "from": ["summary"], "as": "text" },
+      "start": {
+        "in": [["start"]],
+        "from": ["dateTime"],
+        "as": "text",
+        "required": true,
+        "or": { "in": [["start"]], "from": ["date"], "as": "text" }
+      },
+      "end": {
+        "in": [["end"]],
+        "from": ["dateTime"],
+        "as": "text",
+        "or": { "in": [["end"]], "from": ["date"], "as": "text" }
+      },
+      "allDay": { "in": [["start"]], "from": ["date"], "as": "present" },
+      "location": { "from": ["location"], "as": "text" },
+      "description": { "from": ["description"], "as": "text" },
+      "status": { "from": ["status"], "as": "text" },
+      "link": { "from": ["htmlLink"], "as": "text" },
+      "recurring": { "from": ["recurringEventId"], "as": "present" }
+    }
+  },
+  "eventList": {
+    "kind": "page",
+    "describe": "The event list response",
+    "$comment": "truncated is true when Google reports a further page. The tool never follows it: the answer is bounded on purpose, and a model that sees the flag narrows its window.",
+    "rows": { "from": ["items"], "of": "event", "into": "events" },
+    "fields": {
+      "truncated": { "from": ["nextPageToken"], "as": "present" }
     }
   }
 }

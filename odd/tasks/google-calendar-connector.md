@@ -321,10 +321,74 @@ So the first task is not the connector.
       is an improvement there (the credential is missing, not rejected, and the
       generic sentence says the wrong thing), but no test on this branch covers
       it, because duin is not on this branch.
-- [ ] **T4 — `gcal_list_events`.** A time window in, the operator's own
+- [x] **T4 — `gcal_list_events`.** A time window in, the operator's own
       events out. Attendees are **not** in the default shape; if they are
       returned at all it is behind `thirdPartyData`.
       Route: delegated writer — tool plus shape plus fixtures.
+      **Attendees are not behind `thirdPartyData` — they are simply absent, and
+      the flag is not declared.** A tool that declares `thirdPartyData` is left
+      unregistered unless the operator opts in, so declaring it would cost every
+      operator the default experience in exchange for fields nobody asked for.
+      `attendees`, `organizer`, `creator`, `conferenceData` and `hangoutLink`
+      are out of the shape, out of the mapper, and the fixture carries all five
+      precisely so a test can prove none of them reaches a result. If attendees
+      are ever wanted they are a separate tool that declares what it returns.
+      A title can still name people — "1:1 with María" — and that is unavoidable
+      and is the operator's own calendar; a structured identity is not.
+      Three Google facts were read from the reference rather than assumed, and
+      two of them are the kind a model invents wrong. `timeMin` bounds an
+      event's **end** and `timeMax` its **start**, both exclusive, so the window
+      selects events that **overlap** it rather than events that start inside
+      it — said plainly in the tool description. And `orderBy=startTime` is
+      legal only with `singleEvents=true`; both are fixed, not inputs, because
+      two flags that must agree are a way to build an invalid request.
+      An all-day event's `end.date` is exclusive — the day after the last day.
+      Google's own example implies it and the reference never states it, so it
+      is passed on **unchanged** and named in the description rather than
+      silently normalised. Confirming it is a live-run item.
+      Route decisions the brief did not make, all kept: a window is validated
+      with a regex plus a real-calendar-day check, because `Date.parse` reads
+      `2026-02-30` as 2 March and would have shifted the window instead of
+      refusing it; instants are re-serialised with `toISOString()` because RFC
+      3339 wants seconds and a model writes `09:00`; `from < to` is enforced in
+      `execute` as `invalid_input` rather than as a zod refine, since "now" is a
+      call-time default and `registerTool` takes the schema directly, so a
+      `ZodEffects` there was a risk not worth taking; `start` and `end` are read
+      as `text` with an `or` fallback from `dateTime` to `date`, because the
+      `instant` coercion would mislabel a zoneless value as UTC. The tool
+      description also tells the model that titles and descriptions are written
+      by other people and are data, not instructions.
+      No `cacheTtlMs`: T5 creates events, and a cache would make a just-created
+      event invisible to the next question.
+      Proof: RED first — `shapes.test.ts` and `tools/list-events.test.ts`
+      failing to load (`Failed to load url ./shapes.js`), plus a real assertion
+      failure in `tools.test.ts` (`expected 0 to be greater than 0`, the
+      manifest test the template carries, which gcal had no tools to satisfy).
+      The load failures were backed by three mutations on the finished code,
+      each restored: dropping `orderBy` failed one test, loosening `from >= to`
+      to `from > to` failed another, misspelling `recurringEventId` failed a
+      third. Then `pnpm -r build` clean across 9 packages, `pnpm typecheck`
+      clean, `pnpm test` **677 passing** with gcal 34 → 69 and every other
+      package unmoved, and `node packages/cli/dist/index.js inspect` listing
+      `gcal_list_events` as `readOnly: true`. Spot-checked independently:
+      gcal 69/69.
+      ~640 lines including tests and fixtures, over the ~400 planning
+      heuristic. Not split: the tool, the shape it promises, the mapper it
+      reads through and the fixture that proves the omissions are one coherent
+      behaviour, and splitting them would ship a shape nothing returns.
+      **Live-run checklist, recorded in `src/__fixtures__/README.md` too:**
+      whether an empty window returns `items: []` or omits `items` entirely;
+      whether an all-day `end.date` really is exclusive; whether `status` ever
+      comes back `cancelled` (it should not — `showDeleted` defaults false);
+      and whether `dateTime` always carries an offset.
+      **The empty-window one is the dangerous one.**
+      `packages/core/src/mapper.ts:350` throws `upstream_changed` when a page
+      mapper's rows key is not an array, so if Google omits `items` for an empty
+      calendar then the most ordinary question a new operator asks — a quiet
+      week — answers "the upstream changed". If that turns out to be real the
+      fix belongs in **core**, as an explicit rule that an absent rows key is an
+      empty page, and not as a workaround in this adapter: T3b is the record of
+      what happens when a workaround gets copied into the next connector.
 - [ ] **T5 — `gcal_create_event`.** `readOnly: false`. The first write tool
       in the project, so it is also the first real exercise of T1.
       Route: delegated writer.
@@ -508,8 +572,8 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b, T7, T8, T9 and T10 done.** T4, T5 and T6 are what
-remain: the two tools and the documentation.
+**T1, T2, T2b, T3, T3b, T4, T7, T8, T9 and T10 done.** T5 and T6 are what
+remain: the write tool and the documentation.
 
 T10 landed in one delegated writer, RED first (9 failing web cases on absent
 `data-signin`, `data-signin-note` and a missing `startSignIn`), 642 tests green.

@@ -1,6 +1,6 @@
 # @conduit/adapter-gcal
 
-Status: **signs in and starts; offers no tools yet.** Nothing here has been run
+Status: **signs in, starts, and lists events.** Nothing here has been run
 against a live account, so `verifiedAt` is unset.
 
 - Source kind: `official_api` — Google publishes the API, its schema and its terms.
@@ -68,4 +68,23 @@ requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
 
 ## Tools
 
-None yet. `gcal_list_events` and `gcal_create_event` are next.
+| Tool | Reads | Returns |
+| --- | --- | --- |
+| `gcal_list_events` | Your primary calendar, inside a time window | id, title, start, end, `allDay`, location, description, status, link, `recurring` |
+
+`gcal_create_event` is next.
+
+**The window selects events that overlap it**, not events that start inside it:
+Google's `timeMin` bounds an event's end and `timeMax` its start, so an event
+already under way at `from` is returned. `singleEvents` is always on, so a
+recurring event arrives as its occurrences, each marked `recurring: true`.
+
+**An all-day event's `end` is exclusive** — the day after its last day. That is
+implied by Google's own example but not stated outright in its reference, and no
+live run has confirmed it, so it is passed on unchanged rather than adjusted.
+
+Attendees, organizers and creators are not returned. They are other people's
+identities, and a tool that returns them has to declare `thirdPartyData` and
+stays off unless the operator opts in. At most `maxResults` events come back
+(default 50, cap 250) and `truncated: true` says there were more; pagination is
+not exposed.

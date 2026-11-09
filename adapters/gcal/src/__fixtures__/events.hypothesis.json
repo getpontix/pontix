@@ -1,0 +1,62 @@
+{
+  "$comment": "Hypothesis, not a recording: written from the Google Calendar events reference, every value invented. Four events cover the cases the mapper must tell apart: timed, all-day, one instance of a recurring series, and one with neither location nor description. The people-shaped fields on the first are there so the tests can prove they never leave the adapter.",
+  "kind": "calendar#events",
+  "summary": "someone@example.test",
+  "timeZone": "Europe/Madrid",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "id": "evt-timed-0001",
+      "status": "confirmed",
+      "htmlLink": "https://www.google.com/calendar/event?eid=evt-timed-0001",
+      "summary": "Padel with Sam",
+      "description": "Court 3, bring balls.",
+      "location": "Padel Indoor Centre, Madrid",
+      "hangoutLink": "https://meet.example.test/aaa-bbbb-ccc",
+      "creator": { "email": "someone@example.test", "self": true },
+      "organizer": { "email": "someone@example.test", "self": true },
+      "attendees": [
+        { "email": "sam@example.test", "displayName": "Sam Example", "responseStatus": "accepted" },
+        { "email": "someone@example.test", "self": true, "responseStatus": "accepted" }
+      ],
+      "conferenceData": { "conferenceId": "aaa-bbbb-ccc" },
+      "start": { "dateTime": "2026-11-12T18:30:00+01:00", "timeZone": "Europe/Madrid" },
+      "end": { "dateTime": "2026-11-12T20:00:00+01:00", "timeZone": "Europe/Madrid" },
+      "eventType": "default",
+      "transparency": "opaque",
+      "visibility": "default"
+    },
+    {
+      "kind": "calendar#event",
+      "id": "evt-allday-0002",
+      "status": "confirmed",
+      "htmlLink": "https://www.google.com/calendar/event?eid=evt-allday-0002",
+      "summary": "Conference",
+      "location": "Valencia",
+      "start": { "date": "2026-11-14" },
+      "end": { "date": "2026-11-16" },
+      "eventType": "default",
+      "transparency": "transparent"
+    },
+    {
+      "kind": "calendar#event",
+      "id": "evt-series_20261116T090000Z",
+      "status": "confirmed",
+      "htmlLink": "https://www.google.com/calendar/event?eid=evt-series_20261116T090000Z",
+      "summary": "Weekly planning",
+      "recurringEventId": "evt-series",
+      "start": { "dateTime": "2026-11-16T10:00:00+01:00", "timeZone": "Europe/Madrid" },
+      "end": { "dateTime": "2026-11-16T10:30:00+01:00", "timeZone": "Europe/Madrid" },
+      "originalStartTime": { "dateTime": "2026-11-16T10:00:00+01:00", "timeZone": "Europe/Madrid" }
+    },
+    {
+      "kind": "calendar#event",
+      "id": "evt-bare-0004",
+      "status": "tentative",
+      "htmlLink": "https://www.google.com/calendar/event?eid=evt-bare-0004",
+      "summary": "Dentist",
+      "start": { "dateTime": "2026-11-17T08:00:00Z" },
+      "end": { "dateTime": "2026-11-17T08:45:00Z" }
+    }
+  ]
+}

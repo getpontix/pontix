@@ -2,6 +2,7 @@ import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
 import { TOKEN_PATH } from "./auth.js";
 import { createSession, TOKEN_ORIGIN, type GcalSession } from "./session.js";
+import { listEvents } from "./tools/list-events.js";
 
 /**
  * Google Calendar connector.
@@ -77,8 +78,7 @@ export default defineAdapter<GcalSession>({
     // being wrong is a sign-in that silently returns no refresh token.
     extraAuthorizationParams: { prompt: "consent" },
   },
-  // Empty until `gcal_list_events` and `gcal_create_event` land. The module
-  // still signs in and passes its healthcheck, which is what this slice proves.
-  tools: [],
+  // `gcal_create_event` joins this list next.
+  tools: [listEvents],
   createSession,
 });
