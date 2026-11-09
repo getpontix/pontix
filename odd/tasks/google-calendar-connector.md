@@ -981,8 +981,20 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b, T4, T5, T7, T8, T9 and T10 done.** T6 is what
-remains: the documentation.
+**Every task is done.** T6 closed last, and that ordering is not an accident:
+it is the task that makes the documentation agree with the code, and the code
+stopped moving when T5e landed. Running it any earlier would have documented a
+shape that was still changing.
+
+What is *not* done is the one thing this repository cannot do on its own: none
+of it has met a live Google account. `verifiedAt` is unset everywhere, the
+live-run checklist in `adapters/gcal/src/__fixtures__/README.md` is still open,
+and the empty-window risk — `packages/core/src/mapper.ts:350` throws
+`upstream_changed` when a page mapper's rows key is not an array, and Google may
+omit `items` entirely for an empty window — stays a risk rather than a finding
+until somebody runs it. If it turns out to be real, the fix belongs in core,
+not in this adapter: a connector that special-cases it leaves the next one to
+rediscover it.
 
 T5 is the moment this feature's premise stopped being a claim. The project had
 twelve read tools and a write gate that had never refused anything; it now has a
