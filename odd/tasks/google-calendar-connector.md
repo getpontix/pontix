@@ -389,6 +389,25 @@ So the first task is not the connector.
       fix belongs in **core**, as an explicit rule that an absent rows key is an
       empty page, and not as a workaround in this adapter: T3b is the record of
       what happens when a workaround gets copied into the next connector.
+      Review: assessed **medium** (`configuration_change` in
+      `adapters/gcal/mappers.json`), consent **granted**, one reliability lens,
+      **approved** with two advisory findings and no correction opened. Lineage
+      `review-16e2b21c4ab6e436`, acknowledged, authority burned. That boundary
+      is the base for T5.
+      **One finding is wrong, and verified wrong.**
+      `R3-fakecli-createhash-import-unproved` claimed `fakeCli` calls
+      `createHash` with no import for it, so every override test would throw a
+      `ReferenceError`. `packages/panel/src/server.test.ts:2` imports it, and
+      line 1037 already used it before this slice; panel is 231/231. The lens
+      saw only the diff, where the import is unchanged and therefore invisible,
+      and it said so itself — `evidence_class: inferential`, causal disposition
+      `unknown`. A reviewer that flags what it cannot see is behaving correctly;
+      the parent checking before acting is the other half of that.
+      The second, `R3-reload-on-return-relocation-untested`, restates the
+      boundary already recorded for `main.ts` and needs nothing new.
+      The lens also confirmed independently what the omission tests prove: the
+      five third-party fields are checked twice, once as an exact key-set
+      against the fixture and once by the shape strip test.
 - [ ] **T5 — `gcal_create_event`.** `readOnly: false`. The first write tool
       in the project, so it is also the first real exercise of T1.
       Route: delegated writer.
