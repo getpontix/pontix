@@ -234,10 +234,14 @@ async function connect(id: string, button: HTMLButtonElement): Promise<void> {
 
   try {
     const { url } = await startSignIn(id, state.token);
-    // Armed before the tab opens: a fast provider can hand focus back before
-    // the next line runs.
-    reloadOnReturn(id);
     if (openTab(url)) {
+      // Armed only once a tab actually opened, and nothing is missed by
+      // waiting: `openTab` is synchronous, so no event can reach this page
+      // between it returning and this line. Arming it unconditionally cost the
+      // blocked case its only way out — coming back to this page for any
+      // reason would run `load()`, redraw the row, and take the fallback link
+      // below with it, with the listener already spent.
+      reloadOnReturn(id);
       note.textContent = fmt(t.signInOpened, { a: module.displayName });
     } else {
       // The request came after an await, which is exactly when a popup blocker

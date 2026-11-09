@@ -23,11 +23,19 @@ let close: () => Promise<void>;
  * Stands in for the CLI, so the panel never loads adapter code in a test either.
  *
  * `oauthOverride` exists because the declaration is data the panel does not
- * control: a test has to be able to hand it one it would refuse. Each override
- * gets its own file, so fixtures cannot overwrite one another.
+ * control: a test has to be able to hand it one it would refuse. The file is
+ * named after the override's content and not its keys, so two tests overriding
+ * the same key with different values get two files instead of silently
+ * overwriting each other.
  */
 function fakeCli(dir: string, oauthOverride: Record<string, unknown> = {}): string {
-  const suffix = Object.keys(oauthOverride).length === 0 ? "" : `-${Object.keys(oauthOverride).sort().join("-")}`;
+  // The whole declaration, not its key names: a hash of the content is what
+  // makes two different values two different files. `JSON.stringify` is used
+  // flat, without a key filter — a filter array applies at every depth and
+  // would erase a nested value, which is the collision being fixed. Writing
+  // the same keys in a different order costs one extra file and nothing else.
+  const body = JSON.stringify(oauthOverride);
+  const suffix = body === "{}" ? "" : `-${createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
   const path = join(dir, `fake-conduit${suffix}`);
   writeFileSync(
     path,

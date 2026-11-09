@@ -539,6 +539,37 @@ listener reloads once when the operator comes back, and re-opens the row they
 were working in; a second sign-in removes the first listener before adding its
 own. No polling: a timer would keep running for a sign-in nobody ever finishes.
 
+**The T10 review (`review-9887052821f1fda0`, medium, one reliability lens)
+approved with three advisory findings, and one of them was a real defect.**
+The one-shot `focus` listener was armed *before* the tab opened. When a popup
+blocker refused the tab, the page fell back to a link — and that listener was
+still waiting. Coming back to the page for any reason, including clicking the
+browser's own popup-blocked control, ran `load()`, redrew the row, and took the
+fallback link with it; the listener was spent, so a later real return would not
+refresh either. The only way out of a blocked popup could disappear before it
+was used. The listener is now armed inside the branch where a tab actually
+opened. The old comment claimed arming it early guarded against a provider
+handing focus back "before the next line runs" — that cannot happen: `openTab`
+is synchronous, so no event reaches the page between it returning and the next
+statement. Fixed in the commit this record ships in.
+
+The second finding, `R3-fakecli-suffix-collision`, was a latent test-fixture
+trap: `fakeCli` named its file after the override's **keys**, so two tests
+overriding the same key with different values would have written the same file
+and overwritten each other — the opposite of what its comment promised. The
+name is now a hash of the declaration's content. Deliberately not a
+`JSON.stringify` key filter: a filter array applies at every depth and would
+have erased a nested value, recreating the same collision one level down.
+
+The third, `R3-reload-on-return-untested`, is accepted as a boundary rather
+than fixed. `main.ts` is the composition root — it holds the only mutable state
+and the only event wiring in the directory, says so in its own opening comment,
+and executes on import, so nothing in it can be imported by a test without
+running the whole bootstrap. The panel also has no DOM environment: `dom.test.ts`
+stubs `window` by hand. Testing `reloadOnReturn` means either adding a DOM
+runtime or moving listener lifecycle out of the composition root, and neither is
+worth doing for this slice. Recorded so the gap is visible instead of silent.
+
 **Open question, not this task's to answer:** the Spanish copy in `i18n.ts`
 already uses voseo (`probá`, `ejecutá` in `checkWhy`), while the file's own
 opening comment says Spanish is "neutral and professional rather than
