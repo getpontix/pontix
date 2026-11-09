@@ -541,6 +541,30 @@ So the first task is not the connector.
       to reconcile.
       `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **733
       passing**, unchanged — documentation plus two strings.
+      Review: assessed **high** (`process_boundary`, signal `shell_process`,
+      `packages/cli/src/index.ts`), 11 paths, 351 lines, consent **granted**,
+      four lenses, **approved**. Lineage `review-161ac36a5544ee55`, authority
+      burned. Risk and resilience both returned no findings. Three advisory,
+      two of them acted on immediately and recorded here rather than deferred,
+      because both were defects in text shipped minutes earlier:
+      - The adapter README said "a 5xx produces `outcome_unknown`", which was
+        **wrong in both directions** — too broad, since 501 and 505 are not in
+        `RETRYABLE_STATUS` and read as `upstream_unavailable`; and incomplete,
+        since a thrown failure produces it too. An operator meeting a timeout,
+        which is the likeliest case, would not have matched their symptom to
+        the section written for them. Rewritten to name both sources.
+      - A test comment said "the `catch` below" after being carried over from
+        the production file, where there is a catch below. In the test file
+        there is not. It now names `#sendWithRetries`.
+      The third, `R3-001`, was checked and **not** acted on. The lens worried
+      that rethrowing every `ConduitError` is only safe if nothing in the `try`
+      raises one for a transient cause, and that no test pins a thrown failure
+      on a GET as still retrying. Both halves were verified: `#send` runs an
+      `AbortController` and `fetch` and nothing else, and
+      `packages/core/src/http.test.ts:478` *does* pin it — two sends, then a
+      200. The lens reads only the candidate diff, and that test predates it.
+      A finding that cannot see the whole file is still worth checking rather
+      than waving off; this one survived the check.
 
 **T7 to T10 run before T4, T5 and T6.** The operator asked for the browser
 sign-in first, and the ordering is not arbitrary: a refresh token obtained by

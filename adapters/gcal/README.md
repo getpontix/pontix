@@ -70,10 +70,22 @@ requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
 
 `outcome_unknown` means the request was sent once and deliberately **not** sent
 again, because repeating it was not safe, so whether Google created the event is
-genuinely unknown. A 5xx on `gcal_create_event` now produces it, and it exists so
-that a retry does not become two calendar events. **Do not resend.** List the
-window with `gcal_list_events` and look: if the event is there, it worked; if it
-is not, creating it again is safe.
+genuinely unknown. It exists so that a retry does not become two calendar
+events.
+
+Two things produce it, and a timeout is the one you are most likely to meet:
+
+- Google answered 500, 502, 503 or 504 — the statuses worth retrying, which is
+  exactly why this one was not. Any other refusal, such as a 400 or a 404, is
+  Google answering and saying no, so the outcome is known and the error is
+  `upstream_unavailable`.
+- Nothing answered at all: a timeout, a refused connection, a failed DNS
+  lookup. Some of those provably never left your machine, but they arrive
+  indistinguishable from a request Google read and then dropped, so they are
+  reported as unknown rather than guessed at.
+
+**Do not resend.** List the window with `gcal_list_events` and look: if the
+event is there, it worked; if it is not, creating it again is safe.
 
 ## Tools
 

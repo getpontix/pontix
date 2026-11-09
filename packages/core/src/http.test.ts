@@ -377,9 +377,10 @@ describe("HttpClient deciding whether to repeat a request", () => {
       const fetchMock = stubFetch(status(code), status(code), status(code));
 
       // Not a write concern, and the reason it is pinned here: the decision to
-      // stop was made inside the `try`, and for a long time the `catch` below
-      // could not tell it from a dropped connection and sent the request again.
-      // A 404 is not more true the third time.
+      // stop is made inside the `try` of `#sendWithRetries`, and for a long
+      // time its `catch` could not tell that decision from a dropped
+      // connection and sent the request again. A 404 is not more true the
+      // third time.
       const failure = await settle(client({ maxRetries: 2 }).request("/events"));
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
