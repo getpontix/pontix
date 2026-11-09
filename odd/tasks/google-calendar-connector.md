@@ -652,24 +652,19 @@ Branched from `feat/adapter-directory-discovery` (faf7c9f) rather than
 unrelated, unmerged work. Discovery is needed — without bcf6d2c a new adapter in
 the checkout is not found without installing it — and duin is not.
 
-## Open, and not this feature's to close quietly
+## Closed by T5e, after being found four times
 
-**Core retries a GET that was refused outright.** Found twice now: once by the
-operator earlier on this branch, and again by the T5b writer. A non-retryable
-status like 400 or 404 is turned into a `ConduitError` **inside** the `try`
-block of `#sendWithRetries`, and the `catch` cannot tell that decision from a
-transient failure, so it loops. Measured against the built client: a GET
-answered 404 is sent **three** times, and so is a 400.
+**Core retried a GET that was refused outright.** Found by the operator earlier
+on this branch, by the T5b writer, by the T5c readability lens, and once more
+by the parent probing to check that lens. A non-retryable status like 400 or
+404 was turned into a `ConduitError` **inside** the `try` block of
+`#sendWithRetries`, and the `catch` could not tell that decision from a dropped
+connection, so it looped. Measured, not argued: a GET answered 404 was sent
+**three** times, and so was a 400.
 
-T5b closed this for writes as a side effect — `!safeToRepeat` makes the catch
-rethrow on the first attempt, so a POST answered 400 is now sent once — but a
-GET still pays it. It endangers nothing in this connector; it wastes two
-requests and is exactly the impoliteness `readRetryAfter`'s own comment says
-this project does not want.
-
-Not this feature's to fix, and recorded rather than buried: it is three lines
-in a file this branch already touched, and the operator has been asked once
-whether it belongs here or in its own slice.
+It endangered nothing — it wasted two requests and was exactly the impoliteness
+`readRetryAfter`'s own comment says this project does not want. The operator
+chose to close it here rather than in its own slice.
 
 ## Closed by T5b
 
@@ -867,6 +862,35 @@ comment's reasoning almost word for word, which is two copies that will drift.
       which is exactly the gap the lens named. Restored.
       `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **731
       passing**, unchanged.
+
+- [x] **T5e — a refusal is not more true the third time.** Route: inline, two
+      files, the control flow fully traced first.
+      The fix is one line, and it is the one the three previous records kept
+      circling: **a `ConduitError` reaching the `catch` is a decision this loop
+      already made, never a transient failure.** That is provable rather than
+      stylistic — `#send` runs `fetch` and nothing else, so the only
+      `ConduitError`s that can arrive were thrown by the `try` above: refused
+      credentials, or a status it judged final. Retrying a decision is the
+      whole defect.
+      So the catch rethrows every `ConduitError` at the top. The `auth_failed`
+      special case it replaces became redundant, and the inner rethrow became
+      dead code; both are gone. `!safeToRepeat` is left with exactly **one**
+      job — stop a thrown failure whose repeat was never safe — which is what
+      the T5c readability finding asked for and what makes the comment true.
+      Every other branch is unchanged, each traced before the edit: a GET
+      answered 503 still retries, a POST answered 503 still stops at one, a 429
+      still repeats whatever the method, a thrown timeout on a GET still
+      retries.
+      Proof: assertion RED, not a load failure — `expected "spy" to be called 1
+      times, but got 3 times` on a GET answered 400 and on one answered 404.
+      Then green, and re-probed against the rebuilt client: `GET 404 -> 1`,
+      `GET 400 -> 1`, `POST 400 -> 1`, `POST 503 -> 1 outcome_unknown`,
+      `GET 503 -> 3`. The last one is the point — a 503 *is* transient, and
+      this change must not touch it.
+      The `describe` was renamed from "repeating a request that writes" to
+      "deciding whether to repeat a request", because it now holds a read.
+      `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **733
+      passing**, core 147 → 149.
 
 ## What comes after this
 

@@ -331,7 +331,7 @@ describe("HttpClient URL building", () => {
   });
 });
 
-describe("HttpClient repeating a request that writes", () => {
+describe("HttpClient deciding whether to repeat a request", () => {
   const write = { method: "POST", body: { summary: "Dentist" } } as const;
 
   /** Runs a request to completion under fake timers, settled either way. */
@@ -364,6 +364,23 @@ describe("HttpClient repeating a request that writes", () => {
       const fetchMock = stubFetch(status(code), status(code), status(code));
 
       const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: code });
+    },
+  );
+
+  it.each([400, 404])(
+    "sends a GET answered %i once too, because a refusal does not change by asking again",
+    async (code) => {
+      vi.useFakeTimers();
+      const fetchMock = stubFetch(status(code), status(code), status(code));
+
+      // Not a write concern, and the reason it is pinned here: the decision to
+      // stop was made inside the `try`, and for a long time the `catch` below
+      // could not tell it from a dropped connection and sent the request again.
+      // A 404 is not more true the third time.
+      const failure = await settle(client({ maxRetries: 2 }).request("/events"));
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(failure).toMatchObject({ code: "upstream_unavailable", upstreamStatus: code });

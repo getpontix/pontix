@@ -207,16 +207,18 @@ export class HttpClient {
 
         lastError = new Error(`status ${response.status}`);
       } catch (error) {
-        if (error instanceof ConduitError && error.code === "auth_failed") throw error;
-        // `!safeToRepeat` does two jobs, and only for a request that is not
-        // safe to repeat. It stops a thrown network error, and it is also the
-        // only thing stopping that request from looping on the ConduitError the
-        // `try` throws for a non-retryable status: dropping it would send a 400
-        // or 404 again. A request that IS safe to repeat still loops on one —
-        // a GET answered 404 is sent `maxRetries + 1` times — which is a
-        // separate open defect, recorded and not fixed here.
+        // A ConduitError here is a decision this loop already made, never a
+        // transient failure: `#send` runs `fetch` and nothing else, so the only
+        // ones that reach this point were thrown by the `try` above — refused
+        // credentials, or a status it judged final. Retrying a decision is what
+        // sent a GET answered 404 three times, because the catch could not tell
+        // it from a dropped connection. The answer to a 404 is the same 404.
+        if (error instanceof ConduitError) throw error;
+
+        // Past here the failure is a thrown one — a timeout, a refused
+        // connection — and `!safeToRepeat` has one job: stop a request whose
+        // repeat was never safe.
         if (attempt === this.#options.maxRetries || !safeToRepeat) {
-          if (error instanceof ConduitError) throw error;
           if (!safeToRepeat) {
             // Stopped before a repeat that was never safe, so the request may
             // have arrived even though nothing answered.
