@@ -372,20 +372,25 @@ describe("HttpClient repeating a request that writes", () => {
 
   it("keeps rate_limited for a POST that exhausts its 429s, because the upstream said it did not act", async () => {
     vi.useFakeTimers();
-    stubFetch(status(429), status(429), status(429));
+    const fetchMock = stubFetch(status(429), status(429), status(429));
 
     const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
 
     expect(failure).toMatchObject({ code: "rate_limited" });
+    // The count, not only the code: a 429 is the one status a write repeats,
+    // and a regression that stopped repeating it would still match the code.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it.each([401, 403])("keeps auth_failed for a POST answered %i, because credentials are refused before processing", async (code) => {
     vi.useFakeTimers();
-    stubFetch(status(code));
+    const fetchMock = stubFetch(status(code));
 
     const failure = await settle(client({ maxRetries: 2 }).request("/events", write));
 
     expect(failure).toMatchObject({ code: "auth_failed" });
+    // Without this a regression could resend the write and still match the code.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps upstream_unavailable for a request declared safe to repeat that exhausts its retries", async () => {

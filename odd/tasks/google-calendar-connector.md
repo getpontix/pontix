@@ -831,6 +831,42 @@ comment's reasoning almost word for word, which is two copies that will drift.
       guard mutated to prove it is load-bearing: deleting
       `RETRYABLE_STATUS.has(response.status) &&` fails exactly the two tests that
       should fail, the POST 400 and the POST 404. Restored.
+      Review: assessed **high** (`hot_path`, signal `auth`,
+      `adapters/playtomic/src/auth.ts`), 6 paths, 228 lines, consent
+      **granted**, four lenses, **approved** with no blocker and six advisory
+      findings. Lineage `review-cec3dfe0671ed5f1`, authority burned. The risk
+      lens again returned none, noting that the new message carries only the
+      status and the path — nothing that was not already in the old one.
+
+- [x] **T5d — the comment that was wrong about the code it explained.** Route:
+      inline, two files, mechanical.
+      The readability lens caught the parent writing a false comment in T5c.
+      It said `!safeToRepeat` is "the only thing stopping a request from looping
+      on the `ConduitError` the `try` throws for a non-retryable status" and
+      that dropping it "would send a 400 or 404 again" — which reads as though
+      that re-send does not happen today. For a request that is **safe** to
+      repeat, it does. Proved against the built client rather than argued:
+      `GET 404 -> 3 sends`, `GET 400 -> 3 sends`, against `POST 400 -> 1 send`.
+      That is the open GET defect recorded above, and the comment now names it
+      instead of implying it was closed. A comment that is wrong about the
+      control flow it explains is worse than no comment: the next reader trusts
+      it and stops looking.
+      Also from the same review: the `outcome_unknown` sentence is now written
+      once in `outcomeUnknownMessage()` rather than hand-copied into two
+      branches — it is what the model reads, so drift between the copies would
+      be drift in an instruction. The over-approximation for a thrown error is
+      now stated where it happens: a refused connection or a failed DNS lookup
+      provably never left this process and still reads as unknown, because the
+      two mistakes are not symmetric. And the 429 and 401/403 write tests now
+      assert the **send count**, not only the code — the lens found,
+      deterministically, that a regression resending a write after a 401 would
+      have matched `auth_failed` and passed.
+      Proof: mutation, not assertion-RED, because every change is a comment, a
+      message, or a strengthened assertion. Deleting the 429 exception from
+      `mayRepeat` now fails the exhaustion test that previously passed it,
+      which is exactly the gap the lens named. Restored.
+      `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **731
+      passing**, unchanged.
 
 ## What comes after this
 
