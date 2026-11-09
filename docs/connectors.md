@@ -15,6 +15,9 @@ connector declares the date. Absent means nobody has run it.
 
 ## Installed
 
+Confirmed connectors come first, then the ones nobody has run, so a reader meets
+the evidence before the guesses.
+
 ### `playtomic` — padel courts and matches
 
 | | |
@@ -92,6 +95,36 @@ assumption. **One capture run answers it.**
 conduit capture mercadona --env-file <path>
 conduit capture mercadona --env-file <path> --write
 ```
+
+### `gcal` — Google Calendar
+
+| | |
+| --- | --- |
+| Source | `official_api` — documented by Google; the only one in this project so far |
+| Category | `calendar` |
+| Country | none — Google Calendar is not national |
+| **Field names confirmed** | **no. It has never been run against a live account, so `verifiedAt` is unset.** |
+| Base | `https://www.googleapis.com/calendar/v3`, with tokens from `https://oauth2.googleapis.com` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `gcal_list_events` | events on your primary calendar that overlap a window you name | — |
+| `gcal_create_event` | **writes** one event to your primary calendar, and returns it | `--allow-writes` |
+
+Credentials: `CONDUIT_GCAL_CLIENT_ID`, `CONDUIT_GCAL_CLIENT_SECRET` and
+`CONDUIT_GCAL_REFRESH_TOKEN`. conduit cannot ship an OAuth client: the
+repository is public, so a committed secret would not be one. You create your own
+Google Cloud project. A project left in "Testing" issues refresh tokens that
+expire after 7 days, which is the failure you will actually hit.
+
+Google publishes a schema, so this is not a guess in the way Mercadona's names
+are. It is unconfirmed all the same: nothing here has met a real response, and
+whether an all-day event's `end` is exclusive is read from Google's example
+rather than its reference. See [../adapters/gcal/README.md](../adapters/gcal/README.md).
+
+`gcal_create_event` is the first write tool in the project, and stays
+unregistered unless `--allow-writes` is passed bare, as `--allow-writes=gcal`, or
+as `--allow-writes=gcal_create_event`.
 
 ## Known, not installed
 

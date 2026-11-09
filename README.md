@@ -1,20 +1,32 @@
 # conduit-mcp
 
-A community catalog of MCP connectors for services that never shipped an
-official API — marketplaces, supermarkets, local tools. You bring your own
-credentials, the connectors run on your machine, and your assistant gets a
-`mercadona_list_orders` tool instead of a browser tab.
+A community catalog of MCP connectors for your own accounts — mostly on
+services that never shipped an official API: marketplaces, supermarkets, local
+tools. You bring your own credentials, the connectors run on your machine, and
+your assistant gets a `mercadona_list_orders` tool instead of a browser tab.
 
 > Status: **early.** The contract, the runtime and the authentication
-> lifecycle are in place and tested. The pilot connector (Mercadona) is
-> implemented but has not yet been run against a live account.
+> lifecycle are in place and tested. One connector has been confirmed against a
+> live account: Playtomic, whose field names were checked on 2026-09-08. The
+> others have not — Mercadona's names are guesses, and the Google Calendar
+> connector (`gcal`) has never been run against a live account at all.
 
 ## Why this exists
 
 MCP made it trivial to expose a tool to an assistant. It did nothing about the
-hard part: the services you actually use every day have no API. Writing the MCP
-plumbing takes an afternoon; keeping a connector alive against an undocumented
-endpoint is the real, ongoing work — and it is work worth sharing.
+hard part: most of the services you actually use every day have no API. Writing
+the MCP plumbing takes an afternoon; keeping a connector alive against an
+undocumented endpoint is the real, ongoing work — and it is work worth sharing.
+
+That is still what the project is for, but the point is reaching *your own*
+accounts from an assistant, and now and then the service does publish an API.
+Google Calendar is one, and it is here for a reason other than convenience: the
+value of several connectors in one process is composition. Your assistant can
+read a padel match from Playtomic and put it in your calendar, reading from one
+service and acting in another, with no sync engine in between. A calendar is
+somewhere to write to. Every connector before it only read. It is also the first
+`official_api` connector, so what its documented schema changes about the
+machinery built for undocumented ones is still being found out.
 
 ## Architecture
 
@@ -23,6 +35,7 @@ packages/core          Adapter contract, auth lifecycle, HTTP client, rate limit
 packages/mcp-runtime   Serves any number of modules from one process
 packages/cli           `conduit serve` / `conduit inspect`
 adapters/_template     Starting point for a new connector
+adapters/gcal          Google Calendar, official API, first write tool — field names UNCONFIRMED
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
 adapters/playtomic     Padel matches — field names confirmed 2026-09-08
 adapters/wallapop      Stub — no captured requests yet
@@ -116,7 +129,11 @@ at this hub as if it were the page's own origin.
 ## Rules of the project
 
 1. **Read-only by default.** Write-capable tools stay unregistered unless the
-   operator passes `--allow-writes`.
+   operator passes `--allow-writes`. One tool is behind it today,
+   `gcal_create_event`. The flag takes three forms: bare, which allows every
+   write tool; a module id, `--allow-writes=gcal`; or one tool,
+   `--allow-writes=gcal_create_event`. A grant naming a different module does
+   not register it.
 2. **Other people's data is declared, and off by default.** A tool that can
    return anything about anyone but you says so, names the kinds, and stays
    unregistered without `--allow-third-party-data`. What a tool returns goes to

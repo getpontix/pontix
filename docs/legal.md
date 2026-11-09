@@ -6,8 +6,10 @@
 > owners and are used here only to say which service a connector talks to.
 
 This project exists so that a person can reach **their own data and public
-listings** on services that never shipped an API, from their own machine, with
-their own credentials. That is the line, and it is drawn deliberately.
+listings**, from their own machine, with their own credentials. Most of the
+services it connects to never shipped an API, which is where the legal questions
+below bite hardest; a few publish one, and the same line applies to them. It is
+drawn deliberately.
 
 ## What this project is for
 
@@ -22,7 +24,9 @@ their own credentials. That is the line, and it is drawn deliberately.
 - Sharing or pooling credentials between users.
 - Working around access controls, paywalls, or bot protection.
 - Creating, modifying, or deleting anything on your behalf without explicit
-  opt-in (`--allow-writes`, off by default).
+  opt-in (`--allow-writes`, off by default). One tool writes today,
+  `gcal_create_event`, and it can be granted by itself, by its module, or along
+  with every other write tool.
 
 ## Personal use is the line, and it is a legal line
 
@@ -120,7 +124,12 @@ service and jurisdiction. You are responsible for your own use of this
 software. Adapters marked `private_api` or `browser_automation` can break at
 any time, and a break is expected, not a defect in the design.
 
-If a service ships an official API, the adapter should migrate to it.
+If a service ships an official API, the adapter should migrate to it — and a
+connector for a service that already ships one starts there. `gcal` is the first:
+it declares `official_api`, so Google's terms for its API are the ones that
+apply, rather than a private endpoint's. That does not remove the limits above.
+A write is a different act from a read, and what an event contains is still
+handed to your model provider.
 
 ## Takedown
 

@@ -51,9 +51,11 @@ that publishes an expiry is renewed before it dies; one that does not is
 recovered on rejection; and when only a human can fix it, the module latches into
 `auth_required` and stops asking.
 
-These services have no OAuth. There is no token endpoint to delegate to and no
-refresh contract to rely on. Somebody has to own that lifecycle, and a proxy
-cannot.
+Most of these services have no OAuth. There is no token endpoint to delegate to
+and no refresh contract to rely on. Somebody has to own that lifecycle, and a
+proxy cannot. Google Calendar does have one, and conduit still owns it: a
+gateway forwards a rejected token, where conduit exchanges the refresh token
+before the access token dies and, when Google refuses it, says why.
 
 ### 3. Owing politeness to a service that never agreed to be called
 

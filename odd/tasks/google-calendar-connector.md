@@ -507,10 +507,40 @@ So the first task is not the connector.
       calendar. This was inert while every tool in the project was `readOnly`;
       T5 is the commit that makes it real. The fix belongs in core, not here —
       see the open item below.
-- [ ] **T6 — the documentation stops disagreeing with the code.** The README's
+- [x] **T6 — the documentation stops disagreeing with the code.** The README's
       opening claim, `docs/connectors.md`'s inventory, the architecture page's
       category list, and `--allow-writes` wherever it is described.
       Route: delegated writer — 3+ documents.
+      The scale of the drift was the finding: `rg -c "gcal|Google Calendar"`
+      outside `odd/` matched **only the adapter's own two READMEs**. Six
+      documents now say what the code does — README, `docs/connectors.md`,
+      `docs/legal.md`, `docs/architecture.md`, `docs/positioning.md` and the
+      adapter README, which documents `outcome_unknown` and, more usefully,
+      what to *do* about it: do not resend, list the window and look.
+      The opening claim was not deleted, which would have thrown away what the
+      project is. It is now "for your own accounts — mostly on services that
+      never shipped an official API", and the reason Google belongs here is
+      stated rather than apologised for: composition across services, which is
+      the whole point of a catalogue.
+      `docs/connectors.md` draws a line worth keeping: Google publishes a
+      schema, so these names are not guesses the way Mercadona's are — and they
+      are unconfirmed all the same, because nothing has met a real response.
+      Two kinds of not-knowing, named separately.
+      **Found while verifying, and fixed here:** the `--allow-writes` help text
+      and its error message both offered examples of modules and tools that do
+      not exist — `google-calendar` (the real id is `gcal`, which this
+      feature's own Constraints section exists to pin down) and
+      `mercadona_add_to_cart` (mercadona has `list_orders` and `get_customer`,
+      both reads). An operator copying either was answered with "a name that
+      matches nothing installed". Both now name real things, and a comment says
+      why that matters. `packages/cli/src/index.ts` and
+      `packages/cli/src/allow-writes.ts`.
+      Left alone on purpose: `docs/adapter-guide.md`'s "Start with `readOnly:
+      true`. Always." and its checklist item. They are advice about where a new
+      connector *starts*, and gcal did start there — T4 read, T5 wrote. Nothing
+      to reconcile.
+      `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test` **733
+      passing**, unchanged — documentation plus two strings.
 
 **T7 to T10 run before T4, T5 and T6.** The operator asked for the browser
 sign-in first, and the ordering is not arbitrary: a refresh token obtained by

@@ -66,6 +66,15 @@ the event list rather than the calendar list because `calendarList.list`
 requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
 `calendar.events` — the least needed to create an event — is none of them.
 
+## When a create fails with `outcome_unknown`
+
+`outcome_unknown` means the request was sent once and deliberately **not** sent
+again, because repeating it was not safe, so whether Google created the event is
+genuinely unknown. A 5xx on `gcal_create_event` now produces it, and it exists so
+that a retry does not become two calendar events. **Do not resend.** List the
+window with `gcal_list_events` and look: if the event is there, it worked; if it
+is not, creating it again is safe.
+
 ## Tools
 
 | Tool | Reads | Returns |

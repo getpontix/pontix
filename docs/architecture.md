@@ -3,7 +3,9 @@
 ## The problem this shape solves
 
 Connectors to undocumented services break. Not occasionally — routinely, on
-someone else's deploy schedule. Any design that couples "how we reach the
+someone else's deploy schedule. Most of what this project connects to is that
+kind of service, and the shape below is built for it; a documented API such as
+Google Calendar's fits the same shape and breaks less. Any design that couples "how we reach the
 service" to "how we speak MCP" turns each of those breakages into a change in
 shared code, and in a community project that is how the whole thing dies.
 
@@ -37,6 +39,12 @@ supported:
   `HttpClient` recovers once on a 401/403 and retries with the new token.
   `adapters/mercadona` is the worked example.
 
+`adapters/gcal` sits between the two. Google publishes the expiry, but there is
+no `renew`: the refresh token never changes, and the one `login` request that
+exchanges it is also how every new access token arrives. The refresh token itself
+is obtained out of band, so the "needs a browser" case below is handled by the
+operator doing it once, not by conduit.
+
 Three properties are not negotiable, because each one is a failure we can
 predict:
 
@@ -66,7 +74,9 @@ client needs a single entry however many connectors are installed. It owns:
 - tool naming (`<adapterId>.<toolName>`)
 - input validation from the adapter's Zod schemas
 - response caching when `cacheTtlMs` is declared
-- the write gate (`readOnly: false` tools are skipped unless `allowWrites`)
+- the write gate (`readOnly: false` tools are skipped unless `allowWrites`,
+  which is `true` for every write tool or a list of module ids and tool names;
+  `gcal_create_event` is the first tool behind it)
 - error mapping, so raw upstream payloads and credentials never reach the model
 - per-module startup boundaries, and the `conduit_status` tool that reports them
 
@@ -139,10 +149,10 @@ published CLI ships with no connector, and the boundary above still holds.
 | Zod schemas on both input and upstream responses | An upstream shape change fails loudly instead of returning garbage |
 | Rate limiter lives in core, not in adapters | Politeness cannot be opted out of |
 | Credentials resolved from env only, per adapter | No shared secret store, no cross-adapter leakage |
-| `readOnly` enforced by the runtime | A wrong write against a real account is not undoable |
+| `readOnly` enforced by the runtime, and a write can be granted per module or per tool | A wrong write against a real account is not undoable, and allowing one connector to write should not allow all of them |
 | Auth lifecycle in core, auth flow in the adapter | Every service authenticates differently, but they all expire, recover and give up the same way |
 | A rejected login latches instead of retrying | Retry-forever hides a wrong password and abuses an endpoint we do not own |
-| `sourceKind` declared per adapter | Sets the maintenance expectation honestly |
+| `sourceKind` declared per adapter | Sets the maintenance expectation honestly: `gcal` is `official_api`, the others `private_api` |
 | A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |

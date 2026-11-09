@@ -34,9 +34,9 @@ Usage:
 
 Write-capable tools are off unless allowed. --allow-writes alone allows every
 one; --allow-writes=<name>[,<name>...] allows only those named, where a name is
-a module id (google-calendar) or one tool (mercadona_add_to_cart), mixed freely.
-A name that matches nothing installed is reported at startup. The names go after
-an equals sign: --allow-writes google-calendar would be read as a module to serve.
+a module id (gcal) or one tool (gcal_create_event), mixed freely. A name that
+matches nothing installed is reported at startup. The names go after an equals
+sign: --allow-writes gcal would be read as a module to serve.
 
 With no module named, serve loads every module installed alongside conduit and
 exposes them all through one MCP entry. Name one or more to narrow it.

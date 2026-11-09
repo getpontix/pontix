@@ -42,8 +42,11 @@ export function readAllowWrites(flags: readonly string[]): boolean | string[] {
   if (named && names.size === 0) {
     // Not read as "nothing": someone typing this was trying to grant something.
     throw new Error(
+      // Both examples are real: a name that matches nothing installed is
+      // reported at startup, so an operator who copies one of these gets a
+      // working grant rather than that report.
       `${FLAG}= expects at least one module id or qualified tool name, ` +
-        `for example ${FLAG}=google-calendar,mercadona_add_to_cart.`,
+        `for example ${FLAG}=gcal,gcal_create_event.`,
     );
   }
 
