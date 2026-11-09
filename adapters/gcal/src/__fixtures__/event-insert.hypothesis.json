@@ -1,0 +1,23 @@
+{
+  "$comment": "Hypothesis, not a recording: written from the Google Calendar events.insert reference, which says the response is an Event resource, every value invented. The people-shaped fields are there so the tests can prove they never leave the adapter, even though this tool sends none of them: Google fills creator and organizer in itself, and a calendar's defaults can add a meeting link.",
+  "kind": "calendar#event",
+  "id": "evt-created-0001",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=evt-created-0001",
+  "created": "2026-11-09T10:00:00.000Z",
+  "updated": "2026-11-09T10:00:00.000Z",
+  "summary": "Dentist",
+  "description": "Bring the X-rays.",
+  "location": "Clinic, Madrid",
+  "hangoutLink": "https://meet.example.test/ccc-dddd-eee",
+  "creator": { "email": "someone@example.test", "self": true },
+  "organizer": { "email": "someone@example.test", "self": true },
+  "attendees": [{ "email": "sam@example.test", "displayName": "Sam Example", "responseStatus": "needsAction" }],
+  "conferenceData": { "conferenceId": "ccc-dddd-eee" },
+  "start": { "dateTime": "2026-11-12T09:00:00+01:00" },
+  "end": { "dateTime": "2026-11-12T10:00:00+01:00" },
+  "iCalUID": "evt-created-0001@google.com",
+  "sequence": 0,
+  "reminders": { "useDefault": true },
+  "eventType": "default"
+}

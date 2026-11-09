@@ -408,9 +408,75 @@ So the first task is not the connector.
       The lens also confirmed independently what the omission tests prove: the
       five third-party fields are checked twice, once as an exact key-set
       against the fixture and once by the shape strip test.
-- [ ] **T5 — `gcal_create_event`.** `readOnly: false`. The first write tool
+- [x] **T5 — `gcal_create_event`.** `readOnly: false`. The first write tool
       in the project, so it is also the first real exercise of T1.
       Route: delegated writer.
+      **The gate was finally run against a real write tool, and it holds.**
+      T1 was built to refuse a tool that did not exist yet; with the built
+      adapter and `refusal()` from `packages/mcp-runtime/dist/options.js`, bare
+      `conduit serve` registers `gcal_list_events` alone,
+      `--allow-writes`, `--allow-writes=gcal` and
+      `--allow-writes=gcal_create_event` each register both, and
+      `--allow-writes=mercadona` registers only the reader. The two refusals
+      differ as T1 promised: `{ gate: "writes", granted: "nothing" }` with no
+      flag, `granted: "other"` when writes were opened elsewhere. Acceptance
+      criteria 1 to 4, proved rather than assumed.
+      Google facts read from the `events.insert` reference rather than assumed:
+      **only `start` and `end` are required** — not even a title — and
+      `summary`, `description` and `location` are all optional; `timeZone` is
+      required **only for a recurring event**, so this tool sends none and
+      leans on the offset its input already demands; `end` is the exclusive end
+      and `start` the inclusive start; the success body is an Event resource,
+      which is why the existing `event` mapper and shape read it unchanged and
+      no mapper entry was added.
+      No query parameters are sent at all. `sendUpdates`,
+      `conferenceDataVersion`, `supportsAttachments`, `maxAttendees` and
+      `eventLabelVersion` are every one of them defaults, and three only matter
+      for features this tool deliberately lacks.
+      **No attendees, and the stance is stronger here than in T4.** Returning
+      somebody's name is a disclosure; adding them as a guest emails them. So
+      there is no attendee, guest or conferencing field, `thirdPartyData` stays
+      undeclared, and a test asserts the input schema has exactly six keys so
+      one cannot appear unnoticed.
+      **The all-day `end` goes out exclusive and unadjusted**, exactly as
+      `gcal_list_events` reports it. Two reasons, both in the code: a connector
+      must not read one convention and write another, and the exclusivity is
+      documented-but-unconfirmed — Google's example implies it, the reference
+      never states it — so arithmetic built on that premise would be worse than
+      passing the value through. The description says so to the model with the
+      14th/15th/16th example, and the refusal for a same-day all-day event
+      names the earliest valid `end` instead of just refusing.
+      Input is a flat object with an `allDay` flag rather than a union: MCP
+      wants an object at the top and T4 already left a top-level `ZodEffects`
+      alone, so no field can see `allDay` while it is parsed and the two kinds
+      of value are told apart in `execute` as `invalid_input`.
+      `INSTANT` and `isRealInstant` moved out of `list-events.ts` into
+      `adapters/gcal/src/instant.ts` — **not** `tools/instant.ts`, because
+      `tools.test.ts` reads every non-test file in that directory as a tool and
+      a helper there would have failed the filename-parity check. `isRealDate`
+      joins them for the all-day path, over the same trap: `2026-02-30` must be
+      refused, not read as 2 March.
+      Proof: RED first, the weak kind — `Failed to load url ./create-event.js`,
+      1 test file failed with 0 tests — so it was backed by **five mutations**
+      on the finished code, each restored: adding a day to the all-day `end`
+      failed 2 tests, loosening `end <= start` to `end < start` failed 3,
+      sending `description: null` instead of omitting the key failed 3,
+      disabling the kind check failed 6, and `readOnly: true` failed exactly 1.
+      Then `pnpm -r build` clean, `pnpm typecheck` clean, `pnpm test`
+      **707 passing** with gcal 69 → 99 and every other package unmoved, and
+      `conduit inspect` reporting `gcal_create_event` with `readOnly: false`.
+      Re-run independently by the parent: 707 across 9 packages, the per-package
+      counts unchanged except gcal.
+      ~600 authored lines, over the ~400 heuristic; about half is the 30-test
+      suite and the fixture, and neither was trimmed to fit a planning number.
+      **Live-run items added to `src/__fixtures__/README.md`:** whether an
+      all-day `end.date` sent as the day after the last day is echoed back as
+      exactly that, so the write side is exclusive too; what the insert response
+      carries that a list item does not, since Google fills in `creator` and
+      `organizer` and a calendar's defaults may add a `hangoutLink` or
+      `conferenceData` the request never asked for; whether a `dateTime` sent in
+      UTC comes back with that offset or the calendar's own; and whether
+      `calendar.events` is really enough scope to insert.
 - [ ] **T6 — the documentation stops disagreeing with the code.** The README's
       opening claim, `docs/connectors.md`'s inventory, the architecture page's
       category list, and `--allow-writes` wherever it is described.
@@ -591,8 +657,13 @@ human presses pay.
 
 ## Progress
 
-**T1, T2, T2b, T3, T3b, T4, T7, T8, T9 and T10 done.** T5 and T6 are what
-remain: the write tool and the documentation.
+**T1, T2, T2b, T3, T3b, T4, T5, T7, T8, T9 and T10 done.** T6 is what
+remains: the documentation.
+
+T5 is the moment this feature's premise stopped being a claim. The project had
+twelve read tools and a write gate that had never refused anything; it now has a
+write tool, and the gate refuses it by default and opens it by module id or by
+qualified tool name. Nothing about that was provable until a write tool existed.
 
 T10 landed in one delegated writer, RED first (9 failing web cases on absent
 `data-signin`, `data-signin-note` and a missing `startSignIn`), 642 tests green.

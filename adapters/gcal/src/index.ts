@@ -2,6 +2,7 @@ import { defineAdapter } from "@conduit/core";
 import { ADAPTER_ID } from "./mappers.js";
 import { TOKEN_PATH } from "./auth.js";
 import { createSession, TOKEN_ORIGIN, type GcalSession } from "./session.js";
+import { createEvent } from "./tools/create-event.js";
 import { listEvents } from "./tools/list-events.js";
 
 /**
@@ -78,7 +79,8 @@ export default defineAdapter<GcalSession>({
     // being wrong is a sign-in that silently returns no refresh token.
     extraAuthorizationParams: { prompt: "consent" },
   },
-  // `gcal_create_event` joins this list next.
-  tools: [listEvents],
+  // The only tool here that writes. It is `readOnly: false`, so the runtime
+  // leaves it unregistered unless the operator passes `--allow-writes`.
+  tools: [listEvents, createEvent],
   createSession,
 });

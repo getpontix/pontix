@@ -1,6 +1,6 @@
 # @conduit/adapter-gcal
 
-Status: **signs in, starts, and lists events.** Nothing here has been run
+Status: **signs in, starts, lists events and creates them.** Nothing here has been run
 against a live account, so `verifiedAt` is unset.
 
 - Source kind: `official_api` — Google publishes the API, its schema and its terms.
@@ -71,8 +71,15 @@ requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
 | Tool | Reads | Returns |
 | --- | --- | --- |
 | `gcal_list_events` | Your primary calendar, inside a time window | id, title, start, end, `allDay`, location, description, status, link, `recurring` |
+| `gcal_create_event` | **Writes** one event to your primary calendar | the created event, in the shape `gcal_list_events` returns |
 
-`gcal_create_event` is next.
+`gcal_create_event` is the first tool here that writes, so it is `readOnly: false` and
+stays unregistered unless the operator passes `--allow-writes`. It takes a
+`title`, a `start`, an `end`, an `allDay` flag, and optionally a `description` and
+a `location`. A timed event needs instants with a time zone offset; an all-day
+event needs `yyyy-mm-dd` dates, and `end` must be later than `start`. It has no
+attendee field: adding one emails another person, so inviting people is not
+something it does.
 
 **The window selects events that overlap it**, not events that start inside it:
 Google's `timeMin` bounds an event's end and `timeMax` its start, so an event
@@ -81,7 +88,9 @@ recurring event arrives as its occurrences, each marked `recurring: true`.
 
 **An all-day event's `end` is exclusive** — the day after its last day. That is
 implied by Google's own example but not stated outright in its reference, and no
-live run has confirmed it, so it is passed on unchanged rather than adjusted.
+live run has confirmed it, so it is passed on unchanged rather than adjusted — on the way out as well as on the
+way in, so `gcal_create_event` takes the same convention `gcal_list_events`
+reports.
 
 Attendees, organizers and creators are not returned. They are other people's
 identities, and a tool that returns them has to declare `thirdPartyData` and

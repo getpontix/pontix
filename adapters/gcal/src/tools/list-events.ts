@@ -1,35 +1,12 @@
 import { ConduitError, applyMapper, defineTool } from "@conduit/core";
 import { z } from "zod";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
+import { isRealInstant } from "../instant.js";
 import { eventList, type GcalEventList } from "../shapes.js";
 import type { GcalSession } from "../session.js";
 
 const DAY_MS = 86_400_000;
 const DEFAULT_WINDOW_MS = 7 * DAY_MS;
-
-/**
- * An RFC 3339 instant: date, time and an offset, seconds optional.
- *
- * Google insists on the offset, and the alternative to insisting on it here is
- * guessing the operator's zone — the same mistake whichever way it errs. Seconds
- * are optional on input because a model writes `09:00`; they are restored when
- * the instant is sent.
- */
-const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/;
-
-/**
- * Whether the date part names a day that exists.
- *
- * `Date.parse` is not enough: it reads `2026-02-30` as the 2nd of March, so a
- * window would silently be somebody else's rather than refused.
- */
-function isRealInstant(value: string): boolean {
-  const match = INSTANT.exec(value);
-  if (match === null) return false;
-  const [, year, month, day] = match;
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  return date.getUTCDate() === Number(day) && Number.isFinite(Date.parse(value));
-}
 
 const instant = z
   .string()
@@ -101,7 +78,7 @@ export const listEvents = defineTool<GcalSession, typeof listEventsInput>({
   },
   input: listEventsInput,
   readOnly: true,
-  // No `cacheTtlMs`: `gcal_create_event` is next, and a cache would make an
+  // No `cacheTtlMs`: `gcal_create_event` writes, and a cache would make an
   // event that was just created invisible to the very next question.
   async execute(session, input) {
     const window = resolveWindow(input);
