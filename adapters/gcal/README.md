@@ -13,6 +13,43 @@ are still covered only by invented fixtures. See `src/__fixtures__/README.md`.
 - Access: your own calendar, with an OAuth client you create yourself.
 - Hosts: `https://oauth2.googleapis.com` (tokens), `https://www.googleapis.com/calendar/v3` (everything else).
 
+## Terms
+
+[Google APIs Terms of Service](https://developers.google.com/terms) and the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+
+**They do not prohibit this.** §2(c) permits access "by the means described in
+the documentation of that API", using credentials Google assigned you, and that
+is exactly what happens here: the documented REST API, over an OAuth client you
+created, against your own calendar. The other connectors here — `mercadona`,
+`playtomic`, `wallapop` — all declare `private_api` and read endpoints their
+services never published. This one is the exception, and saying so is the point
+of this section.
+
+The conditions land on **you**, not on this code, because the Google Cloud
+project and the OAuth client are yours — you accepted these terms when you
+created them:
+
+- **§2(d)** lets Google set limits and asks you not to circumvent them. The
+  default rate limit here is deliberately low. Raising it is your decision.
+- **§5(e)** forbids building permanent copies of content the API returns. This
+  connector keeps none: it maps a response into a tool result and forgets it.
+  Nothing is cached and nothing is written to disk.
+- **§3(d)** binds you to the User Data Policy, whose Limited Use rules say to
+  "limit your use of data to providing or improving user-facing features", and
+  prohibit transferring user data to "third parties like advertising platforms,
+  data brokers" or using it to serve ads.
+
+That last one deserves a sentence rather than a link, because the obvious
+reading is not the whole picture. A model provider is not an advertising
+platform or a data broker, so the prohibition is not aimed at what this does.
+But `gcal_list_events` hands event titles, descriptions and locations to
+whatever model your MCP client talks to, and the Limited Use rules also say not
+to let humans read the data without the user's clear agreement. You are that
+user and this is that agreement — knowingly given, which is the part worth
+making explicit before you point this at a calendar that holds other people's
+business. `docs/legal.md` says the same about every connector here.
+
 ## Credentials
 
 | Variable | Required | Notes |
