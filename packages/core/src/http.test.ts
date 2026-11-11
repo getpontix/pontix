@@ -512,6 +512,35 @@ describe("HttpClient deciding whether to repeat a request", () => {
     expect(failure).toMatchObject({ code: "outcome_unknown", upstreamStatus: 503 });
   });
 
+  it("sends a DELETE as a DELETE", async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+    await expect(client().request("/events/abc", { method: "DELETE" })).resolves.toMatchObject({ status: 204 });
+
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.method).toBe("DELETE");
+  });
+
+  it("sends a DELETE answered 503 once and reports outcome_unknown, because a repeat would meet 410 and misreport a delete that worked", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), status(503), status(503));
+
+    const failure = await settle(client({ maxRetries: 2 }).request("/events/abc", { method: "DELETE" }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(failure).toMatchObject({ code: "outcome_unknown", upstreamStatus: 503 });
+  });
+
+  it("lets a DELETE declare itself safe to repeat, since the per-request flag overrides the method", async () => {
+    vi.useFakeTimers();
+    const fetchMock = stubFetch(status(503), status(503), new Response(null, { status: 204 }));
+
+    const pending = client({ maxRetries: 2 }).request("/events/abc", { method: "DELETE", safeToRepeat: true });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).resolves.toMatchObject({ status: 204 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ["GET", undefined, "upstream_unavailable"],
     // Even with nothing to repeat, a POST that was not safe to repeat still

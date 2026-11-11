@@ -19,7 +19,7 @@ export interface HttpClientOptions {
   readonly auth?: AuthSession<unknown>;
 }
 
-type HttpMethod = "GET" | "POST";
+type HttpMethod = "GET" | "POST" | "DELETE";
 
 export interface RequestOptions {
   readonly method?: HttpMethod;
@@ -41,14 +41,23 @@ export interface RequestOptions {
 }
 
 /**
- * Keyed by method, as a `Record`, so that adding `PUT`, `DELETE` or `PATCH` to
+ * Keyed by method, as a `Record`, so that adding `PUT` or `PATCH` to
  * `HttpMethod` fails to compile until someone decides what repeating one means.
  * A fallback value would answer for it silently, and a wrong `true` duplicates
  * a write.
+ *
+ * `DELETE` is `false`, and not because a second delete would destroy anything
+ * more: it cannot. The harm is to the report. If the first send landed and its
+ * answer was lost, the repeat meets an upstream that says the thing is already
+ * gone (Google answers `410 Gone`), and a delete that worked would be handed
+ * back as `upstream_unavailable`. `outcome_unknown` is the honest answer to an
+ * ambiguous delete, and where the upstream keeps a tombstone it is cheap to
+ * settle: read the one resource and see.
  */
 const SAFE_TO_REPEAT_BY_METHOD: Record<HttpMethod, boolean> = {
   GET: true,
   POST: false,
+  DELETE: false,
 };
 
 /**
