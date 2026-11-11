@@ -150,7 +150,15 @@ expect and a safety read that fails is a safety read that stopped working.
 `calendar.events` permits deleting, measured on 2026-11-11 with that scope and
 no other.
 
-**Not yet done: the tool has never run against a live account.** Every
-measurement above is of Google's `DELETE` endpoint called directly, not of this
-tool calling it. `verifiedAt` is untouched and still refers to the sign-in, list
-and create paths.
+**The tool has now run against a live account**, through the MCP server with
+`--allow-writes=gcal`. In one pass: a throwaway event was created; a deliberately
+wrong title was refused, naming both titles, and a list immediately afterwards
+showed the event still standing, which is the proof that the refusal sent no
+`DELETE`; the right title returned `outcome: "deleted"`; a second call returned
+`outcome: "already_deleted"`, exercising the tombstone path end to end; an
+invented id was refused naming the id; and the window came back empty.
+
+`verifiedAt` is untouched, and it is worth saying why it cannot move for this
+tool: `conduit capture` runs `readOnly` tools only, so no capture will ever
+cover a write. What `verifiedAt` attests is field names learned from a capture,
+and a delete has no response body to learn from.

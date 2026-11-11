@@ -1,9 +1,13 @@
 # @conduit/adapter-gcal
 
 Status: **signs in, starts, lists events, creates them and deletes them**, and is verified
-(`verifiedAt: 2026-11-11`, which covers the sign-in, list and create paths above;
-`gcal_delete_event` is described here from the 2026-11-11 measurements of Google's
-`DELETE`, not from a capture of the tool itself). That day `conduit capture gcal` ran against a live
+(`verifiedAt: 2026-11-11`, which covers the sign-in, list and create paths
+above). `gcal_delete_event` has also run against that account, through the MCP
+server rather than by hand: a throwaway event was created, a deliberately wrong
+title was refused and left it standing, the right title removed it, a second
+call answered `already_deleted`, and an invented id was refused. `verifiedAt`
+does not extend to it, and cannot: `conduit capture` runs read-only tools only,
+so no capture will ever cover a write. That day `conduit capture gcal` ran against a live
 account and `conduit capture gcal --write` collapsed nothing, because every
 candidate list in `mappers.json` already held exactly one documented spelling.
 Two scrubbed recordings of real responses are committed as
