@@ -110,6 +110,7 @@ conduit capture mercadona --env-file <path> --write
 | --- | --- | --- |
 | `gcal_list_events` | events on your primary calendar that overlap a window you name | — |
 | `gcal_create_event` | **writes** one event to your primary calendar, and returns it | `--allow-writes` |
+| `gcal_delete_event` | **writes**: deletes one event from your primary calendar; takes `id` and a `title` that must match the event's current title | `--allow-writes` |
 
 Credentials: `CONDUIT_GCAL_CLIENT_ID`, `CONDUIT_GCAL_CLIENT_SECRET` and
 `CONDUIT_GCAL_REFRESH_TOKEN`. conduit cannot ship an OAuth client: the
@@ -130,9 +131,17 @@ the window had no recurring event and no second page; absence is the right
 answer there. An all-day event's `end` is exclusive, confirmed by a round trip
 through `gcal_create_event`; Google's reference still does not state it. See [../adapters/gcal/README.md](../adapters/gcal/README.md).
 
-`gcal_create_event` is the first write tool in the project, and stays
-unregistered unless `--allow-writes` is passed bare, as `--allow-writes=gcal`, or
-as `--allow-writes=gcal_create_event`.
+`gcal_create_event` was the first write tool in the project, and
+`gcal_delete_event` is the first that destroys something. Both stay unregistered
+unless `--allow-writes` is passed bare, as `--allow-writes=gcal`, or by tool name.
+**`--allow-writes=gcal` grants both**, so an operator who wants a model to create
+events but never delete them passes `--allow-writes=gcal_create_event`.
+
+A deleted Google event is not destroyed: it becomes a tombstone with
+`status: "cancelled"`, hidden from `gcal_list_events` but still readable by id
+(measured 2026-11-11, one account, one calendar, one window). That is why
+`outcome_unknown` is easier to settle for a delete than for a create; see
+[../adapters/gcal/README.md](../adapters/gcal/README.md).
 
 ## Known, not installed
 

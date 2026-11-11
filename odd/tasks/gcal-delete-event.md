@@ -101,7 +101,7 @@ attendees, so an event it created has none. Deleting from a calendar other than
       the manifest, and tests covering: the happy path, a title mismatch
       refusing before any DELETE, an already-cancelled event, a 404, a path-
       encoded id, and `readOnly: false`.
-- [ ] **T3 — documentation.** The adapter README's tool table and a section on
+- [x] **T3 — documentation.** The adapter README's tool table and a section on
       what `outcome_unknown` means for a delete; `docs/connectors.md`.
 
 ## Acceptance
@@ -129,5 +129,28 @@ which is what every existing connector's history shows. Runner: `vitest`, via
 
 ## Progress
 
-Not started. The live measurements above were taken before any code was written,
-which is why the decisions cite numbers rather than expectations.
+**All three tasks are done.** `2beb73e` taught core the method and recorded the
+repeat decision; `1120903` built the tool; T3 is the documentation.
+
+One decision changed during implementation, and it is the one worth knowing
+about. The tool first reported `already_deleted` before checking the title, on
+the reasoning that a caller who wanted an event gone has nothing left to
+protect. That is wrong in the case the guard exists for: a mistyped id landing
+on an unrelated cancelled event answers "already deleted" while the caller's
+event sits untouched on the calendar. Nothing is destroyed, but a delete that
+silently did not happen is reported as one that did. **The title is now checked
+first, always.** The cost is a tombstone stripped of its title, which is refused
+rather than claimed — and a real tombstone keeps its `summary`, which was
+measured. `adapters/gcal/src/tools/delete-event.test.ts` pins both cases.
+
+The guard reads `status` and `summary` raw rather than through the `event`
+mapper, because the mapper may raise `upstream_changed` on a shape it does not
+expect and a safety read that fails is a safety read that stopped working.
+
+`calendar.events` permits deleting, measured on 2026-11-11 with that scope and
+no other.
+
+**Not yet done: the tool has never run against a live account.** Every
+measurement above is of Google's `DELETE` endpoint called directly, not of this
+tool calling it. `verifiedAt` is untouched and still refers to the sign-in, list
+and create paths.

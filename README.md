@@ -35,7 +35,7 @@ packages/core          Adapter contract, auth lifecycle, HTTP client, rate limit
 packages/mcp-runtime   Serves any number of modules from one process
 packages/cli           `conduit serve` / `conduit inspect`
 adapters/_template     Starting point for a new connector
-adapters/gcal          Google Calendar, official API, first write tool — field names UNCONFIRMED
+adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
 adapters/playtomic     Padel matches — field names confirmed 2026-09-08
 adapters/wallapop      Stub — no captured requests yet

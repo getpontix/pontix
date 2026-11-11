@@ -76,7 +76,7 @@ client needs a single entry however many connectors are installed. It owns:
 - response caching when `cacheTtlMs` is declared
 - the write gate (`readOnly: false` tools are skipped unless `allowWrites`,
   which is `true` for every write tool or a list of module ids and tool names;
-  `gcal_create_event` is the first tool behind it)
+  `gcal_create_event` was the first tool behind it)
 - error mapping, so raw upstream payloads and credentials never reach the model
 - per-module startup boundaries, and the `conduit_status` tool that reports them
 

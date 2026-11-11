@@ -1,7 +1,9 @@
 # @conduit/adapter-gcal
 
-Status: **signs in, starts, lists events and creates them**, and is verified
-(`verifiedAt: 2026-11-11`). That day `conduit capture gcal` ran against a live
+Status: **signs in, starts, lists events, creates them and deletes them**, and is verified
+(`verifiedAt: 2026-11-11`, which covers the sign-in, list and create paths above;
+`gcal_delete_event` is described here from the 2026-11-11 measurements of Google's
+`DELETE`, not from a capture of the tool itself). That day `conduit capture gcal` ran against a live
 account and `conduit capture gcal --write` collapsed nothing, because every
 candidate list in `mappers.json` already held exactly one documented spelling.
 Two scrubbed recordings of real responses are committed as
@@ -67,7 +69,9 @@ make you create your own.
 There is no browser step at runtime. Create an OAuth client in your own Google
 Cloud project, enable the Calendar API, and obtain a refresh token for it with
 the scopes the tools will need (`https://www.googleapis.com/auth/calendar.events`
-covers reading and creating events). The token is then a credential like any
+covers reading, creating and deleting events — the delete was measured on
+2026-11-11, with that scope and no other, and Google answered 204). The token
+is then a credential like any
 other.
 
 **A project in "Testing" publishing status issues refresh tokens that expire
@@ -109,12 +113,14 @@ the event list rather than the calendar list because `calendarList.list`
 requires a calendar-list scope (or `calendar` / `calendar.readonly`), and
 `calendar.events` — the least needed to create an event — is none of them.
 
-## When a create fails with `outcome_unknown`
+## When a write fails with `outcome_unknown`
 
 `outcome_unknown` means the request was sent once and deliberately **not** sent
-again, because repeating it was not safe, so whether Google created the event is
-genuinely unknown. It exists so that a retry does not become two calendar
-events.
+again, because repeating it was not safe, so whether Google acted on it is
+genuinely unknown. `gcal_create_event` and `gcal_delete_event` both raise it, for
+the same reason: a retry of a create becomes two calendar events, and a retry of
+a delete that had landed sees `410 Gone` and would hand a successful delete back
+as a failure.
 
 Two things produce it, and a timeout is the one you are most likely to meet:
 
@@ -127,8 +133,36 @@ Two things produce it, and a timeout is the one you are most likely to meet:
   indistinguishable from a request Google read and then dropped, so they are
   reported as unknown rather than guessed at.
 
-**Do not resend.** List the window with `gcal_list_events` and look: if the
-event is there, it worked; if it is not, creating it again is safe.
+**Do not resend either one.** How to settle it differs, and the two cases are not
+interchangeable.
+
+**A create.** List the window with `gcal_list_events` and look: if the event is
+there, it worked; if it is not, creating it again is safe. There is no id to ask
+about, because a failed create never returned one.
+
+**A delete is easier, because the id is known and a deleted event is not
+destroyed.** On 2026-11-11, against one account, one calendar and one window,
+`DELETE` on an existing event answered `204`, the same id again answered `410`,
+and a `GET` of the event after deleting it answered `200` with `status:
+"cancelled"` and its other fields intact. Google keeps a tombstone. That gives
+two ways to settle it:
+
+- **The model** calls `gcal_list_events` over the event's window. This works
+  *because* the list hides cancelled events (it sends no `showDeleted`): if the
+  delete landed the event is cancelled and absent, and if it did not land the
+  event is live and present. Absence means it worked. This was measured both
+  ways: a list over the window returned zero items while a `GET` by id returned
+  the full event.
+- **You**, the operator, can read it directly with one request,
+  `GET /calendars/primary/events/<id>`, and look at `status`: `cancelled` means
+  the delete landed, `confirmed` means it did not. No tool exposes that read, so
+  it needs `curl` and an access token of your own.
+
+Both answers are correct; they are for different readers. Calling
+`gcal_delete_event` again is not the way to find out, but it is also not harmful:
+it reads the event first, so a delete that had landed comes back as
+`already_deleted` (`src/tools/delete-event.ts:139`) and one that had not is sent
+again.
 
 ## Tools
 
@@ -136,14 +170,47 @@ event is there, it worked; if it is not, creating it again is safe.
 | --- | --- | --- |
 | `gcal_list_events` | Your primary calendar, inside a time window | id, title, start, end, `allDay`, location, description, status, link, `recurring` |
 | `gcal_create_event` | **Writes** one event to your primary calendar | the created event, in the shape `gcal_list_events` returns |
+| `gcal_delete_event` | **Writes**: deletes one event from your primary calendar, by `id` and `title` | `id`, `title`, and `outcome`: `deleted` or `already_deleted` |
 
-`gcal_create_event` is the first tool here that writes, so it is `readOnly: false` and
-stays unregistered unless the operator passes `--allow-writes`. It takes a
+`gcal_create_event` and `gcal_delete_event` write, so both are `readOnly: false`
+and stay unregistered unless the operator passes `--allow-writes`.
+`gcal_create_event` takes a
 `title`, a `start`, an `end`, an `allDay` flag, and optionally a `description` and
 a `location`. A timed event needs instants with a time zone offset; an all-day
 event needs `yyyy-mm-dd` dates, and `end` must be later than `start`. It has no
 attendee field: adding one emails another person, so inviting people is not
 something it does.
+
+**`--allow-writes=gcal` grants both write tools.** An operator who passed that,
+or bare `--allow-writes`, gets `gcal_delete_event` automatically, with no further
+step. `--allow-writes=gcal_create_event` is how to allow creating without allowing
+deleting. That is a real choice, and the narrower flag is the one to use if a
+model should be able to add events but never remove them.
+
+`gcal_delete_event` takes an `id` and a `title`, and the `title` must match the
+event's current title exactly. It is a safety confirmation, not a new title. The
+event is read first (`GET`), and only then is a `DELETE` sent. A `404` on that
+read is `invalid_input` naming the id; a title mismatch is `invalid_input` naming
+both titles; neither sends a `DELETE`. The result's `title` is the event's own
+title as read, not the caller's echo. It declares no `thirdPartyData`: it returns
+the id and title of your own event and nothing about anyone else.
+
+**The title is checked before the status, on purpose**
+(`src/tools/delete-event.ts:125`, with the status check after it at `:139`).
+The other order would let a mistyped id that lands on some unrelated cancelled
+event answer `already_deleted` while the event the caller meant is untouched.
+Nothing would be destroyed, but the caller would be told a job is done that never
+started. The cost is the rare opposite case, a tombstone that kept no title,
+which is refused rather than reported. Measured tombstones kept theirs.
+
+**A deleted event is a tombstone, not gone.** It is invisible to
+`gcal_list_events` but stays readable by id with `status: "cancelled"`. This
+tool does not restore one, and does not send `sendUpdates`: this connector cannot
+add attendees, so an event it created has none to notify. It only deletes from
+`primary`.
+
+All of the delete measurements, here and above, are from one account, one
+calendar and one window.
 
 **The window selects events that overlap it**, not events that start inside it:
 Google's `timeMin` bounds an event's end and `timeMax` its start, so an event
