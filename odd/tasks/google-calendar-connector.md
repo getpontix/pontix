@@ -986,15 +986,26 @@ it is the task that makes the documentation agree with the code, and the code
 stopped moving when T5e landed. Running it any earlier would have documented a
 shape that was still changing.
 
-What is *not* done is the one thing this repository cannot do on its own: none
-of it has met a live Google account. `verifiedAt` is unset everywhere, the
-live-run checklist in `adapters/gcal/src/__fixtures__/README.md` is still open,
-and the empty-window risk — `packages/core/src/mapper.ts:350` throws
-`upstream_changed` when a page mapper's rows key is not an array, and Google may
-omit `items` entirely for an empty window — stays a risk rather than a finding
-until somebody runs it. If it turns out to be real, the fix belongs in core,
-not in this adapter: a connector that special-cases it leaves the next one to
-rediscover it.
+**On 2026-11-11 it met a live account for the first time**, and the read half
+survived contact. The operator created their own Google Cloud project, the
+panel's sign-in button ran the PKCE flow and wrote a refresh token into the
+store without anybody pasting one, `conduit check gcal` answered `ok`, and
+`conduit capture gcal` mapped a real `events.list` with `list_events` reporting
+`ok`.
+
+**The empty-window risk is closed, and it was not real.** Google answers an
+empty window with `items: []` — key present, array, length zero — so
+`packages/core/src/mapper.ts:350` was never going to throw on a quiet week.
+Core needs no change. Written down in
+`adapters/gcal/src/__fixtures__/README.md` so the same suspicion does not get
+re-opened from the same reasoning.
+
+What is still unproven is the **write** half. No `events.insert` has run, so
+every question about the insert response — all-day `end.date` exclusivity on
+the way out, what the response carries that a list item does not, whether
+`calendar.events` is enough scope to insert — is still hypothesis.
+`verifiedAt` stays unset, because that is reserved for a real scrubbed capture
+and the fixtures are still invented.
 
 T5 is the moment this feature's premise stopped being a claim. The project had
 twelve read tools and a write gate that had never refused anything; it now has a

@@ -1,22 +1,41 @@
 # Fixtures
 
-Files named `*.hypothesis.json` are **not recordings**. Nothing in this
-connector has run against a live account, so these were written from the field
-list in Google's `events` reference: they describe the shape the mappers expect,
-not what the service sent. Every value is invented, and every address ends in
-`.test`.
+Files named `*.hypothesis.json` are **not recordings**. They were written from
+the field list in Google's `events` reference: they describe the shape the
+mappers expect, not what the service sent. Every value is invented, and every
+address ends in `.test`.
 
-Unlike the other connectors the names are documented rather than guessed, so
-what a live run has to settle is narrower:
+## What a live account has now settled
 
-- what an empty window returns (`items: []`, or no `items` at all);
+A real `events.list` ran on 2026-11-11 against one account. It is one account
+and one calendar, so it settles what it saw and nothing more — but what it saw
+was checked rather than assumed:
+
+- **An empty window returns `items: []`.** The key is present and it is an
+  array of length zero. This was the open risk: `packages/core/src/mapper.ts:350`
+  throws `upstream_changed` when a page mapper's rows key is not an array, and
+  an omitted `items` would have turned every quiet week into an error. Google
+  does not omit it. No change is needed in core, and the reason that is written
+  down here is so nobody re-opens it from the same suspicion.
+- **`nextPageToken` is absent when there is no next page.** `capture` reports
+  it as a field that matched nothing, which reads like a defect and is not one:
+  Google sends it only when more pages exist. The `truncated` mapper is right
+  to treat its absence as "nothing was cut off".
+- **The live envelope carries** `kind`, `etag`, `summary`, `description`,
+  `updated`, `timeZone`, `accessRole`, `defaultReminders`, `items`, and
+  `nextSyncToken`. `list_events` maps cleanly over it.
+- **`calendar.events` alone is enough to list**, and the healthcheck
+  (`GET /calendars/primary/events?maxResults=1`) answers 200 with it.
+
+Still open, because only a read has run:
+
 - that an all-day event's `end.date` is the day **after** its last day — implied
   by Google's own example, not stated outright in the reference;
 - which fields a real event omits.
 
 `event-insert.hypothesis.json` is the response to `events.insert`, which the
-reference says is an Event resource. A live run of `gcal_create_event` has to
-settle:
+reference says is an Event resource. **No write has run yet**, so everything
+below is still hypothesis. A live run of `gcal_create_event` has to settle:
 
 - that an all-day `end.date` sent as the day **after** the last day is stored
   and echoed back as exactly that, so the write side is exclusive too;
