@@ -31,7 +31,11 @@ export default defineAdapter<GcalSession>({
   // No `country`, deliberately: Google Calendar is not national, and absent is
   // the real answer here rather than a gap to fill.
   //
-  // No `verifiedAt` either: no live account has confirmed anything yet.
+  // Every field name in mappers.json was confirmed by `conduit capture gcal`
+  // against a live account on 2026-11-11, and `capture --write` then collapsed
+  // nothing: each candidate list already held exactly one documented spelling.
+  // That is one account, one calendar, one window and one time zone.
+  verifiedAt: "2026-11-11",
   credentials: {
     fields: [
       {

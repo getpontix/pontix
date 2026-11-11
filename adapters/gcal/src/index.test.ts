@@ -21,8 +21,9 @@ describe("the Google Calendar manifest", () => {
     expect(adapter.country).toBeUndefined();
   });
 
-  it("has not been verified against a live account", () => {
-    expect(adapter.verifiedAt).toBeUndefined();
+  it("was verified against a live account on 2026-11-11", () => {
+    // Earned by a capture run that day, not assumed: see `__fixtures__/README.md`.
+    expect(adapter.verifiedAt).toBe("2026-11-11");
   });
 
   it("asks for exactly three credentials, and every one is required", () => {

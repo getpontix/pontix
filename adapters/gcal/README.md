@@ -1,11 +1,13 @@
 # @conduit/adapter-gcal
 
-Status: **signs in, starts, lists events and creates them**, and has run against
-a live account on 2026-11-11, both read and write. `verifiedAt` is still unset:
-the committed fixtures are invented rather than captured, and
-`conduit capture gcal --write` has not collapsed the mapper candidate lists, so
-the raw Google responses are unrecorded. What the live run observed is the
-mapped tool output; see `src/__fixtures__/README.md`.
+Status: **signs in, starts, lists events and creates them**, and is verified
+(`verifiedAt: 2026-11-11`). That day `conduit capture gcal` ran against a live
+account and `conduit capture gcal --write` collapsed nothing, because every
+candidate list in `mappers.json` already held exactly one documented spelling.
+Two scrubbed recordings of real responses are committed as
+`src/__fixtures__/*.live.json`. This is one account, one calendar, one window and
+one time zone: no recurring or `tentative` event was recorded, so those paths
+are still covered only by invented fixtures. See `src/__fixtures__/README.md`.
 
 - Source kind: `official_api` — Google publishes the API, its schema and its terms.
 - Access: your own calendar, with an OAuth client you create yourself.

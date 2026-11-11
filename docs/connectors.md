@@ -103,7 +103,7 @@ conduit capture mercadona --env-file <path> --write
 | Source | `official_api` — documented by Google; the only one in this project so far |
 | Category | `calendar` |
 | Country | none — Google Calendar is not national |
-| **Field names confirmed** | **no. It has run against a live account, read and write, but the fixtures are still invented and `conduit capture gcal --write` has not run, so `verifiedAt` is unset.** |
+| **Field names confirmed** | **2026-11-11, against one live account, one calendar and one window** |
 | Base | `https://www.googleapis.com/calendar/v3`, with tokens from `https://oauth2.googleapis.com` |
 
 | Tool | Returns | Opt-in |
@@ -118,9 +118,16 @@ Google Cloud project. A project left in "Testing" issues refresh tokens that
 expire after 7 days, which is the failure you will actually hit.
 
 Google publishes a schema, so this is not a guess in the way Mercadona's names
-are. It is unconfirmed all the same: a live run on 2026-11-11 observed the
-mapped tool output, not the raw Google response, and no scrubbed capture has been
-committed. An all-day event's `end` is exclusive, confirmed by a round trip
+are, and a live run now backs it: `conduit capture gcal` ran on 2026-11-11, and
+`capture --write` collapsed nothing because every candidate list already held
+exactly one documented spelling. Scrubbed recordings of a real `events.list` and
+a real `events.insert` response are committed. It is still one account, one
+calendar, one window and one time zone. No recurring or `tentative` event was
+recorded, so those paths are covered only by invented fixtures, and
+`hangoutLink` and `conferenceData` were not observed, which is not the same as
+never sent. `recurring` and `truncated` matched nothing in the capture because
+the window had no recurring event and no second page; absence is the right
+answer there. An all-day event's `end` is exclusive, confirmed by a round trip
 through `gcal_create_event`; Google's reference still does not state it. See [../adapters/gcal/README.md](../adapters/gcal/README.md).
 
 `gcal_create_event` is the first write tool in the project, and stays

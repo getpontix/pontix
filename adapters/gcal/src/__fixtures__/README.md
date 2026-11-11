@@ -1,86 +1,130 @@
 # Fixtures
 
-Files named `*.hypothesis.json` are **not recordings**. They were written from
-the field list in Google's `events` reference: they describe the shape the
-mappers expect, not what the service sent. Every value is invented, and every
-address ends in `.test`.
+There are two kinds of file here, and they do two different jobs. Neither
+replaces the other.
 
-## What a live account has now settled
+| Files | What they are | What they are for |
+| --- | --- | --- |
+| `*.live.json` | **Recordings.** Real responses from Google, scrubbed. | Proving the mappers read the shape Google actually sends. |
+| `*.hypothesis.json` | **Constructed cases.** Written from the field list in Google's `events` reference. Every value is invented and every address ends in `.test`. | Covering what a recording cannot: values the live account did not happen to have, and what the mappers must drop. |
 
-A real `events.list` ran on 2026-11-11 against one account. It is one account
-and one calendar, so it settles what it saw and nothing more — but what it saw
-was checked rather than assumed (the write side is in the next section):
+The hypothesis files are richer than reality on purpose. They carry a recurring
+instance, a `tentative` event, an event whose location and description are null,
+and one event with `attendees`, `organizer`, `creator`, `conferenceData` and
+`hangoutLink` all present. That last one is the only thing proving the mappers
+drop other people's identities (`list-events.test.ts`, `create-event.test.ts`).
+The live account had none of those, so deleting the invented files would delete
+that coverage without any recording standing in for it. The tests that import
+them are unchanged.
+
+The recordings have their own tests, in `src/tools/live-fixtures.test.ts`.
+
+## The recordings
+
+- `events.live.json` is a real `events.list` response.
+- `event-insert.live.json` is a real `events.insert` response.
+
+Both were recorded on 2026-11-11 against one live account, through exactly what
+the connector sends: the list query is `singleEvents=true`, `orderBy=startTime`,
+`maxResults=50` (`src/tools/list-events.ts`), and the insert body is what
+`src/tools/create-event.ts` builds, with no query parameters. The three events
+are synthetic content created for the purpose; no real appointment is in them.
+
+**Scrubbing that was done.** The owner's address was replaced with
+`owner@example.test` in `creator.email`, `organizer.email` and the calendar's
+`summary`. `htmlLink` was rebuilt, because Google's `eid` base64-encodes the
+address, so leaving it would have left the address in. `iCalUID` was normalised.
+A verifier checked that the real local-part survives nowhere, including inside
+any base64 run.
+
+## What the recordings settled
+
+- **Google omits an unset field rather than sending null.** The all-day event has
+  no `description` key and no `location` key at all. This was an explicitly open
+  question, namely which fields a real event omits. The mappers already read an
+  absent key as null, which is what the live-fixture tests pin.
+- **A timed `start` and `end` carry both `dateTime` and `timeZone`**
+  (`Europe/Madrid`). `mappers.json` reads only `dateTime`, as text, so the
+  `timeZone` sibling is really there and really ignored, and the offset on
+  `dateTime` is reported as Google sent it.
+- **An all-day event has `start: { date }` and `end: { date }` and no `dateTime`
+  sibling.** That is what the `or` rule and the `allDay` `present` rule depend
+  on. Here it is `2026-11-14` to `2026-11-15`: one day, with an exclusive end.
+- **The list envelope carries** `kind`, `etag`, `summary`, `description`,
+  `updated`, `timeZone`, `accessRole`, `defaultReminders` and `items`. It has no
+  `nextPageToken`, because there was no second page, and so `truncated` is
+  `false` from a real envelope.
+- **It also has no `nextSyncToken`, and the connector's own query never will
+  receive one.** `list-events.ts` always sends `orderBy=startTime`, and Google
+  omits `nextSyncToken` when results are ordered. An earlier ad-hoc probe did
+  see `nextSyncToken`; it did not send `orderBy`, so it described a different
+  request. Anything that says the connector's live envelope carries it is wrong.
+- **The insert response and a list item have an identical key set.** The earlier
+  hypothesis was that an insert response carries things a list item does not.
+  That is half right: `creator` and `organizer` are filled in by Google on both,
+  and the tools drop both. But no `hangoutLink` and no `conferenceData` appeared
+  on either. The request asked for no conference and the calendar's defaults
+  added none. That shows Google did not add them here. It does not show Google
+  never adds them.
+- **`reminders` differs per event** (`useDefault: true` on two,
+  `useDefault: false` with `overrides` on the all-day one). No mapper reads it,
+  and no test depends on it.
+
+In the `conduit capture gcal` report, `recurring` and `truncated` matched
+nothing. Both are `present`-kind rules, and the window held no recurring event
+and no second page, so nothing was there to match. Absence is the correct answer
+for them, not a gap. `conduit capture gcal --write` was then
+run and collapsed nothing: every candidate list in `mappers.json` already held
+exactly one documented spelling.
+
+## What the earlier live runs settled
+
+These were observed through the mapped tool output, before the raw responses
+were recorded.
 
 - **An empty window returns `items: []`.** The key is present and it is an
-  array of length zero. This was the open risk: `packages/core/src/mapper.ts:350`
-  throws `upstream_changed` when a page mapper's rows key is not an array, and
-  an omitted `items` would have turned every quiet week into an error. Google
-  does not omit it. No change is needed in core, and the reason that is written
-  down here is so nobody re-opens it from the same suspicion.
+  array of length zero. `packages/core/src/mapper.ts:350` throws
+  `upstream_changed` when a page mapper's rows key is not an array, and an
+  omitted `items` would have turned every quiet week into an error. Google does
+  not omit it, so no change is needed in core, and the reason is written down
+  here so nobody re-opens it from the same suspicion.
 - **`nextPageToken` is absent when there is no next page.** `capture` reports
-  it as a field that matched nothing, which reads like a defect and is not one:
-  Google sends it only when more pages exist. The `truncated` mapper is right
-  to treat its absence as "nothing was cut off".
-- **The live envelope carries** `kind`, `etag`, `summary`, `description`,
-  `updated`, `timeZone`, `accessRole`, `defaultReminders`, `items`, and
-  `nextSyncToken`. `list_events` maps cleanly over it.
-- **`calendar.events` alone is enough to list**, and the healthcheck
-  (`GET /calendars/primary/events?maxResults=1`) answers 200 with it.
-
-## What a live write has now settled
-
-`gcal_create_event` ran on 2026-11-11 against the same account, through the real
-MCP server (`conduit serve gcal --allow-writes=gcal_create_event`), driven by an
-MCP stdio client, with credentials from the encrypted SecretStore. What was
-observed is the **mapped tool output**, not the raw Google response:
-
-- **`calendar.events` alone is enough to insert.** Both inserts returned 200
-  with only `https://www.googleapis.com/auth/calendar.events`.
+  it as a field that matched nothing, which reads like a defect and is not one.
+- **`calendar.events` alone is enough to list and to insert.** The healthcheck
+  (`GET /calendars/primary/events?maxResults=1`) answers 200 with it, and both
+  inserts returned 200.
 - **An all-day `end` is exclusive on the write side.** `start: 2026-11-14`,
-  `end: 2026-11-15`, `allDay: true` — one single day — came back as exactly
-  `2026-11-14` and `2026-11-15`, `allDay: true`. Google stored and echoed what
-  was sent, so passing the convention through unchanged was correct. This is a
-  round trip through create. It is not an independent read of a pre-existing
-  all-day event that Google itself created, so the earlier read-side doubt, that
-  the reference never states the convention outright, is answered for what
-  this connector writes and is not separately checked for what it reads.
-- **A `dateTime` sent with an offset is echoed with that offset.**
-  `2026-11-12T09:00:00+01:00` came back as `2026-11-12T09:00:00+01:00`, and the
-  mapper read it without trouble. Only a `+01:00` offset was sent; a UTC `Z`
-  instant was not tried.
-- **The insert response maps to the same shape a list item has, and leaks
-  nothing.** Neither response carried `attendees`, `organizer`, `creator`,
-  `hangoutLink` or `conferenceData` through to the tool output. A
-  `gcal_list_events` call over the same window returned both events
-  byte-identical to what insert returned, with `truncated: false`.
+  `end: 2026-11-15`, `allDay: true` came back as exactly those values, so
+  passing the convention through unchanged was correct. The all-day event in
+  `events.live.json` is synthetic content created for the recording, so it is not
+  an independent read of an all-day event Google made itself. Google's own
+  reference still does not state the exclusive end outright.
+- **A `dateTime` sent with an offset is echoed with that offset.** Only a
+  `+01:00` offset was sent; a UTC `Z` instant was not tried.
 - **A malformed body never reaches Google.** Three bad requests were refused
-  locally, before any HTTP call: `end` before `start` and an instant passed with
-  `allDay: true` both came back `isError: true` as `invalid_input`, and a
-  whitespace-only title was refused by the tool's input schema
-  (`MCP error -32602`). So the old question of whether a 400 arrives legibly is
-  not answered; it is avoided, because these three cases produce no 400. A body
-  that passes local validation and is still refused by Google has not been
-  seen.
+  locally, before any HTTP call, so whether a 400 arrives legibly is avoided
+  rather than answered. A body that passes local validation and is still refused
+  by Google has not been seen.
 
-## Still open
+## Still only one account's worth of evidence
 
-- **The raw envelope of `events.insert` is unrecorded.** Only the mapped output
-  was observed. `event-insert.hypothesis.json` is still invented, and so are
-  the other `*.hypothesis.json` files. No scrubbed capture of a real insert
-  response has been committed, so which raw fields Google adds to an insert
-  response, and which it omits from a real event, is unknown at the raw level.
-  The "leaks nothing" result above says what the mapper drops, not what Google
-  sent.
-- **`conduit capture gcal --write` has not been run**, so the mapper candidate
-  lists are not collapsed.
+Everything above comes from one account, one calendar, one window and one time
+zone. In particular:
 
-That is why `verifiedAt` is unset. The connector has run against a live account,
-both read and write, but `docs/adapter-guide.md` asks for a real capture with
-the candidate lists collapsed, and the fixtures are still hypothesis.
+- **No recurring event was recorded**, so `recurring: true` is covered only by
+  the invented fixture.
+- **No `tentative` or `cancelled` event was recorded**, so `status` values other
+  than `confirmed` are covered only by the invented fixture.
+- **No event with attendees, a conference or a meeting link was recorded.** The
+  drop of other people's identities is proven by the invented fixture alone; the
+  recordings show only the owner as creator and organizer.
+- **Only `Europe/Madrid` and a `+01:00` offset were seen**, and no second page of
+  results.
 
-Replace each file with a real, scrubbed capture, and drop the `.hypothesis`
-suffix. `attendees`, `organizer`, `creator`, `conferenceData` and `hangoutLink`
-are in both fixtures on purpose: the tool must not return them, and a fixture
-without them could not prove it.
+If you record more, add a new `*.live.json` rather than editing these two, and
+scrub it the same way.
 
-Scrub before committing: names, email addresses, meeting links and tokens.
+## Scrubbing a new recording
+
+Scrub before committing: names, email addresses, meeting links and tokens. Check
+`htmlLink` in particular, since its `eid` encodes the address, and `iCalUID`.

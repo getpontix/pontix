@@ -114,8 +114,8 @@ documents itself, and finding out what is part of the work.
   `--allow-third-party-data`, like
   `playtomic_list_match_players` (`adapters/playtomic/src/tools/list-match-players.ts:75`).
 - `verifiedAt` stays unset until a real run against a real account **and** a
-  scrubbed capture with the candidate lists collapsed. The first half happened
-  on 2026-11-11; the second has not (see Progress).
+  scrubbed capture with the candidate lists collapsed. Both halves happened on
+  2026-11-11 (see Progress), and `verifiedAt` is set to that date.
 
 ## Known gaps between core and this API
 
@@ -1026,13 +1026,37 @@ was observed is the **mapped tool output**, not the raw Google response.
   a 400 arrives legibly is therefore avoided, not answered; a body that passes
   local validation and is refused by Google has not been seen.
 
-**Still not settled, and it is why `verifiedAt` stays unset.** The fixtures are
-still invented: no `*.hypothesis.json` was replaced and no scrubbed capture of a
-real insert response is committed, so the raw `events.insert` envelope is
-unrecorded and which fields a real event omits is unknown at the raw level.
-`conduit capture gcal --write` has not run, so the mapper candidate lists are
-not collapsed. `docs/adapter-guide.md` requires both a capture with collapsed
-lists and the date of that run, and only the live run happened.
+**The second half happened the same day, and `verifiedAt` is now
+`"2026-11-11"`.** Two scrubbed recordings of real responses were committed:
+`adapters/gcal/src/__fixtures__/events.live.json` (`events.list`, through the
+exact query `list-events.ts` sends) and `event-insert.live.json`
+(`events.insert`). The owner's address was replaced with `owner@example.test`,
+`htmlLink` rebuilt (its `eid` base64-encodes the address) and `iCalUID`
+normalised; a verifier confirmed the real local-part survives nowhere.
+`conduit capture gcal --write` then collapsed nothing: every candidate list in
+`mappers.json` already held exactly one documented spelling. In that report
+`recurring` and `truncated` matched nothing, which is the correct answer for two
+`present` rules over a window with no recurring event and no second page.
+
+What the recordings settled: Google omits `description` and `location` rather
+than sending null (the all-day event has neither key); a timed `start`/`end`
+carries `timeZone` beside `dateTime`, which the mapper ignores; the list
+envelope has no `nextPageToken`, and no `nextSyncToken` either, because the
+connector always sends `orderBy=startTime` and Google omits it when ordered (an
+earlier probe that saw it had not sent `orderBy`); and an insert response has
+the same key set as a list item, with `creator` and `organizer` present on both
+and no `hangoutLink` or `conferenceData` on either. That last point is
+*not observed*, not *never sent*: the request asked for no conference. The
+recordings are exercised by `adapters/gcal/src/tools/live-fixtures.test.ts`.
+
+The `*.hypothesis.json` fixtures stay, as constructed adversarial cases: they
+hold what the live account did not have (a recurring instance, a `tentative`
+event, and an event with attendees, a conference and a meeting link, the only
+proof the mappers drop other people's identities).
+
+**What is still one account's worth of evidence.** One account, one calendar,
+one window, one time zone (`Europe/Madrid`). No recurring or `tentative` event
+was recorded, so those paths are covered only by invented fixtures.
 
 T5 is the moment this feature's premise stopped being a claim. The project had
 twelve read tools and a write gate that had never refused anything; it now has a

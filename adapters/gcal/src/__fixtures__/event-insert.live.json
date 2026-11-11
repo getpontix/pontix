@@ -1,0 +1,34 @@
+{
+  "kind": "calendar#event",
+  "etag": "\"3588821084454270\"",
+  "id": "gefahdnva6u9693g6a1vd9ievg",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=Z2VmYWhkbnZhNnU5NjkzZzZhMXZkOWlldmcgb3duZXJAZXhhbXBsZS50ZXN0",
+  "created": "2026-11-11T15:22:22.000Z",
+  "updated": "2026-11-11T15:22:22.227Z",
+  "summary": "conduit — captura de referencia",
+  "description": "Evento sintetico creado para grabar un fixture. Borrable.",
+  "location": "Sin ubicacion",
+  "creator": {
+    "email": "owner@example.test",
+    "self": true
+  },
+  "organizer": {
+    "email": "owner@example.test",
+    "self": true
+  },
+  "start": {
+    "dateTime": "2026-11-13T15:00:00+01:00",
+    "timeZone": "Europe/Madrid"
+  },
+  "end": {
+    "dateTime": "2026-11-13T16:00:00+01:00",
+    "timeZone": "Europe/Madrid"
+  },
+  "iCalUID": "gefahdnva6u9693g6a1vd9ievg@google.com",
+  "sequence": 0,
+  "reminders": {
+    "useDefault": true
+  },
+  "eventType": "default"
+}

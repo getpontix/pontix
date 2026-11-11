@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. Unlike the other connectors these names are DOCUMENTED rather than guessed — Google publishes the token response and the event resource — so each list holds the one spelling the documentation gives, and none of them has been confirmed by a live run yet. If that ever changes, this is the file to correct.",
+  "$comment": "Where each field is read from. Data, not code. Unlike the other connectors these names are DOCUMENTED rather than guessed — Google publishes the token response and the event resource — so each list holds the one spelling the documentation gives, and each was confirmed by a live capture on 2026-11-11, against one account, one calendar and one window; a capture --write collapsed nothing, because every list already held exactly one spelling. If Google ever changes a name, this is the file to correct.",
   "token": {
     "kind": "object",
     "describe": "The token response",
