@@ -53,5 +53,23 @@ export const eventList = z.object({
   truncated: z.boolean(),
 });
 
+/**
+ * What `delete_event` reports. It is not an event, and it has no mapper and no
+ * `mappers.json` entry, because there is nothing to map: Google answers a delete
+ * with `204 No Content` and an empty body, so every field here comes from what
+ * the tool read before it deleted, never from the response.
+ *
+ * `outcome` is the point. A model asked for an event to be gone must be able to
+ * tell "this call removed it" from "it was already removed", since the second
+ * is a success that sent nothing and says something different to the operator.
+ */
+export const deletedEvent = z.object({
+  id: z.string(),
+  /** The title the event had when it was read. Null for an untitled event, which only an already-deleted one can be. */
+  title: z.string().nullable(),
+  outcome: z.enum(["deleted", "already_deleted"]),
+});
+
 export type GcalEvent = z.infer<typeof event>;
 export type GcalEventList = z.infer<typeof eventList>;
+export type GcalDeletedEvent = z.infer<typeof deletedEvent>;
