@@ -113,7 +113,9 @@ documents itself, and finding out what is part of the work.
   returns them declares `thirdPartyData` and stays unregistered without
   `--allow-third-party-data`, like
   `playtomic_list_match_players` (`adapters/playtomic/src/tools/list-match-players.ts:75`).
-- `verifiedAt` stays unset until a real run against a real account.
+- `verifiedAt` stays unset until a real run against a real account **and** a
+  scrubbed capture with the candidate lists collapsed. The first half happened
+  on 2026-11-11; the second has not (see Progress).
 
 ## Known gaps between core and this API
 
@@ -345,7 +347,8 @@ So the first task is not the connector.
       An all-day event's `end.date` is exclusive — the day after the last day.
       Google's own example implies it and the reference never states it, so it
       is passed on **unchanged** and named in the description rather than
-      silently normalised. Confirming it is a live-run item.
+      silently normalised. Confirming it was a live-run item; the write side was
+      confirmed on 2026-11-11 (see Progress).
       Route decisions the brief did not make, all kept: a window is validated
       with a regex plus a real-calendar-day check, because `Date.parse` reads
       `2026-02-30` as 2 March and would have shifted the window instead of
@@ -1000,12 +1003,36 @@ Core needs no change. Written down in
 `adapters/gcal/src/__fixtures__/README.md` so the same suspicion does not get
 re-opened from the same reasoning.
 
-What is still unproven is the **write** half. No `events.insert` has run, so
-every question about the insert response — all-day `end.date` exclusivity on
-the way out, what the response carries that a list item does not, whether
-`calendar.events` is enough scope to insert — is still hypothesis.
-`verifiedAt` stays unset, because that is reserved for a real scrubbed capture
-and the fixtures are still invented.
+**The write half ran the same day**, for the first time:
+`gcal_create_event` through the real MCP server
+(`conduit serve gcal --allow-writes=gcal_create_event --secret-key-file ~/.config/conduit.key`),
+driven by an MCP stdio client, credentials from the encrypted SecretStore. What
+was observed is the **mapped tool output**, not the raw Google response.
+
+- A timed create succeeded (`isError: false`). `2026-11-12T09:00:00+01:00` was
+  echoed back with exactly that offset, and the mapper read it.
+- An all-day create succeeded. `start: 2026-11-14`, `end: 2026-11-15`,
+  `allDay: true` came back unchanged, so the write side is exclusive too and
+  passing the convention through was correct. This is a round trip through
+  create, not an independent read of an all-day event Google made.
+- `calendar.events` alone was enough to insert: both calls returned 200.
+- The insert response maps to the shape a list item has and leaks nothing:
+  no `attendees`, `organizer`, `creator`, `hangoutLink` or `conferenceData`. A
+  `gcal_list_events` over the same window returned both events byte-identical
+  to what insert returned, `truncated: false`.
+- Three malformed requests were refused locally, before any HTTP call: `end`
+  before `start` and an instant with `allDay: true` as `invalid_input`, and a
+  whitespace-only title by the input schema (`-32602`). The question of whether
+  a 400 arrives legibly is therefore avoided, not answered; a body that passes
+  local validation and is refused by Google has not been seen.
+
+**Still not settled, and it is why `verifiedAt` stays unset.** The fixtures are
+still invented: no `*.hypothesis.json` was replaced and no scrubbed capture of a
+real insert response is committed, so the raw `events.insert` envelope is
+unrecorded and which fields a real event omits is unknown at the raw level.
+`conduit capture gcal --write` has not run, so the mapper candidate lists are
+not collapsed. `docs/adapter-guide.md` requires both a capture with collapsed
+lists and the date of that run, and only the live run happened.
 
 T5 is the moment this feature's premise stopped being a claim. The project had
 twelve read tools and a write gate that had never refused anything; it now has a

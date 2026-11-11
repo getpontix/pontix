@@ -1,7 +1,11 @@
 # @conduit/adapter-gcal
 
-Status: **signs in, starts, lists events and creates them.** Nothing here has been run
-against a live account, so `verifiedAt` is unset.
+Status: **signs in, starts, lists events and creates them**, and has run against
+a live account on 2026-11-11, both read and write. `verifiedAt` is still unset:
+the committed fixtures are invented rather than captured, and
+`conduit capture gcal --write` has not collapsed the mapper candidate lists, so
+the raw Google responses are unrecorded. What the live run observed is the
+mapped tool output; see `src/__fixtures__/README.md`.
 
 - Source kind: `official_api` — Google publishes the API, its schema and its terms.
 - Access: your own calendar, with an OAuth client you create yourself.
@@ -108,8 +112,11 @@ already under way at `from` is returned. `singleEvents` is always on, so a
 recurring event arrives as its occurrences, each marked `recurring: true`.
 
 **An all-day event's `end` is exclusive** — the day after its last day. That is
-implied by Google's own example but not stated outright in its reference, and no
-live run has confirmed it, so it is passed on unchanged rather than adjusted — on the way out as well as on the
+implied by Google's own example but not stated outright in its reference. A live
+create has confirmed it on the write side: `2026-11-14` to `2026-11-15` with
+`allDay: true` was stored and echoed back exactly, one single day. That is a
+round trip through create, not a read of an all-day event Google made itself. It
+is passed on unchanged rather than adjusted — on the way out as well as on the
 way in, so `gcal_create_event` takes the same convention `gcal_list_events`
 reports.
 

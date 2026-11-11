@@ -103,7 +103,7 @@ conduit capture mercadona --env-file <path> --write
 | Source | `official_api` — documented by Google; the only one in this project so far |
 | Category | `calendar` |
 | Country | none — Google Calendar is not national |
-| **Field names confirmed** | **no. It has never been run against a live account, so `verifiedAt` is unset.** |
+| **Field names confirmed** | **no. It has run against a live account, read and write, but the fixtures are still invented and `conduit capture gcal --write` has not run, so `verifiedAt` is unset.** |
 | Base | `https://www.googleapis.com/calendar/v3`, with tokens from `https://oauth2.googleapis.com` |
 
 | Tool | Returns | Opt-in |
@@ -118,9 +118,10 @@ Google Cloud project. A project left in "Testing" issues refresh tokens that
 expire after 7 days, which is the failure you will actually hit.
 
 Google publishes a schema, so this is not a guess in the way Mercadona's names
-are. It is unconfirmed all the same: nothing here has met a real response, and
-whether an all-day event's `end` is exclusive is read from Google's example
-rather than its reference. See [../adapters/gcal/README.md](../adapters/gcal/README.md).
+are. It is unconfirmed all the same: a live run on 2026-11-11 observed the
+mapped tool output, not the raw Google response, and no scrubbed capture has been
+committed. An all-day event's `end` is exclusive, confirmed by a round trip
+through `gcal_create_event`; Google's reference still does not state it. See [../adapters/gcal/README.md](../adapters/gcal/README.md).
 
 `gcal_create_event` is the first write tool in the project, and stays
 unregistered unless `--allow-writes` is passed bare, as `--allow-writes=gcal`, or

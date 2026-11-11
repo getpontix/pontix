@@ -9,7 +9,7 @@ address ends in `.test`.
 
 A real `events.list` ran on 2026-11-11 against one account. It is one account
 and one calendar, so it settles what it saw and nothing more — but what it saw
-was checked rather than assumed:
+was checked rather than assumed (the write side is in the next section):
 
 - **An empty window returns `items: []`.** The key is present and it is an
   array of length zero. This was the open risk: `packages/core/src/mapper.ts:350`
@@ -27,29 +27,60 @@ was checked rather than assumed:
 - **`calendar.events` alone is enough to list**, and the healthcheck
   (`GET /calendars/primary/events?maxResults=1`) answers 200 with it.
 
-Still open, because only a read has run:
+## What a live write has now settled
 
-- that an all-day event's `end.date` is the day **after** its last day — implied
-  by Google's own example, not stated outright in the reference;
-- which fields a real event omits.
+`gcal_create_event` ran on 2026-11-11 against the same account, through the real
+MCP server (`conduit serve gcal --allow-writes=gcal_create_event`), driven by an
+MCP stdio client, with credentials from the encrypted SecretStore. What was
+observed is the **mapped tool output**, not the raw Google response:
 
-`event-insert.hypothesis.json` is the response to `events.insert`, which the
-reference says is an Event resource. **No write has run yet**, so everything
-below is still hypothesis. A live run of `gcal_create_event` has to settle:
+- **`calendar.events` alone is enough to insert.** Both inserts returned 200
+  with only `https://www.googleapis.com/auth/calendar.events`.
+- **An all-day `end` is exclusive on the write side.** `start: 2026-11-14`,
+  `end: 2026-11-15`, `allDay: true` — one single day — came back as exactly
+  `2026-11-14` and `2026-11-15`, `allDay: true`. Google stored and echoed what
+  was sent, so passing the convention through unchanged was correct. This is a
+  round trip through create. It is not an independent read of a pre-existing
+  all-day event that Google itself created, so the earlier read-side doubt, that
+  the reference never states the convention outright, is answered for what
+  this connector writes and is not separately checked for what it reads.
+- **A `dateTime` sent with an offset is echoed with that offset.**
+  `2026-11-12T09:00:00+01:00` came back as `2026-11-12T09:00:00+01:00`, and the
+  mapper read it without trouble. Only a `+01:00` offset was sent; a UTC `Z`
+  instant was not tried.
+- **The insert response maps to the same shape a list item has, and leaks
+  nothing.** Neither response carried `attendees`, `organizer`, `creator`,
+  `hangoutLink` or `conferenceData` through to the tool output. A
+  `gcal_list_events` call over the same window returned both events
+  byte-identical to what insert returned, with `truncated: false`.
+- **A malformed body never reaches Google.** Three bad requests were refused
+  locally, before any HTTP call: `end` before `start` and an instant passed with
+  `allDay: true` both came back `isError: true` as `invalid_input`, and a
+  whitespace-only title was refused by the tool's input schema
+  (`MCP error -32602`). So the old question of whether a 400 arrives legibly is
+  not answered; it is avoided, because these three cases produce no 400. A body
+  that passes local validation and is still refused by Google has not been
+  seen.
 
-- that an all-day `end.date` sent as the day **after** the last day is stored
-  and echoed back as exactly that, so the write side is exclusive too;
-- what the insert response carries that a list item does not (`creator` and
-  `organizer` are filled in by Google, and a calendar's defaults may add a
-  `hangoutLink` or `conferenceData` the request never asked for);
-- that a `dateTime` sent in UTC is echoed with that offset or the calendar's
-  own, and that the mapper reads either;
-- that the refusal for a malformed body arrives as a 400 the connector reports
-  legibly, and that `calendar.events` is enough scope to insert.
+## Still open
 
-Replace each file with a real, scrubbed capture once a live call succeeds, and
-drop the `.hypothesis` suffix. `attendees`, `organizer`, `creator`,
-`conferenceData` and `hangoutLink` are in both fixtures on purpose:
-the tool must not return them, and a fixture without them could not prove it.
+- **The raw envelope of `events.insert` is unrecorded.** Only the mapped output
+  was observed. `event-insert.hypothesis.json` is still invented, and so are
+  the other `*.hypothesis.json` files. No scrubbed capture of a real insert
+  response has been committed, so which raw fields Google adds to an insert
+  response, and which it omits from a real event, is unknown at the raw level.
+  The "leaks nothing" result above says what the mapper drops, not what Google
+  sent.
+- **`conduit capture gcal --write` has not been run**, so the mapper candidate
+  lists are not collapsed.
+
+That is why `verifiedAt` is unset. The connector has run against a live account,
+both read and write, but `docs/adapter-guide.md` asks for a real capture with
+the candidate lists collapsed, and the fixtures are still hypothesis.
+
+Replace each file with a real, scrubbed capture, and drop the `.hypothesis`
+suffix. `attendees`, `organizer`, `creator`, `conferenceData` and `hangoutLink`
+are in both fixtures on purpose: the tool must not return them, and a fixture
+without them could not prove it.
 
 Scrub before committing: names, email addresses, meeting links and tokens.
