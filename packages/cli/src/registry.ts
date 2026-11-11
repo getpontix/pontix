@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Adapter, AdapterSession } from "@conduit/core";
@@ -19,9 +20,21 @@ const PACKAGE_PREFIX = `${SCOPE}/${ADAPTER_PREFIX}`;
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
- * Adapters are loaded by package name at runtime rather than imported
- * statically: installing a connector must not require rebuilding the CLI,
- * and a broken adapter must not stop the others from loading.
+ * Where a module's entrypoint is, and which of the two sources it came from.
+ *
+ * `installed` is `@conduit/adapter-<id>` resolved by Node from this CLI;
+ * `checkout` is `adapters/<id>` built beside a workspace root.
+ */
+export interface AdapterEntry {
+  readonly source: "installed" | "checkout";
+  /** Absolute path of the built entrypoint. */
+  readonly path: string;
+}
+
+/**
+ * Finds a module's entrypoint. The one place that decides where a module is, so
+ * that loading it and locating its files beside it (`conduit capture --write`
+ * reads `mappers.json` from there) can never disagree.
  *
  * Two places are tried, in this order:
  *
@@ -30,17 +43,27 @@ const ID = /^[a-z][a-z0-9-]{0,39}$/;
  *
  * **The installed package wins**, and the order is not arbitrary. An installed
  * copy is one somebody asked for by name, resolved by Node through the
- * package's own `exports` and whatever layout the package manager chose —
- * pnpm's symlink farm included. The checkout is a fallback for the adapter that
- * exists but was never added anywhere, so adding it cannot change how anything
- * already installed resolves. Inside this workspace the two are the same bytes,
- * because the installed copy *is* a symlink to the checkout; the rule matters
- * only where they could differ, and there the deliberate install should win.
+ * package's own layout — pnpm's symlink farm included. The checkout is a
+ * fallback for the adapter that exists but was never added anywhere, so adding
+ * it cannot change how anything already installed resolves. Inside this
+ * workspace the two are the same bytes, because the installed copy *is* a
+ * symlink to the checkout; the rule matters only where they could differ, and
+ * there the deliberate install should win.
+ *
+ * Only an absent package falls through to the checkout. A package that is
+ * installed but whose entrypoint cannot be resolved (a `main` pointing at a
+ * file that is gone, an `exports` map that does not offer this entry) is a fault
+ * the operator has to see: resolving it to the checkout instead would run
+ * different bytes from the ones they installed, and make a broken connector look
+ * like a working one. Resolution is CommonJS-style (`require.resolve`), which
+ * honours `main` and `exports` but reads the `require` condition; every adapter
+ * here declares `main` only. An ESM-only `exports` map would fail closed here as
+ * an error rather than being mistaken for an absent package.
  */
-export async function loadAdapter(
+export function resolveAdapterEntry(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
-): Promise<Adapter<AdapterSession>> {
+): AdapterEntry {
   if (!ID.test(id)) {
     throw new Error(
       `"${id}" is not a module id. Ids are lowercase letters, digits and hyphens, e.g. mercadona.`,
@@ -48,23 +71,50 @@ export async function loadAdapter(
   }
 
   const packageName = `${PACKAGE_PREFIX}${id}`;
-  let module: { default?: unknown };
-  let origin = `Package ${packageName}`;
   try {
-    module = (await import(packageName)) as { default?: unknown };
+    // From this file, not from `from`: Node resolves a bare specifier starting
+    // at the importing module, and `from` only steers the checkout scan.
+    return { source: "installed", path: createRequire(import.meta.url).resolve(packageName) };
   } catch (cause) {
-    // Only an absent package falls through to the checkout. A package that is
-    // installed and fails to load is a fault the operator has to see: resolving
-    // it to the checkout instead would run different bytes from the ones they
-    // installed, and make a broken connector look like a working one.
     if (!isPackageAbsent(cause, packageName)) throw cause;
-    const entry = builtAdapters(from).get(id);
-    if (entry === undefined) {
+    const path = builtAdapters(from).get(id);
+    if (path === undefined) {
       throw new Error(`Adapter "${id}" is not installed. Try: pnpm add ${packageName}`, { cause });
     }
-    origin = entry;
-    module = (await import(pathToFileURL(entry).href)) as { default?: unknown };
+    return { source: "checkout", path };
   }
+}
+
+/**
+ * Where a module keeps its definitions, resolved through the module itself.
+ *
+ * Built on `resolveAdapterEntry` so that `conduit capture --write` finds the
+ * file of the same copy `loadAdapter` just ran. A bare `require.resolve` here
+ * failed with "Cannot find module" for an adapter that had loaded from the
+ * checkout a moment earlier, because only the loader knew about that fallback.
+ */
+export function adapterMappersPath(
+  id: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+): string {
+  const { path: entry } = resolveAdapterEntry(id, from);
+  // dist/index.js -> ../mappers.json, the layout every adapter uses.
+  return join(dirname(dirname(entry)), "mappers.json");
+}
+
+/**
+ * Adapters are loaded by package name at runtime rather than imported
+ * statically: installing a connector must not require rebuilding the CLI,
+ * and a broken adapter must not stop the others from loading. Where each one is
+ * comes from `resolveAdapterEntry`.
+ */
+export async function loadAdapter(
+  id: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+): Promise<Adapter<AdapterSession>> {
+  const entry = resolveAdapterEntry(id, from);
+  const origin = entry.source === "installed" ? `Package ${PACKAGE_PREFIX}${id}` : entry.path;
+  const module = (await import(pathToFileURL(entry.path).href)) as { default?: unknown };
 
   const adapter = module.default;
   if (!isAdapter(adapter)) {
@@ -74,30 +124,27 @@ export async function loadAdapter(
 }
 
 /**
- * Whether an import failed because `packageName` itself could not be found.
+ * Whether resolving `packageName` failed because the package itself is absent.
  *
- * `ERR_MODULE_NOT_FOUND` alone cannot say: a package that is installed but
- * imports something missing raises the same code. What differs is the specifier
- * Node puts in the message, so the package has to be the one named there —
- * `Cannot find package '@conduit/adapter-x'` — while a transitive miss names
- * the dependency instead (`Cannot find package 'left-pad'`, or `Cannot find
- * module '/…/gone.js'` for a relative one).
+ * `MODULE_NOT_FOUND` alone cannot say: an installed package whose `main` points
+ * at a file that is gone raises the same code. What differs is the specifier
+ * Node puts in the message: an absent package reads `Cannot find module
+ * '@conduit/adapter-x'`, while a broken entrypoint names the missing file's
+ * absolute path instead.
  *
- * The second shape is vite-node's, which loads this module under vitest and
- * reports an unresolvable specifier with no error code at all. It names the
- * specifier in the same unambiguous way, and without it the suite would be
- * testing a different loader from the one that ships.
- *
- * Neither message is a documented contract, so the check fails closed: if a
- * loader ever words it differently the error propagates rather than hiding a
- * broken install, and the tests that exercise these shapes will say so.
+ * The message is not a documented contract, so the check fails closed: if Node
+ * ever words it differently the error propagates rather than hiding a broken
+ * install, and the registry tests that plant an absent and a broken package will
+ * say so.
  */
 function isPackageAbsent(error: unknown, packageName: string): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { code, message } = error as { code?: unknown; message?: unknown };
-  if (typeof message !== "string") return false;
-  if (code === "ERR_MODULE_NOT_FOUND") return message.includes(`Cannot find package '${packageName}'`);
-  return message.startsWith(`Failed to load url ${packageName} (resolved id: ${packageName})`);
+  return (
+    code === "MODULE_NOT_FOUND" &&
+    typeof message === "string" &&
+    message.startsWith(`Cannot find module '${packageName}'`)
+  );
 }
 
 function isAdapter(value: unknown): value is Adapter<AdapterSession> {

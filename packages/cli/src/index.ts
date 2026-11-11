@@ -10,19 +10,19 @@ import {
   type LogLevel,
 } from "@conduit/core";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
-import { discoverAdapterIds, loadAdapter } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, loadAdapter } from "./registry.js";
 
 const USAGE = `conduit — MCP connectors for services without an official API
 
 Usage:
-  conduit capture <module> [--write] [--mappers <path>]
+  conduit capture <module> [--write] [--mappers <path>] [--env-file <path>]
+                  [--secrets-file <path>] [--secret-key-file <path>]
   conduit serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
                 [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
@@ -175,22 +175,40 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
   const id = named[0];
   if (id === undefined) throw new Error("Name the module to check: conduit check <module>");
 
-  const secretsPath =
-    readFlag(flags, "--secrets-file") ??
-    process.env["CONDUIT_SECRETS_FILE"] ??
-    defaultSecretsPath(homedir());
+  const store = openCredentialStore(flags);
+
+  const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
+  return checkModule(await loadAdapter(id), process.env, store, logLevel);
+}
+
+/**
+ * The credential store, if one can be opened: the file named by --secrets-file,
+ * then CONDUIT_SECRETS_FILE, then the default location, opened with the key from
+ * --secret-key-file or the environment.
+ *
+ * One function for every command that resolves credentials, so `check` and
+ * `capture` cannot drift apart again (`capture` once read the environment only
+ * and failed on a machine whose store `check` read fine). Undefined with no key
+ * or no file, which leaves the environment as the only source.
+ */
+function openCredentialStore(flags: readonly string[]): SecretStore | undefined {
+  const secretsPath = resolveSecretsPath(flags);
   const secretKey = resolveSecretKey({
     key: process.env["CONDUIT_SECRET_KEY"],
     keyFile: readFlag(flags, "--secret-key-file") ?? process.env["CONDUIT_SECRET_KEY_FILE"],
     secretsPath,
   });
-  const store =
-    secretKey === undefined || !SecretStore.exists(secretsPath)
-      ? undefined
-      : SecretStore.open(secretsPath, secretKey);
+  return secretKey === undefined || !SecretStore.exists(secretsPath)
+    ? undefined
+    : SecretStore.open(secretsPath, secretKey);
+}
 
-  const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
-  return checkModule(await loadAdapter(id), process.env, store, logLevel);
+function resolveSecretsPath(flags: readonly string[]): string {
+  return (
+    readFlag(flags, "--secrets-file") ??
+    process.env["CONDUIT_SECRETS_FILE"] ??
+    defaultSecretsPath(homedir())
+  );
 }
 
 async function runCapture(named: readonly string[], flags: readonly string[]): Promise<void> {
@@ -201,21 +219,19 @@ async function runCapture(named: readonly string[], flags: readonly string[]): P
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "warn";
   const id = named[0] as string;
   const adapter = await loadAdapter(id);
-  const report = await capture(adapter, process.env, logLevel);
+  const report = await capture(adapter, process.env, logLevel, openCredentialStore(flags));
   process.stdout.write(`${formatReport(report)}\n`);
 
   if (!flags.includes("--write")) return;
 
   const path = readFlag(flags, "--mappers") ?? adapterMappersPath(id);
-  writeCollapsed(path, readFileSync(path, "utf8"), report.fields);
-  process.stdout.write(`\ncollapsed candidate lists in ${path}\n`);
-}
-
-/** Where a module keeps its definitions, resolved through the module itself. */
-function adapterMappersPath(id: string): string {
-  const entry = createRequire(import.meta.url).resolve(`@conduit/adapter-${id}`);
-  // dist/index.js -> ../mappers.json, the layout every adapter uses.
-  return join(dirname(dirname(entry)), "mappers.json");
+  const outcome = writeCollapsed(path, readFileSync(path, "utf8"), report.fields);
+  process.stdout.write(
+    outcome === "collapsed"
+      ? `\ncollapsed candidate lists in ${path}\n`
+      : `\nnothing to collapse: every candidate list in ${path} already holds the one spelling that matched, ` +
+          `so the file was left untouched\n`,
+  );
 }
 
 /** A port from the environment, or nothing. An unusable value is an error. */

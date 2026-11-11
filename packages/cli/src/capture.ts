@@ -7,6 +7,7 @@ import {
   type Adapter,
   type AdapterContext,
   type AdapterSession,
+  type CredentialSource,
   type LogLevel,
   type Observation,
 } from "@conduit/core";
@@ -58,9 +59,15 @@ export async function capture(
   adapter: Adapter<AdapterSession>,
   env: NodeJS.ProcessEnv,
   logLevel: LogLevel,
+  /**
+   * The credential store, consulted before `env` exactly as `check` and `serve`
+   * do (`resolveCredentials` owns the precedence). Optional, so a run with no
+   * store still reads the environment alone, as it always did.
+   */
+  store?: CredentialSource,
 ): Promise<CaptureReport> {
   const logger = createLogger(logLevel, adapter.id);
-  const credentials = resolveCredentials(adapter.credentials, env, adapter.id);
+  const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
   const context: AdapterContext = {
     credentials,
     logger,
@@ -204,8 +211,38 @@ interface MutableRule {
   or?: MutableRule;
 }
 
-export function writeCollapsed(path: string, definitions: string, fields: readonly FieldReport[]): void {
-  writeFileSync(path, collapse(definitions, fields));
+/**
+ * What `writeCollapsed` did to the file.
+ *
+ * `unchanged` means the collapse altered nothing a reader of the definitions
+ * would see, so the file was not touched.
+ */
+export type CollapseOutcome = "collapsed" | "unchanged";
+
+/**
+ * Writes the collapsed definitions, but only when collapsing changed something.
+ *
+ * `collapse` re-serialises the whole file, so writing its output unconditionally
+ * turns a run that collapsed nothing into a diff of the file's deliberate
+ * hand formatting (119 lines on `adapters/gcal/mappers.json`, none of them a
+ * change to a candidate list). That noise hides real collapses and invites
+ * somebody to commit churn.
+ *
+ * "Changed" is judged on the parsed content, not the bytes: the input is
+ * normalised through the same parse and `JSON.stringify` that `collapse` ends
+ * with, so pure reformatting and an already-canonical file both compare equal.
+ * Nothing is read back from disk; the caller hands in what it read.
+ */
+export function writeCollapsed(
+  path: string,
+  definitions: string,
+  fields: readonly FieldReport[],
+): CollapseOutcome {
+  const normalised = `${JSON.stringify(JSON.parse(definitions), null, 2)}\n`;
+  const collapsed = collapse(definitions, fields);
+  if (collapsed === normalised) return "unchanged";
+  writeFileSync(path, collapsed);
+  return "collapsed";
 }
 
 /** Human-readable, because the output of this is read once and acted on. */

@@ -6,9 +6,12 @@ import {
   type AdapterSession,
   type MapperSet,
 } from "@conduit/core";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { capture, collapse, formatReport, type FieldReport } from "./capture.js";
+import { capture, collapse, formatReport, writeCollapsed, type FieldReport } from "./capture.js";
 
 /**
  * `collapse` rewrites a connector's definition file, so what it must never do
@@ -311,5 +314,140 @@ describe("what a capture run is allowed to touch", () => {
     expect(closed).toBe(true);
     expect(report.tools[0]?.ok).toBe(false);
     expect(report.tools[0]?.problem).toContain("upstream said no");
+  });
+});
+
+describe("where a capture run gets its credentials", () => {
+  const ENV = { CONDUIT_PROBE_PASSWORD: "from-env" };
+  const STORE = {
+    get: (module: string, field: string) =>
+      module === "probe" && field === "password" ? "from-store" : undefined,
+  };
+
+  /** Records which value the session was handed, never printing it anywhere. */
+  function adapterNeedingPassword(seen: { value?: string | undefined }): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: {
+        fields: [
+          { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+        ],
+      },
+      tools: [],
+      async createSession(context) {
+        seen.value = context.credentials["password"];
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+  }
+
+  it("resolves a credential that exists only in the store", async () => {
+    // The regression: `check` and `serve` read the store, `capture` read the
+    // environment alone and refused with "Missing required credentials" on a
+    // machine where `check` answered ok from the very same store.
+    const seen: { value?: string | undefined } = {};
+
+    const result = await capture(adapterNeedingPassword(seen), {}, "error", STORE);
+
+    expect(result.login.ok).toBe(true);
+    expect(seen.value).toBe("from-store");
+  });
+
+  it("prefers the store over the environment, which is resolveCredentials' own order", async () => {
+    // Pinned from `resolveCredentials`: `stored ?? env[field.env]`. A capture
+    // that read the other way round would learn field names from an account
+    // `check` and `serve` never use.
+    const seen: { value?: string | undefined } = {};
+
+    await capture(adapterNeedingPassword(seen), ENV, "error", STORE);
+
+    expect(seen.value).toBe("from-store");
+  });
+
+  it("still works from the environment alone when there is no store", async () => {
+    const seen: { value?: string | undefined } = {};
+
+    await capture(adapterNeedingPassword(seen), ENV, "error");
+    expect(seen.value).toBe("from-env");
+
+    // And a store that does not hold the value falls back to the environment.
+    const other: { value?: string | undefined } = {};
+    await capture(adapterNeedingPassword(other), ENV, "error", { get: () => undefined });
+    expect(other.value).toBe("from-env");
+  });
+
+  it("still refuses, naming the variable and never a value, when neither has it", async () => {
+    const seen: { value?: string | undefined } = {};
+
+    await expect(capture(adapterNeedingPassword(seen), {}, "error", { get: () => undefined })).rejects.toThrow(
+      /Missing required credentials: CONDUIT_PROBE_PASSWORD/,
+    );
+    expect(seen.value).toBeUndefined();
+  });
+});
+
+describe("writing collapsed definitions", () => {
+  let dir: string;
+  let path: string;
+
+  /** A deliberately compact hand format, which `JSON.stringify(_, null, 2)` would explode. */
+  const COMPACT =
+    '{\n  "customer": {\n    "kind": "object",\n    "describe": "d",\n' +
+    '    "fields": { "id": { "from": ["customer_id"], "as": "text" }, "zip": { "from": ["cp", "postal_code"], "as": "text" } }\n  }\n}\n';
+  const hit = (key: string, field = "id", candidates: string[] = [key]): FieldReport => ({
+    mapper: "customer",
+    field,
+    key,
+    candidates,
+    depth: 0,
+  });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "conduit-capture-"));
+    path = join(dir, "mappers.json");
+    writeFileSync(path, COMPACT);
+    // An old mtime, so a rewrite shows up even on a coarse-grained clock.
+    utimesSync(path, new Date(2000, 0, 1), new Date(2000, 0, 1));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("writes nothing when every list already holds the one spelling that matched", () => {
+    // The observed failure: 119 lines of diff on adapters/gcal/mappers.json, all
+    // of it reformatting, none of it a change to a candidate list.
+    const before = statSync(path).mtimeMs;
+
+    const outcome = writeCollapsed(path, COMPACT, [hit("customer_id")]);
+
+    expect(outcome).toBe("unchanged");
+    expect(readFileSync(path, "utf8")).toBe(COMPACT);
+    expect(statSync(path).mtimeMs).toBe(before);
+  });
+
+  it("counts pure reformatting as no change, not as a collapse", () => {
+    // Same content, different bytes: what the input looks like once parsed and
+    // re-serialised is what the output is compared with.
+    const outcome = writeCollapsed(path, JSON.stringify(JSON.parse(COMPACT)), [hit("customer_id")]);
+
+    expect(outcome).toBe("unchanged");
+    expect(readFileSync(path, "utf8")).toBe(COMPACT);
+  });
+
+  it("writes nothing when the report matched nothing at all", () => {
+    expect(writeCollapsed(path, COMPACT, [])).toBe("unchanged");
+    expect(readFileSync(path, "utf8")).toBe(COMPACT);
+  });
+
+  it("still writes when a list genuinely collapses, exactly as collapse returns it", () => {
+    const fields = [hit("postal_code", "zip", ["cp", "postal_code"])];
+
+    const outcome = writeCollapsed(path, COMPACT, fields);
+
+    expect(outcome).toBe("collapsed");
+    expect(readFileSync(path, "utf8")).toBe(collapse(COMPACT, fields));
+    expect(JSON.parse(readFileSync(path, "utf8")).customer.fields.zip.from).toEqual(["postal_code"]);
   });
 });

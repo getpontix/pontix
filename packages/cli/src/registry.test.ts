@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { discoverAdapterIds, loadAdapter } from "./registry.js";
+import { adapterMappersPath, discoverAdapterIds, loadAdapter, resolveAdapterEntry } from "./registry.js";
 import { plantInstalledFixture, type InstalledFixture } from "./testing/installed-fixtures.js";
 
 /**
@@ -263,5 +263,55 @@ describe("loading a module", () => {
     ]) {
       await expect(loadAdapter(bogus, deepInside()), bogus).rejects.toThrow(/is not a module id/);
     }
+  });
+});
+
+describe("locating a module's files", () => {
+  it("resolves an adapter that is only a built checkout, not an installed package", () => {
+    // The observed failure: `capture gcal --write` loaded the adapter from the
+    // checkout, then asked Node for an installed package that was never there.
+    workspace();
+    adapter("checkout-only");
+
+    const entry = resolveAdapterEntry("checkout-only", deepInside());
+
+    expect(entry).toEqual({
+      source: "checkout",
+      path: join(root, "adapters", "checkout-only", "dist", "index.js"),
+    });
+    expect(adapterMappersPath("checkout-only", deepInside())).toBe(
+      join(root, "adapters", "checkout-only", "mappers.json"),
+    );
+  });
+
+  it("resolves an installed package to the installed copy, as loadAdapter does", () => {
+    workspace();
+    adapter("mercadona");
+
+    const entry = resolveAdapterEntry("mercadona", deepInside());
+
+    expect(entry.source).toBe("installed");
+    expect(entry.path).not.toContain(root);
+  });
+
+  it("does not fall through to the checkout when the installed package is broken", () => {
+    // Same rule as loading: present but unusable is a fault the operator sees,
+    // and a mappers path taken from the checkout would edit bytes they did not
+    // install.
+    workspace();
+    const { id, dir } = installed("nomain", "");
+    rmSync(join(dir, "index.js"));
+    adapter(id);
+
+    expect(() => resolveAdapterEntry(id, deepInside())).toThrow(/Cannot find module/);
+    expect(() => adapterMappersPath(id, deepInside())).toThrow(/Cannot find module/);
+  });
+
+  it("says how to install a module found nowhere, rather than throwing a raw resolver error", () => {
+    workspace();
+
+    expect(() => adapterMappersPath("nowhere", deepInside())).toThrow(
+      /Adapter "nowhere" is not installed\. Try: pnpm add @conduit\/adapter-nowhere/,
+    );
   });
 });
