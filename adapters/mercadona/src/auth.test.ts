@@ -1,4 +1,4 @@
-import { HttpClient, RateLimiter, type AdapterContext } from "@conduit/core";
+import { HttpClient, RateLimiter, type AdapterContext } from "@conduit/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuthFlow } from "./auth.js";
 

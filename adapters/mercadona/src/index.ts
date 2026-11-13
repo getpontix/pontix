@@ -1,4 +1,4 @@
-import { defineAdapter } from "@conduit/core";
+import { defineAdapter } from "@conduit/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type MercadonaSession } from "./session.js";
 import { getCustomer } from "./tools/get-customer.js";

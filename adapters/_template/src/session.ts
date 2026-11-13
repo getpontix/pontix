@@ -1,4 +1,4 @@
-import { HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core";
+import { HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 
 /**

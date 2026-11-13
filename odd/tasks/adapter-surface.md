@@ -91,7 +91,7 @@ removing anything from `@conduit/core`'s own root export.
   adapter subset, an `exports` map carrying `.` and `./adapter` with their
   types, and a test proving the subpath resolves the symbols an adapter needs
   and **does not** carry the secret-store ones. Route: inline.
-- [ ] **T2 — adapters move.** 42 import sites across five packages change from
+- [x] **T2 — adapters move.** 42 import sites across five packages change from
   `@conduit/core` to `@conduit/core/adapter`. Route: delegated writer (42 sites,
   5 packages).
 - [ ] **T3 — the check.** `adapter-contract.ts` gains a rule: no file under
@@ -131,3 +131,25 @@ T1 done: `packages/core/src/adapter-api.ts` plus the `exports` map; 15 tests.
 Verified from an installed package outside the checkout:
 `@conduit/core/adapter` resolves, exposes none of the five host symbols, the
 root still exposes all five, and `defineTool` is the same object through both.
+
+T2 done: all 42 import sites across the five adapters moved to
+`@conduit/core/adapter`, tests included. 847 tests pass; build and typecheck
+clean. No host package and no manifest was touched.
+
+Reviewed as `review-c15dbfec02beff80` — **high** risk (the assess saw
+`adapters/gcal/src/auth.test.ts` and failed toward caution; the only change in
+it was the specifier), four lenses, approved and acknowledged.
+
+One non-blocking WARNING, `R3-001` from the reliability lens: the candidate
+held only the 42 adapter files, so it could not see core's `exports` map or
+entry module, and it asked for evidence that the subpath re-exports the same
+module instances rather than a second bundled copy — which would give two
+`ConduitError` classes and break every `instanceof` in the delete-event tests.
+
+Answered, and the evidence already existed on both sides:
+`packages/core/src/adapter-api.test.ts` pins
+`adapterApi.ConduitError === core.ConduitError`, and checking the built output
+directly gives the same object for `ConduitError`, `HttpClient`, `AuthSession`,
+`RateLimiter`, `defineAdapter`, `applyMapper`, `naiveUtcNow` and `z`, with
+`instanceof` holding across the boundary. The build is `tsc`, not a bundler, so
+there is no second entry to diverge.

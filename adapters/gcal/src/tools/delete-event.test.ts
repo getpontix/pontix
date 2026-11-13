@@ -1,4 +1,4 @@
-import { ConduitError, RateLimiter, type AdapterContext } from "@conduit/core";
+import { ConduitError, RateLimiter, type AdapterContext } from "@conduit/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import adapter from "../index.js";
 import { deleteEvent, deleteEventInput } from "./delete-event.js";

@@ -1,4 +1,4 @@
-import { RateLimiter, type AdapterContext } from "@conduit/core";
+import { RateLimiter, type AdapterContext } from "@conduit/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listEvents, listEventsInput, toEventList } from "./list-events.js";
 import type { GcalSession } from "../session.js";

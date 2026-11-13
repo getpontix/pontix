@@ -3,7 +3,7 @@ import {
   HttpClient,
   type AdapterContext,
   type AdapterSession,
-} from "@conduit/core";
+} from "@conduit/core/adapter";
 import { createAuthFlow, type MercadonaToken } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 

@@ -1,4 +1,4 @@
-import { defineAdapter } from "@conduit/core";
+import { defineAdapter } from "@conduit/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { TOKEN_PATH } from "./auth.js";
 import { createSession, TOKEN_ORIGIN, type GcalSession } from "./session.js";

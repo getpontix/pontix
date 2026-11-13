@@ -5,7 +5,7 @@ import {
   type AdapterContext,
   type AuthFlow,
   type HttpClient,
-} from "@conduit/core";
+} from "@conduit/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 
 export interface PlaytomicToken {

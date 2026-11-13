@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, z } from "@conduit/core";
+import { applyMapper, defineTool, z } from "@conduit/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { orderPage, type OrderPage } from "../shapes.js";
 import type { MercadonaSession } from "../session.js";
