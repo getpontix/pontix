@@ -74,10 +74,11 @@ to depend on — a connector does not need to write `fetch` to reach the network
 only to declare a dependency that does. Constraining what an adapter imports
 while leaving its dependency list open constrains nothing.
 
-So core hands over everything an adapter is allowed to use, `zod` included:
+So core hands over everything an adapter is allowed to use, `zod` included —
+through `@conduit/core/adapter`, never the package root:
 
 ```ts
-import { defineTool, z } from "@conduit/core";
+import { defineTool, z } from "@conduit/core/adapter";
 ```
 
 There is exactly one zod in the tree, and `packages/core/src/zod.test.ts` pins
@@ -87,6 +88,31 @@ working for no visible reason, not as a version conflict.
 
 `devDependencies` are not judged. They never reach the operator's process, and
 policing them would mean an adapter could not have tests.
+
+### Why the import is `@conduit/core/adapter` and not `@conduit/core`
+
+The package root is the **host's** surface. It carries `SecretStore`, the key
+resolution that opens it and the environment resolution that fills it. A
+connector that imports it can open the credential store on disk and read
+**every other connector's** credentials — the runtime scrubbing the
+environment does not help, because the store is a file.
+
+`@conduit/core/adapter` is the same package without that half. It carries
+everything the existing connectors actually use and nothing that opens a store,
+and a test fails when any file under `adapters/*/src` imports the root, whether
+as a static `from`, a dynamic `import()` or a `require()`.
+
+A comment naming `@conduit/core` is fine. Prose is not an import, and a check
+that failed on one would only teach people to word their comments around it.
+
+**What this does not do, said plainly so nobody relies on more than is there.**
+A subpath declares a boundary; it does not enforce one. A connector determined
+to reach the store can still build the specifier at runtime, and Node will
+resolve it, because the package is in the tree for the host's sake and no
+static pass can read a string that does not exist until it runs. What the split
+buys is that crossing stops being ambient and becomes a deliberate, visible
+act. Preventing it outright needs one process per connector, which conduit does
+not do today.
 
 **When a connector genuinely needs a library** — an XML parser, something
 cryptographic — do not add it to the adapter. Open the question: either core
@@ -335,6 +361,7 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
 - [ ] `dependencies` holds `@conduit/core` alone
+- [ ] Every import is from `@conduit/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled

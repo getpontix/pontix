@@ -188,6 +188,7 @@ regress quietly on the way to a release.
 | A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
 | Published dependencies range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
+| Adapters import `@conduit/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

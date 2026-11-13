@@ -97,7 +97,7 @@ removing anything from `@conduit/core`'s own root export.
 - [x] **T3 — the check.** `adapter-contract.ts` gains a rule: no file under
   `adapters/*/src` may import the bare `@conduit/core`. Proved by failing.
   Route: inline.
-- [ ] **T4 — write it down.** The surface and its limit, in
+- [x] **T4 — write it down.** The surface and its limit, in
   `docs/adapter-guide.md` beside the dependency rule, and a line in
   `docs/architecture.md`. Route: inline.
 
@@ -166,3 +166,22 @@ line; both reverted.
 Prose is deliberately not flagged. A comment naming the package is not an
 import, and failing a connector over one teaches people to word comments
 around the check rather than respect it.
+
+T4 done: `docs/adapter-guide.md` gained
+`### Why the import is @conduit/core/adapter and not @conduit/core`, its
+existing code example was corrected (it still showed the package root), and the
+checklist gained a line. `docs/architecture.md` gained a row in
+`## Key decisions`.
+
+## Outcome
+
+All four tasks done. 854 tests pass; `pnpm -r build` and `pnpm -r typecheck`
+clean. `pnpm lint` is a no-op here and was not run.
+
+Reviewed as `review-c15dbfec02beff80` — high risk, four lenses, approved and
+acknowledged. One non-blocking WARNING (`R3-001`), answered above.
+
+What this did not do, and is written into the code, the commits and the guide
+rather than left implied: a subpath declares a boundary, it does not enforce
+one. A connector that builds its specifier at runtime still reaches the host
+surface. Closing that needs one process per adapter — step 5, not started.
