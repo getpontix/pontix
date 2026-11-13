@@ -147,7 +147,7 @@ A deleted Google event is not destroyed: it becomes a tombstone with
 
 | Connector | Category | State |
 | --- | --- | --- |
-| `wallapop` | `marketplace` | Built, and discovered from a checkout of this repository — outside one, `pnpm add @conduit/adapter-wallapop`. Tool surface and shapes defined; no request ever captured, so nothing is implemented behind them. |
+| `wallapop` | `marketplace` | Built, and discovered from a checkout of this repository. It is `private: true` and cannot be installed from npm at all, which is deliberate: no request was ever captured, so its tool surface and shapes are defined with nothing implemented behind them. |
 | `lupa` | `supermarket` | Requests captured, no adapter written. |
 | `masmovil` | `telco` | Requests captured, no adapter written. |
 

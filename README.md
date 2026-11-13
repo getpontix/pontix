@@ -6,10 +6,16 @@ tools. You bring your own credentials, the connectors run on your machine, and
 your assistant gets a `mercadona_list_orders` tool instead of a browser tab.
 
 > Status: **early.** The contract, the runtime and the authentication
-> lifecycle are in place and tested. One connector has been confirmed against a
-> live account: Playtomic, whose field names were checked on 2026-09-08. The
-> others have not — Mercadona's names are guesses, and the Google Calendar
-> connector (`gcal`) has never been run against a live account at all.
+> lifecycle are in place and tested. Two connectors have been confirmed against
+> a live account: Playtomic, whose field names were checked on 2026-09-08, and
+> Google Calendar, checked on 2026-11-11 — the only connector that writes, and
+> the one whose create and delete have each been run against a real calendar.
+> The other two have not: Mercadona's names are guesses, and Wallapop has
+> nothing implemented behind its tools.
+>
+> **Nothing is published to npm yet.** A connector runs from a checkout of this
+> repository; the `pnpm add` below is how installing one is designed to work,
+> not how it works today.
 
 ## Why this exists
 
