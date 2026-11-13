@@ -87,7 +87,7 @@ version pinning, deleting `adapters/duin`, and any process or WASM boundary.
   delegated writer this document first planned — two small files, fully
   specified, and the parent already held every fact needed to write them, so
   the handoff would have cost more than it saved.
-- [ ] **T4 — write the rule down.** A section in `docs/adapter-guide.md`
+- [x] **T4 — write the rule down.** A section in `docs/adapter-guide.md`
   stating the contract, why it is strict, and what to do when a connector
   genuinely needs a library. Route: inline.
 
@@ -139,3 +139,21 @@ T3 done: `packages/cli/src/adapter-contract.ts` states the rule and
 The check was proved to fail, not just to pass: `zod` was put back into
 `adapters/playtomic/package.json`, the check reported
 `adapters/playtomic/package.json declares zod`, and the manifest was reverted.
+
+T4 done: `docs/adapter-guide.md` gained `### What an adapter may depend on`,
+placed inside the scaffold section because that is where somebody reaches for a
+library, plus a checklist line. It states the rule, why constraining imports
+alone constrains nothing, the single-zod requirement, that `devDependencies`
+are not judged, and what to do when a connector genuinely needs something.
+
+## Outcome
+
+All four tasks done. 800 tests pass (`core` 155, `cli` 116, `panel` 231,
+`mcp-runtime` 76, `gcal` 133, `playtomic` 55, `mercadona` 32, `wallapop` 1,
+`_template` 1); `pnpm -r build` and `pnpm -r typecheck` clean. `pnpm lint` is a
+no-op in this repository and was not run.
+
+Still open, deliberately: `adapters/wallapop/package.json` has no
+`private: true` while every other adapter does; `adapters/duin` is stale build
+output with no source; the `0.0.0` exact-pin versioning question; and nothing
+is published.

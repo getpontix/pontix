@@ -61,6 +61,40 @@ Two rules that keep the split from becoming a cycle: a tool imports the session
 *type* from `session.ts`, never from `index.ts`, and the connector's id lives in
 `mappers.ts` — the one module that imports nothing else in the package.
 
+### What an adapter may depend on
+
+**`@conduit/core`, and nothing else.** That is enforced: a test walks every
+manifest under `adapters/` and fails when one declares anything more.
+
+The reason is not tidiness. An adapter is arbitrary code loaded into the
+operator's process, beside every other adapter's credentials, and conduit is
+meant to accept connectors written by people the operator has never met.
+Installing a connector must not also mean installing whatever its author chose
+to depend on — a connector does not need to write `fetch` to reach the network,
+only to declare a dependency that does. Constraining what an adapter imports
+while leaving its dependency list open constrains nothing.
+
+So core hands over everything an adapter is allowed to use, `zod` included:
+
+```ts
+import { defineTool, z } from "@conduit/core";
+```
+
+There is exactly one zod in the tree, and `packages/core/src/zod.test.ts` pins
+it. Two copies produce two sets of classes, and a schema built by one fails
+every `instanceof` the other makes — which shows up as a schema that stopped
+working for no visible reason, not as a version conflict.
+
+`devDependencies` are not judged. They never reach the operator's process, and
+policing them would mean an adapter could not have tests.
+
+**When a connector genuinely needs a library** — an XML parser, something
+cryptographic — do not add it to the adapter. Open the question: either core
+grows that capability deliberately, or the allowed list widens on purpose, in
+`packages/cli/src/adapter-contract.ts`. The rule only moves one way. Loosening
+it later breaks nobody; tightening it later breaks everyone who already
+installed a connector.
+
 ## 3. Declare credentials
 
 Every field goes in `credentials.fields` with an explicit `env` name of the
@@ -300,6 +334,7 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
+- [ ] `dependencies` holds `@conduit/core` alone
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled
