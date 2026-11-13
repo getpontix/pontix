@@ -1,6 +1,6 @@
 {
   "name": "@conduit/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "bin": {
     "conduit": "./dist/index.js"
@@ -14,8 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@conduit/core": "workspace:*",
-    "@conduit/mcp-runtime": "workspace:*"
+    "@conduit/core": "workspace:^",
+    "@conduit/mcp-runtime": "workspace:^"
   },
   "devDependencies": {
     "@conduit/adapter-mercadona": "workspace:*",

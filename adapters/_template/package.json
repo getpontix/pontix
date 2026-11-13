@@ -1,6 +1,6 @@
 {
   "name": "@conduit/adapter-template",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -11,7 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@conduit/core": "workspace:*"
+    "@conduit/core": "workspace:^"
   },
   "license": "AGPL-3.0-only",
   "files": [

@@ -1,6 +1,6 @@
 {
   "name": "@conduit/panel",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -18,7 +18,7 @@
     "test": "pnpm run build && vitest run"
   },
   "dependencies": {
-    "@conduit/core": "workspace:*"
+    "@conduit/core": "workspace:^"
   },
   "license": "AGPL-3.0-only"
 }

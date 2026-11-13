@@ -1,6 +1,6 @@
 {
   "name": "conduit-mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Community catalog of MCP connectors for services without an official API. Bring your own credentials.",
   "license": "AGPL-3.0-only",

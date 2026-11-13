@@ -21,40 +21,40 @@ importers:
   adapters/_template:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../packages/core
 
   adapters/gcal:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../packages/core
 
   adapters/mercadona:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../packages/core
 
   adapters/playtomic:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../packages/core
 
   adapters/wallapop:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../packages/core
 
   packages/cli:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../core
       '@conduit/mcp-runtime':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../mcp-runtime
     devDependencies:
       '@conduit/adapter-mercadona':
@@ -79,7 +79,7 @@ importers:
   packages/mcp-runtime:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../core
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
@@ -91,7 +91,7 @@ importers:
   packages/panel:
     dependencies:
       '@conduit/core':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../core
 
 packages:
