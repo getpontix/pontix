@@ -11,7 +11,7 @@ import { searchItems } from "./tools/search-items.js";
  * needs, and what it offers. Everything else has its own place:
  *
  *   mappers.json      where each field is read from. Data, correctable
- *                     without a release, and what `conduit capture` collapses.
+ *                     without a release, and what `pontix capture` collapses.
  *   src/mappers.ts    the id, and the definitions loaded off disk.
  *   src/shapes.ts     what the tools promise. Code, not data.
  *   src/session.ts    what a tool is handed, and how it is built.

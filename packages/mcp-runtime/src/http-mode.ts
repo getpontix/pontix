@@ -5,7 +5,7 @@
  * only testable if it can be reached without starting a server.
  *
  * The rule: **an HTTP hub reachable from a network must have a token.** Over
- * stdio the parent process is the boundary — a client spawned conduit, so it
+ * stdio the parent process is the boundary — a client spawned pontix, so it
  * already has the operator's trust. Over HTTP there is no parent: anything that
  * can reach the port can call `mercadona_list_orders`, and that is somebody's
  * order history. Loopback keeps the operating system as the boundary; anything

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ConduitError, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
+import { PontixError, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem } from "./credentials.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./options.js";
 import { watchCredentials } from "./reload.js";
@@ -64,7 +64,7 @@ export async function startModules(
   options: ServeOptions = {},
 ): Promise<StartedModules> {
   if (adapters.length === 0) {
-    throw new ConduitError("invalid_input", "No modules to serve. Install one, or name one to serve.");
+    throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
   }
 
   const env = options.env ?? process.env;
@@ -97,7 +97,7 @@ export async function startModules(
   // panel has switched off, and that is not a reason to take the rest down.
   const unmatched = unmatchedWriteGrants(adapters, options);
   if (unmatched.length > 0) {
-    createLogger(options.logLevel ?? "info", "conduit").warn(
+    createLogger(options.logLevel ?? "info", "pontix").warn(
       "allowWrites names no installed module and no known tool, so it opens nothing",
       { names: unmatched.join(", ") },
     );
@@ -127,7 +127,7 @@ export async function startModules(
     // Settled, not all: a closer that rejects here must not replace the reason
     // nothing started with an unrelated cleanup failure.
     await Promise.allSettled(closers.map((closeOne) => closeOne()));
-    throw new ConduitError(
+    throw new PontixError(
       "auth_required",
       `No module could start. ${modules.map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
     );
@@ -136,12 +136,12 @@ export async function startModules(
   // A password changed in the panel reaches a server that is already running,
   // so editing one is not a reason to restart an MCP client. The module stays
   // registered and its tools do not change; only the session behind them does.
-  const stopWatching = watchCredentials(runtimes, options, createLogger(options.logLevel ?? "info", "conduit"));
+  const stopWatching = watchCredentials(runtimes, options, createLogger(options.logLevel ?? "info", "pontix"));
 
   return {
     modules,
     build: () => {
-      const server = new McpServer({ name: "conduit", version: "0.0.0" });
+      const server = new McpServer({ name: "pontix", version: "0.0.0" });
       for (const entry of ready) entry.register?.(server);
       registerStatusTool(server, modules);
       return server;

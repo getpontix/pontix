@@ -13,13 +13,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
  * The point of the whole project, end to end: **one** MCP entry that serves
  * every installed connector.
  *
- * A single `conduit serve` with no module named discovers what is installed and
+ * A single `pontix serve` with no module named discovers what is installed and
  * exposes all of it, tools namespaced by module. Adding a service is installing
  * a module, not editing a client's configuration.
  *
  * The last test is the one that makes a single process defensible: a module
  * whose credentials are missing goes unavailable on its own, the rest keep
- * serving, and `conduit_status` says what to fix.
+ * serving, and `pontix_status` says what to fix.
  */
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/index.js");
@@ -86,7 +86,7 @@ async function serveEverything(
     args: [CLI, "serve", ...args],
     env: {
       CONDUIT_RATE_LIMIT_RPM: "600",
-      // Pointed at nothing on purpose. `conduit serve` reads the control
+      // Pointed at nothing on purpose. `pontix serve` reads the control
       // panel's choice from this path, so without it these tests would read
       // whichever modules the developer happens to have enabled on their own
       // machine — and pass or fail accordingly.
@@ -129,19 +129,19 @@ function bases(): Record<string, string> {
   };
 }
 
-describe("conduit serve — one entry, every module", () => {
+describe("pontix serve — one entry, every module", () => {
   it("exposes the tools of every installed module through a single server", async () => {
     const connected = await serveEverything({ ...MERCADONA, ...PLAYTOMIC, ...bases() });
 
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "mercadona_get_customer",
       "mercadona_list_orders",
       "playtomic_get_player",
       "playtomic_list_upcoming_matches",
       "playtomic_search_open_matches",
+      "pontix_status",
     ]);
   });
 
@@ -171,9 +171,9 @@ describe("conduit serve — one entry, every module", () => {
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "pontix_status",
     ]);
   });
 
@@ -186,7 +186,7 @@ describe("conduit serve — one entry, every module", () => {
     expect(tools.map((tool) => tool.name)).toContain("mercadona_get_customer");
     expect(tools.map((tool) => tool.name)).not.toContain("playtomic_get_player");
 
-    const status = await connected.callTool({ name: "conduit_status", arguments: {} });
+    const status = await connected.callTool({ name: "pontix_status", arguments: {} });
     const { modules } = JSON.parse(
       (status.content as Array<{ text: string }>)[0]?.text ?? "{}",
     ) as { modules: Array<{ id: string; state: string; problem?: string; credentials: string[] }> };

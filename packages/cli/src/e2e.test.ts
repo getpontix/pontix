@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
  * The end-to-end proof that this thing actually runs.
  *
  * Every other test in the workspace exercises one layer. This one spawns the
- * real `conduit serve` binary, lets it load an adapter by package name, speaks
+ * real `pontix serve` binary, lets it load an adapter by package name, speaks
  * MCP to it over stdio with a genuine client, and answers its HTTP calls from
  * a local stub. If the CLI, the dynamic adapter loading, the runtime, the auth
  * lifecycle, the HTTP client or the mappers are broken, this fails.
@@ -159,18 +159,18 @@ afterEach(async () => {
   await new Promise((closed) => upstream.close(closed));
 });
 
-describe("conduit serve mercadona", () => {
+describe("pontix serve mercadona", () => {
   it("boots, authenticates and advertises only its read-only tools", async () => {
     const connected = await serve();
 
     const { tools } = await connected.listTools();
 
-    // conduit_status always rides along: with tolerant startup, it is how you
+    // pontix_status always rides along: with tolerant startup, it is how you
     // find out which modules came up and which did not.
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "pontix_status",
     ]);
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
@@ -238,9 +238,9 @@ describe("conduit serve mercadona", () => {
 
     const { tools } = await connected.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "pontix_status",
     ]);
   });
 

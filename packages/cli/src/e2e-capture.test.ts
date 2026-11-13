@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { plantInstalledFixture, type InstalledFixture } from "./testing/installed-fixtures.js";
 
 /**
- * `conduit capture` as a process, because what broke was the command-line
+ * `pontix capture` as a process, because what broke was the command-line
  * wiring: the unit tests of `capture()` could not have seen that `runCapture`
  * never built a store. The adapter is a real installed package that touches no
  * network, so nothing here depends on a service or on anybody's account.
@@ -66,7 +66,7 @@ afterEach(() => {
   rmSync(keyDir, { recursive: true, force: true });
 });
 
-describe("conduit capture, as a process", () => {
+describe("pontix capture, as a process", () => {
   it("reads a credential that exists only in the store", async () => {
     // The adapter id in the store is the adapter's own, not the package's.
     SecretStore.open(secretsPath, KEY).set("capture-probe", "password", "stored-value");

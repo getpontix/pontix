@@ -137,7 +137,7 @@ describe("refusing to pretend", () => {
   it("will not open a file that is not one of ours", () => {
     writeFileSync(path, JSON.stringify({ some: "other file" }));
 
-    expect(() => open()).toThrow(/not a conduit credential store/);
+    expect(() => open()).toThrow(/not a pontix credential store/);
   });
 });
 

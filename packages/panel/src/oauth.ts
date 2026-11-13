@@ -7,7 +7,7 @@ import type { PanelOAuth } from "./modules.js";
  * Whatever a particular provider needs beyond that arrives in the connector's
  * declaration, which is what keeps this reusable across providers instead of
  * becoming one provider's feature that happens to live in the panel. Nothing
- * here imports adapter code: the declaration is data that `conduit inspect`
+ * here imports adapter code: the declaration is data that `pontix inspect`
  * hands over.
  */
 

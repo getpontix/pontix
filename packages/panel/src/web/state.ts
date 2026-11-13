@@ -16,7 +16,7 @@ export interface AppState {
   /** The CSRF value the session handed back. Null before signing in. */
   token: string | null;
   modules: readonly PanelModule[];
-  /** Connectors conduit does not know about — the registry the panel ships. */
+  /** Connectors pontix does not know about — the registry the panel ships. */
   catalog: readonly CatalogEntry[];
   activity: ActivityReport;
   /** Ids the panel has artwork for. */

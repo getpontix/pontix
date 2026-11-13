@@ -5,7 +5,7 @@ import { join } from "node:path";
 /**
  * Which modules the operator chose to run.
  *
- * The control panel writes this file and `conduit serve` reads it, which is the
+ * The control panel writes this file and `pontix serve` reads it, which is the
  * only thing that makes the panel's switches mean anything. The format is read
  * directly rather than by importing the panel: the server must not depend on a
  * web interface it does not need, and one small stable JSON file is a cheaper

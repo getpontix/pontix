@@ -18,19 +18,19 @@ import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
 import { discoverAdapterIds, adapterMappersPath, loadAdapter } from "./registry.js";
 
-const USAGE = `conduit — MCP connectors for services without an official API
+const USAGE = `pontix — MCP connectors for services without an official API
 
 Usage:
-  conduit capture <module> [--write] [--mappers <path>] [--env-file <path>]
+  pontix capture <module> [--write] [--mappers <path>] [--env-file <path>]
                   [--secrets-file <path>] [--secret-key-file <path>]
-  conduit serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
+  pontix serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
                 [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
                 [--status-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
-  conduit check <module> [--env-file <path>] [--secret-key-file <path>]
-  conduit inspect [<module>...]
+  pontix check <module> [--env-file <path>] [--secret-key-file <path>]
+  pontix inspect [<module>...]
 
 Write-capable tools are off unless allowed. --allow-writes alone allows every
 one; --allow-writes=<name>[,<name>...] allows only those named, where a name is
@@ -38,7 +38,7 @@ a module id (gcal) or one tool (gcal_create_event), mixed freely. A name that
 matches nothing installed is reported at startup. The names go after an equals
 sign: --allow-writes gcal would be read as a module to serve.
 
-With no module named, serve loads every module installed alongside conduit and
+With no module named, serve loads every module installed alongside pontix and
 exposes them all through one MCP entry. Name one or more to narrow it.
 
 Credentials come from the environment, or from a file named with --env-file.
@@ -142,7 +142,7 @@ async function main(argv: readonly string[]): Promise<void> {
 
   const address = await hub.listen();
   process.stdout.write(
-    `conduit serving MCP over HTTP on http://${address.host}:${address.port}\n` +
+    `pontix serving MCP over HTTP on http://${address.host}:${address.port}\n` +
       `  streamable HTTP  /mcp     (Alexa+, current MCP clients)\n` +
       `  server-sent      /sse     (Home Assistant)\n` +
       `  liveness         /health\n`,
@@ -173,7 +173,7 @@ async function main(argv: readonly string[]): Promise<void> {
  */
 async function runCheck(named: readonly string[], flags: readonly string[]): Promise<CheckReport> {
   const id = named[0];
-  if (id === undefined) throw new Error("Name the module to check: conduit check <module>");
+  if (id === undefined) throw new Error("Name the module to check: pontix check <module>");
 
   const store = openCredentialStore(flags);
 
@@ -213,7 +213,7 @@ function resolveSecretsPath(flags: readonly string[]): string {
 
 async function runCapture(named: readonly string[], flags: readonly string[]): Promise<void> {
   if (named.length !== 1) {
-    throw new Error("Name exactly one module: conduit capture mercadona [--write]");
+    throw new Error("Name exactly one module: pontix capture mercadona [--write]");
   }
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "warn";
@@ -282,7 +282,7 @@ async function resolveModules(
     );
   }
 
-  const logger = createLogger(logLevel, "conduit");
+  const logger = createLogger(logLevel, "pontix");
   const adapters: Adapter<AdapterSession>[] = [];
   for (const id of chosen) {
     try {
@@ -479,7 +479,7 @@ function readNumberFlag(argv: readonly string[], flag: string): number | undefin
 main(process.argv.slice(2)).catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   // Exiting from inside the write can truncate it: a write to a pipe is
-  // asynchronous, so anyone piping conduit's output would lose the reason it
+  // asynchronous, so anyone piping pontix's output would lose the reason it
   // failed. Wait for the flush, then exit.
   process.stderr.write(`${message}\n`, () => process.exit(1));
 });

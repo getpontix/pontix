@@ -9,13 +9,13 @@ const run = promisify(execFile);
 const BROKEN = `throw new Error("this connector is broken");\n`;
 
 /**
- * `conduit inspect` is a contract, not a convenience.
+ * `pontix inspect` is a contract, not a convenience.
  *
  * The panel reads it to list connectors and never imports adapter code, so a
  * field silently dropped here becomes a blank label there — and the panel's own
  * tests cannot catch it, because they run against a stand-in CLI.
  */
-describe("conduit inspect", () => {
+describe("pontix inspect", () => {
   it("declares every field a catalogue needs, for every installed adapter", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const parsed = JSON.parse(stdout) as {

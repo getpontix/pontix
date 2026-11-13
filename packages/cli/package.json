@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "conduit": "./dist/index.js"
+    "pontix": "./dist/index.js"
   },
   "files": [
     "dist"

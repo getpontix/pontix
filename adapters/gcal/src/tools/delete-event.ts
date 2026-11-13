@@ -1,4 +1,4 @@
-import { ConduitError, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "../mappers.js";
 import { deletedEvent, type GcalDeletedEvent } from "../shapes.js";
 import type { GcalSession } from "../session.js";
@@ -34,7 +34,7 @@ export const deleteEventInput = z.object({
 type DeleteEventInput = z.infer<typeof deleteEventInput>;
 
 function refuse(message: string): never {
-  throw new ConduitError("invalid_input", message, { adapterId: ADAPTER_ID });
+  throw new PontixError("invalid_input", message, { adapterId: ADAPTER_ID });
 }
 
 /**
@@ -55,7 +55,7 @@ function refuse(message: string): never {
  */
 function readGuardFields(payload: unknown, id: string): { status: unknown; summary: unknown } {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    throw new ConduitError(
+    throw new PontixError(
       "upstream_changed",
       `Google's answer for event ${id} was not an event, so its title could not be checked. Nothing was deleted.`,
       { adapterId: ADAPTER_ID },
@@ -99,7 +99,7 @@ export const deleteEvent = defineTool<GcalSession, typeof deleteEventInput>({
     try {
       payload = await session.http.requestJson<unknown>(path);
     } catch (error) {
-      if (error instanceof ConduitError && error.code === "upstream_unavailable" && error.upstreamStatus === 404) {
+      if (error instanceof PontixError && error.code === "upstream_unavailable" && error.upstreamStatus === 404) {
         refuse(`No event has the id "${input.id}" on the primary calendar, so nothing was deleted.`);
       }
       throw error;

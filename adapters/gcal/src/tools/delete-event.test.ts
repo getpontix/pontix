@@ -1,4 +1,4 @@
-import { ConduitError, RateLimiter, type AdapterContext } from "@pontix/core/adapter";
+import { PontixError, RateLimiter, type AdapterContext } from "@pontix/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import adapter from "../index.js";
 import { deleteEvent, deleteEventInput } from "./delete-event.js";
@@ -173,7 +173,7 @@ describe("the delete_event tool", () => {
 
   it("turns a 404 on the read into invalid_input naming the id", async () => {
     const out = await refusal({ id: "nope", title: "Dentist" }, () => {
-      throw new ConduitError("upstream_unavailable", "Upstream responded 404", {
+      throw new PontixError("upstream_unavailable", "Upstream responded 404", {
         adapterId: "gcal",
         upstreamStatus: 404,
       });
@@ -186,7 +186,7 @@ describe("the delete_event tool", () => {
   });
 
   it("lets every other failure on the read through unchanged", async () => {
-    const original = new ConduitError("upstream_unavailable", "Upstream responded 500", {
+    const original = new PontixError("upstream_unavailable", "Upstream responded 500", {
       adapterId: "gcal",
       upstreamStatus: 500,
     });

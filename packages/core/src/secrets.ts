@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
  * disk somebody kept, in a directory synced somewhere it should not be — is
  * useless without the key, which lives in the environment and not beside it.
  *
- * **What it does not protect.** A compromised host. `conduit serve` is started
+ * **What it does not protect.** A compromised host. `pontix serve` is started
  * by an MCP client with nobody present, so the key must be readable without a
  * human, so anyone who can read the process's environment can read it. No
  * design that starts unattended avoids that, and calling this "encrypted" is
@@ -210,7 +210,7 @@ export class SecretStore {
 function read(path: string): StoredFile {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<StoredFile>;
   if (parsed.version !== 1 || typeof parsed.salt !== "string") {
-    throw new Error(`${path} is not a conduit credential store.`);
+    throw new Error(`${path} is not a pontix credential store.`);
   }
   return { version: 1, salt: parsed.salt, secrets: parsed.secrets ?? {} };
 }
@@ -219,7 +219,7 @@ function read(path: string): StoredFile {
  * The key, from wherever it was configured.
  *
  * A file rather than a variable is the better place for it once more than one
- * process needs it: `conduit serve` is spawned by an MCP client and the panel
+ * process needs it: `pontix serve` is spawned by an MCP client and the panel
  * is started by hand, so a variable means the same 64 characters written into
  * two configurations — and the failure when they drift apart is a store that
  * saves correctly and cannot be read back.

@@ -23,12 +23,12 @@ afterEach(() => {
 });
 
 describe("the connector registry", () => {
-  it("ships with the panel, listing what conduit cannot discover", () => {
+  it("ships with the panel, listing what pontix cannot discover", () => {
     const shipped = readCatalog();
 
     // wallapop is the case that motivated this file: it exists in the project
-    // and is built, but is not a dependency of where conduit runs, so
-    // `conduit inspect` cannot see it and the catalogue never mentioned it.
+    // and is built, but is not a dependency of where pontix runs, so
+    // `pontix inspect` cannot see it and the catalogue never mentioned it.
     const wallapop = shipped.find((entry) => entry.id === "wallapop");
     expect(wallapop?.status).toBe("installable");
     expect(wallapop?.package).toBe("@pontix/adapter-wallapop");
@@ -65,10 +65,10 @@ describe("the connector registry", () => {
     expect(readCatalog(write({ connectors: "nope" }))).toEqual([]);
   });
 
-  it("never lists a connector conduit can discover itself", () => {
+  it("never lists a connector pontix can discover itself", () => {
     // Two sources describing one connector can disagree, and then the panel
     // shows a connector twice or shows a stale name. Installed adapters come
-    // from `conduit inspect` alone.
+    // from `pontix inspect` alone.
     const ids = readCatalog().map((entry) => entry.id);
 
     expect(ids).not.toContain("mercadona");

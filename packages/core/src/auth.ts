@@ -1,4 +1,4 @@
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import type { AdapterContext } from "./adapter.js";
 
 /**
@@ -56,7 +56,7 @@ interface Entry<TToken> {
 /** True for the two error codes that mean "the credentials themselves are the problem". */
 function isAuthRejection(error: unknown): boolean {
   return (
-    error instanceof ConduitError && (error.code === "auth_failed" || error.code === "auth_required")
+    error instanceof PontixError && (error.code === "auth_failed" || error.code === "auth_required")
   );
 }
 
@@ -119,7 +119,7 @@ export class AuthSession<TToken> {
 
   async #ensure(): Promise<TToken> {
     if (this.#operatorAction !== undefined) {
-      throw new ConduitError("auth_required", this.#operatorAction, { adapterId: this.#adapterId });
+      throw new PontixError("auth_required", this.#operatorAction, { adapterId: this.#adapterId });
     }
 
     const usable = this.#usable();
@@ -170,11 +170,11 @@ export class AuthSession<TToken> {
       // `HttpClient` raises for a bare 401, which knows nothing, so it still
       // gets the generic wording.
       this.#operatorAction =
-        error instanceof ConduitError && error.code === "auth_required"
+        error instanceof PontixError && error.code === "auth_required"
           ? error.message
           : `The service rejected the credentials for "${this.#adapterId}". Correct them in the ` +
             `control panel or the environment file; a running server picks up the change on its own.`;
-      throw new ConduitError("auth_required", this.#operatorAction, {
+      throw new PontixError("auth_required", this.#operatorAction, {
         adapterId: this.#adapterId,
         cause: error,
       });

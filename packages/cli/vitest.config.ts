@@ -20,7 +20,7 @@ export default defineConfig({
      *
      * While they exist, they are installed connectors as far as the rest of the
      * project is concerned: `inspect.test.ts` and the e2e suites spawn real
-     * `conduit inspect` and `conduit serve` processes, which discover whatever
+     * `pontix inspect` and `pontix serve` processes, which discover whatever
      * is in that directory at that instant. Run in parallel, one suite's
      * fixtures become another suite's failure, on a timing nobody controls.
      *

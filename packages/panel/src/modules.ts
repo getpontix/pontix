@@ -8,7 +8,7 @@ const run = promisify(execFile);
 /**
  * The adapter's `OAuthSpec`, restated rather than imported: this file never
  * loads adapter code, and a type import from core would couple the panel's
- * contract to a package it otherwise does not need. `conduit inspect` is the
+ * contract to a package it otherwise does not need. `pontix inspect` is the
  * contract, and the CLI's contract test pins its shape.
  */
 export interface PanelOAuth {
@@ -108,9 +108,9 @@ interface InspectOutput {
 }
 
 export interface Sources {
-  /** The `conduit` executable. Its `inspect` output is the contract we read. */
+  /** The `pontix` executable. Its `inspect` output is the contract we read. */
   readonly cli: string;
-  /** The environment file `conduit serve` will be given, read for presence only. */
+  /** The environment file `pontix serve` will be given, read for presence only. */
   readonly envFile: string;
   /** Where a server run publishes what it did. */
   readonly statusFile: string;
@@ -124,7 +124,7 @@ export interface Sources {
  * The panel asks the CLI rather than importing adapters, and that is a security
  * choice before it is a tidiness one: adapters are third-party packages, and the
  * panel is the component exposed to a network. It should never load their code.
- * `conduit inspect` starts nothing and touches no credential.
+ * `pontix inspect` starts nothing and touches no credential.
  */
 export async function listModules(
   config: PanelConfig,
@@ -195,7 +195,7 @@ function readPresentKeys(envFile: string): Set<string> {
  *
  * The child inherits this process's environment, which is what carries
  * `CONDUIT_SECRET_KEY_FILE` — so the check runs against exactly the credentials
- * `conduit serve` would resolve, not a different set.
+ * `pontix serve` would resolve, not a different set.
  */
 export async function checkModule(id: string, sources: Sources): Promise<CheckResult> {
   const args = ["check", id, "--env-file", sources.envFile];

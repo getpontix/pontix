@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import adapter from "./index.js";
 
 /**
- * What the manifest claims is what a catalogue, the panel and `conduit inspect`
+ * What the manifest claims is what a catalogue, the panel and `pontix inspect`
  * will repeat to people, so each claim here is one somebody could silently get
  * wrong while every other test stayed green.
  */

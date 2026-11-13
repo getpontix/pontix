@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { readActivity } from "./status.js";
 
 /**
- * Whether conduit is up, which the report's age cannot answer.
+ * Whether pontix is up, which the report's age cannot answer.
  *
- * `conduit serve` writes when it starts and when a tool is called, and nothing
+ * `pontix serve` writes when it starts and when a tool is called, and nothing
  * in between — so a server that came up an hour ago and served nothing looks
  * exactly like one that died an hour ago. The process id it recorded is the
  * only thing in the file that settles it.
@@ -43,7 +43,7 @@ describe("telling whether the server that wrote this is still up", () => {
   });
 
   it("says nothing at all when the report predates the panel looking", () => {
-    // An older `conduit serve` wrote no pid. Guessing would be worse than
+    // An older `pontix serve` wrote no pid. Guessing would be worse than
     // admitting the file cannot answer.
     const activity = readActivity(publish(undefined));
 

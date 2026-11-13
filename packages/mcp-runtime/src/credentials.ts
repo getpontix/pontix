@@ -98,5 +98,5 @@ export function scrubDeclaredCredentials(
 
 /** A warning worth saying before any module starts. See `startModules`. */
 export function reportStoreProblem(problem: string, logLevel: ServeOptions["logLevel"]): void {
-  createLogger(logLevel ?? "info", "conduit").warn("credential store unavailable", { problem });
+  createLogger(logLevel ?? "info", "pontix").warn("credential store unavailable", { problem });
 }

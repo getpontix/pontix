@@ -15,7 +15,7 @@ import { listEvents } from "./tools/list-events.js";
  * tools are gated per module — see `--allow-writes`.
  *
  * Authentication is an OAuth2 refresh-token exchange with no browser step at
- * runtime. conduit cannot ship an OAuth client (the repository is public, so
+ * runtime. pontix cannot ship an OAuth client (the repository is public, so
  * its secret would not be one), so every operator creates their own Google
  * Cloud project and brings the client id, the client secret and a refresh
  * token. A project left in "Testing" issues refresh tokens that expire after 7
@@ -32,7 +32,7 @@ export default defineAdapter<GcalSession>({
   // No `country`, deliberately: Google Calendar is not national, and absent is
   // the real answer here rather than a gap to fill.
   //
-  // Every field name in mappers.json was confirmed by `conduit capture gcal`
+  // Every field name in mappers.json was confirmed by `pontix capture gcal`
   // against a live account on 2026-11-11, and `capture --write` then collapsed
   // nothing: each candidate list already held exactly one documented spelling.
   // That is one account, one calendar, one window and one time zone.

@@ -1,4 +1,4 @@
-import { ConduitError, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "../mappers.js";
 import type { WallapopSession } from "../session.js";
 
@@ -21,7 +21,7 @@ export const searchListings = defineTool<WallapopSession, typeof searchListingsI
     // TODO(pilot): capture the real request/response, add fixtures, then map
     // into `listing` from ../shapes.ts through a `mappers.json` definition.
     // Do not ship an unparsed passthrough.
-    throw new ConduitError("not_supported", "search_listings is not implemented yet", {
+    throw new PontixError("not_supported", "search_listings is not implemented yet", {
       adapterId: ADAPTER_ID,
     });
   },

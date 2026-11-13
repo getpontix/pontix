@@ -4,7 +4,7 @@
 # Without this, Compose names the project after the directory holding the file,
 # which is `panel` — a container called `panel-panel-1` says nothing about which
 # project it belongs to on a host running more than one.
-name: conduit
+name: pontix
 services:
   panel:
     build:
@@ -20,8 +20,8 @@ services:
       CONDUIT_PANEL_SECURE_COOKIES: ${CONDUIT_PANEL_SECURE_COOKIES:-false}
       CONDUIT_PANEL_ICONS: /icons
     volumes:
-      # Holds which modules are enabled, and the credential file conduit reads.
-      - conduit-data:/data
+      # Holds which modules are enabled, and the credential file pontix reads.
+      - pontix-data:/data
       # Connector artwork belongs to whoever runs the panel, so it stays on the
       # host. Without this the container falls back to generated marks and the
       # icons look like they were removed. Read-only: the panel only reads them.
@@ -34,4 +34,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  conduit-data:
+  pontix-data:

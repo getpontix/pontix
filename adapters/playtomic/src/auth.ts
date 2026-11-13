@@ -91,7 +91,7 @@ function lifetime(mapped: Record<string, unknown>): { expiresAt?: number } {
  * **Where the login's field names live.** In `mappers.json`, with every other
  * field name — not in an interface and five `??` chains here. This file used to
  * declare thirteen speculative keys and pick between them in code, which meant
- * the two responses this connector depends on most were the only ones `conduit
+ * the two responses this connector depends on most were the only ones `pontix
  * capture` could not observe and drift could not report. Both are `object`
  * mappers now, and the engine reports which candidate hit.
  *

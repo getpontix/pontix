@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import { applyMapper, recordMapping, type MapperSet } from "./mapper.js";
 
 /**
@@ -66,8 +66,8 @@ describe("a required field that is gone is drift", () => {
       thrown = error;
     }
 
-    expect(thrown).toBeInstanceOf(ConduitError);
-    expect((thrown as ConduitError).code).toBe("upstream_changed");
+    expect(thrown).toBeInstanceOf(PontixError);
+    expect((thrown as PontixError).code).toBe("upstream_changed");
   });
 
   it("names the keys it saw and never the values, which are personal data", () => {
@@ -175,7 +175,7 @@ describe("a definition that names a mapper which does not exist", () => {
     }
 
     expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(ConduitError);
+    expect(thrown).not.toBeInstanceOf(PontixError);
     expect((thrown as Error).message).toContain('no mapper named "nope"');
   });
 });

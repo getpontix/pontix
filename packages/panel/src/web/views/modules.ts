@@ -34,7 +34,7 @@ export function modulesView(state: AppState): string {
 /**
  * A connector's sampled colours, which live in the registry and nowhere else.
  *
- * `conduit inspect` reports what an adapter declares, and an adapter declares
+ * `pontix inspect` reports what an adapter declares, and an adapter declares
  * no brand — colours were sampled from artwork by whoever added the connector
  * to `catalog.json`, so that is where they are read from. This lookup is the
  * reason a connector keeps its own colours once it is installed; before the

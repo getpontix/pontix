@@ -125,7 +125,7 @@ describe("serving MCP over HTTP", () => {
 
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual(["conduit_status", "fake_search_items"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["fake_search_items", "pontix_status"]);
   });
 
   it("answers a real client over SSE, which is what Home Assistant speaks", async () => {

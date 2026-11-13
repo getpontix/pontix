@@ -30,7 +30,7 @@ export function page(sourceUrl?: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Conduit</title>
+<title>Pontix</title>
 <style>
 ${STYLES}
 </style>

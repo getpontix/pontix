@@ -1,4 +1,4 @@
-import { ConduitError, type LogLevel } from "@pontix/core";
+import { PontixError, type LogLevel } from "@pontix/core";
 
 /**
  * What the operator asked the server to do, and what follows from it.
@@ -120,7 +120,7 @@ function writeGranted(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites
   return allowWrites.includes(origin.moduleId) || allowWrites.includes(origin.qualifiedName);
 }
 
-/** What became of one module at startup. Reported by the `conduit_status` tool. */
+/** What became of one module at startup. Reported by the `pontix_status` tool. */
 export interface ModuleStatus {
   readonly id: string;
   readonly displayName: string;
@@ -146,7 +146,7 @@ export function readRequestsPerMinute(env: NodeJS.ProcessEnv): number {
 
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
-    throw new ConduitError(
+    throw new PontixError(
       "invalid_input",
       `CONDUIT_RATE_LIMIT_RPM must be a positive number, got "${raw}"`,
     );

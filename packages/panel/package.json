@@ -6,7 +6,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "conduit-panel": "./dist/index.js"
+    "pontix-panel": "./dist/index.js"
   },
   "files": [
     "dist",

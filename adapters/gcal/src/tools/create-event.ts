@@ -1,4 +1,4 @@
-import { ConduitError, applyMapper, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, applyMapper, defineTool, z } from "@pontix/core/adapter";
 import { isRealDate, isRealInstant } from "../instant.js";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { event, type GcalEvent } from "../shapes.js";
@@ -56,7 +56,7 @@ export function toCreatedEvent(payload: unknown): GcalEvent {
 }
 
 function refuse(message: string): never {
-  throw new ConduitError("invalid_input", message, { adapterId: ADAPTER_ID });
+  throw new PontixError("invalid_input", message, { adapterId: ADAPTER_ID });
 }
 
 /**

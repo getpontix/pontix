@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
-  ConduitError,
+  PontixError,
   TtlCache,
   type Adapter,
   type AdapterContext,
@@ -107,7 +107,7 @@ export function registerTools(
             tool: name,
             outcome: "error",
             durationMs: Date.now() - startedAt,
-            ...(error instanceof ConduitError ? { code: error.code } : {}),
+            ...(error instanceof PontixError ? { code: error.code } : {}),
             // The mapped message, which for a drifted upstream names the keys
             // the service actually sent. That is the whole point of recording it.
             detail: described,
@@ -158,7 +158,7 @@ export function unmatchedWriteGrants(
  */
 export function registerStatusTool(server: McpServer, modules: readonly ModuleStatus[]): void {
   server.registerTool(
-    qualifiedToolName("conduit", "status"),
+    qualifiedToolName("pontix", "status"),
     {
       description:
         "List the connector modules this server loaded, as measured at startup: which were ready, and for any that were not, what to fix and which environment variables it reads.",
@@ -187,7 +187,7 @@ export function qualifiedToolName(adapterId: string, toolName: string): string {
  * must never leak credentials or raw upstream payloads.
  */
 export function describeError(error: unknown): string {
-  if (error instanceof ConduitError) {
+  if (error instanceof PontixError) {
     return `[${error.code}] ${error.message}`;
   }
   return "[internal_error] The adapter failed unexpectedly. Check the server logs.";

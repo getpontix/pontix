@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import { redact, resolveCredentials, type CredentialSpec } from "./credentials.js";
 
 const SPEC: CredentialSpec = {
@@ -36,7 +36,7 @@ describe("resolveCredentials", () => {
   it("treats an empty value as missing, so a blank line in .env fails loudly", () => {
     expect(() =>
       resolveCredentials(SPEC, { CONDUIT_X_EMAIL: "me@example.test", CONDUIT_X_PASSWORD: "" }),
-    ).toThrow(ConduitError);
+    ).toThrow(PontixError);
   });
 
   it("names every missing variable at once, not just the first", () => {
@@ -47,10 +47,10 @@ describe("resolveCredentials", () => {
       error = caught;
     }
 
-    expect(error).toBeInstanceOf(ConduitError);
+    expect(error).toBeInstanceOf(PontixError);
     expect(error).toMatchObject({ code: "auth_required", adapterId: "wallapop" });
-    expect((error as ConduitError).message).toContain("CONDUIT_X_EMAIL");
-    expect((error as ConduitError).message).toContain("CONDUIT_X_PASSWORD");
+    expect((error as PontixError).message).toContain("CONDUIT_X_EMAIL");
+    expect((error as PontixError).message).toContain("CONDUIT_X_PASSWORD");
   });
 
   it("returns a frozen object so a tool cannot mutate the session's credentials", () => {

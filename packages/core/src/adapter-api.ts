@@ -4,7 +4,7 @@
  * `@pontix/core` is the host's surface: it holds the credential store, the
  * key resolution that opens it and the environment resolution that fills it.
  * An adapter is arbitrary code running in the operator's process beside every
- * other connector's credentials, and conduit is meant to accept connectors
+ * other connector's credentials, and pontix is meant to accept connectors
  * written by people the operator has never met. Handing one `SecretStore`
  * means handing it every other connector's secrets, on disk, with no
  * environment to scrub.

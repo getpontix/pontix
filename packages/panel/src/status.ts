@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 
-/** One tool call, as `conduit serve` recorded it. */
+/** One tool call, as `pontix serve` recorded it. */
 export interface CallEvent {
   readonly at: number;
   readonly module: string;
@@ -22,7 +22,7 @@ export interface Activity {
   /**
    * Whether the server that wrote this is still up.
    *
-   * The age of the file cannot answer it: `conduit serve` writes when it starts
+   * The age of the file cannot answer it: `pontix serve` writes when it starts
    * and when a tool is called, and nothing in between — so a server that came
    * up an hour ago and served nothing looks exactly like one that died an hour
    * ago. The process id it recorded answers it outright.
@@ -35,7 +35,7 @@ export interface Activity {
 /**
  * Reads what the last server run published.
  *
- * `conduit serve` is a child process an MCP client owns, so the panel cannot
+ * `pontix serve` is a child process an MCP client owns, so the panel cannot
  * ask it anything — it reads what the run left behind. That is a feature for the
  * case that matters: the file survives the process, and a call that failed
  * because an upstream changed shape is exactly what you want to read afterwards.

@@ -31,7 +31,7 @@ export const ADAPTER_ID = "template";
  * **A login response belongs in here too.** It is the payload with the least
  * confirmed field names in any connector — nobody captures a login twice — so
  * reading it with a hand-written `??` chain is the one place a rename would
- * need a release, and the one response `conduit capture` could not observe.
+ * need a release, and the one response `pontix capture` could not observe.
  * See `adapters/playtomic` for the worked example.
  */
 export const MAPPERS = JSON.parse(

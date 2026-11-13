@@ -12,7 +12,7 @@
  * `upstream_unavailable`, which means the upstream did not act, would invite
  * exactly the resend that recreates a duplicate.
  */
-export type ConduitErrorCode =
+export type PontixErrorCode =
   | "auth_required"
   | "auth_failed"
   | "rate_limited"
@@ -22,8 +22,8 @@ export type ConduitErrorCode =
   | "not_supported"
   | "invalid_input";
 
-export class ConduitError extends Error {
-  readonly code: ConduitErrorCode;
+export class PontixError extends Error {
+  readonly code: PontixErrorCode;
   readonly adapterId: string | undefined;
   readonly retryAfterMs: number | undefined;
   /**
@@ -34,7 +34,7 @@ export class ConduitError extends Error {
   readonly upstreamStatus: number | undefined;
 
   constructor(
-    code: ConduitErrorCode,
+    code: PontixErrorCode,
     message: string,
     options: {
       adapterId?: string;
@@ -44,7 +44,7 @@ export class ConduitError extends Error {
     } = {},
   ) {
     super(message, { cause: options.cause });
-    this.name = "ConduitError";
+    this.name = "PontixError";
     this.code = code;
     this.adapterId = options.adapterId;
     this.retryAfterMs = options.retryAfterMs;
@@ -53,7 +53,7 @@ export class ConduitError extends Error {
 }
 
 /** Thrown when the upstream response no longer matches what the adapter expects. */
-export class UpstreamChangedError extends ConduitError {
+export class UpstreamChangedError extends PontixError {
   constructor(message: string, options: { adapterId?: string; cause?: unknown } = {}) {
     super("upstream_changed", message, options);
     this.name = "UpstreamChangedError";

@@ -135,7 +135,7 @@ describe("the modules pane", () => {
     const html = modulesView(state({ modules: [MERCADONA, { ...PLAYTOMIC, enabled: true }] }));
 
     expect(html).toContain("field names unconfirmed");
-    expect(html).toContain("conduit capture");
+    expect(html).toContain("pontix capture");
     expect(html).toContain("field names confirmed 2026-09-08");
   });
 
@@ -231,7 +231,7 @@ describe("the catalogue as the place connectors are added", () => {
     for (const id of ["mercadona", "playtomic", "lupa", "masmovil"]) {
       expect(html, id).toContain(id);
     }
-    // The category comes from the adapter's own manifest via conduit inspect,
+    // The category comes from the adapter's own manifest via pontix inspect,
     // not from a table in the panel.
     expect(html).toContain('class="caption group">supermarket');
     expect(html).toContain('class="caption group">sport');
@@ -249,7 +249,7 @@ describe("the catalogue as the place connectors are added", () => {
   });
 
   it("names a category it has never heard of rather than leaving a blank", () => {
-    // A newer conduit than this panel. Rendering the slug is honest; rendering
+    // A newer pontix than this panel. Rendering the slug is honest; rendering
     // nothing loses the row's only label.
     const html = catalogView(state({ modules: [{ ...MERCADONA, category: "veterinary" }] }));
 
@@ -276,7 +276,7 @@ describe("the activity pane", () => {
     expect(html).not.toContain("<table>");
   });
 
-  it("says whether conduit is serving right now, which the age cannot", () => {
+  it("says whether pontix is serving right now, which the age cannot", () => {
     // A stdio server writes when it starts and when a tool is called, and
     // nothing in between — so a server up for an hour and idle looks exactly
     // like one that died an hour ago. Only the recorded process id separates
@@ -292,7 +292,7 @@ describe("the activity pane", () => {
     expect(stopped).toContain("tu cliente de IA");
   });
 
-  it("lets drift keep the red even while conduit is up", () => {
+  it("lets drift keep the red even while pontix is up", () => {
     // Serving and drifting is the worst combination, not a healthy one: a
     // mapper that stopped matching is answering questions wrongly right now.
     const drifted = {

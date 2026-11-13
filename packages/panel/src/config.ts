@@ -5,7 +5,7 @@ import { dirname } from "node:path";
  * Which modules the operator has switched on.
  *
  * Deliberately the *only* thing this file holds. Credentials stay in the
- * environment file `conduit serve` reads, so the panel — the one component
+ * environment file `pontix serve` reads, so the panel — the one component
  * exposed to a network — never has a secret to lose. Switching that trade is
  * one decision, not one refactor: see `packages/panel/README.md`.
  */

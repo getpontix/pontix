@@ -36,7 +36,7 @@ function fakeCli(dir: string, oauthOverride: Record<string, unknown> = {}): stri
   // the same keys in a different order costs one extra file and nothing else.
   const body = JSON.stringify(oauthOverride);
   const suffix = body === "{}" ? "" : `-${createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
-  const path = join(dir, `fake-conduit${suffix}`);
+  const path = join(dir, `fake-pontix${suffix}`);
   writeFileSync(
     path,
     `#!/bin/sh
@@ -1265,7 +1265,7 @@ describe("connector artwork", () => {
 });
 
 describe("panel activity", () => {
-  /** Writes a status file shaped the way `conduit serve` writes one. */
+  /** Writes a status file shaped the way `pontix serve` writes one. */
   function publish(events: unknown[]): void {
     writeFileSync(
       join(dir, "status.json"),

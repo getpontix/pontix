@@ -1,5 +1,5 @@
 {
-  "$comment": "EXAMPLE — where each field is read from. Data, not code: this is the part that breaks when the service changes, and a fact about somebody else's API can be corrected without releasing a package. `conduit capture <module>` runs the read-only tools against a real account and reports which candidate each field actually read from; `--write` then collapses each list to that name. The output shapes live in src/shapes.ts and are NOT editable from here — a mapper may change where a value comes from, never what a tool promises.",
+  "$comment": "EXAMPLE — where each field is read from. Data, not code: this is the part that breaks when the service changes, and a fact about somebody else's API can be corrected without releasing a package. `pontix capture <module>` runs the read-only tools against a real account and reports which candidate each field actually read from; `--write` then collapses each list to that name. The output shapes live in src/shapes.ts and are NOT editable from here — a mapper may change where a value comes from, never what a tool promises.",
   "searchItem": {
     "kind": "object",
     "describe": "An item in the search response",

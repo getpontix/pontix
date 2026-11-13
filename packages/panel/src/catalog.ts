@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import { ID } from "./config.js";
 
 /**
- * The connectors this project knows about but conduit has not discovered.
+ * The connectors this project knows about but pontix has not discovered.
  *
  * A JSON file rather than a table in the page, for the same reason the icons
  * live in a directory: adding a connector must mean adding an entry, never
- * editing the panel. Anything conduit *can* discover comes from
- * `conduit inspect` and is deliberately absent here, so no connector is
+ * editing the panel. Anything pontix *can* discover comes from
+ * `pontix inspect` and is deliberately absent here, so no connector is
  * described twice by two sources that can disagree.
  */
 export interface CatalogEntry {
@@ -18,7 +18,7 @@ export interface CatalogEntry {
   readonly category: string;
   /**
    * `installable` — the package exists in this project but is not a dependency
-   * of wherever conduit runs, so it is one `pnpm add` away.
+   * of wherever pontix runs, so it is one `pnpm add` away.
    * `planned` — the requests were captured and no adapter has been written, so
    * there is nothing to add and the panel must not pretend otherwise.
    */

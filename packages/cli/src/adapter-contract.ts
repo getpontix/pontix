@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
  * short.
  *
  * An adapter is arbitrary code loaded into the operator's process, beside every
- * other adapter's credentials. conduit is meant to accept connectors written by
+ * other adapter's credentials. pontix is meant to accept connectors written by
  * people the operator has never met, so installing one must not also mean
  * installing whatever that author chose to depend on: a third party does not
  * need to write `fetch` in their adapter, only to declare a dependency that

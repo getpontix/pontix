@@ -1,4 +1,4 @@
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import { asUtcInstant } from "./instant.js";
 
 /**
@@ -87,12 +87,12 @@ export type MapperSet = Readonly<Record<string, Mapper>>;
  * belongs in a message a model will read or a status file will keep, so values
  * never appear. The keys are what you need anyway: they are the correction.
  */
-export function upstreamChanged(adapterId: string, what: string, payload: unknown): ConduitError {
+export function upstreamChanged(adapterId: string, what: string, payload: unknown): PontixError {
   const keys =
     typeof payload === "object" && payload !== null
       ? Object.keys(payload as Record<string, unknown>).join(", ")
       : typeof payload;
-  return new ConduitError(
+  return new PontixError(
     "upstream_changed",
     `${what} did not match the expected shape. Keys received: ${keys || "(none)"}`,
     { adapterId },
@@ -332,7 +332,7 @@ export function applyMapper(
 ): Record<string, unknown> {
   const mapper = set[name];
   if (mapper === undefined) {
-    // A plain Error, not a ConduitError, on purpose. A definition naming a
+    // A plain Error, not a PontixError, on purpose. A definition naming a
     // mapper that does not exist is a bug in the definition — not drift, not an
     // upstream problem, and nothing a model should reason about. The runtime
     // turns an unrecognised error into a fixed sentence, which is exactly the

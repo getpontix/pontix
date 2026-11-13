@@ -13,7 +13,7 @@ const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, e
  * Logs to stderr on purpose: an MCP server over stdio owns stdout for the
  * protocol, so anything written there corrupts the transport.
  */
-export function createLogger(level: LogLevel = "info", scope = "conduit"): Logger {
+export function createLogger(level: LogLevel = "info", scope = "pontix"): Logger {
   const emit = (entry: LogLevel, message: string, meta?: Record<string, unknown>): void => {
     if (LEVEL_ORDER[entry] < LEVEL_ORDER[level]) return;
     const line = { level: entry, scope, message, ...meta };

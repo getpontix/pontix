@@ -25,7 +25,7 @@ export const ADAPTER_ID = "gcal";
  * else must be validated before it reaches here.
  *
  * The token response is in here too, like every login response in this
- * repository, so `conduit capture` and the drift report can see it.
+ * repository, so `pontix capture` and the drift report can see it.
  */
 export const MAPPERS = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "mappers.json"), "utf8"),

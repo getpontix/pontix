@@ -1,4 +1,4 @@
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import type { AuthSession } from "./auth.js";
 import type { Logger } from "./logger.js";
 import type { RateLimiter } from "./rate-limit.js";
@@ -117,7 +117,7 @@ export class HttpClient {
     try {
       return (await response.json()) as T;
     } catch (cause) {
-      throw new ConduitError("upstream_changed", `Response from ${path} was not valid JSON`, {
+      throw new PontixError("upstream_changed", `Response from ${path} was not valid JSON`, {
         adapterId: this.#options.adapterId,
         cause,
       });
@@ -138,7 +138,7 @@ export class HttpClient {
     try {
       return await this.#sendWithRetries(path, options, await auth.headers());
     } catch (error) {
-      if (!(error instanceof ConduitError) || error.code !== "auth_failed") throw error;
+      if (!(error instanceof PontixError) || error.code !== "auth_failed") throw error;
 
       this.#options.logger.warn("upstream rejected the token; re-authenticating once", {
         adapterId: this.#options.adapterId,
@@ -149,12 +149,12 @@ export class HttpClient {
       try {
         return await this.#sendWithRetries(path, options, await auth.headers());
       } catch (retryError) {
-        if (!(retryError instanceof ConduitError) || retryError.code !== "auth_failed") {
+        if (!(retryError instanceof PontixError) || retryError.code !== "auth_failed") {
           throw retryError;
         }
         // A freshly minted token was rejected too, so staleness was never the
         // problem. This is the operator's to fix, not something to retry.
-        throw new ConduitError(
+        throw new PontixError(
           "auth_required",
           `The service rejected a token issued moments ago for ${path}, so a stale one was never the ` +
             `problem. Correct the credentials in the control panel or the environment file.`,
@@ -183,7 +183,7 @@ export class HttpClient {
         hintedDelayMs = readRetryAfter(response);
 
         if (response.status === 401 || response.status === 403) {
-          throw new ConduitError("auth_failed", `Upstream rejected the credentials (${response.status})`, {
+          throw new PontixError("auth_failed", `Upstream rejected the credentials (${response.status})`, {
             adapterId: this.#options.adapterId,
             upstreamStatus: response.status,
           });
@@ -206,7 +206,7 @@ export class HttpClient {
             response.status === 429 ? "rate_limited" : outcomeUnknown ? "outcome_unknown" : "upstream_unavailable";
           const answered = `Upstream responded ${response.status} for ${path}`;
           const message = outcomeUnknown ? outcomeUnknownMessage(answered) : answered;
-          throw new ConduitError(code, message, {
+          throw new PontixError(code, message, {
             adapterId: this.#options.adapterId,
             upstreamStatus: response.status,
             // Pass the upstream's own instruction on to the caller.
@@ -216,13 +216,13 @@ export class HttpClient {
 
         lastError = new Error(`status ${response.status}`);
       } catch (error) {
-        // A ConduitError here is a decision this loop already made, never a
+        // A PontixError here is a decision this loop already made, never a
         // transient failure: `#send` runs `fetch` and nothing else, so the only
         // ones that reach this point were thrown by the `try` above — refused
         // credentials, or a status it judged final. Retrying a decision is what
         // sent a GET answered 404 three times, because the catch could not tell
         // it from a dropped connection. The answer to a 404 is the same 404.
-        if (error instanceof ConduitError) throw error;
+        if (error instanceof PontixError) throw error;
 
         // Past here the failure is a thrown one — a timeout, a refused
         // connection — and `!safeToRepeat` has one job: stop a request whose
@@ -238,12 +238,12 @@ export class HttpClient {
             // upstream read the request. The two mistakes are not symmetric —
             // claiming certainty we do not have costs a duplicate write, and
             // claiming doubt we did not need costs one read.
-            throw new ConduitError("outcome_unknown", outcomeUnknownMessage(`Request to ${path} failed`), {
+            throw new PontixError("outcome_unknown", outcomeUnknownMessage(`Request to ${path} failed`), {
               adapterId: this.#options.adapterId,
               cause: error,
             });
           }
-          throw new ConduitError("upstream_unavailable", `Request to ${path} failed`, {
+          throw new PontixError("upstream_unavailable", `Request to ${path} failed`, {
             adapterId: this.#options.adapterId,
             cause: error,
           });
@@ -263,7 +263,7 @@ export class HttpClient {
       await new Promise((resolve) => setTimeout(resolve, backoffMs));
     }
 
-    throw new ConduitError("upstream_unavailable", `Request to ${path} exhausted retries`, {
+    throw new PontixError("upstream_unavailable", `Request to ${path} exhausted retries`, {
       adapterId: this.#options.adapterId,
       cause: lastError,
     });

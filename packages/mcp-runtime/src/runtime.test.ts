@@ -1,5 +1,5 @@
 import {
-  ConduitError,
+  PontixError,
   RateLimiter,
   TtlCache,
   createLogger,
@@ -44,7 +44,7 @@ function probe(log: string[], refuse: () => boolean = () => false): Adapter<Adap
       log.push(`open:${password}`);
       return {
         async healthcheck() {
-          if (refuse()) throw new ConduitError("auth_failed", "rejected");
+          if (refuse()) throw new PontixError("auth_failed", "rejected");
         },
         async close() {
           log.push(`close:${password}`);

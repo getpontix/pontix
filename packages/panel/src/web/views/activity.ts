@@ -3,14 +3,14 @@ import { ago, esc } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
 
-/** What the last `conduit serve` run recorded, and what drifted while it ran. */
+/** What the last `pontix serve` run recorded, and what drifted while it ran. */
 export function activityView(state: AppState): string {
   const t = stringsFor(state);
   const activity = state.activity;
 
   const state_ = serverState(activity);
   // Drift keeps the red, because it is the one that needs somebody to do
-  // something. Otherwise the lamp is about whether conduit is up at all, which
+  // something. Otherwise the lamp is about whether pontix is up at all, which
   // is the first thing anybody opening this pane wants to know.
   const lamp = activity.drift.length > 0 ? "bad" : state_ === "serving" ? "live" : "dark";
 

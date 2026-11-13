@@ -1,4 +1,4 @@
-import { ConduitError, applyMapper, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, applyMapper, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { isRealInstant } from "../instant.js";
 import { eventList, type GcalEventList } from "../shapes.js";
@@ -51,7 +51,7 @@ function resolveWindow(input: z.infer<typeof listEventsInput>): { from: number; 
     // act on. When `from` was not given it is "now", and saying so is what lets
     // the model see that its `to` was the problem.
     const start = input.from === undefined ? "now" : "`from`";
-    throw new ConduitError(
+    throw new PontixError(
       "invalid_input",
       `\`from\` must be earlier than \`to\`, but the window starts at ${start} (${new Date(from).toISOString()}) and ends at ${new Date(to).toISOString()}.`,
       { adapterId: ADAPTER_ID },

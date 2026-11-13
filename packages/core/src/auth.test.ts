@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthSession, bearer, type AuthFlow } from "./auth.js";
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import { RateLimiter } from "./rate-limit.js";
 import type { AdapterContext } from "./adapter.js";
 
@@ -25,7 +25,7 @@ function context(): AdapterContext {
   };
 }
 
-const rejected = (): ConduitError => new ConduitError("auth_failed", "upstream rejected credentials");
+const rejected = (): PontixError => new PontixError("auth_failed", "upstream rejected credentials");
 
 describe("AuthSession — reactive flow (no published expiry, no renewal)", () => {
   function reactiveFlow(): AuthFlow<string> & { login: ReturnType<typeof vi.fn> } {
@@ -91,13 +91,13 @@ describe("AuthSession — reactive flow (no published expiry, no renewal)", () =
   it("says what a flow's own auth_required said, instead of its generic wording", async () => {
     const own = "Your refresh token is a week old; replace it.";
     const login = vi.fn(async () => {
-      throw new ConduitError("auth_required", own, { adapterId: "specific" });
+      throw new PontixError("auth_required", own, { adapterId: "specific" });
     });
     const session = new AuthSession<string>({ login, authorize: bearer }, context(), "specific");
 
     const first = await session.headers().then(
       () => undefined,
-      (error: unknown) => error as ConduitError,
+      (error: unknown) => error as PontixError,
     );
 
     expect(first).toMatchObject({ code: "auth_required", adapterId: "specific", message: own });
@@ -116,18 +116,18 @@ describe("AuthSession — reactive flow (no published expiry, no renewal)", () =
 
     const failure = await session.headers().then(
       () => undefined,
-      (error: unknown) => error as ConduitError,
+      (error: unknown) => error as PontixError,
     );
 
     expect(failure?.message).toContain('The service rejected the credentials for "mercadona"');
-    expect(failure?.cause).toBeInstanceOf(ConduitError);
+    expect(failure?.cause).toBeInstanceOf(PontixError);
     await expect(session.headers()).rejects.toMatchObject({ message: failure?.message });
   });
 
   it("does not latch when login fails for a transient reason", async () => {
     const login = vi
       .fn<() => Promise<{ token: string }>>()
-      .mockRejectedValueOnce(new ConduitError("upstream_unavailable", "gateway is down"))
+      .mockRejectedValueOnce(new PontixError("upstream_unavailable", "gateway is down"))
       .mockResolvedValueOnce({ token: "token-after-blip" });
     const session = new AuthSession<string>({ login, authorize: bearer }, context(), "fake");
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthSession, bearer, type AuthFlow } from "./auth.js";
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 import { HttpClient } from "./http.js";
 import { RateLimiter } from "./rate-limit.js";
 import type { AdapterContext } from "./adapter.js";
@@ -189,7 +189,7 @@ describe("HttpClient with an auth session", () => {
     const auth = new AuthSession<string>(
       {
         async login() {
-          throw new ConduitError("auth_failed", "credentials no longer valid");
+          throw new PontixError("auth_failed", "credentials no longer valid");
         },
         authorize: bearer,
       },
@@ -247,7 +247,7 @@ describe("HttpClient status reporting", () => {
       .request("/orders")
       .then(
         () => undefined,
-        (error: unknown) => error as ConduitError,
+        (error: unknown) => error as PontixError,
       );
 
     expect(failure).toMatchObject({ code: "upstream_unavailable" });
@@ -473,7 +473,7 @@ describe("HttpClient deciding whether to repeat a request", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(failure).toMatchObject({ code: "outcome_unknown" });
-    expect((failure as ConduitError).upstreamStatus).toBeUndefined();
+    expect((failure as PontixError).upstreamStatus).toBeUndefined();
   });
 
   it("retries a GET that throws", async () => {

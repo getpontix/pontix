@@ -38,7 +38,7 @@ function mustHave(value: unknown, describe: string, payload: unknown): string {
  * **Where the login's field names live.** In `mappers.json`, with every other
  * field name — not as candidate arrays here. This file used to carry two lists
  * and a hand-written reader for dotted paths, which meant the one response
- * nobody has ever confirmed for this connector was also the only one `conduit
+ * nobody has ever confirmed for this connector was also the only one `pontix
  * capture` could not observe and drift could not report. The engine already
  * does candidates, nested containers and fallbacks, and it records which
  * candidate hit.

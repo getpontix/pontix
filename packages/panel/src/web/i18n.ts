@@ -167,7 +167,7 @@ export interface Strings {
  */
 export const STRINGS: Record<Locale, Strings> = {
   en: {
-    title: "Conduit Switchboard",
+    title: "Pontix Switchboard",
     nativeName: "English",
     nav: { modules: "Modules", activity: "Activity", catalog: "Catalog" },
     language: "Language",
@@ -182,12 +182,12 @@ export const STRINGS: Record<Locale, Strings> = {
     passphraseRejected: "That passphrase was not accepted.",
     signOut: "Sign out",
     credentialsNote:
-      "Switching a module writes only which ids are enabled. Credentials stay in the environment file conduit serve reads — the panel never holds one.",
+      "Switching a module writes only which ids are enabled. Credentials stay in the environment file pontix serve reads — the panel never holds one.",
 
     modulesTitle: "Modules",
     modulesReadyOf: "{a} of {b} ready",
     modulesEmpty: "Nothing added yet. Pick a connector in the Catalog.",
-    modulesSub: "credentials apply while conduit runs · adding or removing a connector needs a restart",
+    modulesSub: "credentials apply while pontix runs · adding or removing a connector needs a restart",
     stateOff: "off",
     stateNeedsCredentials: "needs credentials",
     stateEnabled: "enabled",
@@ -208,11 +208,11 @@ export const STRINGS: Record<Locale, Strings> = {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
       upstream_unavailable: "the service did not answer — try again in a moment",
-      upstream_changed: "the login worked but its response changed shape; run conduit capture",
+      upstream_changed: "the login worked but its response changed shape; run pontix capture",
       other: "the connector could not start",
     },
     saving: "Saving…",
-    saved: "Saved. A running conduit picks it up within a few seconds.",
+    saved: "Saved. A running pontix picks it up within a few seconds.",
     saveFailed: "Could not save.",
     storedHere: "stored here",
     inEnvironment: "in the environment",
@@ -238,24 +238,24 @@ export const STRINGS: Record<Locale, Strings> = {
     verified: "field names confirmed {a}",
     unverified: "field names unconfirmed",
     unverifiedWhy:
-      "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: conduit capture <module>",
+      "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: pontix capture <module>",
     othersData: "other people's data",
     othersDataWhy:
-      "{a} is left out unless conduit is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
+      "{a} is left out unless pontix is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
     enableAria: "Enable {a}",
-    switchedOn: "{a} enabled — restart conduit to apply",
-    switchedOff: "{a} disabled — restart conduit to apply",
+    switchedOn: "{a} enabled — restart pontix to apply",
+    switchedOff: "{a} disabled — restart pontix to apply",
     switchFailed: "Could not save. Reloading.",
 
     activityTitle: "Activity",
     activitySub: "what the last server run recorded",
     callsOne: "{n} call",
     callsMany: "{n} calls",
-    nothingRecorded: "Nothing recorded yet. Run conduit serve from your MCP client and call a tool.",
+    nothingRecorded: "Nothing recorded yet. Run pontix serve from your MCP client and call a tool.",
     serving: "serving",
     notServing: "not serving",
     notServingWhy:
-      "Your AI client starts and stops conduit; this panel cannot. Check the MCP server list there.",
+      "Your AI client starts and stops pontix; this panel cannot. Check the MCP server list there.",
     noCalls: "The run started but recorded no calls.",
     driftTitle: "Upstream drift",
     driftWhy:
@@ -267,7 +267,7 @@ export const STRINGS: Record<Locale, Strings> = {
     colDetail: "Detail",
 
     catalogTitle: "Catalog",
-    catalogSub: "everything conduit knows about · adding one makes it appear under Modules",
+    catalogSub: "everything pontix knows about · adding one makes it appear under Modules",
     waitingOne: "{n} waiting",
     waitingMany: "{n} waiting",
     categoryOne: "category",
@@ -296,7 +296,7 @@ export const STRINGS: Record<Locale, Strings> = {
   },
 
   es: {
-    title: "Panel de control Conduit",
+    title: "Panel de control Pontix",
     nativeName: "Español",
     nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo" },
     language: "Idioma",
@@ -311,12 +311,12 @@ export const STRINGS: Record<Locale, Strings> = {
     passphraseRejected: "No se aceptó esa contraseña.",
     signOut: "Cerrar sesión",
     credentialsNote:
-      "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee conduit serve — el panel nunca guarda ninguna.",
+      "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee pontix serve — el panel nunca guarda ninguna.",
 
     modulesTitle: "Módulos",
     modulesReadyOf: "{a} de {b} listos",
     modulesEmpty: "Todavía no has añadido nada. Elige un conector en el Catálogo.",
-    modulesSub: "las credenciales se aplican con conduit en marcha · añadir o quitar un conector sí necesita reinicio",
+    modulesSub: "las credenciales se aplican con pontix en marcha · añadir o quitar un conector sí necesita reinicio",
     stateOff: "inactivo",
     stateNeedsCredentials: "faltan credenciales",
     stateEnabled: "activo",
@@ -337,11 +337,11 @@ export const STRINGS: Record<Locale, Strings> = {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",
       upstream_unavailable: "el servicio no respondió — probá de nuevo en un momento",
-      upstream_changed: "el login funcionó pero su respuesta cambió de forma; ejecutá conduit capture",
+      upstream_changed: "el login funcionó pero su respuesta cambió de forma; ejecutá pontix capture",
       other: "el conector no pudo arrancar",
     },
     saving: "Guardando…",
-    saved: "Guardado. Un conduit en marcha lo recoge en unos segundos.",
+    saved: "Guardado. Un pontix en marcha lo recoge en unos segundos.",
     saveFailed: "No se pudo guardar.",
     storedHere: "guardada aquí",
     inEnvironment: "en el entorno",
@@ -368,13 +368,13 @@ export const STRINGS: Record<Locale, Strings> = {
     verified: "nombres de campo confirmados el {a}",
     unverified: "nombres de campo sin confirmar",
     unverifiedWhy:
-      "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: conduit capture <módulo>",
+      "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: pontix capture <módulo>",
     othersData: "datos de otras personas",
     othersDataWhy:
-      "{a} se excluye salvo que conduit arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
+      "{a} se excluye salvo que pontix arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
     enableAria: "Activar {a}",
-    switchedOn: "{a} activado — reinicia conduit para aplicar",
-    switchedOff: "{a} desactivado — reinicia conduit para aplicar",
+    switchedOn: "{a} activado — reinicia pontix para aplicar",
+    switchedOff: "{a} desactivado — reinicia pontix para aplicar",
     switchFailed: "No se pudo guardar. Recargando.",
 
     activityTitle: "Actividad",
@@ -382,11 +382,11 @@ export const STRINGS: Record<Locale, Strings> = {
     callsOne: "{n} llamada",
     callsMany: "{n} llamadas",
     nothingRecorded:
-      "Todavía no hay registro. Ejecuta conduit serve desde tu cliente MCP y llama a una herramienta.",
+      "Todavía no hay registro. Ejecuta pontix serve desde tu cliente MCP y llama a una herramienta.",
     serving: "sirviendo",
     notServing: "no está sirviendo",
     notServingWhy:
-      "Conduit lo arranca y lo para tu cliente de IA; este panel no puede. Míralo en su lista de servidores MCP.",
+      "Pontix lo arranca y lo para tu cliente de IA; este panel no puede. Míralo en su lista de servidores MCP.",
     noCalls: "La ejecución arrancó pero no registró ninguna llamada.",
     driftTitle: "Cambio en el servicio",
     driftWhy:
@@ -398,7 +398,7 @@ export const STRINGS: Record<Locale, Strings> = {
     colDetail: "Detalle",
 
     catalogTitle: "Catálogo",
-    catalogSub: "todo lo que conduit conoce · al añadir uno aparece en Módulos",
+    catalogSub: "todo lo que pontix conoce · al añadir uno aparece en Módulos",
     waitingOne: "{n} pendiente",
     waitingMany: "{n} pendientes",
     categoryOne: "categoría",

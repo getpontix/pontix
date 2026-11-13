@@ -131,14 +131,14 @@ describe("a connector's state", () => {
 });
 
 describe("naming a category", () => {
-  it("translates the ones conduit declares", () => {
+  it("translates the ones pontix declares", () => {
     expect(categoryLabel(STRINGS.es, "supermarket")).toBe("supermercado");
     expect(categoryLabel(STRINGS.es, "calendar")).toBe("calendario");
     expect(categoryLabel(STRINGS.en, "calendar")).toBe("calendar");
   });
 
   it("renders an unknown one as its slug rather than as a blank", () => {
-    // A newer conduit than this panel. The slug is honest; nothing is a lost row.
+    // A newer pontix than this panel. The slug is honest; nothing is a lost row.
     expect(categoryLabel(t, "veterinary")).toBe("veterinary");
   });
 });

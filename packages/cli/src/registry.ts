@@ -33,7 +33,7 @@ export interface AdapterEntry {
 
 /**
  * Finds a module's entrypoint. The one place that decides where a module is, so
- * that loading it and locating its files beside it (`conduit capture --write`
+ * that loading it and locating its files beside it (`pontix capture --write`
  * reads `mappers.json` from there) can never disagree.
  *
  * Two places are tried, in this order:
@@ -88,7 +88,7 @@ export function resolveAdapterEntry(
 /**
  * Where a module keeps its definitions, resolved through the module itself.
  *
- * Built on `resolveAdapterEntry` so that `conduit capture --write` finds the
+ * Built on `resolveAdapterEntry` so that `pontix capture --write` finds the
  * file of the same copy `loadAdapter` just ran. A bare `require.resolve` here
  * failed with "Cannot find module" for an adapter that had loaded from the
  * checkout a moment earlier, because only the loader knew about that fallback.
@@ -160,7 +160,7 @@ function isAdapter(value: unknown): value is Adapter<AdapterSession> {
 /**
  * Lists the modules this CLI can load.
  *
- * This is what makes one MCP entry serve everything: `conduit serve` with no
+ * This is what makes one MCP entry serve everything: `pontix serve` with no
  * module named discovers what is available, so adding a service is
  * `pnpm add @pontix/adapter-<id>` — or, in a checkout, building the adapter
  * and nothing else.

@@ -1,5 +1,5 @@
 import {
-  ConduitError,
+  PontixError,
   applyMapper,
   bearer,
   upstreamChanged,
@@ -21,7 +21,7 @@ export interface GcalToken {
 }
 
 /** Google's token endpoint answered 400: the refresh token is no good. */
-export class RefreshTokenRefused extends ConduitError {
+export class RefreshTokenRefused extends PontixError {
   constructor(options: { adapterId?: string; cause?: unknown } = {}) {
     super(
       "auth_required",
@@ -49,7 +49,7 @@ export class RefreshTokenRefused extends ConduitError {
  * response body, which is where Google says `invalid_grant`.
  */
 function isBadRequest(error: unknown): boolean {
-  return error instanceof ConduitError && error.upstreamStatus === 400;
+  return error instanceof PontixError && error.upstreamStatus === 400;
 }
 
 /**
@@ -86,7 +86,7 @@ function mustHave(value: unknown, payload: unknown): string {
  * second name, and core would fall back to `login` on its own anyway.
  *
  * There is no browser step at runtime. The operator obtains the refresh token
- * out of band, because conduit cannot ship an OAuth client: the repository is
+ * out of band, because pontix cannot ship an OAuth client: the repository is
  * public, so a client secret committed here would not be one.
  *
  * `client` must be unauthenticated and point at `https://oauth2.googleapis.com`:

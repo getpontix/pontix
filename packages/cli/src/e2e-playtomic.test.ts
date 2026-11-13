@@ -145,7 +145,7 @@ afterEach(async () => {
   await new Promise((closed) => upstream.close(closed));
 });
 
-describe("conduit serve playtomic", () => {
+describe("pontix serve playtomic", () => {
   it("renews the token before spending it, and only then reaches the data endpoint", async () => {
     const connected = await serve();
 
@@ -179,10 +179,10 @@ describe("conduit serve playtomic", () => {
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "playtomic_get_player",
       "playtomic_list_upcoming_matches",
       "playtomic_search_open_matches",
+      "pontix_status",
     ]);
   });
 

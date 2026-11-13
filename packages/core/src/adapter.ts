@@ -57,7 +57,7 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    * a first call with `upstream_changed` about as often as not, and the person
    * deciding whether to enable it deserves to know before they try.
    *
-   * Set it from a `conduit capture <module>` run against a real account, and
+   * Set it from a `pontix capture <module>` run against a real account, and
    * only then. It is a claim about evidence, so a date nobody can point at is
    * worse than none.
    */
@@ -72,7 +72,7 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
  * A description of an OAuth 2.0 authorization-code sign-in, and nothing that
  * performs one.
  *
- * It is a declaration because it crosses the `conduit inspect` boundary to a
+ * It is a declaration because it crosses the `pontix inspect` boundary to a
  * panel that must never load adapter code: the panel runs the flow, as a plain
  * RFC 6749 + PKCE client, from this description alone. That is also why it
  * carries no secret and no value of any credential — only where to send

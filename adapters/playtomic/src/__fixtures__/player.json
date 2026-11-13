@@ -1,5 +1,5 @@
 {
-  "$comment": "Key names captured from a real /v2/users/me on 2026-09-08 with `conduit capture playtomic`. Every VALUE here is invented — the capture records key names and never contents, so no real account's details ever reach a fixture. The response carries 33 keys; these are the ones the mapper reads plus a few for shape.",
+  "$comment": "Key names captured from a real /v2/users/me on 2026-09-08 with `pontix capture playtomic`. Every VALUE here is invented — the capture records key names and never contents, so no real account's details ever reach a fixture. The response carries 33 keys; these are the ones the mapper reads plus a few for shape.",
   "user_id": "5f0a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4b",
   "full_name": "Someone Example",
   "email": "someone@example.test",

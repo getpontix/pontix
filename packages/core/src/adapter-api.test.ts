@@ -44,7 +44,7 @@ describe("@pontix/core/adapter", () => {
       "applyMapper",
       "HttpClient",
       "AuthSession",
-      "ConduitError",
+      "PontixError",
       "naiveUtcNow",
       "z",
     ]) {
@@ -60,7 +60,7 @@ describe("@pontix/core/adapter", () => {
   it("re-exports the same objects as the root, not copies of them", () => {
     // Two `defineTool`s would be the zod problem again in a different coat.
     expect(adapterApi.defineTool).toBe(core.defineTool);
-    expect(adapterApi.ConduitError).toBe(core.ConduitError);
+    expect(adapterApi.PontixError).toBe(core.PontixError);
     expect(adapterApi.z).toBe(core.z);
   });
 });

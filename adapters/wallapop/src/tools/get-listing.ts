@@ -1,4 +1,4 @@
-import { ConduitError, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "../mappers.js";
 import type { WallapopSession } from "../session.js";
 
@@ -13,7 +13,7 @@ export const getListing = defineTool<WallapopSession, typeof getListingInput>({
   readOnly: true,
   cacheTtlMs: 300_000,
   async execute() {
-    throw new ConduitError("not_supported", "get_listing is not implemented yet", {
+    throw new PontixError("not_supported", "get_listing is not implemented yet", {
       adapterId: ADAPTER_ID,
     });
   },

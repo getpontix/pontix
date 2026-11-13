@@ -1,4 +1,4 @@
-# The panel is a web server, so a container fits it — unlike `conduit serve`,
+# The panel is a web server, so a container fits it — unlike `pontix serve`,
 # which speaks stdio to a parent process and has nothing to expose.
 FROM node:22-alpine AS build
 WORKDIR /app

@@ -1,4 +1,4 @@
-import { ConduitError, defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
+import { PontixError, defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import { checkModule } from "./check.js";
 
@@ -62,7 +62,7 @@ describe("checking whether a connector's login works", () => {
       const report = await checkModule(
         probe({
           onCheck: () => {
-            throw new ConduitError(code, "no");
+            throw new PontixError(code, "no");
           },
         }),
         {},
@@ -84,7 +84,7 @@ describe("checking whether a connector's login works", () => {
     const refused = await checkModule(
       probe({
         onCheck: () => {
-          throw new ConduitError("auth_required", "the service said no");
+          throw new PontixError("auth_required", "the service said no");
         },
       }),
       {},
@@ -140,7 +140,7 @@ describe("checking whether a connector's login works", () => {
       probe({
         closed,
         onCheck: () => {
-          throw new ConduitError("auth_failed", "no");
+          throw new PontixError("auth_failed", "no");
         },
       }),
       {},

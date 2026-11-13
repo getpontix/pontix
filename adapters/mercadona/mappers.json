@@ -134,7 +134,7 @@
   "token": {
     "kind": "object",
     "describe": "The login response",
-    "$comment": "The login is a payload with unconfirmed field names like any other, so it lives here rather than as constant arrays in src/auth.ts. That is not tidiness: here `conduit capture` observes which candidate hit and collapses the list, and a rename can be corrected without releasing a package. Taken from the login script known to work against this endpoint; the envelope was never pinned down, so the `data` wrapper is a fallback rather than a guess baked into code.",
+    "$comment": "The login is a payload with unconfirmed field names like any other, so it lives here rather than as constant arrays in src/auth.ts. That is not tidiness: here `pontix capture` observes which candidate hit and collapses the list, and a rename can be corrected without releasing a package. Taken from the login script known to work against this endpoint; the envelope was never pinned down, so the `data` wrapper is a fallback rather than a guess baked into code.",
     "fields": {
       "access": {
         "from": [

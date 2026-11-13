@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
-  ConduitError,
+  PontixError,
   defineAdapter,
   defineTool,
   type Adapter,
@@ -162,9 +162,9 @@ describe("buildServer as a hub", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "fake_search_items",
       "other_search_items",
+      "pontix_status",
     ]);
     expect(modules.map((module) => module.state)).toEqual(["ready", "ready"]);
     await client.close();
@@ -194,10 +194,10 @@ describe("buildServer as a hub", () => {
     await close();
   });
 
-  it("reports through conduit_status what is ready and what has to be fixed", async () => {
+  it("reports through pontix_status what is ready and what has to be fixed", async () => {
     const { server, close } = await buildServer(
       [buildAdapter(), otherAdapter({ healthcheck: async () => {
-        throw new ConduitError("auth_failed", "upstream rejected the credentials");
+        throw new PontixError("auth_failed", "upstream rejected the credentials");
       } })],
       { env: { ...BOTH } },
     );
@@ -205,7 +205,7 @@ describe("buildServer as a hub", () => {
     const client = new Client({ name: "test-client", version: "0.0.0" });
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
-    const result = await client.callTool({ name: "conduit_status", arguments: {} });
+    const result = await client.callTool({ name: "pontix_status", arguments: {} });
     const [block] = result.content as Array<{ type: string; text: string }>;
     const { modules } = JSON.parse(block?.text ?? "{}") as {
       modules: Array<{ id: string; state: string; problem?: string; credentials: string[] }>;
@@ -321,7 +321,7 @@ describe("buildServer", () => {
 
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual(["conduit_status", "fake_search_items"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["fake_search_items", "pontix_status"]);
   });
 
   it("leaves out a tool that returns other people's data until the operator opts in", async () => {
@@ -361,7 +361,7 @@ describe("buildServer", () => {
   it("reports a tool it left out as left out, so status matches what is served", async () => {
     const client = await connect(buildAdapter());
 
-    const result = await client.callTool({ name: "conduit_status", arguments: {} });
+    const result = await client.callTool({ name: "pontix_status", arguments: {} });
     const [block] = result.content as Array<{ type: string; text: string }>;
 
     expect(JSON.parse(block?.text ?? "{}").modules[0].tools).not.toContain(
@@ -375,9 +375,9 @@ describe("buildServer", () => {
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "conduit_status",
       "fake_erase_everything",
       "fake_search_items",
+      "pontix_status",
     ]);
   });
 
@@ -401,11 +401,11 @@ describe("buildServer", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it("reports a ConduitError by code and keeps unknown failures opaque", async () => {
+  it("reports a PontixError by code and keeps unknown failures opaque", async () => {
     const client = await connect(
       buildAdapter({
         search: async () => {
-          throw new ConduitError("upstream_changed", "listing shape no longer parses");
+          throw new PontixError("upstream_changed", "listing shape no longer parses");
         },
       }),
     );
@@ -418,7 +418,7 @@ describe("buildServer", () => {
     ]);
   });
 
-  it("never surfaces the message of a non-Conduit failure", async () => {
+  it("never surfaces the message of a non-Pontix failure", async () => {
     const client = await connect(
       buildAdapter({
         search: async () => {
@@ -518,7 +518,7 @@ describe("naming what --allow-writes opens", () => {
 
     const registered = (await client.listTools()).tools
       .map((tool) => tool.name)
-      .filter((name) => name !== "conduit_status")
+      .filter((name) => name !== "pontix_status")
       .sort();
     const reported = modules.flatMap((entry) => entry.tools).sort();
 

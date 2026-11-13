@@ -4,7 +4,7 @@ import { resolveHttpMode } from "./http-mode.js";
 /**
  * The one non-negotiable about serving MCP over HTTP.
  *
- * Over stdio the parent process is the boundary: a client spawned conduit, so
+ * Over stdio the parent process is the boundary: a client spawned pontix, so
  * it already has the operator's trust. Over HTTP there is no parent — anything
  * that can reach the port can call `mercadona_list_orders`, and that is
  * somebody's order history.

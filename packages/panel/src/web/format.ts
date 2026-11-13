@@ -131,7 +131,7 @@ export function statusOf(module: PanelModule, t: Strings): { text: string; cls: 
  *
  * The dictionary covers every member of `AdapterCategory`, but the value
  * arrives over HTTP as a plain string. A category this panel does not know is a
- * newer conduit than this panel — which must read as its slug, not as a blank.
+ * newer pontix than this panel — which must read as its slug, not as a blank.
  */
 export function categoryLabel(t: Strings, key: string): string {
   return (t.categories as Readonly<Record<string, string>>)[key] ?? key;

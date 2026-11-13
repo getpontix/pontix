@@ -6,10 +6,10 @@ import { isLoopback, resolveAuthMode } from "./mode.js";
 import { createPanel } from "./server.js";
 
 /**
- * Local control panel for conduit.
+ * Local control panel for pontix.
  *
  * It decides which modules run and reports what each still needs. It holds no
- * credential: the values live in the environment file `conduit serve` reads,
+ * credential: the values live in the environment file `pontix serve` reads,
  * and the panel only ever reports whether a variable is set.
  */
 async function main(): Promise<void> {
@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   // makes a passphrase mandatory.
   const secretsPath =
     process.env["CONDUIT_SECRETS_FILE"] ?? defaultSecretsPath(homedir());
-  // The same resolution `conduit serve` uses, so one key file serves both and
+  // The same resolution `pontix serve` uses, so one key file serves both and
   // there is no version of this where the panel writes what the server cannot
   // read.
   const secretKey = resolveSecretKey({
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
       : { sourceUrl: process.env["CONDUIT_PANEL_SOURCE_URL"] }),
     configPath,
     sources: {
-      cli: process.env["CONDUIT_CLI"] ?? "conduit",
+      cli: process.env["CONDUIT_CLI"] ?? "pontix",
       envFile: process.env["CONDUIT_ENV_FILE"] ?? join(homedir(), ".config", "conduit", "conduit.env"),
       statusFile:
         process.env["CONDUIT_STATUS_FILE"] ?? join(homedir(), ".config", "conduit", "status.json"),
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   });
 
   const address = await listen();
-  process.stdout.write(`conduit panel listening on http://${address.host}:${address.port}\n`);
+  process.stdout.write(`pontix panel listening on http://${address.host}:${address.port}\n`);
   process.stdout.write(
     secrets === undefined
       ? "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.\n"

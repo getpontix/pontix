@@ -107,14 +107,47 @@ This document is the entry in that trail that explains the change.
       every import specifier, the scope constants, the fixtures, the lockfile.
       Atomic: a partial rename does not build. *Route: delegated writer — the
       writer trigger fired at 84 non-trivial files.*
-- [ ] **T2 — the binaries.** `conduit` → `pontix`, `conduit-panel` →
+- [x] **T2 — the binaries.** `conduit` → `pontix`, `conduit-panel` →
       `pontix-panel`, including every doc and test that invokes them.
+      *Route: delegated writer, merged with T4 and T6 into one work unit — they
+      are all names the outside world sees, and splitting them would have meant
+      three commits that each leave the suite red.*
 - [ ] **T3 — the environment prefix.** `CONDUIT_*` → `PONTIX_*` across
       credential specs, the panel, the secret store and `docker-compose.yml`,
       with the operator's migration spelled out in the README.
-- [ ] **T4 — the tool and the catalogue.** `conduit_status` → `pontix_status`,
+- [x] **T4 — the tool and the catalogue.** `conduit_status` → `pontix_status`,
       and `catalog.json`.
 - [ ] **T5 — the prose.** README, `docs/`, adapter READMEs, code comments.
+- [x] **T6 — the exported identifiers.** `ConduitError` (88 uses),
+      `ConduitErrorCode` (3) and the remaining bare `Conduit` names.
+
+T6 was missing from the first draft of this list, and the review of T1 is what
+found it: the acceptance criterion below demands that a case-insensitive search
+for the old name return nothing outside historical documents, and that is
+unreachable while the error class every adapter throws is called `ConduitError`.
+The gate was impossible as written. No file in the repository carries the old
+name in its filename, so there is nothing to rename on disk.
+
+## Follow-ups this rename surfaced but does not fix
+
+The review of T1 raised six findings against `packages/cli/src/adapter-contract.ts`
+that are **not** caused by the rename — they are pre-existing gaps in the
+adapter-boundary check that a close reading of a renamed file exposed. They are
+recorded here so they are not lost, and deliberately left out of this feature so
+a rename does not turn into a redesign.
+
+- `HOST_IMPORT` misses a bare side-effect import with no `from` clause, and
+  misses deep subpaths of the host package other than `/adapter`. Either form
+  reaches the host surface while the check reports clean.
+- The regex hard-codes the scope instead of deriving it from `HOST_IMPORT_ENTRY`,
+  which is exactly why both had to be listed as "must move together" above.
+- A backtick template-literal specifier is not recognised.
+- The regex is not comment-aware, so a commented-out import *is* flagged, which
+  contradicts the guide's promise that prose is never flagged. Whichever
+  behaviour is intended, no test pins it.
+- The sanity threshold of `30` in `adapter-contract.test.ts` is unexplained and
+  coupled to today's adapter count.
+- `adapter-contract.test.ts` imports from `node:fs` twice.
 
 ## Acceptance
 
@@ -166,3 +199,43 @@ would have pointed the panel at a package that no longer exists. It belongs with
 the manifests, not with T4's catalogue work.
 
 Markdown prose still holds 27 occurrences, all of it T5.
+
+Committed as `3ed9950`. Reviewed under lineage `review-61f4162d52239792` —
+assessed **high** on a range covering `7177c73`, `6757277` and `3ed9950`, four
+lenses, approved, acknowledged, authority burned. The two pieces of risk
+evidence were `adapters/gcal/src/auth.test.ts` and `packages/cli/src/index.ts`,
+where the only change was an import specifier; the assessor reads paths, not
+semantics.
+
+Nine advisory findings, none blocking. Two mattered: the missing `ConduitError`
+task above, and the observation that `docs/` now instructs connector authors to
+import a package that no longer exists in the workspace — which is T5, and is
+the reason T5 is not merely cosmetic.
+
+The domain is **pontix.dev**, confirmed available by the operator on 2026-11-13.
+
+**T2, T4 and T6 are done**, as one work unit of about 80 files. Verified by the
+parent: `pnpm -r build` and `pnpm -r typecheck` clean, `pnpm test` 854 passed,
+and `inspect` lists all four connectors.
+
+The writer found what this plan missed. T4 was written as "rename
+`conduit_status`", but the runtime never held that string: it built the name
+from `qualifiedToolName("conduit", "status")` in `packages/mcp-runtime/src/tools.ts`.
+Renaming only the occurrences the plan listed would have left the tool
+registered under the old name while every test asserting on it passed — the
+same shape of failure as the `SCOPE` constant in T1, and the second time in this
+rename that the dangerous line was the one holding a *fragment* of the name.
+
+Four mcp-runtime tests failed first, on sorted tool-list assertions:
+`pontix_status` sorts after `playtomic_*` where `conduit_status` sorted before.
+The expected arrays were reordered. That is an assertion following a rename, not
+a regression.
+
+### Left on the old name deliberately
+
+| What | Why |
+| --- | --- |
+| `~/.config/conduit/`, `conduit.env`, `conduit.key` | Renaming them orphans a credential store holding a live Google refresh token. Belongs with T3, and only with a migration an operator can follow. |
+| `x-conduit-token`, the `conduit_panel` cookie, `conduit.locale` | Operator- and client-visible names. Renaming the cookie logs the operator out of their own panel; it belongs with T3's migration note. |
+| gcal `*.live.json` fixtures | They hold text captured from a real account, including an event titled "Creado por conduit via MCP". Editing them would make a recorded measurement claim something the account never returned. **Permanently out of scope.** |
+| the root `conduit-mcp` package name and the checkout directory | Neither is published or imported. The directory is the operator's to rename. |

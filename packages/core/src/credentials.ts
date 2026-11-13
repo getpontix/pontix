@@ -1,4 +1,4 @@
-import { ConduitError } from "./errors.js";
+import { PontixError } from "./errors.js";
 
 export interface CredentialField {
   /** Key used in the resolved credential object. */
@@ -69,7 +69,7 @@ export function resolveCredentials(
       store === undefined
         ? `Set them in the environment file.`
         : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
-    throw new ConduitError(
+    throw new PontixError(
       "auth_required",
       `Missing required credentials: ${missing.join(", ")}. ${where}`,
       adapterId === undefined ? {} : { adapterId },

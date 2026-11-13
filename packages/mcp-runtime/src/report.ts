@@ -35,7 +35,7 @@ const MAX_EVENTS = 250;
 /**
  * Publishes what the server is doing, for anything that is not the server.
  *
- * A file rather than a socket, deliberately: `conduit serve` is a child process
+ * A file rather than a socket, deliberately: `pontix serve` is a child process
  * an MCP client spawns and kills, so it has no port and no lifetime of its own.
  * A file is readable after the process is gone, which is when you most want to
  * know why a tool call failed.

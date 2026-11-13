@@ -62,7 +62,7 @@ export function plantInstalledFixture(suffix: string, source: string): Installed
  * Two of those fixtures are broken on purpose, and a run killed before its
  * cleanup leaves one inside the checkout. Nothing else takes it away: `pnpm
  * install` has no opinion about a directory it did not create. From then on
- * `conduit inspect` discovers it, fails to load it, and reports nothing at all
+ * `pontix inspect` discovers it, fails to load it, and reports nothing at all
  * — inspect has no per-id tolerance — so the panel of whoever ran the suite
  * goes blank until somebody deletes the directory by hand.
  *

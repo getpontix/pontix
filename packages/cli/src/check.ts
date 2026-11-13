@@ -1,5 +1,5 @@
 import {
-  ConduitError,
+  PontixError,
   RateLimiter,
   createLogger,
   resolveCredentials,
@@ -76,7 +76,7 @@ export async function checkModule(
       module: adapter.id,
       ok: false,
       stage,
-      ...(error instanceof ConduitError ? { code: error.code } : {}),
+      ...(error instanceof PontixError ? { code: error.code } : {}),
       problem: error instanceof Error ? error.message : String(error),
     };
   } finally {
