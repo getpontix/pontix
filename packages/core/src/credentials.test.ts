@@ -53,6 +53,24 @@ describe("resolveCredentials", () => {
     expect((error as PontixError).message).toContain("PONTIX_X_PASSWORD");
   });
 
+  it("does not fall back to a variable still spelled with the old CONDUIT_ prefix", () => {
+    // The rename deliberately ships no compatibility shim. A leftover
+    // CONDUIT_* value must read as a missing credential that names the new
+    // variable, so an operator learns what to rename instead of the old name
+    // quietly working forever.
+    let error: unknown;
+    try {
+      resolveCredentials(SPEC, { CONDUIT_X_EMAIL: "me@example.test", CONDUIT_X_PASSWORD: "hunter2" });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(PontixError);
+    expect((error as PontixError).message).toContain("PONTIX_X_EMAIL");
+    expect((error as PontixError).message).toContain("PONTIX_X_PASSWORD");
+    expect((error as PontixError).message).not.toContain("CONDUIT_");
+  });
+
   it("returns a frozen object so a tool cannot mutate the session's credentials", () => {
     const resolved = resolveCredentials(SPEC, {
       PONTIX_X_EMAIL: "me@example.test",

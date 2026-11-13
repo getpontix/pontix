@@ -176,10 +176,20 @@ directions.
 
 The project was renamed from conduit to **Pontix**. Nothing was published under
 the old name, but a setup that already runs keeps the old names in four places
-you control. Nothing falls back to the old names silently, so each step below
-is yours to do, and a step you skip fails loudly rather than quietly reading
-stale data. Do them in this order, with the panel and any `conduit serve`
-stopped.
+you control. Nothing falls back to the old names, so each step below is yours
+to do. Skipping one does not always fail the same way:
+
+- **Fails loudly:** step 1 (a `CONDUIT_*` variable is ignored, so the module
+  reports a missing credential naming the `PONTIX_*` variable), step 4 (the
+  client cannot find `conduit`), and an unset `PONTIX_PANEL_PASSPHRASE` or
+  `PONTIX_PANEL_SECURE_COOKIES` (Compose refuses to start).
+- **Fails quietly:** step 2's panel config (without `~/.config/pontix/panel.json`
+  `pontix serve` finds no recorded choice and **starts every installed
+  module**, including ones you had switched off) and step 3 (the panel comes up
+  with an empty volume and just looks wiped).
+
+Do them in this order, with the panel and any `conduit serve` stopped, and
+finish step 2 before you start anything.
 
 ### 1. Environment variables
 
@@ -201,18 +211,51 @@ credential. Run `pontix inspect` to see what each module still needs.
 The defaults moved from `~/.config/conduit/` to `~/.config/pontix/`, and the
 files `conduit.env` and `conduit.key` became `pontix.env` and `pontix.key`.
 The store holds your encrypted secrets, so move it, do not recreate it. These
-commands move, never delete, and refuse to overwrite anything:
+commands move, never delete, and never overwrite.
+
+**Do not skip this step.** It also carries `panel.json`, the file that records
+which modules you enabled. If it is missing, `pontix serve` does not fail: it
+starts every installed module. Nothing warns you.
+
+`~/.config/pontix/` may already exist (running `pontix inspect` after the
+rename creates it), and then a plain `mv ~/.config/conduit ~/.config/pontix`,
+with or without `-n`, would move the old directory *inside* it and leave the
+store at `~/.config/pontix/conduit/secrets.json`. So move the entries, not the
+directory:
 
 ```bash
-mv -n ~/.config/conduit ~/.config/pontix
+mkdir -p ~/.config/pontix
+find ~/.config/conduit/. ! -name . -prune -exec mv -n {} ~/.config/pontix/ \;
 [ -f ~/.config/conduit.key ] && mv -n ~/.config/conduit.key ~/.config/pontix.key
 [ -f ~/.config/pontix/conduit.env ] && mv -n ~/.config/pontix/conduit.env ~/.config/pontix/pontix.env
+rmdir ~/.config/conduit
+```
+
+`find` lists every direct entry of the old directory, dotfiles included, without
+descending into them and without shell globs (so an empty directory or zsh's
+"no matches found" cannot break it). `mv -n` skips any entry whose name already
+exists in the target instead of overwriting it. Whatever was skipped stays in
+`~/.config/conduit`, and the final `rmdir` then refuses to remove it, so you can
+compare the two copies yourself. Nothing is ever deleted. Then verify:
+
+```bash
+[ -f ~/.config/pontix/secrets.json ] && echo "store: ok" || echo "store: MISSING"
+[ ! -e ~/.config/pontix/conduit ] && echo "nesting: none" || echo "nesting: PRESENT, see below"
+[ ! -e ~/.config/conduit ] && echo "old dir: gone" || echo "old dir: still here"
+```
+
+If `nesting: PRESENT` appears, an earlier attempt moved the directory inside the
+new one. Fix it the same way, from the nested directory, then `rmdir` it:
+
+```bash
+find ~/.config/pontix/conduit/. ! -name . -prune -exec mv -n {} ~/.config/pontix/ \;
+rmdir ~/.config/pontix/conduit
 ```
 
 If your key or env file lives elsewhere, rename it there and point
 `PONTIX_SECRET_KEY_FILE` / `--env-file` at it. The key's contents do not change,
-so nothing is re-encrypted. Check that `~/.config/pontix/secrets.json` exists
-and `~/.config/conduit` is gone before you start anything.
+so nothing is re-encrypted. Do not start anything until the three checks above
+read `store: ok`, `nesting: none` and `old dir: gone`.
 
 The control panel also renamed what your browser holds: the session cookie
 `conduit_panel` is now `pontix_panel`, so you are logged out once, and the saved
@@ -238,7 +281,12 @@ docker run --rm \
 docker run --rm -v pontix_pontix-data:/d alpine ls -la /d
 ```
 
-Then start the panel with `PONTIX_PANEL_PASSPHRASE` set. Once you have confirmed
+Then start the panel with `PONTIX_PANEL_PASSPHRASE` and
+`PONTIX_PANEL_SECURE_COOKIES` set (`true` behind a TLS proxy, `false` on
+loopback). The cookie switch has no default any more: a leftover
+`CONDUIT_PANEL_SECURE_COOKIES` would otherwise be ignored and leave the session
+cookie without the `Secure` attribute, so Compose refuses to start until the new
+name is set. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
 copy. The same commands are in `packages/panel/docker-compose.yml`. Connector
 icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),

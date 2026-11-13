@@ -306,3 +306,47 @@ Two findings for later, both from the writer rather than the review:
 
 Confirmed while reviewing the diff: **no adapter reads `process.env`.** The only
 two matches are comments in mercadona and playtomic saying exactly that.
+
+### The review of T3 found six defects, and they were fixed
+
+Three lenses independently found the same one, and it was **confirmed to apply
+on the operator's own machine**: `~/.config/pontix/` already existed, holding
+the `status.json` that running `inspect` after the rename had written. The
+documented `mv -n ~/.config/conduit ~/.config/pontix` therefore would not have
+refused — `mv` moves a directory *into* an existing target, so the store would
+have landed at `~/.config/pontix/conduit/secrets.json`, one level too deep, and
+the README's own later check would have reported it missing *after* the move.
+
+The migration now moves the entries rather than the directory, and the parent
+verified the replacement against a replica of the real state rather than taking
+the writer's word for it:
+
+| Case tested | Result |
+| --- | --- |
+| target already holds `status.json`; source holds a file, a dotfile and a subdirectory | everything landed flat, nothing nested, old directory removed |
+| the same name exists in both | `mv -n` skipped it, the original stayed in the old directory, and `rmdir` refused — so nothing was lost and the operator's check reports "old dir: still here" |
+
+The other five:
+
+- **The migration promised more than it delivered.** Its intro said every skipped
+  step "fails loudly". Two do not, and the worse one is this: `panel.json` is
+  what records which modules are enabled, and when it is absent `pontix serve`
+  starts **every installed module** with nothing warning anybody. The intro now
+  names what fails loudly and what fails quietly, and step 2 carries the warning.
+  `readEnabledIds` itself is untouched — that behaviour is pre-existing and
+  deliberate, and the defect was the documentation claiming otherwise.
+- **The secure-cookie switch failed open.** The passphrase used `${VAR:?...}`
+  and the secure-cookie flag fell back to `false`, so an operator still
+  exporting the old variable behind a TLS proxy got a session cookie with no
+  `Secure` attribute. It now fails loudly like the passphrase.
+- A line in `e2e-hub.test.ts` was renamed only halfway.
+- **Nothing proved the no-fallback design.** Every test had been renamed
+  mechanically, so a compatibility shim silently reading `CONDUIT_*` would have
+  passed the whole suite. There is now a test that sets an old-prefix variable,
+  leaves the new one unset, and asserts the failure names the new variable. It
+  was made to fail first, against a deliberately planted shim, and the red was
+  observed before the green.
+
+Still wrong and left for T5: `packages/panel/README.md` names
+`CONDUIT_PANEL_SECURE_COOKIES` at two places. It is a variable name rather than
+prose, so it is a missed rename, not cosmetics.

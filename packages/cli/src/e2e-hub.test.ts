@@ -90,7 +90,7 @@ async function serveEverything(
       // panel's choice from this path, so without it these tests would read
       // whichever modules the developer happens to have enabled on their own
       // machine — and pass or fail accordingly.
-      PONTIX_PANEL_CONFIG: join(tmpdir(), "conduit-tests-no-such-panel.json"),
+      PONTIX_PANEL_CONFIG: join(tmpdir(), "pontix-tests-no-such-panel.json"),
       ...env,
     },
   });

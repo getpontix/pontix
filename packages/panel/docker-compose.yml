@@ -1,5 +1,5 @@
 # Run from the repository root:
-#   PONTIX_PANEL_PASSPHRASE=... docker compose -f packages/panel/docker-compose.yml up --build
+#   PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose -f packages/panel/docker-compose.yml up --build
 
 # Without this, Compose names the project after the directory holding the file,
 # which is `panel` — a container called `panel-panel-1` says nothing about which
@@ -37,7 +37,12 @@ services:
       - "127.0.0.1:7801:7801"
     environment:
       PONTIX_PANEL_PASSPHRASE: ${PONTIX_PANEL_PASSPHRASE:?set a passphrase of at least 12 characters}
-      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:-false}
+      # No default, on purpose. A default of `false` would silently choose the
+      # insecure option for an operator still exporting the old
+      # CONDUIT_PANEL_SECURE_COOKIES behind a TLS proxy, and the session cookie
+      # would then lack the Secure attribute. Set it to `true` behind TLS, or to
+      # `false` for plain loopback use.
+      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:?set to true behind TLS, or false on loopback}
       PONTIX_PANEL_ICONS: /icons
     volumes:
       # Holds which modules are enabled, and the credential file pontix reads.
