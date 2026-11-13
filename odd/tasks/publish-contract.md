@@ -73,7 +73,7 @@ Out of scope: publishing anything, removing any `private: true`, deleting
   sibling become `workspace:^`; `private: true` added to `adapters/wallapop`.
   Re-run `pnpm install` so the lockfile matches. Route: inline — mechanical
   edits to already-understood files, no research and no open design question.
-- [ ] **T2 — the check.** `packages/cli/src/publish-contract.ts` plus its test:
+- [x] **T2 — the check.** `packages/cli/src/publish-contract.ts` plus its test:
   a sibling dependency must use `workspace:^`, no package may sit at a version
   the caret cannot range over, and `devDependencies` are exempt. Proved by
   failing, not only by passing. Route: inline.
@@ -112,3 +112,14 @@ T1 done: every package at `0.1.0`, every sibling `dependencies` entry on
 build clean. Packed and installed into an empty directory: the published
 manifests carry `"@conduit/core": "^0.1.0"` and `npm ls` shows one core,
 deduped across all four packages.
+
+T2 done: `packages/cli/src/publish-contract.ts` plus its test. 32 tests; CLI
+suite 116 → 148.
+
+Proved by failing on both rules: `workspace:*` put back into
+`adapters/mercadona/package.json` and `0.1.0` reverted to `0.0.0` in
+`packages/mcp-runtime/package.json`. Each named its file and what the regression
+would cost. Both reverted.
+
+One test reads `pnpm-workspace.yaml` and fails if it ever declares a directory
+the hardcoded globs do not cover, so that duplication cannot drift in silence.
