@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@conduit/core";
 
 /**
  * Normalised shapes returned to the model.

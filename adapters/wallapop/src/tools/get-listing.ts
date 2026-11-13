@@ -1,5 +1,4 @@
-import { ConduitError, defineTool } from "@conduit/core";
-import { z } from "zod";
+import { ConduitError, defineTool, z } from "@conduit/core";
 import { ADAPTER_ID } from "../mappers.js";
 import type { WallapopSession } from "../session.js";
 

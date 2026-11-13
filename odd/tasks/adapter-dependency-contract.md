@@ -76,7 +76,7 @@ version pinning, deleting `adapters/duin`, and any process or WASM boundary.
 - [x] **T1 — core re-exports `z`.** Add the re-export to `packages/core` and a
   test pinning that it is the same object as zod's own, so a duplicated copy
   fails loudly. Route: inline (one small file plus its test).
-- [ ] **T2 — adapters import `z` from core.** 17 import sites across
+- [x] **T2 — adapters import `z` from core.** 17 import sites across
   `gcal`, `mercadona`, `playtomic`, `wallapop` and `_template`; drop `zod`
   from each `package.json`. `_template` matters most: it is what a third party
   copies. Route: delegated writer (5 packages, 22 files).
@@ -111,7 +111,17 @@ functional checks per task.
 
 ## Progress
 
-T1 done: core re-exports `z`; 3 tests pin the single-instance rule. 155 core tests pass, typecheck clean.
+T1 done (`77b8ef3`): core re-exports `z`; 3 tests pin the single-instance rule.
+
+T2 done: 17 import sites moved to `@conduit/core`, `zod` dropped from all five
+adapter manifests, lockfile regenerated. 786 tests pass, build and typecheck
+clean. Reviewed as `review-95a0622bac472c40` (medium, reliability lens),
+approved and acknowledged.
+
+The reviewer left one non-blocking WARNING: adapter behaviour holds only if
+core re-exports the same zod major, and core was outside that candidate. That
+is precisely what `packages/core/src/zod.test.ts` pins in T1 — the contract is
+proved, just in the commit before.
 
 ## Next step
 

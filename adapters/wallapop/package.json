@@ -10,8 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@conduit/core": "workspace:*",
-    "zod": "^3.23.8"
+    "@conduit/core": "workspace:*"
   },
   "license": "AGPL-3.0-only"
 }

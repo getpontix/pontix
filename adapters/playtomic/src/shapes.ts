@@ -1,5 +1,4 @@
-import { applyMapper } from "@conduit/core";
-import { z } from "zod";
+import { applyMapper, z } from "@conduit/core";
 import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 
 /**

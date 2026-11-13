@@ -1,5 +1,4 @@
-import { applyMapper, defineTool } from "@conduit/core";
-import { z } from "zod";
+import { applyMapper, defineTool, z } from "@conduit/core";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { searchPage, type SearchPage } from "../shapes.js";
 import type { TemplateSession } from "../session.js";

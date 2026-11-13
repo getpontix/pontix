@@ -1,5 +1,4 @@
-import { ConduitError, applyMapper, defineTool } from "@conduit/core";
-import { z } from "zod";
+import { ConduitError, applyMapper, defineTool, z } from "@conduit/core";
 import { isRealDate, isRealInstant } from "../instant.js";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { event, type GcalEvent } from "../shapes.js";
