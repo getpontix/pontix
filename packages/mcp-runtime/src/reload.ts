@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import type { createLogger } from "@conduit/core";
+import type { createLogger } from "@pontix/core";
 import { openStore } from "./credentials.js";
 import type { ServeOptions } from "./options.js";
 import type { ModuleRuntime } from "./runtime.js";

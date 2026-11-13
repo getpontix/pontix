@@ -15,7 +15,7 @@ import { join } from "node:path";
  *
  * An exact pin is not a stricter version of the same thing. Publish a core
  * bugfix, publish a connector against it, and an operator holding an older CLI
- * installs **two copies of `@conduit/core`**, because two exact requirements
+ * installs **two copies of `@pontix/core`**, because two exact requirements
  * cannot both be satisfied by one. Two cores is two zods, and a schema built by
  * one fails every `instanceof` the other makes — the failure
  * `packages/core/src/zod.test.ts` exists to catch, arriving one level up.

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ConduitError, createLogger, type Adapter, type AdapterSession } from "@conduit/core";
+import { ConduitError, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem } from "./credentials.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./options.js";
 import { watchCredentials } from "./reload.js";

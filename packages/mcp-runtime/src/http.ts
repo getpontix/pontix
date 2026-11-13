@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Adapter, AdapterSession } from "@conduit/core";
+import type { Adapter, AdapterSession } from "@pontix/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
 import type { ServeOptions } from "./options.js";
 import { startModules } from "./server.js";

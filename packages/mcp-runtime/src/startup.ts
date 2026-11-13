@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { RateLimiter, createLogger } from "@conduit/core";
+import { RateLimiter, createLogger } from "@pontix/core";
 import { ModuleRuntime } from "./runtime.js";
 import type { Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";

@@ -8,7 +8,7 @@ import {
   type AdapterSession,
   type CredentialSource,
   type LogLevel,
-} from "@conduit/core";
+} from "@pontix/core";
 
 /**
  * Does this connector's login actually work, right now?

@@ -1,5 +1,5 @@
 {
-  "name": "@conduit/cli",
+  "name": "@pontix/cli",
   "version": "0.1.0",
   "type": "module",
   "bin": {
@@ -14,13 +14,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@conduit/core": "workspace:^",
-    "@conduit/mcp-runtime": "workspace:^"
+    "@pontix/core": "workspace:^",
+    "@pontix/mcp-runtime": "workspace:^"
   },
   "devDependencies": {
-    "@conduit/adapter-mercadona": "workspace:*",
+    "@pontix/adapter-mercadona": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "@conduit/adapter-playtomic": "workspace:*",
+    "@pontix/adapter-playtomic": "workspace:*",
     "zod": "^3.23.0"
   },
   "license": "AGPL-3.0-only"

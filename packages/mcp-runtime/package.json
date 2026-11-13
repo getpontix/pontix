@@ -1,5 +1,5 @@
 {
-  "name": "@conduit/mcp-runtime",
+  "name": "@pontix/mcp-runtime",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@conduit/core": "workspace:^",
+    "@pontix/core": "workspace:^",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "zod": "^3.23.8"
   },

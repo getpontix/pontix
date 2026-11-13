@@ -13,19 +13,19 @@ import {
 
 describe("offendingWorkspacePins", () => {
   it("accepts the protocol that publishes a range", () => {
-    expect(offendingWorkspacePins({ dependencies: { "@conduit/core": "workspace:^" } })).toEqual([]);
+    expect(offendingWorkspacePins({ dependencies: { "@pontix/core": "workspace:^" } })).toEqual([]);
   });
 
   it("names a dependency that would publish an exact pin", () => {
     // The case this feature removed. `workspace:*` packs as the bare version.
-    expect(offendingWorkspacePins({ dependencies: { "@conduit/core": "workspace:*" } })).toEqual([
-      "@conduit/core",
+    expect(offendingWorkspacePins({ dependencies: { "@pontix/core": "workspace:*" } })).toEqual([
+      "@pontix/core",
     ]);
   });
 
   it("names workspace:~ too, which ranges over patches alone", () => {
-    expect(offendingWorkspacePins({ dependencies: { "@conduit/core": "workspace:~" } })).toEqual([
-      "@conduit/core",
+    expect(offendingWorkspacePins({ dependencies: { "@pontix/core": "workspace:~" } })).toEqual([
+      "@pontix/core",
     ]);
   });
 
@@ -36,8 +36,8 @@ describe("offendingWorkspacePins", () => {
 
   it("ignores devDependencies, which are never published", () => {
     const offenders = offendingWorkspacePins({
-      dependencies: { "@conduit/core": "workspace:^" },
-      devDependencies: { "@conduit/adapter-mercadona": "workspace:*" },
+      dependencies: { "@pontix/core": "workspace:^" },
+      devDependencies: { "@pontix/adapter-mercadona": "workspace:*" },
     });
 
     expect(offenders).toEqual([]);

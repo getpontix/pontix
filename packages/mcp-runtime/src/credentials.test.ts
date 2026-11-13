@@ -1,4 +1,4 @@
-import { defineAdapter, type Adapter, type AdapterSession } from "@conduit/core";
+import { defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import { resolve, scrubDeclaredCredentials } from "./credentials.js";
 

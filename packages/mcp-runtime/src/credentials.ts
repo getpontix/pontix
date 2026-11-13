@@ -6,7 +6,7 @@ import {
   type AdapterSession,
   type CredentialSource,
   type ResolvedCredentials,
-} from "@conduit/core";
+} from "@pontix/core";
 import type { ServeOptions } from "./options.js";
 
 /**

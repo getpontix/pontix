@@ -7,7 +7,7 @@ import type { RateLimiter } from "./rate-limit.js";
  * The contract every connector implements.
  *
  * An adapter describes *what* it can do; it never imports the MCP SDK and
- * never speaks the protocol. `@conduit/mcp-runtime` turns this declaration
+ * never speaks the protocol. `@pontix/mcp-runtime` turns this declaration
  * into a server. That separation is the whole point of the project: upstream
  * services break often, and when one does, only its adapter changes.
  */

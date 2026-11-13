@@ -1,4 +1,4 @@
-import { ConduitError, applyMapper, defineTool, z } from "@conduit/core/adapter";
+import { ConduitError, applyMapper, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { isRealInstant } from "../instant.js";
 import { eventList, type GcalEventList } from "../shapes.js";

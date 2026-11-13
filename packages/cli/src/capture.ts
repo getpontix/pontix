@@ -10,7 +10,7 @@ import {
   type CredentialSource,
   type LogLevel,
   type Observation,
-} from "@conduit/core";
+} from "@pontix/core";
 
 /**
  * Runs a connector's read-only tools against the live service and reports which

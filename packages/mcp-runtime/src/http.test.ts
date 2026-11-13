@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { defineAdapter, defineTool, type Adapter, type AdapterSession } from "@conduit/core";
+import { defineAdapter, defineTool, type Adapter, type AdapterSession } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { serveHttp, type HttpHub } from "./http.js";

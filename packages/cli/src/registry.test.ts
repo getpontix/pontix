@@ -19,7 +19,7 @@ let root: string;
 /**
  * Installed packages are resolved by Node from the CLI's own location, not from
  * the `from` a test passes, so a fixture that stands in for one has to live in
- * this package's real `node_modules/@conduit`. Each is removed afterwards,
+ * this package's real `node_modules/@pontix`. Each is removed afterwards,
  * whether or not the test passed.
  */
 const planted: InstalledFixture[] = [];
@@ -40,7 +40,7 @@ const workspace = (): string => {
 /** One adapter directory. `built: false` leaves the sources with no `dist`. */
 const adapter = (
   id: string,
-  { name = `@conduit/adapter-${id}`, built = true, displayName = id } = {},
+  { name = `@pontix/adapter-${id}`, built = true, displayName = id } = {},
 ): void => {
   const dir = join(root, "adapters", id);
   mkdirSync(join(dir, "dist"), { recursive: true });
@@ -116,7 +116,7 @@ describe("discovering modules", () => {
     // A copy of the scaffold that was never renamed. Serving it as `mything`
     // would prefix every tool with an id the adapter does not answer to.
     workspace();
-    adapter("mything", { name: "@conduit/adapter-template" });
+    adapter("mything", { name: "@pontix/adapter-template" });
 
     expect(discoverAdapterIds(deepInside())).toEqual([]);
   });
@@ -139,11 +139,11 @@ describe("discovering modules", () => {
   });
 
   it("ignores an installed package whose name is not a module id", () => {
-    // npm would publish `@conduit/adapter-Fixture_1` happily; this project
+    // npm would publish `@pontix/adapter-Fixture_1` happily; this project
     // would not load it, because `loadAdapter` holds every id to the same rule.
     // Listing it here is the disagreement: the panel offers a connector, and
     // enabling it reports that its own id is not a module id.
-    const scope = join(root, "node_modules", "@conduit");
+    const scope = join(root, "node_modules", "@pontix");
     // One directory per shape the rule turns away, each on its own so a single
     // mistake cannot hide behind another in the same name.
     const rejected = [
@@ -242,7 +242,7 @@ describe("loading a module", () => {
     // Absent everywhere, and not even a checkout copy to fall back to.
 
     await expect(loadAdapter("unbuilt", deepInside())).rejects.toThrow(
-      /Adapter "unbuilt" is not installed\. Try: pnpm add @conduit\/adapter-unbuilt/,
+      /Adapter "unbuilt" is not installed\. Try: pnpm add @pontix\/adapter-unbuilt/,
     );
   });
 
@@ -311,7 +311,7 @@ describe("locating a module's files", () => {
     workspace();
 
     expect(() => adapterMappersPath("nowhere", deepInside())).toThrow(
-      /Adapter "nowhere" is not installed\. Try: pnpm add @conduit\/adapter-nowhere/,
+      /Adapter "nowhere" is not installed\. Try: pnpm add @pontix\/adapter-nowhere/,
     );
   });
 });

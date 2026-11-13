@@ -7,7 +7,7 @@ import {
   type Adapter,
   type AdapterSession,
   type CredentialSource,
-} from "@conduit/core";
+} from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import { ModuleRuntime } from "./runtime.js";
 

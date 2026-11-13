@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, z } from "@conduit/core/adapter";
+import { applyMapper, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { searchPage, type SearchPage } from "../shapes.js";
 import type { TemplateSession } from "../session.js";

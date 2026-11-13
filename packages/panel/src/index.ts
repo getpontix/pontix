@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultSecretsPath, resolveSecretKey } from "@conduit/core";
+import { SecretStore, defaultSecretsPath, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode } from "./mode.js";

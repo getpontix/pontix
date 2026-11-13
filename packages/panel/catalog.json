@@ -6,7 +6,7 @@
       "name": "Wallapop",
       "category": "marketplace",
       "status": "installable",
-      "package": "@conduit/adapter-wallapop"
+      "package": "@pontix/adapter-wallapop"
     },
     {
       "id": "lupa",

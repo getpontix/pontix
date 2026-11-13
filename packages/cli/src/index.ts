@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { qualifiedToolName, serveAdapters, serveHttp } from "@conduit/mcp-runtime";
+import { qualifiedToolName, serveAdapters, serveHttp } from "@pontix/mcp-runtime";
 import {
   createLogger,
   defaultSecretsPath,
@@ -8,7 +8,7 @@ import {
   type Adapter,
   type AdapterSession,
   type LogLevel,
-} from "@conduit/core";
+} from "@pontix/core";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -266,7 +266,7 @@ async function resolveModules(
 
   const discovered = discoverAdapterIds();
   if (discovered.length === 0) {
-    throw new Error("No modules installed. Try: pnpm add @conduit/adapter-mercadona");
+    throw new Error("No modules installed. Try: pnpm add @pontix/adapter-mercadona");
   }
 
   const enabled = readEnabledIds();

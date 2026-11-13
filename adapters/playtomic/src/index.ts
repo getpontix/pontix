@@ -1,4 +1,4 @@
-import { defineAdapter } from "@conduit/core/adapter";
+import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type PlaytomicSession } from "./session.js";
 import { getPlayer } from "./tools/get-player.js";
@@ -15,7 +15,7 @@ import { searchOpenMatches } from "./tools/search-open-matches.js";
  *
  * It is also the first connector to exercise the *proactive* half of the
  * authentication lifecycle: the login publishes an expiry and the service
- * offers a renewal endpoint, so `@conduit/core` renews before a request fails
+ * offers a renewal endpoint, so `@pontix/core` renews before a request fails
  * instead of recovering after one is rejected.
  *
  * This file is the manifest and nothing else — what the connector is, what it

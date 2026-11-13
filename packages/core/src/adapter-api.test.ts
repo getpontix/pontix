@@ -13,7 +13,7 @@ import * as core from "./index.js";
  * erases at compile time, so its exclusion is enforced by the compiler and by
  * nothing importing it, not by a line below.
  */
-describe("@conduit/core/adapter", () => {
+describe("@pontix/core/adapter", () => {
   const HOST_ONLY = [
     "SecretStore",
     "resolveSecretKey",
@@ -23,7 +23,7 @@ describe("@conduit/core/adapter", () => {
   ] as const;
 
   it.each(HOST_ONLY)("does not carry %s", (name) => {
-    // The measurement that started this: from an installed @conduit/core, an
+    // The measurement that started this: from an installed @pontix/core, an
     // adapter could open the store that holds every other connector's
     // credentials. The environment being scrubbed does not help, because the
     // store is on disk.

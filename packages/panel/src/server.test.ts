@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SecretStore } from "@conduit/core";
+import { SecretStore } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPanel } from "./server.js";
 

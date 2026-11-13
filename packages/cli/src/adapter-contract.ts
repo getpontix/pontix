@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
  * genuinely needs a library, the answer is to add it to core deliberately, or
  * to widen this list on purpose — never to let one adapter bring its own.
  */
-export const ALLOWED_ADAPTER_DEPENDENCIES: readonly string[] = ["@conduit/core"];
+export const ALLOWED_ADAPTER_DEPENDENCIES: readonly string[] = ["@pontix/core"];
 
 /**
  * The runtime dependencies a manifest declares that the contract does not allow.
@@ -100,14 +100,14 @@ export function workspaceRoot(from: string): string | undefined {
 /**
  * The entry an adapter imports, and the one it must not.
  *
- * `@conduit/core` is the host's surface: it carries `SecretStore`, the key
+ * `@pontix/core` is the host's surface: it carries `SecretStore`, the key
  * resolution that opens it and the environment resolution that fills it. An
  * adapter reaching it could read every other connector's credentials off disk,
- * with no environment left to scrub. `@conduit/core/adapter` is the same
+ * with no environment left to scrub. `@pontix/core/adapter` is the same
  * package without that half — see `packages/core/src/adapter-api.ts`.
  */
-export const ADAPTER_IMPORT_ENTRY = "@conduit/core/adapter";
-export const HOST_IMPORT_ENTRY = "@conduit/core";
+export const ADAPTER_IMPORT_ENTRY = "@pontix/core/adapter";
+export const HOST_IMPORT_ENTRY = "@pontix/core";
 
 /**
  * Matches the host entry only where it is actually being imported: a static
@@ -115,13 +115,13 @@ export const HOST_IMPORT_ENTRY = "@conduit/core";
  * naming the package is prose, and failing a connector over prose would teach
  * people to word their comments around a check rather than to respect it.
  */
-const HOST_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"])@conduit\/core\1/g;
+const HOST_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"])@pontix\/core\1/g;
 
 /**
  * Where a source file imports the host entry, as 1-based line numbers.
  *
  * **What this cannot see**, and the reason it is a check rather than a
- * guarantee: a computed specifier. `await import("@conduit" + "/core")`
+ * guarantee: a computed specifier. `await import("@pontix" + "/core")`
  * resolves at runtime and no static pass catches it, because the string does
  * not exist until it runs. Node will resolve it too, whatever the adapter's
  * manifest says, since the package is in the tree for the host's sake.

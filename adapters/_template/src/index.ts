@@ -1,4 +1,4 @@
-import { defineAdapter } from "@conduit/core/adapter";
+import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type TemplateSession } from "./session.js";
 import { searchItems } from "./tools/search-items.js";

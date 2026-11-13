@@ -6,7 +6,7 @@ import {
   type AdapterContext,
   type AdapterSession,
   type createLogger,
-} from "@conduit/core";
+} from "@pontix/core";
 import { z } from "zod";
 import { refusal, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { ModuleRuntime } from "./runtime.js";

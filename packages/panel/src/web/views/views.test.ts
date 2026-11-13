@@ -87,7 +87,7 @@ const NOTEBOOK: PanelModule = {
 
 const CATALOG: readonly CatalogEntry[] = [
   { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", brand: { tint: "#0b3b8c", mark: "l" } },
-  { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@conduit/adapter-masmovil" },
+  { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@pontix/adapter-masmovil" },
 ];
 
 function state(over: Partial<AppState> = {}): AppState {

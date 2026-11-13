@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import type { SecretStore } from "@conduit/core";
+import type { SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";

@@ -2,9 +2,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Adapter, AdapterSession } from "@conduit/core";
+import type { Adapter, AdapterSession } from "@pontix/core";
 
-const SCOPE = "@conduit";
+const SCOPE = "@pontix";
 const ADAPTER_PREFIX = "adapter-";
 const PACKAGE_PREFIX = `${SCOPE}/${ADAPTER_PREFIX}`;
 
@@ -22,7 +22,7 @@ const ID = /^[a-z][a-z0-9-]{0,39}$/;
 /**
  * Where a module's entrypoint is, and which of the two sources it came from.
  *
- * `installed` is `@conduit/adapter-<id>` resolved by Node from this CLI;
+ * `installed` is `@pontix/adapter-<id>` resolved by Node from this CLI;
  * `checkout` is `adapters/<id>` built beside a workspace root.
  */
 export interface AdapterEntry {
@@ -38,7 +38,7 @@ export interface AdapterEntry {
  *
  * Two places are tried, in this order:
  *
- * 1. `@conduit/adapter-<id>` installed next to this CLI;
+ * 1. `@pontix/adapter-<id>` installed next to this CLI;
  * 2. `adapters/<id>` built inside the workspace this CLI runs from.
  *
  * **The installed package wins**, and the order is not arbitrary. An installed
@@ -129,7 +129,7 @@ export async function loadAdapter(
  * `MODULE_NOT_FOUND` alone cannot say: an installed package whose `main` points
  * at a file that is gone raises the same code. What differs is the specifier
  * Node puts in the message: an absent package reads `Cannot find module
- * '@conduit/adapter-x'`, while a broken entrypoint names the missing file's
+ * '@pontix/adapter-x'`, while a broken entrypoint names the missing file's
  * absolute path instead.
  *
  * The message is not a documented contract, so the check fails closed: if Node
@@ -162,12 +162,12 @@ function isAdapter(value: unknown): value is Adapter<AdapterSession> {
  *
  * This is what makes one MCP entry serve everything: `conduit serve` with no
  * module named discovers what is available, so adding a service is
- * `pnpm add @conduit/adapter-<id>` — or, in a checkout, building the adapter
+ * `pnpm add @pontix/adapter-<id>` — or, in a checkout, building the adapter
  * and nothing else.
  *
  * Two sources, walked with the same upward scan:
  *
- * - `node_modules/@conduit`, which is where a package manager puts an installed
+ * - `node_modules/@pontix`, which is where a package manager puts an installed
  *   connector, pnpm's symlinked layout included;
  * - `adapters/` beside a workspace root, which is where this project keeps its
  *   own. An adapter that is built there used to be invisible until somebody
@@ -250,7 +250,7 @@ function builtEntrypoint(dir: string, id: string): string | undefined {
   }
 
   // A copy of the scaffold that was never renamed still calls itself
-  // `@conduit/adapter-template`. Serving it as whatever its directory is called
+  // `@pontix/adapter-template`. Serving it as whatever its directory is called
   // would hand every tool a prefix the adapter does not answer to, so the two
   // names have to agree before either is believed.
   if (manifest.name !== `${PACKAGE_PREFIX}${id}`) return undefined;

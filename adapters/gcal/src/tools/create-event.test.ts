@@ -1,4 +1,4 @@
-import { RateLimiter, type AdapterContext } from "@conduit/core/adapter";
+import { RateLimiter, type AdapterContext } from "@pontix/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import adapter from "../index.js";
 import { createEvent, createEventInput, toCreatedEvent } from "./create-event.js";

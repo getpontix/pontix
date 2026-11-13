@@ -1,4 +1,4 @@
-import { ConduitError, defineTool, z } from "@conduit/core/adapter";
+import { ConduitError, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "../mappers.js";
 import { deletedEvent, type GcalDeletedEvent } from "../shapes.js";
 import type { GcalSession } from "../session.js";

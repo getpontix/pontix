@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, naiveUtcNow, z } from "@conduit/core/adapter";
+import { applyMapper, defineTool, naiveUtcNow, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { matchPlayer, matchRoster, rawRows, type MatchRoster } from "../shapes.js";
 import type { PlaytomicSession } from "../session.js";

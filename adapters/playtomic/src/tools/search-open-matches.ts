@@ -1,4 +1,4 @@
-import { defineTool, naiveUtcNow, z } from "@conduit/core/adapter";
+import { defineTool, naiveUtcNow, z } from "@pontix/core/adapter";
 import { toMatchPage } from "../shapes.js";
 import type { PlaytomicSession } from "../session.js";
 

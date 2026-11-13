@@ -20,52 +20,52 @@ importers:
 
   adapters/_template:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/gcal:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/mercadona:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/playtomic:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/wallapop:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   packages/cli:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../core
-      '@conduit/mcp-runtime':
+      '@pontix/mcp-runtime':
         specifier: workspace:^
         version: link:../mcp-runtime
     devDependencies:
-      '@conduit/adapter-mercadona':
-        specifier: workspace:*
-        version: link:../../adapters/mercadona
-      '@conduit/adapter-playtomic':
-        specifier: workspace:*
-        version: link:../../adapters/playtomic
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
         version: 1.30.0(zod@3.25.76)
+      '@pontix/adapter-mercadona':
+        specifier: workspace:*
+        version: link:../../adapters/mercadona
+      '@pontix/adapter-playtomic':
+        specifier: workspace:*
+        version: link:../../adapters/playtomic
       zod:
         specifier: ^3.23.0
         version: 3.25.76
@@ -78,19 +78,19 @@ importers:
 
   packages/mcp-runtime:
     dependencies:
-      '@conduit/core':
-        specifier: workspace:^
-        version: link:../core
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
         version: 1.30.0(zod@3.25.76)
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../core
       zod:
         specifier: ^3.23.8
         version: 3.25.76
 
   packages/panel:
     dependencies:
-      '@conduit/core':
+      '@pontix/core':
         specifier: workspace:^
         version: link:../core
 

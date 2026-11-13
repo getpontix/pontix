@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { MapperSet } from "@conduit/core/adapter";
+import type { MapperSet } from "@pontix/core/adapter";
 
 /**
  * The connector's own name.

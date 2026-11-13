@@ -24,7 +24,7 @@ import {
  */
 describe("offendingDependencies", () => {
   it("allows a manifest that declares only core", () => {
-    expect(offendingDependencies({ dependencies: { "@conduit/core": "workspace:*" } })).toEqual([]);
+    expect(offendingDependencies({ dependencies: { "@pontix/core": "workspace:*" } })).toEqual([]);
   });
 
   it("allows a manifest that declares no dependencies at all", () => {
@@ -36,7 +36,7 @@ describe("offendingDependencies", () => {
     // The exact case this feature removed. Without this, the check could pass
     // by never having been able to fail.
     const offenders = offendingDependencies({
-      dependencies: { "@conduit/core": "workspace:*", zod: "^3.23.8" },
+      dependencies: { "@pontix/core": "workspace:*", zod: "^3.23.8" },
     });
 
     expect(offenders).toEqual(["zod"]);
@@ -44,7 +44,7 @@ describe("offendingDependencies", () => {
 
   it("names every offender, sorted, so one fix at a time is not needed", () => {
     const offenders = offendingDependencies({
-      dependencies: { undici: "^6", "@conduit/core": "workspace:*", "fast-xml-parser": "^4" },
+      dependencies: { undici: "^6", "@pontix/core": "workspace:*", "fast-xml-parser": "^4" },
     });
 
     expect(offenders).toEqual(["fast-xml-parser", "undici"]);
@@ -53,7 +53,7 @@ describe("offendingDependencies", () => {
   it("ignores devDependencies, which never reach the operator's process", () => {
     // An adapter must still be able to have tests and a build.
     const offenders = offendingDependencies({
-      dependencies: { "@conduit/core": "workspace:*" },
+      dependencies: { "@pontix/core": "workspace:*" },
       devDependencies: { vitest: "^2.1.0", typescript: "^5.6.0" },
     });
 
@@ -111,27 +111,27 @@ describe("the adapters in this checkout", () => {
 
 describe("hostImportLines", () => {
   it("finds a static import of the host entry", () => {
-    expect(hostImportLines('import { z } from "@conduit/core";')).toEqual([1]);
-    expect(hostImportLines("import { z } from '@conduit/core';")).toEqual([1]);
+    expect(hostImportLines('import { z } from "@pontix/core";')).toEqual([1]);
+    expect(hostImportLines("import { z } from '@pontix/core';")).toEqual([1]);
   });
 
   it("finds a dynamic import and a require of it", () => {
     // The deliberate reach, which is the one worth seeing in a diff.
-    expect(hostImportLines('const core = await import("@conduit/core");')).toEqual([1]);
-    expect(hostImportLines('const core = require("@conduit/core");')).toEqual([1]);
+    expect(hostImportLines('const core = await import("@pontix/core");')).toEqual([1]);
+    expect(hostImportLines('const core = require("@pontix/core");')).toEqual([1]);
   });
 
   it("does not flag the adapter entry, which is the whole point", () => {
     expect(hostImportLines(`import { z } from "${ADAPTER_IMPORT_ENTRY}";`)).toEqual([]);
-    expect(hostImportLines('import { defineTool, z } from "@conduit/core/adapter";')).toEqual([]);
+    expect(hostImportLines('import { defineTool, z } from "@pontix/core/adapter";')).toEqual([]);
   });
 
   it("does not flag prose that merely names the package", () => {
     // Failing a connector over a comment teaches people to word their comments
     // around the check instead of respecting it.
     const source = [
-      "// `@conduit/core` is the host surface; this file must not reach it.",
-      '/** See "@conduit/core" for why. */',
+      "// `@pontix/core` is the host surface; this file must not reach it.",
+      '/** See "@pontix/core" for why. */',
       `import { z } from "${ADAPTER_IMPORT_ENTRY}";`,
     ].join("\n");
 
@@ -140,9 +140,9 @@ describe("hostImportLines", () => {
 
   it("reports every offending line, not only the first", () => {
     const source = [
-      'import { z } from "@conduit/core";',
-      'import { defineTool } from "@conduit/core/adapter";',
-      'const more = await import("@conduit/core");',
+      'import { z } from "@pontix/core";',
+      'import { defineTool } from "@pontix/core/adapter";',
+      'const more = await import("@pontix/core");',
     ].join("\n");
 
     expect(hostImportLines(source)).toEqual([1, 3]);

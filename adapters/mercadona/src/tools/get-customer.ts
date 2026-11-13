@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, z } from "@conduit/core/adapter";
+import { applyMapper, defineTool, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { customer, type Customer } from "../shapes.js";
 import type { MercadonaSession } from "../session.js";

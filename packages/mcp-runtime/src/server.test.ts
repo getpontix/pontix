@@ -10,8 +10,8 @@ import {
   type Adapter,
   type AdapterContext,
   type AdapterSession,
-} from "@conduit/core";
-import { SecretStore } from "@conduit/core";
+} from "@pontix/core";
+import { SecretStore } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";

@@ -1,4 +1,4 @@
-import { ConduitError, type LogLevel } from "@conduit/core";
+import { ConduitError, type LogLevel } from "@pontix/core";
 
 /**
  * What the operator asked the server to do, and what follows from it.

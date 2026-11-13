@@ -13,8 +13,8 @@ export default defineConfig({
      * One file at a time, because these suites share a directory.
      *
      * `registry.test.ts` stands in for an installed connector by writing a real
-     * package into this package's own `node_modules/@conduit` — the only place
-     * Node resolves `@conduit/adapter-<id>` from, so the fixture cannot live in
+     * package into this package's own `node_modules/@pontix` — the only place
+     * Node resolves `@pontix/adapter-<id>` from, so the fixture cannot live in
      * a temporary directory like every other one here does. Two of those
      * fixtures are broken on purpose.
      *

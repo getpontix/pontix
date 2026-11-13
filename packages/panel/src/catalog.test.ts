@@ -31,7 +31,7 @@ describe("the connector registry", () => {
     // `conduit inspect` cannot see it and the catalogue never mentioned it.
     const wallapop = shipped.find((entry) => entry.id === "wallapop");
     expect(wallapop?.status).toBe("installable");
-    expect(wallapop?.package).toBe("@conduit/adapter-wallapop");
+    expect(wallapop?.package).toBe("@pontix/adapter-wallapop");
 
     // And the two with no adapter at all are marked as such, so nothing offers
     // to add them.

@@ -8,7 +8,7 @@ import {
   type AdapterContext,
   type AdapterSession,
   type CredentialSource,
-} from "@conduit/core";
+} from "@pontix/core";
 
 /**
  * One module's live session, and the ability to replace it without a restart.

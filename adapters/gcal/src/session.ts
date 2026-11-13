@@ -1,4 +1,4 @@
-import { AuthSession, HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core/adapter";
+import { AuthSession, HttpClient, type AdapterContext, type AdapterSession } from "@pontix/core/adapter";
 import { createAuthFlow, type GcalToken } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 

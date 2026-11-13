@@ -1,4 +1,4 @@
-import { HttpClient, type AdapterContext, type AdapterSession } from "@conduit/core/adapter";
+import { HttpClient, type AdapterContext, type AdapterSession } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 
 /** What every tool in this connector is handed. See the built connectors. */

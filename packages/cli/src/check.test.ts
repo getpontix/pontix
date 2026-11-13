@@ -1,4 +1,4 @@
-import { ConduitError, defineAdapter, type Adapter, type AdapterSession } from "@conduit/core";
+import { ConduitError, defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import { checkModule } from "./check.js";
 

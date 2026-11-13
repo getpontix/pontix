@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  *
  * `registry.test.ts` plants stand-ins for an installed adapter here rather than
  * in a temporary directory, because this is the only place Node resolves
- * `@conduit/adapter-<id>` from — resolution of a bare specifier starts at the
+ * `@pontix/adapter-<id>` from — resolution of a bare specifier starts at the
  * importing module, not at the directory a test hands the registry.
  */
 export const INSTALLED_SCOPE = join(
@@ -16,7 +16,7 @@ export const INSTALLED_SCOPE = join(
   "..",
   "..",
   "node_modules",
-  "@conduit",
+  "@pontix",
 );
 
 /** What every fixture package is called, and nothing a real connector is. */
@@ -50,7 +50,7 @@ export function plantInstalledFixture(suffix: string, source: string): Installed
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "package.json"),
-    JSON.stringify({ name: `@conduit/adapter-${id}`, type: "module", main: "./index.js" }),
+    JSON.stringify({ name: `@pontix/adapter-${id}`, type: "module", main: "./index.js" }),
   );
   writeFileSync(join(dir, "index.js"), source);
   return { id, dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
