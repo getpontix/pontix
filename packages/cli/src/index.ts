@@ -91,11 +91,11 @@ async function main(argv: readonly string[]): Promise<void> {
   // two configurations drift apart eventually.
   const secretsPath =
     readFlag(flags, "--secrets-file") ??
-    process.env["CONDUIT_SECRETS_FILE"] ??
+    process.env["PONTIX_SECRETS_FILE"] ??
     defaultSecretsPath(homedir());
   const secretKey = resolveSecretKey({
-    key: process.env["CONDUIT_SECRET_KEY"],
-    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["CONDUIT_SECRET_KEY_FILE"],
+    key: process.env["PONTIX_SECRET_KEY"],
+    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["PONTIX_SECRET_KEY_FILE"],
     secretsPath,
   });
 
@@ -110,8 +110,8 @@ async function main(argv: readonly string[]): Promise<void> {
     logLevel,
     statusFile:
       readFlag(flags, "--status-file") ??
-      process.env["CONDUIT_STATUS_FILE"] ??
-      join(homedir(), ".config", "conduit", "status.json"),
+      process.env["PONTIX_STATUS_FILE"] ??
+      join(homedir(), ".config", "pontix", "status.json"),
     // One key for every connector, instead of one variable per field. Read
     // before the environment; with no key, the environment is the only source
     // and nothing changes.
@@ -126,18 +126,18 @@ async function main(argv: readonly string[]): Promise<void> {
   }
 
   // Over HTTP the hub outlives no parent process, so it says where it is and
-  // then stays up. Anything that is not loopback needs CONDUIT_HTTP_TOKEN —
+  // then stays up. Anything that is not loopback needs PONTIX_HTTP_TOKEN —
   // `serveHttp` refuses otherwise, and the refusal explains why.
   const hub = await serveHttp(adapters, {
     ...shared,
-    host: readFlag(flags, "--http-host") ?? process.env["CONDUIT_HTTP_HOST"] ?? "127.0.0.1",
-    port: readNumberFlag(flags, "--http-port") ?? readPort(process.env["CONDUIT_HTTP_PORT"]) ?? 7800,
-    ...(process.env["CONDUIT_HTTP_TOKEN"] === undefined
+    host: readFlag(flags, "--http-host") ?? process.env["PONTIX_HTTP_HOST"] ?? "127.0.0.1",
+    port: readNumberFlag(flags, "--http-port") ?? readPort(process.env["PONTIX_HTTP_PORT"]) ?? 7800,
+    ...(process.env["PONTIX_HTTP_TOKEN"] === undefined
       ? {}
-      : { token: process.env["CONDUIT_HTTP_TOKEN"] }),
-    ...(process.env["CONDUIT_HTTP_ALLOWED_HOSTS"] === undefined
+      : { token: process.env["PONTIX_HTTP_TOKEN"] }),
+    ...(process.env["PONTIX_HTTP_ALLOWED_HOSTS"] === undefined
       ? {}
-      : { allowedHosts: process.env["CONDUIT_HTTP_ALLOWED_HOSTS"].split(",").map((h) => h.trim()) }),
+      : { allowedHosts: process.env["PONTIX_HTTP_ALLOWED_HOSTS"].split(",").map((h) => h.trim()) }),
   });
 
   const address = await hub.listen();
@@ -183,7 +183,7 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
 
 /**
  * The credential store, if one can be opened: the file named by --secrets-file,
- * then CONDUIT_SECRETS_FILE, then the default location, opened with the key from
+ * then PONTIX_SECRETS_FILE, then the default location, opened with the key from
  * --secret-key-file or the environment.
  *
  * One function for every command that resolves credentials, so `check` and
@@ -194,8 +194,8 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
 function openCredentialStore(flags: readonly string[]): SecretStore | undefined {
   const secretsPath = resolveSecretsPath(flags);
   const secretKey = resolveSecretKey({
-    key: process.env["CONDUIT_SECRET_KEY"],
-    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["CONDUIT_SECRET_KEY_FILE"],
+    key: process.env["PONTIX_SECRET_KEY"],
+    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["PONTIX_SECRET_KEY_FILE"],
     secretsPath,
   });
   return secretKey === undefined || !SecretStore.exists(secretsPath)
@@ -206,7 +206,7 @@ function openCredentialStore(flags: readonly string[]): SecretStore | undefined 
 function resolveSecretsPath(flags: readonly string[]): string {
   return (
     readFlag(flags, "--secrets-file") ??
-    process.env["CONDUIT_SECRETS_FILE"] ??
+    process.env["PONTIX_SECRETS_FILE"] ??
     defaultSecretsPath(homedir())
   );
 }
@@ -239,7 +239,7 @@ function readPort(raw: string | undefined): number | undefined {
   if (raw === undefined || raw === "") return undefined;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0 || value > 65535) {
-    throw new Error(`CONDUIT_HTTP_PORT must be a port number, got "${raw}"`);
+    throw new Error(`PONTIX_HTTP_PORT must be a port number, got "${raw}"`);
   }
   return value;
 }

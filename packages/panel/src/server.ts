@@ -69,7 +69,7 @@ export interface PanelOptions {
   readonly secureCookies?: boolean;
 }
 
-const COOKIE = "conduit_panel";
+const COOKIE = "pontix_panel";
 const MAX_BODY_BYTES = 4 * 1024;
 
 /**
@@ -295,7 +295,7 @@ async function handle(
       send(response, 501, { error: "no_credential_store" });
       return;
     }
-    if (!csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+    if (!csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });
       return;
     }
@@ -344,7 +344,7 @@ async function handle(
     // Conditional on there being a session to compare with: with no front door
     // there is no cookie, and an unconditional check would make the route
     // unusable in that mode.
-    if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });
       return;
     }
@@ -406,7 +406,7 @@ async function handle(
     }
     // A header as well as the cookie: this one costs a real login against
     // somebody's account, so a cross-site post must not be able to trigger it.
-    if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });
       return;
     }
@@ -415,7 +415,7 @@ async function handle(
   }
 
   if (request.method === "POST" && switching !== null) {
-    if (auth !== undefined && !csrfOk(cookie, request.headers["x-conduit-token"] as string | undefined)) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });
       return;
     }

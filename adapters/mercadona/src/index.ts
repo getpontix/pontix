@@ -26,14 +26,14 @@ export default defineAdapter<MercadonaSession>({
     fields: [
       {
         name: "email",
-        env: "CONDUIT_MERCADONA_EMAIL",
+        env: "PONTIX_MERCADONA_EMAIL",
         description: "Email of your own Mercadona account",
         secret: false,
         required: true,
       },
       {
         name: "password",
-        env: "CONDUIT_MERCADONA_PASSWORD",
+        env: "PONTIX_MERCADONA_PASSWORD",
         description: "Password of your own Mercadona account",
         secret: true,
         required: true,
@@ -44,7 +44,7 @@ export default defineAdapter<MercadonaSession>({
         // can be driven end to end against a local stub instead of the live
         // service, which the adapter guide forbids tests from touching.
         name: "baseUrl",
-        env: "CONDUIT_MERCADONA_BASE_URL",
+        env: "PONTIX_MERCADONA_BASE_URL",
         description: "Override the API base URL. For testing against a stub only.",
         secret: false,
         required: false,

@@ -26,8 +26,8 @@ const MERCADONA: PanelModule = {
   enabled: true,
   configured: false,
   credentials: [
-    { name: "email", env: "CONDUIT_MERCADONA_EMAIL", required: true, secret: false, set: true },
-    { name: "password", env: "CONDUIT_MERCADONA_PASSWORD", required: true, secret: true, set: false },
+    { name: "email", env: "PONTIX_MERCADONA_EMAIL", required: true, secret: false, set: true },
+    { name: "password", env: "PONTIX_MERCADONA_PASSWORD", required: true, secret: true, set: false },
   ],
   tools: [
     {
@@ -56,7 +56,7 @@ const PLAYTOMIC: PanelModule = {
   enabled: false,
   configured: true,
   credentials: [
-    { name: "email", env: "CONDUIT_PLAYTOMIC_EMAIL", required: true, secret: false, set: true },
+    { name: "email", env: "PONTIX_PLAYTOMIC_EMAIL", required: true, secret: false, set: true },
   ],
   tools: [{ name: "playtomic_find_matches", readOnly: true, description: "Find matches." }],
 };
@@ -79,8 +79,8 @@ const NOTEBOOK: PanelModule = {
     refreshTokenField: "refresh_token",
   },
   credentials: [
-    { name: "client_id", env: "CONDUIT_NOTEBOOK_CLIENT_ID", required: true, secret: false, set: false },
-    { name: "refresh_token", env: "CONDUIT_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false },
+    { name: "client_id", env: "PONTIX_NOTEBOOK_CLIENT_ID", required: true, secret: false, set: false },
+    { name: "refresh_token", env: "PONTIX_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false },
   ],
   tools: [{ name: "notebook_list", readOnly: true, description: "List notes." }],
 };
@@ -101,7 +101,7 @@ describe("the modules pane", () => {
     // Installed but not enabled is not "running": Modules says where to add one
     // rather than listing what is not there.
     expect(html).toContain("Nothing added yet");
-    expect(html).not.toContain("CONDUIT_MERCADONA_EMAIL");
+    expect(html).not.toContain("PONTIX_MERCADONA_EMAIL");
   });
 
   it("says what each tool does, in the adapter's own words", () => {

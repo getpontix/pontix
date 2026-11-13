@@ -79,7 +79,7 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
  * the person and which credential fields to read and write.
  *
  * The `*Field` members are the **logical** names from `credentials.fields`
- * (`"clientId"`), not the environment variables behind them (`CONDUIT_…`).
+ * (`"clientId"`), not the environment variables behind them (`PONTIX_…`).
  * An env var is one of several places a credential can live, and the panel
  * resolves where from the same `CredentialSpec` every other consumer uses;
  * naming the variable here would give that decision a second owner.

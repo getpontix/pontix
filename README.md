@@ -172,6 +172,99 @@ A gateway does things conduit does not, and the two work together.
 [docs/positioning.md](docs/positioning.md) says exactly which, in both
 directions.
 
+## Migrating from the `conduit` name
+
+The project was renamed from conduit to **Pontix**. Nothing was published under
+the old name, but a setup that already runs keeps the old names in four places
+you control. Nothing falls back to the old names silently, so each step below
+is yours to do, and a step you skip fails loudly rather than quietly reading
+stale data. Do them in this order, with the panel and any `conduit serve`
+stopped.
+
+### 1. Environment variables
+
+Every `CONDUIT_*` variable is now `PONTIX_*`, with the same meaning:
+`CONDUIT_SECRET_KEY` becomes `PONTIX_SECRET_KEY`, `CONDUIT_GCAL_REFRESH_TOKEN`
+becomes `PONTIX_GCAL_REFRESH_TOKEN`, `CONDUIT_PANEL_PASSPHRASE` becomes
+`PONTIX_PANEL_PASSPHRASE`, and so on for all of them. Rename them in your env
+file, shell profile, launcher scripts and compose environment. For an env file:
+
+```bash
+sd 'CONDUIT_' 'PONTIX_' /absolute/path/conduit.env
+```
+
+A variable still spelled `CONDUIT_*` is ignored, which looks like a missing
+credential. Run `pontix inspect` to see what each module still needs.
+
+### 2. The credential store on disk
+
+The defaults moved from `~/.config/conduit/` to `~/.config/pontix/`, and the
+files `conduit.env` and `conduit.key` became `pontix.env` and `pontix.key`.
+The store holds your encrypted secrets, so move it, do not recreate it. These
+commands move, never delete, and refuse to overwrite anything:
+
+```bash
+mv -n ~/.config/conduit ~/.config/pontix
+[ -f ~/.config/conduit.key ] && mv -n ~/.config/conduit.key ~/.config/pontix.key
+[ -f ~/.config/pontix/conduit.env ] && mv -n ~/.config/pontix/conduit.env ~/.config/pontix/pontix.env
+```
+
+If your key or env file lives elsewhere, rename it there and point
+`PONTIX_SECRET_KEY_FILE` / `--env-file` at it. The key's contents do not change,
+so nothing is re-encrypted. Check that `~/.config/pontix/secrets.json` exists
+and `~/.config/conduit` is gone before you start anything.
+
+The control panel also renamed what your browser holds: the session cookie
+`conduit_panel` is now `pontix_panel`, so you are logged out once, and the saved
+language preference `conduit.locale` (now `pontix.locale`) resets to the default.
+The panel's request header `x-conduit-token` is now `x-pontix-token`; the panel's
+own page sends it, so only a script calling the panel API needs updating.
+
+### 3. The Docker volume
+
+Compose names a volume after its project. The panel's project was `conduit` and
+is now `pontix`, so the existing data (enabled modules and the panel's
+credential file) sits in the volume `conduit_conduit-data` while the new
+deployment mounts an empty `pontix_pontix-data`. Nothing is deleted; the panel
+just looks wiped. Copy the data across before the first `docker compose up`:
+
+```bash
+docker compose -p conduit down
+docker volume inspect conduit_conduit-data
+docker volume create pontix_pontix-data
+docker run --rm \
+  -v conduit_conduit-data:/from:ro -v pontix_pontix-data:/to alpine \
+  sh -c 'cp -a /from/. /to/ && { [ ! -e /to/conduit.env ] || mv /to/conduit.env /to/pontix.env; }'
+docker run --rm -v pontix_pontix-data:/d alpine ls -la /d
+```
+
+Then start the panel with `PONTIX_PANEL_PASSPHRASE` set. Once you have confirmed
+it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
+copy. The same commands are in `packages/panel/docker-compose.yml`. Connector
+icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),
+and step 2 already moved them.
+
+### 4. The MCP client configuration
+
+The binary is `pontix`, not `conduit`, and the status tool is `pontix_status`,
+not `conduit_status`. A client that spawns `conduit serve` fails with command
+not found until its config is edited. In each client's MCP config, change the
+command and any env-file path:
+
+```json
+{
+  "mcpServers": {
+    "pontix": {
+      "command": "pontix",
+      "args": ["serve", "--env-file", "/absolute/path/pontix.env"]
+    }
+  }
+}
+```
+
+Restart the client, then ask it for `pontix_status` to confirm every module you
+expect came up.
+
 ## License
 
 **AGPL-3.0-only.** Self-hosting is free forever; running conduit as a service

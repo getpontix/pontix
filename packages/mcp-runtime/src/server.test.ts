@@ -26,7 +26,7 @@ import { unmatchedWriteGrants } from "./tools.js";
  * runtime handed the SDK a schema it could not read.
  */
 
-const ENV = { CONDUIT_FAKE_TOKEN: "token-value" } as const;
+const ENV = { PONTIX_FAKE_TOKEN: "token-value" } as const;
 
 interface FakeSession extends AdapterSession {
   readonly calls: { search: number };
@@ -83,7 +83,7 @@ function buildAdapter(
       fields: [
         {
           name: "token",
-          env: "CONDUIT_FAKE_TOKEN",
+          env: "PONTIX_FAKE_TOKEN",
           description: "Token for the fake service",
           secret: true,
           required: true,
@@ -133,7 +133,7 @@ function otherAdapter(overrides: { healthcheck?: () => Promise<void> } = {}): Ad
       fields: [
         {
           name: "token",
-          env: "CONDUIT_OTHER_TOKEN",
+          env: "PONTIX_OTHER_TOKEN",
           description: "Token for the other service",
           secret: true,
           required: true,
@@ -148,7 +148,7 @@ function otherAdapter(overrides: { healthcheck?: () => Promise<void> } = {}): Ad
   });
 }
 
-const BOTH = { ...ENV, CONDUIT_OTHER_TOKEN: "other-token" } as const;
+const BOTH = { ...ENV, PONTIX_OTHER_TOKEN: "other-token" } as const;
 
 describe("buildServer as a hub", () => {
   it("serves every module from one server, namespaced by module id", async () => {
@@ -188,7 +188,7 @@ describe("buildServer as a hub", () => {
     expect(modules.find((module) => module.id === "other")).toMatchObject({
       state: "unavailable",
       tools: [],
-      credentials: ["CONDUIT_OTHER_TOKEN"],
+      credentials: ["PONTIX_OTHER_TOKEN"],
     });
     await client.close();
     await close();
@@ -216,7 +216,7 @@ describe("buildServer as a hub", () => {
     expect(broken?.state).toBe("unavailable");
     // Actionable: the mapped reason, plus which variables to go and look at.
     expect(broken?.problem).toBe("[auth_failed] upstream rejected the credentials");
-    expect(broken?.credentials).toEqual(["CONDUIT_OTHER_TOKEN"]);
+    expect(broken?.credentials).toEqual(["PONTIX_OTHER_TOKEN"]);
     await client.close();
     await close();
   });
@@ -224,7 +224,7 @@ describe("buildServer as a hub", () => {
   it("never lets a module's failure reach the client as a raw error", async () => {
     const { modules } = await buildServer(
       [buildAdapter(), otherAdapter({ healthcheck: async () => {
-        throw new Error(`bearer ${BOTH.CONDUIT_OTHER_TOKEN} rejected`);
+        throw new Error(`bearer ${BOTH.PONTIX_OTHER_TOKEN} rejected`);
       } })],
       { env: { ...BOTH } },
     );
@@ -241,8 +241,8 @@ describe("buildServer as a hub", () => {
 
     const { close } = await buildServer([buildAdapter(), otherAdapter()], { env });
 
-    expect(env["CONDUIT_FAKE_TOKEN"]).toBeUndefined();
-    expect(env["CONDUIT_OTHER_TOKEN"]).toBeUndefined();
+    expect(env["PONTIX_FAKE_TOKEN"]).toBeUndefined();
+    expect(env["PONTIX_OTHER_TOKEN"]).toBeUndefined();
     await close();
   });
 
@@ -422,14 +422,14 @@ describe("buildServer", () => {
     const client = await connect(
       buildAdapter({
         search: async () => {
-          throw new Error(`bearer ${ENV.CONDUIT_FAKE_TOKEN} rejected`);
+          throw new Error(`bearer ${ENV.PONTIX_FAKE_TOKEN} rejected`);
         },
       }),
     );
 
     const result = await client.callTool({ name: "fake_search_items", arguments: { query: "x" } });
 
-    expect(JSON.stringify(result.content)).not.toContain(ENV.CONDUIT_FAKE_TOKEN);
+    expect(JSON.stringify(result.content)).not.toContain(ENV.PONTIX_FAKE_TOKEN);
     expect(result.content).toEqual([
       {
         type: "text",
@@ -438,11 +438,11 @@ describe("buildServer", () => {
     ]);
   });
 
-  it("refuses to start on a non-numeric CONDUIT_RATE_LIMIT_RPM", async () => {
+  it("refuses to start on a non-numeric PONTIX_RATE_LIMIT_RPM", async () => {
     // `??` only guards null and undefined, so Number("abc") used to reach the
     // limiter as NaN and spin the process in a hot loop with no output.
     await expect(
-      buildServer([buildAdapter()], { env: { ...ENV, CONDUIT_RATE_LIMIT_RPM: "abc" } }),
+      buildServer([buildAdapter()], { env: { ...ENV, PONTIX_RATE_LIMIT_RPM: "abc" } }),
     ).rejects.toMatchObject({ code: "invalid_input" });
   });
 
@@ -593,7 +593,7 @@ describe("picking up a changed password without restarting the client", () => {
       category: "other",
       credentials: {
         fields: [
-          { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+          { name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true },
         ],
       },
       tools: [whoami],

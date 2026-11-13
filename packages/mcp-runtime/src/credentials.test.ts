@@ -11,7 +11,7 @@ function probe(): Adapter<AdapterSession> {
     category: "other",
     credentials: {
       fields: [
-        { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+        { name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true },
       ],
     },
     tools: [],
@@ -27,20 +27,20 @@ describe("keeping the environment a module was configured with", () => {
     // `process.env`. It also means a reload an hour later would find nothing
     // there — so a connector configured by variable would quietly stop working
     // the first time somebody saved an unrelated password in the panel.
-    const env = { CONDUIT_PROBE_PASSWORD: "from-env", CONDUIT_OTHER_TOKEN: "not-mine" };
+    const env = { PONTIX_PROBE_PASSWORD: "from-env", PONTIX_OTHER_TOKEN: "not-mine" };
     const adapter = probe();
 
     const resolved = resolve(adapter, env, undefined);
     scrubDeclaredCredentials([adapter], env);
 
-    expect(env["CONDUIT_PROBE_PASSWORD"]).toBeUndefined();
-    expect(resolved.env["CONDUIT_PROBE_PASSWORD"]).toBe("from-env");
+    expect(env["PONTIX_PROBE_PASSWORD"]).toBeUndefined();
+    expect(resolved.env["PONTIX_PROBE_PASSWORD"]).toBe("from-env");
   });
 
   it("writes down its own variables and nobody else's", () => {
-    const resolved = resolve(probe(), { CONDUIT_PROBE_PASSWORD: "mine", CONDUIT_OTHER_TOKEN: "theirs" }, undefined);
+    const resolved = resolve(probe(), { PONTIX_PROBE_PASSWORD: "mine", PONTIX_OTHER_TOKEN: "theirs" }, undefined);
 
-    expect(Object.keys(resolved.env)).toEqual(["CONDUIT_PROBE_PASSWORD"]);
+    expect(Object.keys(resolved.env)).toEqual(["PONTIX_PROBE_PASSWORD"]);
   });
 
   it("keeps them even when the module could not be resolved at all", () => {

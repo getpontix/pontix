@@ -87,9 +87,9 @@ describe("pontix inspect", () => {
 
   it("carries no credential value in the sign-in declaration", async () => {
     const secrets = {
-      CONDUIT_GCAL_CLIENT_ID: "client-id-value-9f2c",
-      CONDUIT_GCAL_CLIENT_SECRET: "client-secret-value-9f2c",
-      CONDUIT_GCAL_REFRESH_TOKEN: "refresh-token-value-9f2c",
+      PONTIX_GCAL_CLIENT_ID: "client-id-value-9f2c",
+      PONTIX_GCAL_CLIENT_SECRET: "client-secret-value-9f2c",
+      PONTIX_GCAL_REFRESH_TOKEN: "refresh-token-value-9f2c",
     };
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect", "gcal"], {
       timeout: 30_000,

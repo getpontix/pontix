@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     /**
      * Cleared before any file runs, not from the registry suite's own hooks.
-     * The suites a stale fixture breaks are the ones that spawn real `conduit`
+     * The suites a stale fixture breaks are the ones that spawn real `pontix`
      * processes, and nothing decides which file vitest reaches first.
      */
     globalSetup: ["./src/testing/installed-fixtures.ts"],

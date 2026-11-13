@@ -112,7 +112,7 @@ This document is the entry in that trail that explains the change.
       *Route: delegated writer, merged with T4 and T6 into one work unit — they
       are all names the outside world sees, and splitting them would have meant
       three commits that each leave the suite red.*
-- [ ] **T3 — the environment prefix.** `CONDUIT_*` → `PONTIX_*` across
+- [x] **T3 — the environment prefix.** `CONDUIT_*` → `PONTIX_*` across
       credential specs, the panel, the secret store and `docker-compose.yml`,
       with the operator's migration spelled out in the README.
 - [x] **T4 — the tool and the catalogue.** `conduit_status` → `pontix_status`,
@@ -239,3 +239,70 @@ a regression.
 | `x-conduit-token`, the `conduit_panel` cookie, `conduit.locale` | Operator- and client-visible names. Renaming the cookie logs the operator out of their own panel; it belongs with T3's migration note. |
 | gcal `*.live.json` fixtures | They hold text captured from a real account, including an event titled "Creado por conduit via MCP". Editing them would make a recorded measurement claim something the account never returned. **Permanently out of scope.** |
 | the root `conduit-mcp` package name and the checkout directory | Neither is published or imported. The directory is the operator's to rename. |
+
+Committed as `207fe8f`. Reviewed under lineage `review-e0695db5357de5bb` —
+high, four lenses, approved, acknowledged, authority burned. Seven advisory
+findings, none blocking, and one of them is a real defect this plan must fix.
+
+**All four lenses independently flagged `packages/panel/docker-compose.yml`.**
+Renaming both the Compose project and the named volume changes the effective
+Docker volume, so an existing deployment's next `docker compose up` mounts an
+empty `/data` — which holds the enabled-modules config and the panel's
+credential file. The old volume is orphaned rather than deleted, so nothing is
+destroyed, but the panel comes up looking wiped.
+
+That contradicts this plan's own stated reason for leaving `~/.config/conduit/`
+alone. The principle was "do not orphan live operator data", and the compose
+rename orphans exactly that. **T3 carries the fix**, because T3 is where the
+operator migration is written; the rename stays, and the migration comes with
+it.
+
+Three findings are deferred rather than fixed, and the reason is the same for
+all three: nothing is published, so no consumer exists to break.
+
+- No deprecated `conduit` bin alias. An MCP client that spawns `conduit serve`
+  from its own configuration fails with command-not-found until its config is
+  edited. That client is the operator's own, and editing it is part of this
+  migration rather than a surprise.
+- No deprecated `ConduitError` alias. No out-of-tree adapter exists yet.
+- `"pontix"` is now hand-written as a literal in several independent places —
+  the status tool's prefix, four logger scopes and the MCP server name. This is
+  the same hazard that bit this rename twice, and deriving them from one
+  exported constant is the right fix. It is recorded with the other
+  contract follow-ups above rather than widening this feature.
+
+**T3 is done**, 50 files. Verified by the parent: build and typecheck clean,
+`pnpm test` 854 passed, and `inspect` now reports `PONTIX_GCAL_CLIENT_ID`,
+`PONTIX_GCAL_CLIENT_SECRET` and `PONTIX_GCAL_REFRESH_TOKEN` as what the module
+needs.
+
+The compose-volume defect the review found is fixed the way this plan asked:
+the new names stay and the migration is written beside them, in
+`docker-compose.yml` and in the README. The copy runs before the first
+`docker compose up`, it is verified by listing the new volume, and removing the
+old one is the last step and conditional on the operator confirming their
+modules are back.
+
+**There is no fallback to the old names, by design.** A variable still spelled
+`CONDUIT_*` is ignored, which surfaces as a missing credential rather than as
+stale data being read. An implicit fallback would hide whether the migration
+happened at all, which is the failure this project spends the most effort
+avoiding — a thing that silently did not happen, reported as a thing that did.
+
+`README.md` gained one new section, `## Migrating from the conduit name`, and
+nothing else in it was touched. That leaves the README **temporarily
+inconsistent with itself**: its Quick start and HTTP table still name
+`CONDUIT_*` and the `conduit` binary. T5 closes that, and until it does the
+migration section contradicts the page it sits on.
+
+Two findings for later, both from the writer rather than the review:
+
+- `.env.example` advertised the key path as `~/.config/conduit.key`, outside the
+  store directory. No code defaults that path, so only the advice and the
+  migration `mv` cover it.
+- Internal `mkdtemp` prefixes in tests (`conduit-secrets-`, `conduit-capture-`)
+  still carry the old name. They are invisible to an operator, but they will
+  appear in the case-insensitive search the acceptance criterion names.
+
+Confirmed while reviewing the diff: **no adapter reads `process.env`.** The only
+two matches are comments in mercadona and playtomic saying exactly that.

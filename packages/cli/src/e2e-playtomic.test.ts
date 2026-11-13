@@ -121,10 +121,10 @@ async function serve(options: { args?: readonly string[] } = {}): Promise<Client
     command: process.execPath,
     args: [CLI, "serve", "playtomic", ...(options.args ?? [])],
     env: {
-      CONDUIT_PLAYTOMIC_EMAIL: "me@example.test",
-      CONDUIT_PLAYTOMIC_PASSWORD: "hunter2",
-      CONDUIT_PLAYTOMIC_BASE_URL: baseUrl,
-      CONDUIT_RATE_LIMIT_RPM: "600",
+      PONTIX_PLAYTOMIC_EMAIL: "me@example.test",
+      PONTIX_PLAYTOMIC_PASSWORD: "hunter2",
+      PONTIX_PLAYTOMIC_BASE_URL: baseUrl,
+      PONTIX_RATE_LIMIT_RPM: "600",
     },
   });
 

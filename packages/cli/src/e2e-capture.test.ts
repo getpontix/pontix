@@ -42,7 +42,7 @@ beforeEach(() => {
   // Apart from the store: the CLI refuses a key file that sits beside it.
   keyDir = mkdtempSync(join(tmpdir(), "conduit-capture-key-"));
   secretsPath = join(dir, "secrets.json");
-  keyFile = join(keyDir, "conduit.key");
+  keyFile = join(keyDir, "pontix.key");
   writeFileSync(keyFile, KEY);
 
   fixture = plantInstalledFixture(
@@ -53,7 +53,7 @@ beforeEach(() => {
   homepage: "https://example.test",
   sourceKind: "private_api",
   category: "other",
-  credentials: { fields: [{ name: "password", env: "CONDUIT_CAPTURE_PROBE_PASSWORD", description: "", secret: true, required: true }] },
+  credentials: { fields: [{ name: "password", env: "PONTIX_CAPTURE_PROBE_PASSWORD", description: "", secret: true, required: true }] },
   tools: [],
   createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }),
 };
@@ -84,7 +84,7 @@ describe("pontix capture, as a process", () => {
 
   it("still works from the environment with no store at all", async () => {
     const result = await run(["capture", fixture.id, "--secrets-file", join(dir, "absent.json")], {
-      CONDUIT_CAPTURE_PROBE_PASSWORD: "env-value",
+      PONTIX_CAPTURE_PROBE_PASSWORD: "env-value",
     });
 
     expect(result.code).toBe(0);
@@ -95,7 +95,7 @@ describe("pontix capture, as a process", () => {
     const result = await run(["capture", fixture.id, "--secrets-file", join(dir, "absent.json")], {});
 
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("Missing required credentials: CONDUIT_CAPTURE_PROBE_PASSWORD");
+    expect(result.stderr).toContain("Missing required credentials: PONTIX_CAPTURE_PROBE_PASSWORD");
   });
 
   it("leaves a mappers file alone, and says so, when there was nothing to collapse", async () => {
@@ -105,7 +105,7 @@ describe("pontix capture, as a process", () => {
 
     const result = await run(
       ["capture", fixture.id, "--write", "--mappers", mappers, "--secrets-file", join(dir, "absent.json")],
-      { CONDUIT_CAPTURE_PROBE_PASSWORD: "env-value" },
+      { PONTIX_CAPTURE_PROBE_PASSWORD: "env-value" },
     );
 
     expect(result.code).toBe(0);

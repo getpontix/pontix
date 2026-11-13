@@ -31,7 +31,7 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
 
 export function defaultConfigPath(): string {
   return (
-    process.env["CONDUIT_PANEL_CONFIG"] ?? join(homedir(), ".config", "conduit", "panel.json")
+    process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json")
   );
 }
 

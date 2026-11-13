@@ -35,7 +35,7 @@ function probe(log: string[], refuse: () => boolean = () => false): Adapter<Adap
     category: "other",
     credentials: {
       fields: [
-        { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+        { name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true },
       ],
     },
     tools: [],

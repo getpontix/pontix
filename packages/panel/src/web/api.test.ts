@@ -109,7 +109,7 @@ describe("changing something", () => {
     });
 
     return switchModule("mercadona", true, "tok").then(() => {
-      expect(sent?.["x-conduit-token"]).toBe("tok");
+      expect(sent?.["x-pontix-token"]).toBe("tok");
     });
   });
 
@@ -121,7 +121,7 @@ describe("changing something", () => {
     });
 
     return switchModule("mercadona", true, null).then(() => {
-      expect(sent?.["x-conduit-token"]).toBe("");
+      expect(sent?.["x-pontix-token"]).toBe("");
     });
   });
 
@@ -152,7 +152,7 @@ describe("starting a browser sign-in", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.path).toBe("/api/modules/notebook/oauth/start");
     expect(calls[0]?.init.method).toBe("POST");
-    expect(calls[0]?.init.headers?.["x-conduit-token"]).toBe("tok");
+    expect(calls[0]?.init.headers?.["x-pontix-token"]).toBe("tok");
   });
 
   it("keeps the field a missing client id names, rather than a bare status", async () => {

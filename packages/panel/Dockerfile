@@ -17,11 +17,11 @@ COPY --from=build /app /app
 RUN chmod +x packages/cli/dist/index.js packages/panel/dist/index.js
 
 # A container is only reachable if it binds every interface; put TLS in front.
-ENV CONDUIT_PANEL_HOST=0.0.0.0 \
-    CONDUIT_PANEL_PORT=7801 \
-    CONDUIT_CLI=/app/packages/cli/dist/index.js \
-    CONDUIT_PANEL_CONFIG=/data/panel.json \
-    CONDUIT_ENV_FILE=/data/conduit.env
+ENV PONTIX_PANEL_HOST=0.0.0.0 \
+    PONTIX_PANEL_PORT=7801 \
+    PONTIX_CLI=/app/packages/cli/dist/index.js \
+    PONTIX_PANEL_CONFIG=/data/panel.json \
+    PONTIX_ENV_FILE=/data/pontix.env
 
 # A fresh named volume mounts root-owned unless the image already owns the path,
 # and the panel does not run as root.

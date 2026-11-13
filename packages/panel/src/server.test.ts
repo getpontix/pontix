@@ -58,14 +58,14 @@ cat <<'JSON'\n${JSON.stringify({
           credentials: [
             {
               name: "email",
-              env: "CONDUIT_MERCADONA_EMAIL",
+              env: "PONTIX_MERCADONA_EMAIL",
               required: true,
               secret: false,
               description: "",
             },
             {
               name: "password",
-              env: "CONDUIT_MERCADONA_PASSWORD",
+              env: "PONTIX_MERCADONA_PASSWORD",
               required: true,
               secret: true,
               description: "",
@@ -96,7 +96,7 @@ cat <<'JSON'\n${JSON.stringify({
           verifiedAt: "2026-09-08",
           credentials: [{
               name: "email",
-              env: "CONDUIT_PLAYTOMIC_EMAIL",
+              env: "PONTIX_PLAYTOMIC_EMAIL",
               required: true,
               secret: false,
               description: "",
@@ -116,21 +116,21 @@ cat <<'JSON'\n${JSON.stringify({
           credentials: [
             {
               name: "clientId",
-              env: "CONDUIT_GCAL_CLIENT_ID",
+              env: "PONTIX_GCAL_CLIENT_ID",
               required: true,
               secret: false,
               description: "",
             },
             {
               name: "clientSecret",
-              env: "CONDUIT_GCAL_CLIENT_SECRET",
+              env: "PONTIX_GCAL_CLIENT_SECRET",
               required: true,
               secret: true,
               description: "",
             },
             {
               name: "refreshToken",
-              env: "CONDUIT_GCAL_REFRESH_TOKEN",
+              env: "PONTIX_GCAL_REFRESH_TOKEN",
               required: true,
               secret: true,
               description: "",
@@ -157,8 +157,8 @@ cat <<'JSON'\n${JSON.stringify({
 }
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "conduit-panel-"));
-  writeFileSync(join(dir, "conduit.env"), "CONDUIT_MERCADONA_EMAIL=me@example.test\n");
+  dir = mkdtempSync(join(tmpdir(), "pontix-panel-"));
+  writeFileSync(join(dir, "pontix.env"), "PONTIX_MERCADONA_EMAIL=me@example.test\n");
   mkdirSync(join(dir, "icons"), { recursive: true });
   // A real PNG header, so the type served is the type asked for.
   writeFileSync(join(dir, "icons", "mercadona.png"), Buffer.from("89504e470d0a1a0a", "hex"));
@@ -166,7 +166,7 @@ beforeEach(async () => {
   const { server, listen } = createPanel({
     passphrase: PASSPHRASE,
     configPath: join(dir, "panel.json"),
-    sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+    sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
     port: 0,
   });
   const address = await listen();
@@ -347,8 +347,8 @@ describe("panel board", () => {
     };
 
     const mercadona = modules.find((module) => module.id === "mercadona");
-    expect(mercadona?.credentials.find((f) => f.env === "CONDUIT_MERCADONA_EMAIL")?.set).toBe(true);
-    expect(mercadona?.credentials.find((f) => f.env === "CONDUIT_MERCADONA_PASSWORD")?.set).toBe(false);
+    expect(mercadona?.credentials.find((f) => f.env === "PONTIX_MERCADONA_EMAIL")?.set).toBe(true);
+    expect(mercadona?.credentials.find((f) => f.env === "PONTIX_MERCADONA_PASSWORD")?.set).toBe(false);
     // The email is present in the file; its value must not be in the response.
     expect(body).not.toContain("me@example.test");
     // One required variable is missing, so the module is not configured.
@@ -360,7 +360,7 @@ describe("panel board", () => {
 
     const response = await fetch(`${base}/api/modules/mercadona/enabled`, {
       method: "POST",
-      headers: { cookie, "content-type": "application/json", "x-conduit-token": token },
+      headers: { cookie, "content-type": "application/json", "x-pontix-token": token },
       body: JSON.stringify({ enabled: true }),
     });
     const { modules } = (await response.json()) as { modules: Array<{ id: string; enabled: boolean }> };
@@ -388,7 +388,7 @@ describe("panel board", () => {
 
     const response = await fetch(`${base}/api/modules/..%2F..%2Fetc/enabled`, {
       method: "POST",
-      headers: { cookie, "content-type": "application/json", "x-conduit-token": token },
+      headers: { cookie, "content-type": "application/json", "x-pontix-token": token },
       body: JSON.stringify({ enabled: true }),
     });
 
@@ -430,7 +430,7 @@ describe("panel front door, forgiving where it costs nothing", () => {
       passphrase: PASSPHRASE,
       configPath: join(dir, "panel.json"),
       sessionKeyPath: join(dir, "panel.json.key"),
-      sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
       port: 0,
     };
 
@@ -463,7 +463,7 @@ describe("panel with no front door", () => {
     const { server, listen } = createPanel({
       openAccess: true,
       configPath: join(dir, "open.json"),
-      sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
       port: 0,
     });
     const address = await listen();
@@ -503,7 +503,7 @@ describe("the catalogue as the place connectors are added", () => {
     const toggle = (enabled: boolean) =>
       fetch(`${base}/api/modules/mercadona/enabled`, {
         method: "POST",
-        headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+        headers: { "content-type": "application/json", cookie, "x-pontix-token": token },
         body: JSON.stringify({ enabled }),
       });
 
@@ -538,7 +538,7 @@ describe("writing credentials from the panel", () => {
       secrets: store,
       sources: {
         cli: fakeCli(dir),
-        envFile: join(dir, "conduit.env"),
+        envFile: join(dir, "pontix.env"),
         statusFile: join(dir, "status.json"),
         iconDir: join(dir, "icons"),
       },
@@ -567,7 +567,7 @@ describe("writing credentials from the panel", () => {
       headers: {
         "content-type": "application/json",
         cookie: vaultCookie,
-        "x-conduit-token": vaultToken,
+        "x-pontix-token": vaultToken,
         ...headers,
       },
       body: JSON.stringify({ values }),
@@ -635,7 +635,7 @@ describe("writing credentials from the panel", () => {
       headers: {
         "content-type": "application/json",
         cookie: vaultCookie,
-        "x-conduit-token": session.token as string,
+        "x-pontix-token": session.token as string,
       },
       body: JSON.stringify({ values: { password: "recovered" } }),
     });
@@ -656,7 +656,7 @@ describe("writing credentials from the panel", () => {
     // No cookie at all, and — the one that matters — a cookie that is not a
     // session. Answering the second with a token would hand the value to
     // whoever asked, which is the whole of the protection.
-    for (const headers of [{}, { cookie: "conduit_panel=not-a-real-session" }]) {
+    for (const headers of [{}, { cookie: "pontix_panel=not-a-real-session" }]) {
       const answer = await ask(headers);
 
       expect(answer.signedIn, JSON.stringify(headers)).toBe(false);
@@ -669,7 +669,7 @@ describe("writing credentials from the panel", () => {
     // the code survives the journey: "it did not work" is four different fixes.
     const response = await fetch(`${vaultBase}/api/modules/mercadona/check`, {
       method: "POST",
-      headers: { cookie: vaultCookie, "x-conduit-token": vaultToken },
+      headers: { cookie: vaultCookie, "x-pontix-token": vaultToken },
     });
 
     expect(response.status).toBe(200);
@@ -726,7 +726,7 @@ describe("a panel with no credential store", () => {
 
     const response = await fetch(`${base}/api/modules/mercadona/credentials`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie, "x-conduit-token": token },
+      headers: { "content-type": "application/json", cookie, "x-pontix-token": token },
       body: JSON.stringify({ values: { password: "hunter2" } }),
     });
 
@@ -802,7 +802,7 @@ describe("signing in from the browser", () => {
       secrets: store,
       sources: {
         cli: fakeCli(dir),
-        envFile: join(dir, "conduit.env"),
+        envFile: join(dir, "pontix.env"),
         statusFile: join(dir, "status.json"),
         iconDir: join(dir, "icons"),
       },
@@ -826,7 +826,7 @@ describe("signing in from the browser", () => {
     vi.unstubAllGlobals();
   });
 
-  const start = (id: string, headers: Record<string, string> = { cookie, "x-conduit-token": token }) =>
+  const start = (id: string, headers: Record<string, string> = { cookie, "x-pontix-token": token }) =>
     fetch(`${oauthBase}/api/modules/${id}/oauth/start`, { method: "POST", headers });
 
   /** Begins a sign-in and returns what the browser would be sent to. */
@@ -879,7 +879,7 @@ describe("signing in from the browser", () => {
 
       const response = await fetch(`${base}/api/modules/gcal/oauth/start`, {
         method: "POST",
-        headers: { cookie: session.cookie, "x-conduit-token": session.token },
+        headers: { cookie: session.cookie, "x-pontix-token": session.token },
       });
 
       expect(response.status).toBe(501);
@@ -930,7 +930,7 @@ describe("signing in from the browser", () => {
         secrets: store,
         sources: {
           cli: fakeCli(dir, { authorizationUrl: "http://accounts.example.test/auth" }),
-          envFile: join(dir, "conduit.env"),
+          envFile: join(dir, "pontix.env"),
           statusFile: join(dir, "status.json"),
           iconDir: join(dir, "icons"),
         },
@@ -956,7 +956,7 @@ describe("signing in from the browser", () => {
         openAccess: true,
         configPath: join(dir, "unbound.json"),
         secrets: store,
-        sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+        sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
         port: 0,
       });
       await new Promise<void>((ready) => server.listen(0, "127.0.0.1", () => ready()));
@@ -1178,7 +1178,7 @@ describe("signing in from the browser", () => {
         openAccess: true,
         configPath: join(dir, "open-oauth.json"),
         secrets: store,
-        sources: { cli: fakeCli(dir), envFile: join(dir, "conduit.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+        sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
         port: 0,
       });
       const address = await open.listen();
@@ -1381,7 +1381,7 @@ describe("offering the source, as the licence requires", () => {
       sourceUrl: "https://example.test/my-fork",
       sources: {
         cli: fakeCli(dir),
-        envFile: join(dir, "conduit.env"),
+        envFile: join(dir, "pontix.env"),
         statusFile: join(dir, "status.json"),
         iconDir: join(dir, "icons"),
       },
@@ -1404,7 +1404,7 @@ describe("offering the source, as the licence requires", () => {
       sourceUrl: '" onmouseover="alert(1)',
       sources: {
         cli: fakeCli(dir),
-        envFile: join(dir, "conduit.env"),
+        envFile: join(dir, "pontix.env"),
         statusFile: join(dir, "status.json"),
         iconDir: join(dir, "icons"),
       },

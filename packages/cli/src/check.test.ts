@@ -26,7 +26,7 @@ function probe(behaviour: {
           ? [
               {
                 name: "password",
-                env: "CONDUIT_PROBE_PASSWORD",
+                env: "PONTIX_PROBE_PASSWORD",
                 description: "",
                 secret: true,
                 required: true,
@@ -126,7 +126,7 @@ describe("checking whether a connector's login works", () => {
       },
     };
 
-    const report = await checkModule(withCapture, { CONDUIT_PROBE_PASSWORD: "from-env" }, store, "error");
+    const report = await checkModule(withCapture, { PONTIX_PROBE_PASSWORD: "from-env" }, store, "error");
 
     expect(report.ok).toBe(true);
     expect(seen).toBe("from-store");

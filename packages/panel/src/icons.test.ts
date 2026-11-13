@@ -18,7 +18,7 @@ beforeEach(() => {
   writeFileSync(join(dir, "icons", "lupa.png"), Buffer.from("89504e470d0a1a0a", "hex"));
   writeFileSync(join(dir, "icons", "playtomic.svg"), "<svg/>");
   // A file the panel must never hand out, one level above the icon directory.
-  writeFileSync(join(dir, "secret.env"), "CONDUIT_MERCADONA_PASSWORD=hunter2\n");
+  writeFileSync(join(dir, "secret.env"), "PONTIX_MERCADONA_PASSWORD=hunter2\n");
 });
 
 afterEach(() => {

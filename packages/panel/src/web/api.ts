@@ -124,7 +124,7 @@ async function change(path: string, body: unknown, token: string | null): Promis
 
 /** Every state-changing request carries the session value in a header too. */
 function header(token: string | null): Record<string, string> {
-  return { "x-conduit-token": token ?? "" };
+  return { "x-pontix-token": token ?? "" };
 }
 
 /** What one connection test answered. */

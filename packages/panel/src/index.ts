@@ -13,31 +13,31 @@ import { createPanel } from "./server.js";
  * and the panel only ever reports whether a variable is set.
  */
 async function main(): Promise<void> {
-  const host = process.env["CONDUIT_PANEL_HOST"] ?? "127.0.0.1";
+  const host = process.env["PONTIX_PANEL_HOST"] ?? "127.0.0.1";
   // Opened before the front door is decided, because holding the key is what
   // makes a passphrase mandatory.
   const secretsPath =
-    process.env["CONDUIT_SECRETS_FILE"] ?? defaultSecretsPath(homedir());
+    process.env["PONTIX_SECRETS_FILE"] ?? defaultSecretsPath(homedir());
   // The same resolution `pontix serve` uses, so one key file serves both and
   // there is no version of this where the panel writes what the server cannot
   // read.
   const secretKey = resolveSecretKey({
-    key: process.env["CONDUIT_SECRET_KEY"],
-    keyFile: process.env["CONDUIT_SECRET_KEY_FILE"],
+    key: process.env["PONTIX_SECRET_KEY"],
+    keyFile: process.env["PONTIX_SECRET_KEY_FILE"],
     secretsPath,
   });
   const secrets = secretKey === undefined ? undefined : SecretStore.open(secretsPath, secretKey);
 
   const { openAccess, passphrase } = resolveAuthMode({
     host,
-    noAuth: process.env["CONDUIT_PANEL_NO_AUTH"] === "true",
-    passphrase: process.env["CONDUIT_PANEL_PASSPHRASE"],
+    noAuth: process.env["PONTIX_PANEL_NO_AUTH"] === "true",
+    passphrase: process.env["PONTIX_PANEL_PASSPHRASE"],
     canWriteCredentials: secrets !== undefined,
   });
 
-  const port = readPort(process.env["CONDUIT_PANEL_PORT"]);
+  const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   const configPath =
-    process.env["CONDUIT_PANEL_CONFIG"] ?? join(homedir(), ".config", "conduit", "panel.json");
+    process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
   const { listen } = createPanel({
     ...(passphrase === undefined ? {} : { passphrase }),
     openAccess,
@@ -47,40 +47,40 @@ async function main(): Promise<void> {
     ...(secrets === undefined ? {} : { secrets }),
     // AGPL-3.0 section 13. Set this to your own repository if you serve a
     // modified panel to anyone but yourself.
-    ...(process.env["CONDUIT_PANEL_SOURCE_URL"] === undefined
+    ...(process.env["PONTIX_PANEL_SOURCE_URL"] === undefined
       ? {}
-      : { sourceUrl: process.env["CONDUIT_PANEL_SOURCE_URL"] }),
+      : { sourceUrl: process.env["PONTIX_PANEL_SOURCE_URL"] }),
     configPath,
     sources: {
-      cli: process.env["CONDUIT_CLI"] ?? "pontix",
-      envFile: process.env["CONDUIT_ENV_FILE"] ?? join(homedir(), ".config", "conduit", "conduit.env"),
+      cli: process.env["PONTIX_CLI"] ?? "pontix",
+      envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),
       statusFile:
-        process.env["CONDUIT_STATUS_FILE"] ?? join(homedir(), ".config", "conduit", "status.json"),
+        process.env["PONTIX_STATUS_FILE"] ?? join(homedir(), ".config", "pontix", "status.json"),
       iconDir:
-        process.env["CONDUIT_PANEL_ICONS"] ?? join(homedir(), ".config", "conduit", "icons"),
+        process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
     },
     host,
     port,
     // Behind a proxy that terminates TLS, the session cookie should refuse to
     // travel in clear. Bound to loopback there is no TLS to demand.
-    secureCookies: process.env["CONDUIT_PANEL_SECURE_COOKIES"] === "true",
+    secureCookies: process.env["PONTIX_PANEL_SECURE_COOKIES"] === "true",
   });
 
   const address = await listen();
   process.stdout.write(`pontix panel listening on http://${address.host}:${address.port}\n`);
   process.stdout.write(
     secrets === undefined
-      ? "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.\n"
+      ? "Credentials come from the environment file. Set PONTIX_SECRET_KEY to manage them here instead.\n"
       : `Credentials are managed here, encrypted in ${secretsPath}.\n`,
   );
   process.stdout.write(
     openAccess
-      ? "No front door: CONDUIT_PANEL_NO_AUTH is set, and this panel is open to anything that can reach loopback.\n"
+      ? "No front door: PONTIX_PANEL_NO_AUTH is set, and this panel is open to anything that can reach loopback.\n"
       : "Sessions survive a restart. Delete the .key file beside the config to sign everyone out.\n",
   );
   if (!isLoopback(host)) {
     process.stdout.write(
-      "This panel is bound to a non-loopback address. Put it behind TLS and set CONDUIT_PANEL_SECURE_COOKIES=true.\n",
+      "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",
     );
   }
 }
@@ -89,7 +89,7 @@ function readPort(raw: string | undefined): number {
   if (raw === undefined || raw === "") return 7801;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
-    throw new Error(`CONDUIT_PANEL_PORT must be a port number, got "${raw}"`);
+    throw new Error(`PONTIX_PANEL_PORT must be a port number, got "${raw}"`);
   }
   return value;
 }

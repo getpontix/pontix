@@ -178,7 +178,7 @@ export const STRINGS: Record<Locale, Strings> = {
     signInWhy: "This panel decides which connectors run, so it asks first.",
     passphrase: "Panel passphrase",
     unlock: "Unlock",
-    passphraseHint: "Set with CONDUIT_PANEL_PASSPHRASE. Sessions survive a restart.",
+    passphraseHint: "Set with PONTIX_PANEL_PASSPHRASE. Sessions survive a restart.",
     passphraseRejected: "That passphrase was not accepted.",
     signOut: "Sign out",
     credentialsNote:
@@ -220,7 +220,7 @@ export const STRINGS: Record<Locale, Strings> = {
     enterValue: "type to save",
     clearToForget: "Leave a box empty to keep what is stored; clear a stored value to forget it.",
     noStore:
-      "Credentials come from the environment file. Set CONDUIT_SECRET_KEY to manage them here instead.",
+      "Credentials come from the environment file. Set PONTIX_SECRET_KEY to manage them here instead.",
     environment: "Environment",
     colVariable: "Variable",
     colNeed: "Need",
@@ -307,7 +307,7 @@ export const STRINGS: Record<Locale, Strings> = {
     signInWhy: "Este panel decide qué conectores se ejecutan, por eso pregunta primero.",
     passphrase: "Contraseña del panel",
     unlock: "Entrar",
-    passphraseHint: "Se define con CONDUIT_PANEL_PASSPHRASE. La sesión sobrevive a un reinicio.",
+    passphraseHint: "Se define con PONTIX_PANEL_PASSPHRASE. La sesión sobrevive a un reinicio.",
     passphraseRejected: "No se aceptó esa contraseña.",
     signOut: "Cerrar sesión",
     credentialsNote:
@@ -350,7 +350,7 @@ export const STRINGS: Record<Locale, Strings> = {
     clearToForget:
       "Deja una casilla vacía para conservar lo guardado; borra un valor guardado para olvidarlo.",
     noStore:
-      "Las credenciales vienen del archivo de entorno. Define CONDUIT_SECRET_KEY para gestionarlas aquí.",
+      "Las credenciales vienen del archivo de entorno. Define PONTIX_SECRET_KEY para gestionarlas aquí.",
     environment: "Entorno",
     colVariable: "Variable",
     colNeed: "Necesidad",

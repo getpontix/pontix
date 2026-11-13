@@ -126,7 +126,7 @@ describe("refusing to pretend", () => {
     // Falling back to plaintext because a variable was unset would be the
     // worst of both: the appearance of encryption and none of it.
     for (const key of [undefined, "", "   "]) {
-      expect(() => SecretStore.open(path, key), String(key)).toThrow(/CONDUIT_SECRET_KEY/);
+      expect(() => SecretStore.open(path, key), String(key)).toThrow(/PONTIX_SECRET_KEY/);
     }
   });
 
@@ -174,8 +174,8 @@ describe("reporting without revealing", () => {
 describe("resolving a connector's credentials", () => {
   const spec = {
     fields: [
-      { name: "email", env: "CONDUIT_FAKE_EMAIL", description: "", secret: false, required: true },
-      { name: "password", env: "CONDUIT_FAKE_PASSWORD", description: "", secret: true, required: true },
+      { name: "email", env: "PONTIX_FAKE_EMAIL", description: "", secret: false, required: true },
+      { name: "password", env: "PONTIX_FAKE_PASSWORD", description: "", secret: true, required: true },
     ],
   };
 
@@ -185,7 +185,7 @@ describe("resolving a connector's credentials", () => {
 
     const resolved = resolveCredentials(
       spec,
-      { CONDUIT_FAKE_EMAIL: "me@example.test", CONDUIT_FAKE_PASSWORD: "from-the-environment" },
+      { PONTIX_FAKE_EMAIL: "me@example.test", PONTIX_FAKE_PASSWORD: "from-the-environment" },
       "fake",
       store,
     );
@@ -198,8 +198,8 @@ describe("resolving a connector's credentials", () => {
 
   it("works with no store at all, exactly as before", () => {
     const resolved = resolveCredentials(spec, {
-      CONDUIT_FAKE_EMAIL: "me@example.test",
-      CONDUIT_FAKE_PASSWORD: "hunter2",
+      PONTIX_FAKE_EMAIL: "me@example.test",
+      PONTIX_FAKE_PASSWORD: "hunter2",
     });
 
     expect(resolved["password"]).toBe("hunter2");
@@ -210,7 +210,7 @@ describe("resolving a connector's credentials", () => {
     store.set("fake", "email", "me@example.test");
 
     expect(() => resolveCredentials(spec, {}, "fake", store)).toThrow(
-      /Missing required credentials: CONDUIT_FAKE_PASSWORD/,
+      /Missing required credentials: PONTIX_FAKE_PASSWORD/,
     );
   });
 });

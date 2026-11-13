@@ -194,7 +194,7 @@ function readPresentKeys(envFile: string): Set<string> {
  * the panel down with it and the panel never holds a live session.
  *
  * The child inherits this process's environment, which is what carries
- * `CONDUIT_SECRET_KEY_FILE` — so the check runs against exactly the credentials
+ * `PONTIX_SECRET_KEY_FILE` — so the check runs against exactly the credentials
  * `pontix serve` would resolve, not a different set.
  */
 export async function checkModule(id: string, sources: Sources): Promise<CheckResult> {

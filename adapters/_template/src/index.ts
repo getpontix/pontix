@@ -33,7 +33,7 @@ export default defineAdapter<TemplateSession>({
     fields: [
       {
         name: "apiKey",
-        env: "CONDUIT_TEMPLATE_API_KEY",
+        env: "PONTIX_TEMPLATE_API_KEY",
         description: "API key issued by the service",
         secret: true,
         required: true,

@@ -77,12 +77,12 @@ export class SecretStore {
     const key = (secretKey ?? "").trim();
     if (key === "") {
       throw new Error(
-        "Set CONDUIT_SECRET_KEY to use the credential store. Generate one with: openssl rand -hex 32",
+        "Set PONTIX_SECRET_KEY to use the credential store. Generate one with: openssl rand -hex 32",
       );
     }
     if (key.length < MIN_KEY_LENGTH) {
       throw new Error(
-        `CONDUIT_SECRET_KEY must be at least ${MIN_KEY_LENGTH} characters. Generate one with: openssl rand -hex 32`,
+        `PONTIX_SECRET_KEY must be at least ${MIN_KEY_LENGTH} characters. Generate one with: openssl rand -hex 32`,
       );
     }
 
@@ -258,7 +258,7 @@ export function resolveSecretKey(source: {
 
   if (direct !== "" && direct !== fromFile) {
     throw new Error(
-      `CONDUIT_SECRET_KEY and ${source.keyFile} hold different keys. ` +
+      `PONTIX_SECRET_KEY and ${source.keyFile} hold different keys. ` +
         "Remove one: whichever wins, the other set of stored credentials becomes unreadable.",
     );
   }
@@ -267,7 +267,7 @@ export function resolveSecretKey(source: {
 
 /** Where the store lives unless told otherwise. */
 export function defaultSecretsPath(home: string): string {
-  return join(home, ".config", "conduit", "secrets.json");
+  return join(home, ".config", "pontix", "secrets.json");
 }
 
 /** Constant-time, for anything comparing a key rather than using it. */

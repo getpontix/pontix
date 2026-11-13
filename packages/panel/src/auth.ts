@@ -36,7 +36,7 @@ export class PanelAuth {
     // the character is invisible, so the failure looks like a wrong password.
     const secret = passphrase.trim();
     if (secret.length < 12) {
-      throw new Error("CONDUIT_PANEL_PASSPHRASE must be at least 12 characters.");
+      throw new Error("PONTIX_PANEL_PASSPHRASE must be at least 12 characters.");
     }
     this.#salt = randomBytes(16);
     this.#hash = scryptSync(secret, this.#salt, 64);

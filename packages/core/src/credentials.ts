@@ -3,7 +3,7 @@ import { PontixError } from "./errors.js";
 export interface CredentialField {
   /** Key used in the resolved credential object. */
   readonly name: string;
-  /** Environment variable that provides it, e.g. CONDUIT_WALLAPOP_EMAIL. */
+  /** Environment variable that provides it, e.g. PONTIX_WALLAPOP_EMAIL. */
   readonly env: string;
   readonly description: string;
   readonly secret: boolean;

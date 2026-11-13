@@ -157,7 +157,7 @@ describe("a refused refresh token", () => {
     expect(message).toContain("Testing");
     expect(message).toContain("7 days");
     expect(message).toContain("new refresh token");
-    expect(message).toContain("CONDUIT_GCAL_REFRESH_TOKEN");
+    expect(message).toContain("PONTIX_GCAL_REFRESH_TOKEN");
   });
 
   it("never carries a credential value", async () => {

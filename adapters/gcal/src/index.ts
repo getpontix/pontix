@@ -41,21 +41,21 @@ export default defineAdapter<GcalSession>({
     fields: [
       {
         name: "clientId",
-        env: "CONDUIT_GCAL_CLIENT_ID",
+        env: "PONTIX_GCAL_CLIENT_ID",
         description: "OAuth client id of your own Google Cloud project",
         secret: false,
         required: true,
       },
       {
         name: "clientSecret",
-        env: "CONDUIT_GCAL_CLIENT_SECRET",
+        env: "PONTIX_GCAL_CLIENT_SECRET",
         description: "OAuth client secret of that same project",
         secret: true,
         required: true,
       },
       {
         name: "refreshToken",
-        env: "CONDUIT_GCAL_REFRESH_TOKEN",
+        env: "PONTIX_GCAL_REFRESH_TOKEN",
         description:
           "Refresh token you obtained for that client. Expires after 7 days while the project is in Testing.",
         secret: true,

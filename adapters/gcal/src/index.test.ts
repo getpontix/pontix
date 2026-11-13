@@ -30,9 +30,9 @@ describe("the Google Calendar manifest", () => {
     expect(
       adapter.credentials.fields.map(({ name, env, secret, required }) => ({ name, env, secret, required })),
     ).toEqual([
-      { name: "clientId", env: "CONDUIT_GCAL_CLIENT_ID", secret: false, required: true },
-      { name: "clientSecret", env: "CONDUIT_GCAL_CLIENT_SECRET", secret: true, required: true },
-      { name: "refreshToken", env: "CONDUIT_GCAL_REFRESH_TOKEN", secret: true, required: true },
+      { name: "clientId", env: "PONTIX_GCAL_CLIENT_ID", secret: false, required: true },
+      { name: "clientSecret", env: "PONTIX_GCAL_CLIENT_SECRET", secret: true, required: true },
+      { name: "refreshToken", env: "PONTIX_GCAL_REFRESH_TOKEN", secret: true, required: true },
     ]);
   });
 
@@ -67,7 +67,7 @@ describe("the Google Calendar manifest", () => {
     });
 
     it("spells no environment variable: the panel resolves field names, not the environment", () => {
-      expect(JSON.stringify(oauth)).not.toMatch(/CONDUIT_GCAL/);
+      expect(JSON.stringify(oauth)).not.toMatch(/PONTIX_GCAL/);
     });
   });
 });

@@ -28,14 +28,14 @@ export default defineAdapter<WallapopSession>({
     fields: [
       {
         name: "email",
-        env: "CONDUIT_WALLAPOP_EMAIL",
+        env: "PONTIX_WALLAPOP_EMAIL",
         description: "Email of your own Wallapop account",
         secret: false,
         required: true,
       },
       {
         name: "password",
-        env: "CONDUIT_WALLAPOP_PASSWORD",
+        env: "PONTIX_WALLAPOP_PASSWORD",
         description: "Password of your own Wallapop account",
         secret: true,
         required: true,

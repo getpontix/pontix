@@ -318,7 +318,7 @@ describe("what a capture run is allowed to touch", () => {
 });
 
 describe("where a capture run gets its credentials", () => {
-  const ENV = { CONDUIT_PROBE_PASSWORD: "from-env" };
+  const ENV = { PONTIX_PROBE_PASSWORD: "from-env" };
   const STORE = {
     get: (module: string, field: string) =>
       module === "probe" && field === "password" ? "from-store" : undefined,
@@ -334,7 +334,7 @@ describe("where a capture run gets its credentials", () => {
       category: "other",
       credentials: {
         fields: [
-          { name: "password", env: "CONDUIT_PROBE_PASSWORD", description: "", secret: true, required: true },
+          { name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true },
         ],
       },
       tools: [],
@@ -384,7 +384,7 @@ describe("where a capture run gets its credentials", () => {
     const seen: { value?: string | undefined } = {};
 
     await expect(capture(adapterNeedingPassword(seen), {}, "error", { get: () => undefined })).rejects.toThrow(
-      /Missing required credentials: CONDUIT_PROBE_PASSWORD/,
+      /Missing required credentials: PONTIX_PROBE_PASSWORD/,
     );
     expect(seen.value).toBeUndefined();
   });

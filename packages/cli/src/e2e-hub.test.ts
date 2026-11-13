@@ -85,12 +85,12 @@ async function serveEverything(
     command: process.execPath,
     args: [CLI, "serve", ...args],
     env: {
-      CONDUIT_RATE_LIMIT_RPM: "600",
+      PONTIX_RATE_LIMIT_RPM: "600",
       // Pointed at nothing on purpose. `pontix serve` reads the control
       // panel's choice from this path, so without it these tests would read
       // whichever modules the developer happens to have enabled on their own
       // machine — and pass or fail accordingly.
-      CONDUIT_PANEL_CONFIG: join(tmpdir(), "conduit-tests-no-such-panel.json"),
+      PONTIX_PANEL_CONFIG: join(tmpdir(), "conduit-tests-no-such-panel.json"),
       ...env,
     },
   });
@@ -103,13 +103,13 @@ async function serveEverything(
 }
 
 const MERCADONA = {
-  CONDUIT_MERCADONA_EMAIL: "me@example.test",
-  CONDUIT_MERCADONA_PASSWORD: "hunter2",
+  PONTIX_MERCADONA_EMAIL: "me@example.test",
+  PONTIX_MERCADONA_PASSWORD: "hunter2",
 } as const;
 
 const PLAYTOMIC = {
-  CONDUIT_PLAYTOMIC_EMAIL: "me@example.test",
-  CONDUIT_PLAYTOMIC_PASSWORD: "hunter2",
+  PONTIX_PLAYTOMIC_EMAIL: "me@example.test",
+  PONTIX_PLAYTOMIC_PASSWORD: "hunter2",
 } as const;
 
 beforeEach(startUpstream);
@@ -124,8 +124,8 @@ afterEach(async () => {
 /** Points both modules at the one stub, which every spawned server needs. */
 function bases(): Record<string, string> {
   return {
-    CONDUIT_MERCADONA_BASE_URL: `${baseUrl}/api`,
-    CONDUIT_PLAYTOMIC_BASE_URL: baseUrl,
+    PONTIX_MERCADONA_BASE_URL: `${baseUrl}/api`,
+    PONTIX_PLAYTOMIC_BASE_URL: baseUrl,
   };
 }
 
@@ -195,7 +195,7 @@ describe("pontix serve — one entry, every module", () => {
     const down = modules.find((module) => module.id === "playtomic");
     expect(down?.state).toBe("unavailable");
     // Actionable: it names the variables to go and set.
-    expect(down?.credentials).toContain("CONDUIT_PLAYTOMIC_PASSWORD");
+    expect(down?.credentials).toContain("PONTIX_PLAYTOMIC_PASSWORD");
     expect(down?.problem).toContain("auth_required");
   });
 });
@@ -215,7 +215,7 @@ describe("the control panel's switch actually decides what runs", () => {
       ...MERCADONA,
       ...PLAYTOMIC,
       ...bases(),
-      CONDUIT_PANEL_CONFIG: choose(["playtomic"]),
+      PONTIX_PANEL_CONFIG: choose(["playtomic"]),
     });
 
     const names = (await connected.listTools()).tools.map((tool) => tool.name);
@@ -248,8 +248,8 @@ describe("the control panel's switch actually decides what runs", () => {
           env: {
             ...MERCADONA,
             ...bases(),
-            CONDUIT_PANEL_CONFIG: choose([]),
-            CONDUIT_RATE_LIMIT_RPM: "600",
+            PONTIX_PANEL_CONFIG: choose([]),
+            PONTIX_RATE_LIMIT_RPM: "600",
           },
           timeout: 15_000,
         },
@@ -266,7 +266,7 @@ describe("the control panel's switch actually decides what runs", () => {
   it("lets a named module override the panel, as the escape hatch", async () => {
     // When the panel is wrong or unavailable, the command line still wins.
     const connected = await serveEverything(
-      { ...MERCADONA, ...bases(), CONDUIT_PANEL_CONFIG: choose(["playtomic"]) },
+      { ...MERCADONA, ...bases(), PONTIX_PANEL_CONFIG: choose(["playtomic"]) },
       ["mercadona"],
     );
 

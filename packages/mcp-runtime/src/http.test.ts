@@ -15,7 +15,7 @@ import { serveHttp, type HttpHub } from "./http.js";
  * Home Assistant's MCP integration speaks SSE. A test that exercised only one
  * would pass while the other could not connect at all.
  */
-const ENV = { CONDUIT_FAKE_TOKEN: "token-value" } as const;
+const ENV = { PONTIX_FAKE_TOKEN: "token-value" } as const;
 const TOKEN = "0123456789abcdef0123456789abcdef";
 
 interface FakeSession extends AdapterSession {
@@ -48,7 +48,7 @@ function buildAdapter(): Adapter<FakeSession> {
       fields: [
         {
           name: "token",
-          env: "CONDUIT_FAKE_TOKEN",
+          env: "PONTIX_FAKE_TOKEN",
           description: "Token for the fake service",
           secret: true,
           required: true,

@@ -109,11 +109,11 @@ async function serve(options: ServeOptions = {}): Promise<Client> {
     // the fact that something went wrong.
     stderr: "pipe",
     env: options.onlyEnv ?? {
-      CONDUIT_MERCADONA_EMAIL: "me@example.test",
-      CONDUIT_MERCADONA_PASSWORD: "hunter2",
-      CONDUIT_MERCADONA_BASE_URL: baseUrl,
+      PONTIX_MERCADONA_EMAIL: "me@example.test",
+      PONTIX_MERCADONA_PASSWORD: "hunter2",
+      PONTIX_MERCADONA_BASE_URL: baseUrl,
       // The stub is local; the politeness budget is for real upstreams.
-      CONDUIT_RATE_LIMIT_RPM: "600",
+      PONTIX_RATE_LIMIT_RPM: "600",
       ...options.env,
     },
   });
@@ -225,14 +225,14 @@ describe("pontix serve mercadona", () => {
     writeFileSync(
       `${dir}/credentials.env`,
       [
-        "CONDUIT_MERCADONA_EMAIL=me@example.test",
-        "CONDUIT_MERCADONA_PASSWORD=hunter2",
-        `CONDUIT_MERCADONA_BASE_URL=${baseUrl}`,
-        "CONDUIT_RATE_LIMIT_RPM=600",
+        "PONTIX_MERCADONA_EMAIL=me@example.test",
+        "PONTIX_MERCADONA_PASSWORD=hunter2",
+        `PONTIX_MERCADONA_BASE_URL=${baseUrl}`,
+        "PONTIX_RATE_LIMIT_RPM=600",
       ].join("\n"),
     );
 
-    // No CONDUIT_ variable reaches the child, so the file is the only source.
+    // No PONTIX_ variable reaches the child, so the file is the only source.
     const connected = await serve({ args: ["--env-file", `${dir}/credentials.env`], onlyEnv: {} });
     rmSync(dir, { recursive: true, force: true });
 
@@ -246,9 +246,9 @@ describe("pontix serve mercadona", () => {
 
   it("never reads a .env from the directory it happens to run in", async () => {
     const dir = mkdtempSync(`${tmpdir()}/conduit-plant-`);
-    writeFileSync(`${dir}/.env`, "CONDUIT_MERCADONA_EMAIL=a@b.test\nCONDUIT_MERCADONA_PASSWORD=x\n");
+    writeFileSync(`${dir}/.env`, "PONTIX_MERCADONA_EMAIL=a@b.test\nPONTIX_MERCADONA_PASSWORD=x\n");
     // Startup can only succeed if that planted file was read. It must not be.
-    await expect(serve({ cwd: dir, onlyEnv: { CONDUIT_MERCADONA_BASE_URL: baseUrl } })).rejects.toThrow();
+    await expect(serve({ cwd: dir, onlyEnv: { PONTIX_MERCADONA_BASE_URL: baseUrl } })).rejects.toThrow();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -282,14 +282,14 @@ describe("pontix serve mercadona", () => {
   });
 
   it("reports a missing credential as an actionable failure rather than starting", async () => {
-    await expect(serve({ env: { CONDUIT_MERCADONA_PASSWORD: "" } })).rejects.toThrow();
+    await expect(serve({ env: { PONTIX_MERCADONA_PASSWORD: "" } })).rejects.toThrow();
     // The child closing is a different event from its stderr ending, so
     // asserting on the output without this is a race.
     await stderrDrained;
 
     // Without this the test would pass for any startup crash at all, which is
     // not what its name claims.
-    expect(stderrOutput).toContain("CONDUIT_MERCADONA_PASSWORD");
+    expect(stderrOutput).toContain("PONTIX_MERCADONA_PASSWORD");
     expect(stderrOutput).not.toContain("hunter2");
   });
 });

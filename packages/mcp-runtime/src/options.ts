@@ -141,14 +141,14 @@ const DEFAULT_REQUESTS_PER_MINUTE = 20;
  * var has to fail here, loudly, with the offending value quoted.
  */
 export function readRequestsPerMinute(env: NodeJS.ProcessEnv): number {
-  const raw = env["CONDUIT_RATE_LIMIT_RPM"];
+  const raw = env["PONTIX_RATE_LIMIT_RPM"];
   if (raw === undefined || raw === "") return DEFAULT_REQUESTS_PER_MINUTE;
 
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
     throw new PontixError(
       "invalid_input",
-      `CONDUIT_RATE_LIMIT_RPM must be a positive number, got "${raw}"`,
+      `PONTIX_RATE_LIMIT_RPM must be a positive number, got "${raw}"`,
     );
   }
   return value;

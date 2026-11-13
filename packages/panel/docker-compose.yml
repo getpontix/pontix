@@ -1,9 +1,29 @@
 # Run from the repository root:
-#   CONDUIT_PANEL_PASSPHRASE=... docker compose -f packages/panel/docker-compose.yml up --build
+#   PONTIX_PANEL_PASSPHRASE=... docker compose -f packages/panel/docker-compose.yml up --build
 
 # Without this, Compose names the project after the directory holding the file,
 # which is `panel` — a container called `panel-panel-1` says nothing about which
 # project it belongs to on a host running more than one.
+#
+# MIGRATING AN EXISTING DEPLOYMENT. This file used to say `name: conduit` and
+# mount `conduit-data`. Compose names a volume <project>_<volume>, so the data
+# lives in `conduit_conduit-data` and this file mounts `pontix_pontix-data`,
+# which starts empty: the panel would come up with no enabled modules and no
+# credential file. Nothing is deleted, the old volume is simply not mounted.
+# Copy it across once, BEFORE the first `docker compose up` of this version:
+#
+#   docker compose -p conduit down            # stop the old panel, if running
+#   docker volume inspect conduit_conduit-data   # must exist; if not, nothing to do
+#   docker volume create pontix_pontix-data
+#   docker run --rm \
+#     -v conduit_conduit-data:/from:ro -v pontix_pontix-data:/to alpine \
+#     sh -c 'cp -a /from/. /to/ && { [ ! -e /to/conduit.env ] || mv /to/conduit.env /to/pontix.env; }'
+#
+# The `mv` is needed because the credential file inside the volume was called
+# conduit.env and the panel now looks for pontix.env. Verify with
+# `docker run --rm -v pontix_pontix-data:/d alpine ls -la /d`, bring the panel
+# up, and only then, once you are satisfied, `docker volume rm conduit_conduit-data`.
+# The icon directory is a host path: see PONTIX_ICON_DIR below.
 name: pontix
 services:
   panel:
@@ -11,21 +31,21 @@ services:
       context: ../..
       dockerfile: packages/panel/Dockerfile
     # Loopback only by default. Publishing this beyond the host means putting
-    # TLS in front of it and setting CONDUIT_PANEL_SECURE_COOKIES=true, because
+    # TLS in front of it and setting PONTIX_PANEL_SECURE_COOKIES=true, because
     # the passphrase then guards someone's real accounts.
     ports:
       - "127.0.0.1:7801:7801"
     environment:
-      CONDUIT_PANEL_PASSPHRASE: ${CONDUIT_PANEL_PASSPHRASE:?set a passphrase of at least 12 characters}
-      CONDUIT_PANEL_SECURE_COOKIES: ${CONDUIT_PANEL_SECURE_COOKIES:-false}
-      CONDUIT_PANEL_ICONS: /icons
+      PONTIX_PANEL_PASSPHRASE: ${PONTIX_PANEL_PASSPHRASE:?set a passphrase of at least 12 characters}
+      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:-false}
+      PONTIX_PANEL_ICONS: /icons
     volumes:
       # Holds which modules are enabled, and the credential file pontix reads.
       - pontix-data:/data
       # Connector artwork belongs to whoever runs the panel, so it stays on the
       # host. Without this the container falls back to generated marks and the
       # icons look like they were removed. Read-only: the panel only reads them.
-      - ${CONDUIT_ICON_DIR:-~/.config/conduit/icons}:/icons:ro
+      - ${PONTIX_ICON_DIR:-~/.config/pontix/icons}:/icons:ro
     read_only: true
     tmpfs:
       - /tmp

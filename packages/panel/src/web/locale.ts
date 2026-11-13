@@ -1,6 +1,6 @@
 import { LOCALES, type Locale } from "./i18n.js";
 
-const REMEMBERED = "conduit.locale";
+const REMEMBERED = "pontix.locale";
 
 /**
  * Which language the panel speaks.

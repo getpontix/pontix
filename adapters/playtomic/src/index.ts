@@ -42,14 +42,14 @@ export default defineAdapter<PlaytomicSession>({
     fields: [
       {
         name: "email",
-        env: "CONDUIT_PLAYTOMIC_EMAIL",
+        env: "PONTIX_PLAYTOMIC_EMAIL",
         description: "Email of your own Playtomic account",
         secret: false,
         required: true,
       },
       {
         name: "password",
-        env: "CONDUIT_PLAYTOMIC_PASSWORD",
+        env: "PONTIX_PLAYTOMIC_PASSWORD",
         description: "Password of your own Playtomic account",
         secret: true,
         required: true,
@@ -59,7 +59,7 @@ export default defineAdapter<PlaytomicSession>({
         // only see the environment it asked for. Exists so the connector can be
         // driven against a stub, which is where its tests point it.
         name: "baseUrl",
-        env: "CONDUIT_PLAYTOMIC_BASE_URL",
+        env: "PONTIX_PLAYTOMIC_BASE_URL",
         description:
           "Override the API base URL. Testing only — it decides which host your credentials are sent to.",
         secret: false,

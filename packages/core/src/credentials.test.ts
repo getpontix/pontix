@@ -4,18 +4,18 @@ import { redact, resolveCredentials, type CredentialSpec } from "./credentials.j
 
 const SPEC: CredentialSpec = {
   fields: [
-    { name: "email", env: "CONDUIT_X_EMAIL", description: "Account email", secret: false, required: true },
-    { name: "password", env: "CONDUIT_X_PASSWORD", description: "Account password", secret: true, required: true },
-    { name: "region", env: "CONDUIT_X_REGION", description: "Optional region", secret: false, required: false },
+    { name: "email", env: "PONTIX_X_EMAIL", description: "Account email", secret: false, required: true },
+    { name: "password", env: "PONTIX_X_PASSWORD", description: "Account password", secret: true, required: true },
+    { name: "region", env: "PONTIX_X_REGION", description: "Optional region", secret: false, required: false },
   ],
 };
 
 describe("resolveCredentials", () => {
   it("resolves declared fields and ignores everything else in the environment", () => {
     const resolved = resolveCredentials(SPEC, {
-      CONDUIT_X_EMAIL: "me@example.test",
-      CONDUIT_X_PASSWORD: "hunter2",
-      CONDUIT_Y_TOKEN: "another adapter's secret",
+      PONTIX_X_EMAIL: "me@example.test",
+      PONTIX_X_PASSWORD: "hunter2",
+      PONTIX_Y_TOKEN: "another adapter's secret",
       AWS_SECRET_ACCESS_KEY: "unrelated",
     });
 
@@ -26,8 +26,8 @@ describe("resolveCredentials", () => {
 
   it("omits optional fields that are absent instead of defining them as undefined", () => {
     const resolved = resolveCredentials(SPEC, {
-      CONDUIT_X_EMAIL: "me@example.test",
-      CONDUIT_X_PASSWORD: "hunter2",
+      PONTIX_X_EMAIL: "me@example.test",
+      PONTIX_X_PASSWORD: "hunter2",
     });
 
     expect("region" in resolved).toBe(false);
@@ -35,7 +35,7 @@ describe("resolveCredentials", () => {
 
   it("treats an empty value as missing, so a blank line in .env fails loudly", () => {
     expect(() =>
-      resolveCredentials(SPEC, { CONDUIT_X_EMAIL: "me@example.test", CONDUIT_X_PASSWORD: "" }),
+      resolveCredentials(SPEC, { PONTIX_X_EMAIL: "me@example.test", PONTIX_X_PASSWORD: "" }),
     ).toThrow(PontixError);
   });
 
@@ -49,14 +49,14 @@ describe("resolveCredentials", () => {
 
     expect(error).toBeInstanceOf(PontixError);
     expect(error).toMatchObject({ code: "auth_required", adapterId: "wallapop" });
-    expect((error as PontixError).message).toContain("CONDUIT_X_EMAIL");
-    expect((error as PontixError).message).toContain("CONDUIT_X_PASSWORD");
+    expect((error as PontixError).message).toContain("PONTIX_X_EMAIL");
+    expect((error as PontixError).message).toContain("PONTIX_X_PASSWORD");
   });
 
   it("returns a frozen object so a tool cannot mutate the session's credentials", () => {
     const resolved = resolveCredentials(SPEC, {
-      CONDUIT_X_EMAIL: "me@example.test",
-      CONDUIT_X_PASSWORD: "hunter2",
+      PONTIX_X_EMAIL: "me@example.test",
+      PONTIX_X_PASSWORD: "hunter2",
     });
 
     expect(Object.isFrozen(resolved)).toBe(true);
@@ -66,9 +66,9 @@ describe("resolveCredentials", () => {
 describe("redact", () => {
   it("masks the fields declared secret and leaves the rest readable", () => {
     const resolved = resolveCredentials(SPEC, {
-      CONDUIT_X_EMAIL: "me@example.test",
-      CONDUIT_X_PASSWORD: "hunter2",
-      CONDUIT_X_REGION: "es",
+      PONTIX_X_EMAIL: "me@example.test",
+      PONTIX_X_PASSWORD: "hunter2",
+      PONTIX_X_REGION: "es",
     });
 
     expect(redact(SPEC, resolved)).toEqual({
@@ -82,7 +82,7 @@ describe("redact", () => {
 describe("saying where a missing credential can be set", () => {
   const spec = {
     fields: [
-      { name: "password", env: "CONDUIT_X_PASSWORD", description: "", secret: true, required: true },
+      { name: "password", env: "PONTIX_X_PASSWORD", description: "", secret: true, required: true },
     ],
   };
 
@@ -98,6 +98,6 @@ describe("saying where a missing credential can be set", () => {
 
     expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/Set them in the control panel/);
     // And still names the variable, because the environment is still a fallback.
-    expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/CONDUIT_X_PASSWORD/);
+    expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/PONTIX_X_PASSWORD/);
   });
 });

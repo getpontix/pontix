@@ -30,7 +30,7 @@ describe("deciding whether the panel gets a front door", () => {
     // guessing that it means "no auth wanted" is how panels end up exposed.
     for (const passphrase of [undefined, "", "   "]) {
       expect(() => resolveAuthMode({ host: "0.0.0.0", noAuth: false, passphrase })).toThrow(
-        /CONDUIT_PANEL_PASSPHRASE/,
+        /PONTIX_PANEL_PASSPHRASE/,
       );
     }
   });
@@ -57,7 +57,7 @@ describe("a panel that can write credentials", () => {
         passphrase: undefined,
         canWriteCredentials: true,
       }),
-    ).toThrow(/cannot be used together with CONDUIT_SECRET_KEY/);
+    ).toThrow(/cannot be used together with PONTIX_SECRET_KEY/);
   });
 
   it("serves with a passphrase, as any panel does", () => {

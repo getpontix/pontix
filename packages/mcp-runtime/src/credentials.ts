@@ -76,7 +76,7 @@ export function openStore(options: ServeOptions): { source?: CredentialSource; p
     if (!store.readable()) {
       return {
         problem:
-          `The credential store at ${options.secretsPath} exists but CONDUIT_SECRET_KEY does not open it. ` +
+          `The credential store at ${options.secretsPath} exists but PONTIX_SECRET_KEY does not open it. ` +
           "Stored credentials are unavailable; the environment is being used instead.",
       };
     }

@@ -42,7 +42,7 @@ describe("deciding whether an HTTP hub may listen", () => {
   it("refuses a token short enough to guess", () => {
     // Rejected rather than warned about: a short token reads as protection,
     // which is worse than the honest absence of any.
-    for (const short of ["hunter2", "conduit", "0123456789abcdef"]) {
+    for (const short of ["hunter2", "pontix", "0123456789abcdef"]) {
       expect(() => resolveHttpMode({ host: "0.0.0.0", port: 7800, token: short }), short).toThrow(
         /at least 24 characters/,
       );
@@ -50,7 +50,7 @@ describe("deciding whether an HTTP hub may listen", () => {
   });
 
   it("treats whitespace as no token, so a blank variable is not protection", () => {
-    // `CONDUIT_HTTP_TOKEN=" "` set by a broken script must refuse to bind, not
+    // `PONTIX_HTTP_TOKEN=" "` set by a broken script must refuse to bind, not
     // bind with a one-space secret.
     expect(() => resolveHttpMode({ host: "0.0.0.0", port: 7800, token: "   " })).toThrow(
       /Refusing to serve MCP over HTTP/,

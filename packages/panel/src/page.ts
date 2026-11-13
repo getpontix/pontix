@@ -44,7 +44,7 @@ ${STYLES}
   <label for="pass" id="passLabel">Panel passphrase</label>
   <input id="pass" type="password" autocomplete="current-password">
   <button class="primary" id="enter">Unlock</button>
-  <p class="hint" id="gateNote">Set with CONDUIT_PANEL_PASSPHRASE.</p>
+  <p class="hint" id="gateNote">Set with PONTIX_PANEL_PASSPHRASE.</p>
 </section>
 
 <div class="shell hidden" id="shell">

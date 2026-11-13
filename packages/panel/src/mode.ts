@@ -33,7 +33,7 @@ export function resolveAuthMode(input: {
     // supermarket password has no version of that argument left, and anything
     // on this machine could reach it.
     throw new Error(
-      "CONDUIT_PANEL_NO_AUTH cannot be used together with CONDUIT_SECRET_KEY. A panel that can " +
+      "PONTIX_PANEL_NO_AUTH cannot be used together with PONTIX_SECRET_KEY. A panel that can " +
         "write credentials needs a passphrase — unset one or the other.",
     );
   }
@@ -45,7 +45,7 @@ export function resolveAuthMode(input: {
     // rebuild loop from quietly becoming the homelab configuration.
     if (!isLoopback(input.host)) {
       throw new Error(
-        `CONDUIT_PANEL_NO_AUTH only works bound to loopback, and this panel is bound to ${input.host}. ` +
+        `PONTIX_PANEL_NO_AUTH only works bound to loopback, and this panel is bound to ${input.host}. ` +
           "Unset it and give the panel a passphrase, or bind it to 127.0.0.1.",
       );
     }
@@ -55,8 +55,8 @@ export function resolveAuthMode(input: {
   const passphrase = input.passphrase?.trim() ?? "";
   if (passphrase === "") {
     throw new Error(
-      "Set CONDUIT_PANEL_PASSPHRASE. The panel decides which connectors run, so it will not start " +
-        "without a front door. For local work, CONDUIT_PANEL_NO_AUTH=true serves it open on loopback only.",
+      "Set PONTIX_PANEL_PASSPHRASE. The panel decides which connectors run, so it will not start " +
+        "without a front door. For local work, PONTIX_PANEL_NO_AUTH=true serves it open on loopback only.",
     );
   }
   return { openAccess: false, passphrase };
