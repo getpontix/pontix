@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAuthMode } from "./mode.js";
+import { resolveAuthMode, resolveSecureCookies } from "./mode.js";
 
 /**
  * The panel's one non-negotiable: it may be served with no front door, but only
@@ -77,5 +77,32 @@ describe("a panel that can write credentials", () => {
     expect(
       resolveAuthMode({ host: "127.0.0.1", noAuth: true, passphrase: undefined }),
     ).toEqual({ openAccess: true });
+  });
+});
+
+/**
+ * The cookie switch has no default. A default of `false` would silently choose
+ * the insecure option for an operator whose proxy deployment still exports a
+ * stale variable name.
+ */
+describe("deciding whether the session cookie is Secure", () => {
+  it("takes an explicit true or false, trimmed", () => {
+    expect(resolveSecureCookies("true")).toBe(true);
+    expect(resolveSecureCookies(" false\n")).toBe(false);
+  });
+
+  it("refuses to start when the switch is unset, instead of choosing the insecure option", () => {
+    // The failure this prevents: PONTIX_PANEL_SECURE_COOKIES unset because the
+    // operator still exports the old name, and a cookie with no Secure
+    // attribute behind a TLS proxy.
+    for (const raw of [undefined, "", "   "]) {
+      expect(() => resolveSecureCookies(raw)).toThrow(/PONTIX_PANEL_SECURE_COOKIES.*not set/);
+    }
+  });
+
+  it("refuses a value it does not recognise rather than reading it as false", () => {
+    for (const raw of ["1", "yes", "TRUE", "True", "on"]) {
+      expect(() => resolveSecureCookies(raw)).toThrow(/not a recognised value/);
+    }
   });
 });

@@ -328,13 +328,15 @@ the writer's word for it:
 
 The other five:
 
-- **The migration promised more than it delivered.** Its intro said every skipped
-  step "fails loudly". Two do not, and the worse one is this: `panel.json` is
+- **Skipping the move does not fail loudly — it fails open.** `panel.json` is
   what records which modules are enabled, and when it is absent `pontix serve`
-  starts **every installed module** with nothing warning anybody. The intro now
-  names what fails loudly and what fails quietly, and step 2 carries the warning.
-  `readEnabledIds` itself is untouched — that behaviour is pre-existing and
-  deliberate, and the defect was the documentation claiming otherwise.
+  starts **every installed module**, including ones the operator had switched
+  off, with nothing warning anybody. Step 2 now carries that warning.
+  `readEnabledIds` itself is untouched: that behaviour is pre-existing and
+  deliberate, and the defect was documentation claiming the opposite.
+- **The migration's intro promised more than the steps deliver.** It said every
+  skipped step "fails loudly". Two do not. The intro now names which failures
+  are loud and which are quiet, instead of flattening them into a reassurance.
 - **The secure-cookie switch failed open.** The passphrase used `${VAR:?...}`
   and the secure-cookie flag fell back to `false`, so an operator still
   exporting the old variable behind a TLS proxy got a session cookie with no
@@ -350,3 +352,49 @@ The other five:
 Still wrong and left for T5: `packages/panel/README.md` names
 `CONDUIT_PANEL_SECURE_COOKIES` at two places. It is a variable name rather than
 prose, so it is a missed rename, not cosmetics.
+
+### A second review of T3 found three more, all of them fail-open
+
+The first review fixed the migration; this one found that the fixes were
+incomplete in ways that matter more than the originals.
+
+- **The secure-cookie guard only covered Docker.** `94fe736` gave the Compose
+  file a `${VAR:?}` guard and left `packages/panel/src/index.ts` reading the
+  variable directly, treating anything other than the literal `true` as `false`.
+  The operator runs the panel **as a bare process**, so the fix covered the path
+  they do not use and missed the one they do. `resolveSecureCookies` now refuses
+  an unset or unrecognised value in both paths, case-sensitively. An explicit
+  `false` stays valid for loopback. The insecure choice became something the
+  operator states rather than something they fall into — the same principle as
+  `delete_event`'s title guard.
+- **A leftover `CONDUIT_HTTP_TOKEN` is silently dropped.** Verified in the code
+  rather than assumed: off loopback `resolveHttpMode` refuses to start without a
+  token, so that case is loud; on loopback, which is the default, the hub starts
+  with no token and nothing says so. A setup behind a reverse proxy or a tunnel
+  loses its authentication quietly. The behaviour is pre-existing and stays; it
+  is now named in the migration's list of quiet failures. Losing the host
+  allowlist is the milder half — it falls back to the bound address, so a proxy
+  sending its own Host gets rejected, which is noisy.
+- **The migration failed its own completion check in the common case.** Both
+  config directories hold a `status.json`, confirmed against the operator's real
+  machine, so `mv -n` skipped it, `rmdir` refused, and the check reported
+  `old dir: still here` although everything that mattered had moved.
+
+That last fix was then **corrected again by the parent**, and the reason is
+worth recording. The writer resolved it with `rm -f` on the old `status.json`
+inside the paste-able block, guarded by the new copy existing. Two things were
+wrong with that. It deleted the operator's older file in favour of one that this
+session's own `inspect` runs had incidentally created, and it put a deletion
+inside a block whose own prose promised nothing would be deleted.
+
+The block now deletes nothing. The verification names `status.json` as the
+leftover, explains that it is a regenerated cache, and the removal is a separate
+labelled step the operator runs *after reading that*. There is no `rm -r`
+anywhere in the migration, and the one `rm` names a single file: a step that
+could remove a credential store should not be easy to paste past.
+
+Verified by the parent against a replica of the real directory listing, with a
+scratch `HOME`: every entry moved flat including the dotfile and the icons
+directory, `secrets.json` and the key arrived byte-identical, nothing nested,
+the check reported `status.json` as the only leftover, and the operator's
+explicit step cleared it. `pnpm test` 858.

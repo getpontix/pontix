@@ -10,7 +10,7 @@ reads; the panel only ever reports whether a variable is **set**.
 ## Running it
 
 ```sh
-CONDUIT_PANEL_PASSPHRASE='at-least-twelve-characters' conduit-panel
+CONDUIT_PANEL_PASSPHRASE='at-least-twelve-characters' PONTIX_PANEL_SECURE_COOKIES=false conduit-panel
 # → http://127.0.0.1:7801
 ```
 
@@ -86,7 +86,7 @@ decorative, and the panel no longer needs it.
 | `CONDUIT_PANEL_PORT` | `7801` | |
 | `CONDUIT_PANEL_CONFIG` | `~/.config/conduit/panel.json` | Which module ids are enabled. The session key sits beside it. |
 | `CONDUIT_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
-| `CONDUIT_PANEL_SECURE_COOKIES` | `false` | `true` behind a proxy that terminates TLS. |
+| `PONTIX_PANEL_SECURE_COOKIES` | — | Required. `true` behind a proxy that terminates TLS, `false` for plain loopback use. Unset or anything else refuses to start, so the insecure choice is always stated. |
 | `CONDUIT_CLI` | `conduit` | The panel asks this for `inspect`; it never imports adapter code. |
 | `CONDUIT_ENV_FILE` | `~/.config/conduit/conduit.env` | Read for variable **names** only. |
 | `CONDUIT_PANEL_ICONS` | `~/.config/conduit/icons` | Connector artwork. See below. |
@@ -263,6 +263,6 @@ Serving it unmodified to yourself alone triggers nothing.
 
 ## Exposing it
 
-Behind TLS, with `CONDUIT_PANEL_SECURE_COOKIES=true` and a real passphrase.
+Behind TLS, with `PONTIX_PANEL_SECURE_COOKIES=true` and a real passphrase.
 `CONDUIT_PANEL_NO_AUTH` cannot be part of that setup — the panel will not let it
 be.

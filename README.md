@@ -182,11 +182,13 @@ to do. Skipping one does not always fail the same way:
 - **Fails loudly:** step 1 (a `CONDUIT_*` variable is ignored, so the module
   reports a missing credential naming the `PONTIX_*` variable), step 4 (the
   client cannot find `conduit`), and an unset `PONTIX_PANEL_PASSPHRASE` or
-  `PONTIX_PANEL_SECURE_COOKIES` (Compose refuses to start).
+  `PONTIX_PANEL_SECURE_COOKIES` (Compose and `pontix-panel` run directly both
+  refuse to start).
 - **Fails quietly:** step 2's panel config (without `~/.config/pontix/panel.json`
   `pontix serve` finds no recorded choice and **starts every installed
-  module**, including ones you had switched off) and step 3 (the panel comes up
-  with an empty volume and just looks wiped).
+  module**, including ones you had switched off), step 3 (the panel comes up
+  with an empty volume and just looks wiped), and a leftover `CONDUIT_HTTP_TOKEN`
+  or `CONDUIT_HTTP_ALLOWED_HOSTS` (see step 1).
 
 Do them in this order, with the panel and any `conduit serve` stopped, and
 finish step 2 before you start anything.
@@ -206,12 +208,21 @@ sd 'CONDUIT_' 'PONTIX_' /absolute/path/conduit.env
 A variable still spelled `CONDUIT_*` is ignored, which looks like a missing
 credential. Run `pontix inspect` to see what each module still needs.
 
+**Two of them fail quietly, and `inspect` will not show it.** If you serve over
+HTTP, `CONDUIT_HTTP_TOKEN` and `CONDUIT_HTTP_ALLOWED_HOSTS` are ignored like
+the rest, but nothing reports a credential missing. Bound off loopback, the hub
+refuses to start without `PONTIX_HTTP_TOKEN`, so that case is loud. Bound to
+loopback, which is the default, the hub starts with **no token**: a setup behind
+a reverse proxy or a tunnel silently loses its authentication, and without
+`PONTIX_HTTP_ALLOWED_HOSTS` the host allowlist falls back to the bound address.
+Rename both before the first `pontix serve --http`.
+
 ### 2. The credential store on disk
 
 The defaults moved from `~/.config/conduit/` to `~/.config/pontix/`, and the
 files `conduit.env` and `conduit.key` became `pontix.env` and `pontix.key`.
 The store holds your encrypted secrets, so move it, do not recreate it. These
-commands move, never delete, and never overwrite.
+commands never overwrite anything and never delete anything.
 
 **Do not skip this step.** It also carries `panel.json`, the file that records
 which modules you enabled. If it is missing, `pontix serve` does not fail: it
@@ -231,18 +242,43 @@ find ~/.config/conduit/. ! -name . -prune -exec mv -n {} ~/.config/pontix/ \;
 rmdir ~/.config/conduit
 ```
 
-`find` lists every direct entry of the old directory, dotfiles included, without
-descending into them and without shell globs (so an empty directory or zsh's
-"no matches found" cannot break it). `mv -n` skips any entry whose name already
-exists in the target instead of overwriting it. Whatever was skipped stays in
-`~/.config/conduit`, and the final `rmdir` then refuses to remove it, so you can
-compare the two copies yourself. Nothing is ever deleted. Then verify:
+`find` lists every direct entry of the old directory, dotfiles included,
+without descending into them and without shell globs (so an empty directory or
+zsh's "no matches found" cannot break it). `mv -n` skips any entry whose name
+already exists in the target instead of overwriting it. Whatever was skipped
+stays in `~/.config/conduit`, and the final `rmdir` then refuses to remove it,
+so you can compare the two copies yourself. Nothing here is ever deleted.
+
+**Expect `rmdir` to refuse, and expect `status.json` to be why.** It is a cache
+of the last `serve` run, rewritten by the next one, and running `pontix inspect`
+after the rename already wrote a fresh copy into the new directory. So the two
+collide, the old one is skipped, and the directory is left holding it. Verify
+first, then deal with it as its own step — the next block tells you exactly what
+remains, and deleting it is a decision you make after reading that, not a line
+buried in a block you pasted. Then verify:
 
 ```bash
 [ -f ~/.config/pontix/secrets.json ] && echo "store: ok" || echo "store: MISSING"
 [ ! -e ~/.config/pontix/conduit ] && echo "nesting: none" || echo "nesting: PRESENT, see below"
-[ ! -e ~/.config/conduit ] && echo "old dir: gone" || echo "old dir: still here"
+if [ ! -e ~/.config/conduit ]; then echo "old dir: gone"; else echo "old dir: still here, holding:"; ls -A ~/.config/conduit; fi
 ```
+
+Anything listed under `old dir: still here` is a name that exists in both
+places, so it was not moved. Compare the two copies and decide; do not start
+anything while it is there.
+
+If that list is **only** `status.json`, everything that matters moved and the
+leftover is the regenerated cache described above. Remove it and the now-empty
+directory yourself:
+
+```bash
+rm ~/.config/conduit/status.json && rmdir ~/.config/conduit
+```
+
+If anything else is listed, stop and look at it before deleting a thing. The
+command above names one file on purpose: there is no `rm -r` anywhere in this
+migration, and a step that could remove your secrets is not a step that should
+be easy to paste past.
 
 If `nesting: PRESENT` appears, an earlier attempt moved the directory inside the
 new one. Fix it the same way, from the nested directory, then `rmdir` it:
@@ -285,8 +321,8 @@ Then start the panel with `PONTIX_PANEL_PASSPHRASE` and
 `PONTIX_PANEL_SECURE_COOKIES` set (`true` behind a TLS proxy, `false` on
 loopback). The cookie switch has no default any more: a leftover
 `CONDUIT_PANEL_SECURE_COOKIES` would otherwise be ignored and leave the session
-cookie without the `Secure` attribute, so Compose refuses to start until the new
-name is set. Once you have confirmed
+cookie without the `Secure` attribute, so Compose and `pontix-panel` run
+directly both refuse to start until the new name is set to `true` or `false`. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
 copy. The same commands are in `packages/panel/docker-compose.yml`. Connector
 icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),

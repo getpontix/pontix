@@ -2,7 +2,7 @@
 import { SecretStore, defaultSecretsPath, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isLoopback, resolveAuthMode } from "./mode.js";
+import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { createPanel } from "./server.js";
 
 /**
@@ -35,6 +35,9 @@ async function main(): Promise<void> {
     canWriteCredentials: secrets !== undefined,
   });
 
+  // Decided up front, with the other refusals, so a missing switch stops the
+  // panel before it opens a socket.
+  const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
@@ -62,8 +65,9 @@ async function main(): Promise<void> {
     host,
     port,
     // Behind a proxy that terminates TLS, the session cookie should refuse to
-    // travel in clear. Bound to loopback there is no TLS to demand.
-    secureCookies: process.env["PONTIX_PANEL_SECURE_COOKIES"] === "true",
+    // travel in clear. Bound to loopback there is no TLS to demand. Always
+    // stated by the operator; see resolveSecureCookies.
+    secureCookies,
   });
 
   const address = await listen();

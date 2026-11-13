@@ -61,3 +61,24 @@ export function resolveAuthMode(input: {
   }
   return { openAccess: false, passphrase };
 }
+
+/**
+ * Whether the session cookie carries the `Secure` attribute.
+ *
+ * No default, on purpose. Falling back to `false` would silently choose the
+ * insecure option for an operator whose TLS-proxy deployment still exports a
+ * stale variable name, and nothing would warn them. The insecure choice has to
+ * be stated: `false` is valid for loopback use, `true` behind TLS, and anything
+ * else, including unset, refuses to start.
+ */
+export function resolveSecureCookies(raw: string | undefined): boolean {
+  const value = raw?.trim();
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(
+    "Set PONTIX_PANEL_SECURE_COOKIES to true behind a proxy that terminates TLS, or to false for " +
+      `plain loopback use. It has no default, and ${
+        value === undefined || value === "" ? "it is not set" : `"${value}" is not a recognised value`
+      }.`,
+  );
+}
