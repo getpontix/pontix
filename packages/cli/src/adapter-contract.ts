@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
 import { dirname, join } from "node:path";
 
 /**
@@ -95,4 +95,67 @@ export function workspaceRoot(from: string): string | undefined {
     if (parent === dir) return undefined;
     dir = parent;
   }
+}
+
+/**
+ * The entry an adapter imports, and the one it must not.
+ *
+ * `@conduit/core` is the host's surface: it carries `SecretStore`, the key
+ * resolution that opens it and the environment resolution that fills it. An
+ * adapter reaching it could read every other connector's credentials off disk,
+ * with no environment left to scrub. `@conduit/core/adapter` is the same
+ * package without that half — see `packages/core/src/adapter-api.ts`.
+ */
+export const ADAPTER_IMPORT_ENTRY = "@conduit/core/adapter";
+export const HOST_IMPORT_ENTRY = "@conduit/core";
+
+/**
+ * Matches the host entry only where it is actually being imported: a static
+ * `from`, a dynamic `import()`, or a `require()`. A comment or a doc string
+ * naming the package is prose, and failing a connector over prose would teach
+ * people to word their comments around a check rather than to respect it.
+ */
+const HOST_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"])@conduit\/core\1/g;
+
+/**
+ * Where a source file imports the host entry, as 1-based line numbers.
+ *
+ * **What this cannot see**, and the reason it is a check rather than a
+ * guarantee: a computed specifier. `await import("@conduit" + "/core")`
+ * resolves at runtime and no static pass catches it, because the string does
+ * not exist until it runs. Node will resolve it too, whatever the adapter's
+ * manifest says, since the package is in the tree for the host's sake.
+ *
+ * So this catches the ordinary case and makes the boundary visible. Preventing
+ * the deliberate one needs the adapter in its own process, which is a separate
+ * and much larger piece of work.
+ */
+export function hostImportLines(source: string): readonly number[] {
+  const lines: number[] = [];
+  for (const match of source.matchAll(HOST_IMPORT)) {
+    lines.push(source.slice(0, match.index).split("\n").length);
+  }
+  return lines;
+}
+
+/** Every `.ts` file under an adapter's `src`, tests included. */
+export function adapterSourceFiles(adaptersDir: string): readonly string[] {
+  const found: string[] = [];
+
+  const walk = (dir: string): void => {
+    let entries: readonly Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of [...entries].sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(".ts")) found.push(path);
+    }
+  };
+
+  for (const directory of readdirSync(adaptersDir).sort()) walk(join(adaptersDir, directory, "src"));
+  return found;
 }

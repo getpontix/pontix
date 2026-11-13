@@ -2,9 +2,14 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
+  ADAPTER_IMPORT_ENTRY,
   ALLOWED_ADAPTER_DEPENDENCIES,
+  HOST_IMPORT_ENTRY,
   adapterManifests,
+  adapterSourceFiles,
+  hostImportLines,
   offendingDependencies,
   workspaceRoot,
 } from "./adapter-contract.js";
@@ -100,6 +105,70 @@ describe("the adapters in this checkout", () => {
       `${one.path} declares ${offenders.join(", ")}. An adapter may depend only on ` +
         `${ALLOWED_ADAPTER_DEPENDENCIES.join(", ")} — core re-exports what an adapter needs. ` +
         `See packages/cli/src/adapter-contract.ts for why.`,
+    ).toEqual([]);
+  });
+});
+
+describe("hostImportLines", () => {
+  it("finds a static import of the host entry", () => {
+    expect(hostImportLines('import { z } from "@conduit/core";')).toEqual([1]);
+    expect(hostImportLines("import { z } from '@conduit/core';")).toEqual([1]);
+  });
+
+  it("finds a dynamic import and a require of it", () => {
+    // The deliberate reach, which is the one worth seeing in a diff.
+    expect(hostImportLines('const core = await import("@conduit/core");')).toEqual([1]);
+    expect(hostImportLines('const core = require("@conduit/core");')).toEqual([1]);
+  });
+
+  it("does not flag the adapter entry, which is the whole point", () => {
+    expect(hostImportLines(`import { z } from "${ADAPTER_IMPORT_ENTRY}";`)).toEqual([]);
+    expect(hostImportLines('import { defineTool, z } from "@conduit/core/adapter";')).toEqual([]);
+  });
+
+  it("does not flag prose that merely names the package", () => {
+    // Failing a connector over a comment teaches people to word their comments
+    // around the check instead of respecting it.
+    const source = [
+      "// `@conduit/core` is the host surface; this file must not reach it.",
+      '/** See "@conduit/core" for why. */',
+      `import { z } from "${ADAPTER_IMPORT_ENTRY}";`,
+    ].join("\n");
+
+    expect(hostImportLines(source)).toEqual([]);
+  });
+
+  it("reports every offending line, not only the first", () => {
+    const source = [
+      'import { z } from "@conduit/core";',
+      'import { defineTool } from "@conduit/core/adapter";',
+      'const more = await import("@conduit/core");',
+    ].join("\n");
+
+    expect(hostImportLines(source)).toEqual([1, 3]);
+  });
+});
+
+describe("the adapter sources in this checkout", () => {
+  const root = workspaceRoot(dirname(fileURLToPath(import.meta.url)));
+  const files = root === undefined ? [] : adapterSourceFiles(join(root, "adapters"));
+
+  it("found the adapter sources, tests included", () => {
+    // Without this, a scan that found nothing would report a clean contract.
+    expect(files.length).toBeGreaterThan(30);
+    expect(files.some((one) => one.endsWith(".test.ts"))).toBe(true);
+  });
+
+  it(`imports ${ADAPTER_IMPORT_ENTRY}, never ${HOST_IMPORT_ENTRY}`, () => {
+    const offenders = files
+      .map((path) => ({ path, lines: hostImportLines(readFileSync(path, "utf8")) }))
+      .filter((one) => one.lines.length > 0);
+
+    expect(
+      offenders.map((one) => `${one.path}:${one.lines.join(",")}`),
+      `An adapter must import ${ADAPTER_IMPORT_ENTRY}. ${HOST_IMPORT_ENTRY} carries SecretStore ` +
+        `and the key resolution that opens it, so a connector reaching it can read every other ` +
+        `connector's credentials. See packages/core/src/adapter-api.ts.`,
     ).toEqual([]);
   });
 });

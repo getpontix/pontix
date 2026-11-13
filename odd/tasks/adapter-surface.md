@@ -94,7 +94,7 @@ removing anything from `@conduit/core`'s own root export.
 - [x] **T2 — adapters move.** 42 import sites across five packages change from
   `@conduit/core` to `@conduit/core/adapter`. Route: delegated writer (42 sites,
   5 packages).
-- [ ] **T3 — the check.** `adapter-contract.ts` gains a rule: no file under
+- [x] **T3 — the check.** `adapter-contract.ts` gains a rule: no file under
   `adapters/*/src` may import the bare `@conduit/core`. Proved by failing.
   Route: inline.
 - [ ] **T4 — write it down.** The surface and its limit, in
@@ -153,3 +153,16 @@ directly gives the same object for `ConduitError`, `HttpClient`, `AuthSession`,
 `RateLimiter`, `defineAdapter`, `applyMapper`, `naiveUtcNow` and `z`, with
 `instanceof` holding across the boundary. The build is `tsc`, not a bundler, so
 there is no second entry to diverge.
+
+T3 done: `adapter-contract.ts` gained `hostImportLines` and
+`adapterSourceFiles`; the check walks every `.ts` under `adapters/*/src`, tests
+included. 21 tests in that file; 854 across the repository.
+
+Proved by failing on both forms: a static `from "@conduit/core"` planted in
+`adapters/gcal/src/shapes.ts` and a dynamic `await import("@conduit/core")`
+appended to `adapters/wallapop/src/session.ts`. Both were named with file and
+line; both reverted.
+
+Prose is deliberately not flagged. A comment naming the package is not an
+import, and failing a connector over one teaches people to word comments
+around the check rather than respect it.
