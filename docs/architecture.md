@@ -139,6 +139,38 @@ they could genuinely differ, and there the deliberate install wins.
 Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
 
+### Versions and what a published manifest pins
+
+Inside this workspace every sibling dependency goes through pnpm's workspace
+protocol, and the spelling is load-bearing because it is rewritten at publish
+time. Measured by packing an adapter with core at `0.1.0`:
+
+| In the repository | What `pnpm pack` publishes |
+| --- | --- |
+| `workspace:*` | `"0.1.0"` — an exact pin |
+| `workspace:^` | `"^0.1.0"` — a range |
+
+**Every `dependencies` entry uses `workspace:^`.** An exact pin is not a
+stricter version of the same thing. Publish a core bugfix, publish a connector
+against it, and an operator holding an older CLI ends up with two copies of
+`@conduit/core`, because two exact requirements cannot both be satisfied by
+one. Two cores is two zods, and a schema built by one fails every `instanceof`
+the other makes — the failure `packages/core/src/zod.test.ts` exists to catch,
+arriving one level up.
+
+`devDependencies` keep `workspace:*`. They are never published, so their
+spelling reaches no consumer, and the copy in this checkout is the honest
+answer for a developer dependency.
+
+**No package sits at `0.0.x`**, and that is the same rule rather than a second
+one. Semver narrows the caret as leading zeros accumulate: `^1.2.3` allows any
+`1.x`, `^0.2.3` allows any `0.2.x`, and `^0.0.3` allows only `0.0.3`. A package
+left at `0.0.0` therefore publishes an exact pin however its dependents are
+written, and the protocol alone would have changed nothing.
+
+Both are checked by `packages/cli/src/publish-contract.ts`, so neither can
+regress quietly on the way to a release.
+
 ## Key decisions
 
 | Decision | Reason |
@@ -155,6 +187,7 @@ published CLI ships with no connector, and the boundary above still holds.
 | `sourceKind` declared per adapter | Sets the maintenance expectation honestly: `gcal` is `official_api`, the others `private_api` |
 | A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
+| Published dependencies range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

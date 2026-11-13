@@ -77,7 +77,7 @@ Out of scope: publishing anything, removing any `private: true`, deleting
   a sibling dependency must use `workspace:^`, no package may sit at a version
   the caret cannot range over, and `devDependencies` are exempt. Proved by
   failing, not only by passing. Route: inline.
-- [ ] **T3 — write it down.** The pin rule and the `0.0.0` trap, in
+- [x] **T3 — write it down.** The pin rule and the `0.0.0` trap, in
   `docs/architecture.md` beside the resolution rules that already live there.
   Route: inline.
 
@@ -123,3 +123,20 @@ would cost. Both reverted.
 
 One test reads `pnpm-workspace.yaml` and fails if it ever declares a directory
 the hardcoded globs do not cover, so that duplication cannot drift in silence.
+
+T3 done: `docs/architecture.md` gained `### Versions and what a published
+manifest pins`, next to the resolution rules it belongs with, plus a row in
+`## Key decisions`.
+
+## Outcome
+
+All three tasks done. 832 tests pass; `pnpm -r build` and `pnpm -r typecheck`
+clean. `pnpm lint` is a no-op here and was not run.
+
+Reviewed as `review-f2cd351edd26bdf4` (medium, reliability lens, 18 files, 701
+lines) — approved and acknowledged, authority burned. The slice budget was what
+triggered it, as forecast.
+
+Still open, deliberately: `adapters/duin` is stale build output with no source,
+and nothing is published — removing a `private: true` stays a deliberate act
+per adapter.
