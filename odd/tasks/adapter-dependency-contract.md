@@ -80,10 +80,13 @@ version pinning, deleting `adapters/duin`, and any process or WASM boundary.
   `gcal`, `mercadona`, `playtomic`, `wallapop` and `_template`; drop `zod`
   from each `package.json`. `_template` matters most: it is what a third party
   copies. Route: delegated writer (5 packages, 22 files).
-- [ ] **T3 — the check.** A test in `packages/cli` reading every
+- [x] **T3 — the check.** A test in `packages/cli` reading every
   `adapters/*/package.json` and failing when `dependencies` holds anything but
   `@conduit/core`. It must tolerate a directory with no `package.json`
-  (`adapters/duin` is exactly that) rather than crash. Route: delegated writer.
+  (`adapters/duin` is exactly that) rather than crash. Route: **inline**, not the
+  delegated writer this document first planned — two small files, fully
+  specified, and the parent already held every fact needed to write them, so
+  the handoff would have cost more than it saved.
 - [ ] **T4 — write the rule down.** A section in `docs/adapter-guide.md`
   stating the contract, why it is strict, and what to do when a connector
   genuinely needs a library. Route: inline.
@@ -128,3 +131,11 @@ proved, just in the commit before.
 After this: report an installed third-party adapter's declared dependencies in
 `conduit inspect`, so an operator can see the contract being honoured by a
 package they did not write.
+
+T3 done: `packages/cli/src/adapter-contract.ts` states the rule and
+`adapter-contract.test.ts` runs it over every adapter in the checkout,
+`_template` included. 14 tests; CLI suite 102 → 116.
+
+The check was proved to fail, not just to pass: `zod` was put back into
+`adapters/playtomic/package.json`, the check reported
+`adapters/playtomic/package.json declares zod`, and the manifest was reverted.
