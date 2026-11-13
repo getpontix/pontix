@@ -1,11 +1,11 @@
-# @conduit/adapter-mercadona
+# @pontix/adapter-mercadona
 
 Status: **field names unconfirmed.** The login flow came from a captured request
 that ran, so authentication works. The mappers have never met a response: both
 fixtures are `*.hypothesis.json` and every field still carries a list of
 candidate spellings, because nobody knows which one is real.
 
-One `conduit capture mercadona --env-file <path>` run against a real account
+One `pontix capture mercadona --env-file <path>` run against a real account
 settles it, and `--write` collapses the lists. It reports key names and never a
 value, so it is safe to point at your own account.
 
@@ -17,9 +17,9 @@ value, so it is safe to point at your own account.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `CONDUIT_MERCADONA_EMAIL` | yes | Your own account |
-| `CONDUIT_MERCADONA_PASSWORD` | yes | Stays in your environment, never in the repo |
-| `CONDUIT_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. Leave it unset unless you are pointing the connector at a stub you control. |
+| `PONTIX_MERCADONA_EMAIL` | yes | Your own account |
+| `PONTIX_MERCADONA_PASSWORD` | yes | Stays in your environment, never in the repo |
+| `PONTIX_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. Leave it unset unless you are pointing the connector at a stub you control. |
 
 ## Tools
 
@@ -37,7 +37,7 @@ the session token.
 Mercadona publishes no expiry and no refresh endpoint, so this adapter is the
 **reactive** case: `renew` is deliberately absent, a rejected token is recovered
 with a full login, and a rejected login is terminal (`auth_required`) rather
-than retried forever. All of that lives in `@conduit/core`; see
+than retried forever. All of that lives in `@pontix/core`; see
 `docs/architecture.md`.
 
 ## Before you trust the output
@@ -53,7 +53,7 @@ not match raises `upstream_changed` listing the keys the upstream actually sent
 
 To finish the adapter:
 
-1. Run `conduit serve mercadona` and call each tool once.
+1. Run `pontix serve mercadona` and call each tool once.
 2. If a call raises `upstream_changed`, the message names the real keys.
 3. Record the scrubbed response under `src/__fixtures__/`, drop the
    `.hypothesis` suffix, and collapse the candidate lists in `mappers.json` to

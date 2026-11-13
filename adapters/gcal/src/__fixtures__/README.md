@@ -70,12 +70,17 @@ any base64 run.
   `useDefault: false` with `overrides` on the all-day one). No mapper reads it,
   and no test depends on it.
 
-In the `conduit capture gcal` report, `recurring` and `truncated` matched
+In the `pontix capture gcal` report, `recurring` and `truncated` matched
 nothing. Both are `present`-kind rules, and the window held no recurring event
 and no second page, so nothing was there to match. Absence is the correct answer
-for them, not a gap. `conduit capture gcal --write` was then
+for them, not a gap. `pontix capture gcal --write` was then
 run and collapsed nothing: every candidate list in `mappers.json` already held
 exactly one documented spelling.
+
+The command is named here as it is today, because that is the command a reader
+can run. The capture itself predates the rename, which is why the payloads below
+still hold an event titled "Creado por conduit via MCP". Those files are what a
+real account returned and are never edited to agree with us.
 
 ## What the earlier live runs settled
 

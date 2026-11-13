@@ -1,4 +1,4 @@
-# @conduit/adapter-playtomic
+# @pontix/adapter-playtomic
 
 Status: **both tools verified against a live account with a real booked match**
 (2026-09-08). Every candidate list is collapsed to the name the service actually
@@ -12,9 +12,9 @@ sends, and both fixtures carry real key names with invented values.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `CONDUIT_PLAYTOMIC_EMAIL` | yes | Your own account |
-| `CONDUIT_PLAYTOMIC_PASSWORD` | yes | Stays in your environment, never in the repo |
-| `CONDUIT_PLAYTOMIC_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. |
+| `PONTIX_PLAYTOMIC_EMAIL` | yes | Your own account |
+| `PONTIX_PLAYTOMIC_PASSWORD` | yes | Stays in your environment, never in the repo |
+| `PONTIX_PLAYTOMIC_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. |
 
 ## Tools
 
@@ -25,7 +25,7 @@ sends, and both fixtures carry real key names with invented values.
 
 ## Authentication — the proactive lifecycle
 
-This is the connector that exercises the half of `@conduit/core`'s
+This is the connector that exercises the half of `@pontix/core`'s
 authentication lifecycle Mercadona cannot reach.
 
 `POST /v3/auth/login` returns an access token, a refresh token, a published
@@ -60,8 +60,8 @@ only — a match document carries player names and a venue address).
 To finish the adapter:
 
 ```bash
-conduit capture playtomic --env-file <path>          # what hit, what did not
-conduit capture playtomic --env-file <path> --write  # collapse to the real names
+pontix capture playtomic --env-file <path>          # what hit, what did not
+pontix capture playtomic --env-file <path> --write  # collapse to the real names
 ```
 
 Run it **while you have an upcoming match booked**, or the matches route has
@@ -148,7 +148,7 @@ of a capture going stale while the code that trusted it kept looking fine.
 `playtomic_get_stats`, read-only.
 
 `/v1/tenants` is the other one: `search_open_matches` needs a club id, and there
-is no way to find one from inside conduit today.
+is no way to find one from inside Pontix today.
 
 A live match also showed each player inside `teams` carries a `level_value`, so
 the level does exist on that route — but exposing another player's level means

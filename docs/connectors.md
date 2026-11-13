@@ -1,7 +1,7 @@
 # Connectors
 
 What exists, what is proven, and what is still a guess. Generated from
-`conduit inspect` and the panel's registry, and true as of **2026-09-08**.
+`pontix inspect` and the panel's registry, and true as of **2026-09-08**.
 
 ## The one column that matters
 
@@ -10,7 +10,7 @@ and a captured request says nothing about the shape of the response — so an
 unconfirmed connector has plausible field names and no evidence, and answers a
 first call with `upstream_changed` about as often as not.
 
-One `conduit capture <module>` run against a real account settles it, and the
+One `pontix capture <module>` run against a real account settles it, and the
 connector declares the date. Absent means nobody has run it.
 
 ## Installed
@@ -35,8 +35,8 @@ the evidence before the guesses.
 | `search_open_matches` | the same, for a club you name | — |
 | `list_match_players` | **other players' names and levels** — yours, or a club's | `--allow-third-party-data` |
 
-Credentials: `CONDUIT_PLAYTOMIC_EMAIL`, `CONDUIT_PLAYTOMIC_PASSWORD`, and
-`CONDUIT_PLAYTOMIC_BASE_URL` (optional).
+Credentials: `PONTIX_PLAYTOMIC_EMAIL`, `PONTIX_PLAYTOMIC_PASSWORD`, and
+`PONTIX_PLAYTOMIC_BASE_URL` (optional).
 
 **What the live runs settled**, and none of it was guessable:
 
@@ -78,8 +78,8 @@ are rules rather than choices.
 | `get_customer` | your name, email, postal code | — |
 | `list_orders` | order id, date, status, total, item count | — |
 
-Credentials: `CONDUIT_MERCADONA_EMAIL`, `CONDUIT_MERCADONA_PASSWORD`, and
-`CONDUIT_MERCADONA_BASE_URL` (optional).
+Credentials: `PONTIX_MERCADONA_EMAIL`, `PONTIX_MERCADONA_PASSWORD`, and
+`PONTIX_MERCADONA_BASE_URL` (optional).
 
 The login flow works — it came from a captured request that ran. The **mappers
 have never met a response**: both fixtures are `*.hypothesis.json`, and each
@@ -92,8 +92,8 @@ well have a different convention, so it is left alone rather than changed on an
 assumption. **One capture run answers it.**
 
 ```bash
-conduit capture mercadona --env-file <path>
-conduit capture mercadona --env-file <path> --write
+pontix capture mercadona --env-file <path>
+pontix capture mercadona --env-file <path> --write
 ```
 
 ### `gcal` — Google Calendar
@@ -112,14 +112,14 @@ conduit capture mercadona --env-file <path> --write
 | `gcal_create_event` | **writes** one event to your primary calendar, and returns it | `--allow-writes` |
 | `gcal_delete_event` | **writes**: deletes one event from your primary calendar; takes `id` and a `title` that must match the event's current title | `--allow-writes` |
 
-Credentials: `CONDUIT_GCAL_CLIENT_ID`, `CONDUIT_GCAL_CLIENT_SECRET` and
-`CONDUIT_GCAL_REFRESH_TOKEN`. conduit cannot ship an OAuth client: the
+Credentials: `PONTIX_GCAL_CLIENT_ID`, `PONTIX_GCAL_CLIENT_SECRET` and
+`PONTIX_GCAL_REFRESH_TOKEN`. Pontix cannot ship an OAuth client: the
 repository is public, so a committed secret would not be one. You create your own
 Google Cloud project. A project left in "Testing" issues refresh tokens that
 expire after 7 days, which is the failure you will actually hit.
 
 Google publishes a schema, so this is not a guess in the way Mercadona's names
-are, and a live run now backs it: `conduit capture gcal` ran on 2026-11-11, and
+are, and a live run now backs it: `pontix capture gcal` ran on 2026-11-11, and
 `capture --write` collapsed nothing because every candidate list already held
 exactly one documented spelling. Scrubbed recordings of a real `events.list` and
 a real `events.insert` response are committed. It is still one account, one
@@ -160,10 +160,10 @@ registry the panel reads.
 
 Every row above comes from something the code declares: `sourceKind`,
 `category`, `country`, `verifiedAt`, `readOnly` and `thirdPartyData` are all
-fields on the adapter or its tools, and `conduit inspect` prints them. If this
-page and `conduit inspect` disagree, **inspect is right** — regenerate from it
+fields on the adapter or its tools, and `pontix inspect` prints them. If this
+page and `pontix inspect` disagree, **inspect is right** — regenerate from it
 rather than editing prose.
 
 ```bash
-conduit inspect | jq '.modules[] | {id, category, country, verifiedAt, tools: [.tools[].name]}'
+pontix inspect | jq '.modules[] | {id, category, country, verifiedAt, tools: [.tools[].name]}'
 ```

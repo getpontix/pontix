@@ -13,7 +13,7 @@ So the two concerns are separated at the package boundary.
 
 ## Layers
 
-### `@conduit/core` — the contract
+### `@pontix/core` — the contract
 
 Defines `Adapter`, `ToolDefinition`, `AdapterSession`, plus the shared
 machinery every connector must use: `HttpClient`, `RateLimiter`, `TtlCache`,
@@ -43,7 +43,7 @@ supported:
 no `renew`: the refresh token never changes, and the one `login` request that
 exchanges it is also how every new access token arrives. The refresh token itself
 is obtained out of band, so the "needs a browser" case below is handled by the
-operator doing it once, not by conduit.
+operator doing it once, not by Pontix.
 
 Three properties are not negotiable, because each one is a failure we can
 predict:
@@ -66,7 +66,7 @@ declare as `login`. The terminal state above is already the right answer for
 them, so adding them later means adding an interactive path, not reshaping the
 contract.
 
-### `@conduit/mcp-runtime` — the protocol
+### `@pontix/mcp-runtime` — the protocol
 
 Consumes any number of `Adapter`s and produces one running MCP server, so a
 client needs a single entry however many connectors are installed. It owns:
@@ -78,7 +78,7 @@ client needs a single entry however many connectors are installed. It owns:
   which is `true` for every write tool or a list of module ids and tool names;
   `gcal_create_event` was the first tool behind it)
 - error mapping, so raw upstream payloads and credentials never reach the model
-- per-module startup boundaries, and the `conduit_status` tool that reports them
+- per-module startup boundaries, and the `pontix_status` tool that reports them
 
 Adapter authors never edit this package.
 
@@ -105,24 +105,24 @@ One package per service. Each owns its endpoints, its auth flow, its response
 mappers, and its fixtures. Versioned independently: a broken adapter is a
 broken adapter, not a broken project.
 
-### `@conduit/cli` — the entry point
+### `@pontix/cli` — the entry point
 
 Loads adapters dynamically, so installing a connector never requires rebuilding
 the CLI. Two things can supply one, and the same upward walk finds both:
 
-- `node_modules/@conduit/adapter-<id>` installed next to the CLI, which is what
+- `node_modules/@pontix/adapter-<id>` installed next to the CLI, which is what
   `pnpm add` produces and what an operator gets;
 - `adapters/<id>` built beside a workspace root, which is what a checkout of
   this project has.
 
 The second exists because the first alone made a working adapter invisible. A
 connector could be written, built and passing its tests under `adapters/`, and
-`conduit inspect` would still report it missing until somebody also added it to
+`pontix inspect` would still report it missing until somebody also added it to
 `packages/cli/package.json`. That second step taught nothing and was forgotten
 routinely; the panel's "built, not installed" row was the symptom.
 
 An entry there counts only when it is loadable: the directory name has to be a
-module id, the package has to answer to `@conduit/adapter-<that id>`, and its
+module id, the package has to answer to `@pontix/adapter-<that id>`, and its
 entrypoint has to exist on disk. Anything else — the `_template` scaffold, a
 half-renamed copy of it, an adapter nobody built — is skipped without a word,
 because one malformed directory must not decide whether the others can be
@@ -153,7 +153,7 @@ time. Measured by packing an adapter with core at `0.1.0`:
 **Every `dependencies` entry uses `workspace:^`.** An exact pin is not a
 stricter version of the same thing. Publish a core bugfix, publish a connector
 against it, and an operator holding an older CLI ends up with two copies of
-`@conduit/core`, because two exact requirements cannot both be satisfied by
+`@pontix/core`, because two exact requirements cannot both be satisfied by
 one. Two cores is two zods, and a schema built by one fails every `instanceof`
 the other makes — the failure `packages/core/src/zod.test.ts` exists to catch,
 arriving one level up.
@@ -188,7 +188,7 @@ regress quietly on the way to a release.
 | A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
 | Published dependencies range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
-| Adapters import `@conduit/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
+| Adapters import `@pontix/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

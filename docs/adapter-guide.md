@@ -26,13 +26,13 @@ writing `ES` there would hide a working connector from everyone else.
 cp -r adapters/_template adapters/<service>
 ```
 
-Rename the package to `@conduit/adapter-<service>` and replace every `EXAMPLE`
+Rename the package to `@pontix/adapter-<service>` and replace every `EXAMPLE`
 marker. The rename is not cosmetic: the CLI discovers `adapters/<service>` only
-when the package answers to `@conduit/adapter-<service>`, so a copy still called
+when the package answers to `@pontix/adapter-<service>`, so a copy still called
 `adapter-template` is silently ignored rather than served under a prefix its
 tools do not use.
 
-Once it builds, `conduit inspect` and `conduit serve` find it. Nothing has to be
+Once it builds, `pontix inspect` and `pontix serve` find it. Nothing has to be
 added to `packages/cli/package.json` for a connector in this repository to run.
 
 The template already has the layout every connector uses:
@@ -63,11 +63,11 @@ Two rules that keep the split from becoming a cycle: a tool imports the session
 
 ### What an adapter may depend on
 
-**`@conduit/core`, and nothing else.** That is enforced: a test walks every
+**`@pontix/core`, and nothing else.** That is enforced: a test walks every
 manifest under `adapters/` and fails when one declares anything more.
 
 The reason is not tidiness. An adapter is arbitrary code loaded into the
-operator's process, beside every other adapter's credentials, and conduit is
+operator's process, beside every other adapter's credentials, and Pontix is
 meant to accept connectors written by people the operator has never met.
 Installing a connector must not also mean installing whatever its author chose
 to depend on — a connector does not need to write `fetch` to reach the network,
@@ -75,10 +75,10 @@ only to declare a dependency that does. Constraining what an adapter imports
 while leaving its dependency list open constrains nothing.
 
 So core hands over everything an adapter is allowed to use, `zod` included —
-through `@conduit/core/adapter`, never the package root:
+through `@pontix/core/adapter`, never the package root:
 
 ```ts
-import { defineTool, z } from "@conduit/core/adapter";
+import { defineTool, z } from "@pontix/core/adapter";
 ```
 
 There is exactly one zod in the tree, and `packages/core/src/zod.test.ts` pins
@@ -89,7 +89,7 @@ working for no visible reason, not as a version conflict.
 `devDependencies` are not judged. They never reach the operator's process, and
 policing them would mean an adapter could not have tests.
 
-### Why the import is `@conduit/core/adapter` and not `@conduit/core`
+### Why the import is `@pontix/core/adapter` and not `@pontix/core`
 
 The package root is the **host's** surface. It carries `SecretStore`, the key
 resolution that opens it and the environment resolution that fills it. A
@@ -97,12 +97,12 @@ connector that imports it can open the credential store on disk and read
 **every other connector's** credentials — the runtime scrubbing the
 environment does not help, because the store is a file.
 
-`@conduit/core/adapter` is the same package without that half. It carries
+`@pontix/core/adapter` is the same package without that half. It carries
 everything the existing connectors actually use and nothing that opens a store,
 and a test fails when any file under `adapters/*/src` imports the root, whether
 as a static `from`, a dynamic `import()` or a `require()`.
 
-A comment naming `@conduit/core` is fine. Prose is not an import, and a check
+A comment naming `@pontix/core` is fine. Prose is not an import, and a check
 that failed on one would only teach people to word their comments around it.
 
 **What this does not do, said plainly so nobody relies on more than is there.**
@@ -111,7 +111,7 @@ to reach the store can still build the specifier at runtime, and Node will
 resolve it, because the package is in the tree for the host's sake and no
 static pass can read a string that does not exist until it runs. What the split
 buys is that crossing stops being ambient and becomes a deliberate, visible
-act. Preventing it outright needs one process per connector, which conduit does
+act. Preventing it outright needs one process per connector, which Pontix does
 not do today.
 
 **When a connector genuinely needs a library** — an XML parser, something
@@ -124,7 +124,7 @@ installed a connector.
 ## 3. Declare credentials
 
 Every field goes in `credentials.fields` with an explicit `env` name of the
-form `CONDUIT_<SERVICE>_<FIELD>`. Read them only from `context.credentials`.
+form `PONTIX_<SERVICE>_<FIELD>`. Read them only from `context.credentials`.
 Mark anything sensitive `secret: true` so it is redacted.
 
 Never read `process.env` directly, never write a credential to disk, never log one.
@@ -167,7 +167,7 @@ and be done, and both real connectors did exactly that — one with two constant
 arrays and its own dotted-path reader, the other with a thirteen-key interface
 and five `??` chains. What that cost:
 
-- **`conduit capture` could not see it.** The login is the response whose field
+- **`pontix capture` could not see it.** The login is the response whose field
   names are *least* confirmed — nobody captures a login twice — and it was the
   only one the command that exists to confirm field names could not observe.
 - **A rename needed a release.** The whole point of `mappers.json` is that a
@@ -208,7 +208,7 @@ up hammering a login endpoint.
 - **Declare `thirdPartyData` when a tool can return anything about anyone but
   the operator**, naming the kinds: `["names", "levels"]`. The runtime leaves
   such a tool unregistered unless the operator opts in, the panel shows the
-  kinds, and `conduit inspect` reports them. Nothing can detect a missing
+  kinds, and `pontix inspect` reports them. Nothing can detect a missing
   declaration, which is why it is a rule rather than a feature — the same as
   `sourceKind`.
 - **Never include the operator.** A result behind that gate must be about other
@@ -315,8 +315,8 @@ Every candidate list starts as a guess. One real call against your own account
 tells you which spelling is real:
 
 ```bash
-conduit capture mercadona            # what hit, what did not
-conduit capture mercadona --write    # collapse the lists to the names that hit
+pontix capture mercadona            # what hit, what did not
+pontix capture mercadona --write    # collapse the lists to the names that hit
 ```
 
 ```
@@ -360,8 +360,8 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
-- [ ] `dependencies` holds `@conduit/core` alone
-- [ ] Every import is from `@conduit/core/adapter`, never the package root
+- [ ] `dependencies` holds `@pontix/core` alone
+- [ ] Every import is from `@pontix/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone
 - [ ] Any token-issuing login goes through `AuthFlow`/`AuthSession`, never hand-rolled
@@ -371,7 +371,7 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] Every tool `readOnly: true`
 - [ ] Every response parsed into a schema you own, in code
 - [ ] Field resolution in `mappers.json`, and `mappers.json` in `files`
-- [ ] `conduit capture <module>` run against a real account, candidate lists collapsed
+- [ ] `pontix capture <module>` run against a real account, candidate lists collapsed
 - [ ] `verifiedAt` set to that run's date — and **only** if it happened
 - [ ] Listed in `docs/connectors.md`, with what it returns and what needs an opt-in
 - [ ] Nothing computed inside a mapper definition

@@ -8,7 +8,7 @@
 
 ## Why this exists, in plain terms
 
-Conduit is offered under two licences: AGPL-3.0 for everyone, and a commercial
+Pontix is offered under two licences: AGPL-3.0 for everyone, and a commercial
 licence for organisations that cannot use AGPL. That second licence is how the
 project is funded.
 
@@ -21,7 +21,7 @@ use your own contribution anywhere else, under any terms you like, for as long
 as you like. What you grant is a licence — permission — not ownership.
 
 **What it does do, said plainly:** it permits the Project Owner to include your
-contribution in a version of conduit licensed on commercial terms, which may be
+contribution in a version of Pontix licensed on commercial terms, which may be
 proprietary. If you are not comfortable with that, do not sign this, and say so
 in your pull request — a suggestion, a bug report, or an issue needs no
 agreement at all and is just as welcome.
@@ -37,11 +37,11 @@ and future Contributions to this project.
 
 **"You"** means the individual or legal entity signing this agreement.
 
-**"Project Owner"** means Angel Ravelo, the copyright holder of conduit.
+**"Project Owner"** means Angel Ravelo, the copyright holder of Pontix.
 
 **"Contribution"** means any work of authorship, including any modification or
 addition to existing work, that is intentionally submitted by You to the Project
-Owner for inclusion in conduit. "Submitted" means any form of electronic,
+Owner for inclusion in Pontix. "Submitted" means any form of electronic,
 verbal, or written communication sent to the Project Owner or its
 representatives, including but not limited to communication on electronic
 mailing lists, source code control systems, and issue tracking systems, but

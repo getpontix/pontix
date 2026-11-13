@@ -3,7 +3,7 @@
 Starting point for a new connector.
 
 1. Copy this folder to `adapters/<service>`.
-2. Rename the package to `@conduit/adapter-<service>`.
+2. Rename the package to `@pontix/adapter-<service>`.
 3. Replace every `EXAMPLE` marker.
 4. Set `sourceKind` honestly — it tells users how fragile the connector is.
 5. Declare every credential in `credentials.fields`; read them only from `context.credentials`.
@@ -28,14 +28,14 @@ that tool needs lives with it; a transform two tools share moves to `shapes.ts`.
 changes, so a rename is a JSON edit rather than a release. That includes the
 **login response** — it is the payload with the least confirmed names in any
 connector, because nobody captures a login twice, and reading it with a
-hand-written `??` chain is the one place `conduit capture` cannot see and drift
+hand-written `??` chain is the one place `pontix capture` cannot see and drift
 cannot report. `adapters/playtomic/src/auth.ts` is the worked example.
 
 Once the connector talks to a real account:
 
 ```bash
-conduit capture <service> --env-file ~/.config/conduit/conduit.env
-conduit capture <service> --env-file ~/.config/conduit/conduit.env --write
+pontix capture <service> --env-file ~/.config/pontix/pontix.env
+pontix capture <service> --env-file ~/.config/pontix/pontix.env --write
 ```
 
 The first run reports which candidate each field actually read from — key names

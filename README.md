@@ -1,9 +1,12 @@
-# conduit-mcp
+# Pontix
 
 A community catalog of MCP connectors for your own accounts — mostly on
 services that never shipped an official API: marketplaces, supermarkets, local
 tools. You bring your own credentials, the connectors run on your machine, and
 your assistant gets a `mercadona_list_orders` tool instead of a browser tab.
+
+The name comes from *pons, pontis*, the Latin for bridge: Pontix builds the span
+between your own accounts and your assistant.
 
 > Status: **early.** The contract, the runtime and the authentication
 > lifecycle are in place and tested. Two connectors have been confirmed against
@@ -39,7 +42,7 @@ machinery built for undocumented ones is still being found out.
 ```
 packages/core          Adapter contract, auth lifecycle, HTTP client, rate limiting, cache
 packages/mcp-runtime   Serves any number of modules from one process
-packages/cli           `conduit serve` / `conduit inspect`
+packages/cli           `pontix serve` / `pontix inspect`
 adapters/_template     Starting point for a new connector
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
@@ -66,19 +69,19 @@ Read [docs/architecture.md](docs/architecture.md) before adding anything.
 pnpm install
 pnpm build
 
-cp .env.example conduit.env   # fill in only the modules you use
-conduit inspect               # what is installed, and what each one needs
-conduit serve --env-file conduit.env
+cp .env.example pontix.env   # fill in only the modules you use
+pontix inspect               # what is installed, and what each one needs
+pontix serve --env-file pontix.env
 ```
 
-Then point your MCP client at conduit — **one entry, every module**:
+Then point your MCP client at Pontix — **one entry, every module**:
 
 ```json
 {
   "mcpServers": {
-    "conduit": {
-      "command": "conduit",
-      "args": ["serve", "--env-file", "/absolute/path/conduit.env"]
+    "pontix": {
+      "command": "pontix",
+      "args": ["serve", "--env-file", "/absolute/path/pontix.env"]
     }
   }
 }
@@ -86,7 +89,7 @@ Then point your MCP client at conduit — **one entry, every module**:
 
 `serve` with no module named loads the modules you enabled in the control panel,
 or every module installed if you have never used it. So adding a service is
-`pnpm add @conduit/adapter-<id>` and a switch — not another entry here. Tools
+`pnpm add @pontix/adapter-<id>` and a switch — not another entry here. Tools
 stay namespaced by module: `mercadona_list_orders`, `playtomic_get_player`.
 
 No `env` block, so credentials never enter a synced file — and the file must be
@@ -94,15 +97,15 @@ named, because an implicit `.env` in whatever directory you run from could
 redirect where a login carrying your credentials goes.
 
 Startup is tolerant: a module you have not configured goes unavailable on its
-own and the rest keep serving. Ask `conduit_status` which came up, which did
+own and the rest keep serving. Ask `pontix_status` which came up, which did
 not, and what to fix.
 
-Name modules to narrow it — `conduit serve mercadona` — when debugging one.
+Name modules to narrow it — `pontix serve mercadona` — when debugging one.
 
 ### Over HTTP, for clients that are not a local child process
 
 ```bash
-conduit serve --http                    # loopback, no token needed
+pontix serve --http                    # loopback, no token needed
 ```
 
 ```
@@ -118,15 +121,15 @@ second client costs a map entry rather than another login.
 
 **Anything that is not loopback needs a token.** Over stdio the parent process
 is the boundary; over HTTP there is none, and whatever reaches the port can read
-the accounts these connectors are logged into. `conduit serve --http --http-host
-0.0.0.0` refuses to start and exits non-zero until `CONDUIT_HTTP_TOKEN` is set.
+the accounts these connectors are logged into. `pontix serve --http --http-host
+0.0.0.0` refuses to start and exits non-zero until `PONTIX_HTTP_TOKEN` is set.
 
 | | |
 | --- | --- |
-| `CONDUIT_HTTP_TOKEN` | Bearer token. Required off loopback, ≥24 characters. |
-| `CONDUIT_HTTP_HOST` / `--http-host` | `127.0.0.1` |
-| `CONDUIT_HTTP_PORT` / `--http-port` | `7800` |
-| `CONDUIT_HTTP_ALLOWED_HOSTS` | Host names to answer to. **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. |
+| `PONTIX_HTTP_TOKEN` | Bearer token. Required off loopback, ≥24 characters. |
+| `PONTIX_HTTP_HOST` / `--http-host` | `127.0.0.1` |
+| `PONTIX_HTTP_PORT` / `--http-port` | `7800` |
+| `PONTIX_HTTP_ALLOWED_HOSTS` | Host names to answer to. **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. |
 
 Host and origin are checked by default, resolved from what is actually
 listening: without it, a page in a browser on the same network can be pointed
@@ -163,12 +166,12 @@ New connectors are welcome — start from `adapters/_template` and follow
 
 ## How this compares to an MCP gateway
 
-Conduit is an MCP **server**, not a gateway. It does not proxy other people's
+Pontix is an MCP **server**, not a gateway. It does not proxy other people's
 servers — it owns its connectors end to end, which is what lets it report that a
 service changed shape, recover an auth session, and owe politeness to an API
 that never agreed to be called.
 
-A gateway does things conduit does not, and the two work together.
+A gateway does things Pontix does not, and the two work together.
 [docs/positioning.md](docs/positioning.md) says exactly which, in both
 directions.
 
@@ -247,15 +250,16 @@ without descending into them and without shell globs (so an empty directory or
 zsh's "no matches found" cannot break it). `mv -n` skips any entry whose name
 already exists in the target instead of overwriting it. Whatever was skipped
 stays in `~/.config/conduit`, and the final `rmdir` then refuses to remove it,
-so you can compare the two copies yourself. Nothing here is ever deleted.
+so you can compare the two copies yourself. **No command in that block deletes
+anything.**
 
 **Expect `rmdir` to refuse, and expect `status.json` to be why.** It is a cache
 of the last `serve` run, rewritten by the next one, and running `pontix inspect`
 after the rename already wrote a fresh copy into the new directory. So the two
-collide, the old one is skipped, and the directory is left holding it. Verify
-first, then deal with it as its own step — the next block tells you exactly what
-remains, and deleting it is a decision you make after reading that, not a line
-buried in a block you pasted. Then verify:
+collide, the old one is skipped, and the directory is left holding it. That is
+the migration working, not failing. Removing the leftover is a separate step
+further down, taken after you have read what the check reports — not a line
+buried in a block you pasted. First, check:
 
 ```bash
 [ -f ~/.config/pontix/secrets.json ] && echo "store: ok" || echo "store: MISSING"
@@ -351,7 +355,7 @@ expect came up.
 
 ## License
 
-**AGPL-3.0-only.** Self-hosting is free forever; running conduit as a service
+**AGPL-3.0-only.** Self-hosting is free forever; running Pontix as a service
 for other people means offering them the source of your version. A commercial
 licence is available for organisations that cannot use AGPL, and that is how the
 project is funded.
@@ -359,6 +363,6 @@ project is funded.
 Contributions require a signed [CLA](CLA.md). [LICENSING.md](LICENSING.md)
 explains both, and why the licence is not MIT.
 
-Conduit is not affiliated with any of the services it connects to. See
+Pontix is not affiliated with any of the services it connects to. See
 [docs/legal.md](docs/legal.md) for the scope this project is built for — your
 own data, your own account, your own machine — and the limits that come with it.

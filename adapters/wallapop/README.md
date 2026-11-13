@@ -1,4 +1,4 @@
-# @conduit/adapter-wallapop
+# @pontix/adapter-wallapop
 
 Status: **stub**. Tool surface and normalised schema are defined; the upstream
 calls are not implemented, and no request has been captured against the service
@@ -12,8 +12,8 @@ authentication flow. Come back here once you have recorded requests.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `CONDUIT_WALLAPOP_EMAIL` | yes | Your own account |
-| `CONDUIT_WALLAPOP_PASSWORD` | yes | Stays in your environment, never in the repo |
+| `PONTIX_WALLAPOP_EMAIL` | yes | Your own account |
+| `PONTIX_WALLAPOP_PASSWORD` | yes | Stays in your environment, never in the repo |
 
 ## Tools
 

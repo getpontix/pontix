@@ -63,7 +63,7 @@ you need — the request you do not make is the data you do not send.
 **So it is declared, and off by default.** A tool that can return anything about
 anyone but you says so in its own definition — `thirdPartyData: ["names",
 "levels"]` — and the runtime leaves it **unregistered** unless the operator
-passes `--allow-third-party-data`. `conduit inspect` reports the declaration and
+passes `--allow-third-party-data`. `pontix inspect` reports the declaration and
 the control panel shows it beside the tool, with the kinds named, because "this
 returns personal data" is not something anybody can weigh and "names and phone
 numbers" is.
@@ -97,7 +97,7 @@ collection, and the rate limiter is what keeps it to reading a page rather than
 sweeping a venue. Do not build a tool that pages through everything.
 
 **Diagnostics carry shapes, not contents.** When a response stops matching its
-mapper, conduit reports the *keys* the service sent and never the values,
+mapper, Pontix reports the *keys* the service sent and never the values,
 because those payloads carry names, addresses and payment details. An upstream
 failure is recorded as a status code and the request path.
 

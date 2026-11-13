@@ -11,7 +11,7 @@ process, checklist included.
 2. Never commit credentials, tokens, cookies, or session dumps. Fixtures must
    be scrubbed.
 3. Adapters may not depend on each other. Shared behaviour belongs in
-   `@conduit/core`.
+   `@pontix/core`.
 4. Adapters may not import the MCP SDK.
 5. Keep the default rate limit low. Politeness towards upstreams is a feature.
 
@@ -33,7 +33,7 @@ pnpm test
 
 Sign the [Contributor Licence Agreement](CLA.md). It is one comment on your PR.
 
-The reason is not paperwork: conduit is offered under AGPL-3.0 **and** under a
+The reason is not paperwork: Pontix is offered under AGPL-3.0 **and** under a
 commercial licence, and offering the second one requires the right to license
 every line under terms other than AGPL. Only the author of a line can grant
 that, so an unsigned contribution cannot be merged.
@@ -55,7 +55,7 @@ before you sign anything.
 
 - One connector or one concern per PR.
 - Mapper changes need fixture updates in the same PR.
-- If you change the adapter contract in `@conduit/core`, update
+- If you change the adapter contract in `@pontix/core`, update
   `docs/architecture.md` and every affected adapter in the same PR.
 
 ## Removing a connector

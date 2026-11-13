@@ -1,16 +1,16 @@
-# conduit panel
+# Pontix panel
 
-The local control panel. It decides which connectors `conduit serve` runs, and
+The local control panel. It decides which connectors `pontix serve` runs, and
 reports what the last run did — including the one failure that matters for
 undocumented APIs: a response whose shape drifted away from its mapper.
 
-It holds no credential. Values live in the environment file `conduit serve`
+It holds no credential. Values live in the environment file `pontix serve`
 reads; the panel only ever reports whether a variable is **set**.
 
 ## Running it
 
 ```sh
-CONDUIT_PANEL_PASSPHRASE='at-least-twelve-characters' PONTIX_PANEL_SECURE_COOKIES=false conduit-panel
+PONTIX_PANEL_PASSPHRASE='at-least-twelve-characters' PONTIX_PANEL_SECURE_COOKIES=false pontix-panel
 # → http://127.0.0.1:7801
 ```
 
@@ -24,7 +24,7 @@ A login on every rebuild is what makes people disable authentication badly, so
 there is a supported way to skip it:
 
 ```sh
-CONDUIT_PANEL_NO_AUTH=true conduit-panel
+PONTIX_PANEL_NO_AUTH=true pontix-panel
 ```
 
 This **only works bound to loopback**. On any other address the panel refuses to
@@ -80,17 +80,17 @@ decorative, and the panel no longer needs it.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `CONDUIT_PANEL_PASSPHRASE` | — | Required unless `CONDUIT_PANEL_NO_AUTH=true`. At least 12 characters, trimmed. |
-| `CONDUIT_PANEL_NO_AUTH` | `false` | `true` serves with no front door. Loopback only. |
-| `CONDUIT_PANEL_HOST` | `127.0.0.1` | A container must bind `0.0.0.0` to be reachable. |
-| `CONDUIT_PANEL_PORT` | `7801` | |
-| `CONDUIT_PANEL_CONFIG` | `~/.config/conduit/panel.json` | Which module ids are enabled. The session key sits beside it. |
-| `CONDUIT_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
+| `PONTIX_PANEL_PASSPHRASE` | — | Required unless `PONTIX_PANEL_NO_AUTH=true`. At least 12 characters, trimmed. |
+| `PONTIX_PANEL_NO_AUTH` | `false` | `true` serves with no front door. Loopback only. |
+| `PONTIX_PANEL_HOST` | `127.0.0.1` | A container must bind `0.0.0.0` to be reachable. |
+| `PONTIX_PANEL_PORT` | `7801` | |
+| `PONTIX_PANEL_CONFIG` | `~/.config/pontix/panel.json` | Which module ids are enabled. The session key sits beside it. |
+| `PONTIX_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
 | `PONTIX_PANEL_SECURE_COOKIES` | — | Required. `true` behind a proxy that terminates TLS, `false` for plain loopback use. Unset or anything else refuses to start, so the insecure choice is always stated. |
-| `CONDUIT_CLI` | `conduit` | The panel asks this for `inspect`; it never imports adapter code. |
-| `CONDUIT_ENV_FILE` | `~/.config/conduit/conduit.env` | Read for variable **names** only. |
-| `CONDUIT_PANEL_ICONS` | `~/.config/conduit/icons` | Connector artwork. See below. |
-| `CONDUIT_STATUS_FILE` | `~/.config/conduit/status.json` | What a `conduit serve` run publishes. Pass the same path to `conduit serve --status-file`. |
+| `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
+| `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
+| `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
+| `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
 
 ## The catalogue
 
@@ -98,18 +98,18 @@ The Catalogue lists every connector, and a connector is in one of three states:
 
 | State | What it means | Source |
 | --- | --- | --- |
-| **added** / **installed, not added** | conduit found the package. Add or remove it here; added connectors appear under Modules. | `conduit inspect` |
-| **built, not installed** | The package exists in this project but is not a dependency of wherever conduit runs. The row shows the `pnpm add` line. | `catalog.json` |
+| **added** / **installed, not added** | Pontix found the package. Add or remove it here; added connectors appear under Modules. | `pontix inspect` |
+| **built, not installed** | The package exists in this project but is not a dependency of wherever Pontix runs. The row shows the `pnpm add` line. | `catalog.json` |
 | **requests captured, adapter not built** | No adapter exists. There is nothing to add, so no button is offered. | `catalog.json` |
 
 Adding a connector to the catalogue means adding an entry to `catalog.json` —
-never editing the panel. Anything `conduit inspect` can discover must **not** be
+never editing the panel. Anything `pontix inspect` can discover must **not** be
 listed there: two sources describing one connector can disagree.
 
 `category` comes from the adapter's own manifest (`AdapterCategory` in
-`@conduit/core`), so the panel keeps no table of service ids.
+`@pontix/core`), so the panel keeps no table of service ids.
 
-**Adding is not installing.** The buttons enable and disable a connector conduit
+**Adding is not installing.** The buttons enable and disable a connector Pontix
 already found. Installing a package means running a package manager and then
 loading third-party code into the process that holds your credentials, so the
 panel does not do it — `pnpm add` is a terminal command.
@@ -119,13 +119,13 @@ panel does not do it — `pnpm add` is a terminal command.
 Set one variable and manage the rest through the panel:
 
 ```sh
-openssl rand -hex 32 > ~/.config/conduit.key
-chmod 600 ~/.config/conduit.key
+openssl rand -hex 32 > ~/.config/pontix.key
+chmod 600 ~/.config/pontix.key
 ```
 
 Then point both processes at that one file — the panel with
-`CONDUIT_SECRET_KEY_FILE`, `conduit serve` with `--secret-key-file` or the same
-variable. `CONDUIT_SECRET_KEY` still works and holds the key directly; the file
+`PONTIX_SECRET_KEY_FILE`, `pontix serve` with `--secret-key-file` or the same
+variable. `PONTIX_SECRET_KEY` still works and holds the key directly; the file
 exists because two processes need it. `serve` is spawned by an MCP client and
 the panel is started by hand, so a variable means the same sixty-four characters
 written into two configurations, and the failure when they drift apart is a
@@ -139,8 +139,8 @@ Two rules the code enforces rather than documents:
   is what gets backed up and synced as a unit. A key beside the file it protects
   is not a weaker version of the claim below — it is the absence of it.
 
-Values are encrypted with AES-256-GCM into `~/.config/conduit/secrets.json`
-(mode `0600`), and `conduit serve` reads them with the same key. **The store is
+Values are encrypted with AES-256-GCM into `~/.config/pontix/secrets.json`
+(mode `0600`), and `pontix serve` reads them with the same key. **The store is
 consulted before the environment**, so anything already set as a variable keeps
 working untouched — there is no migration and no day where both exist and
 nobody knows which applies.
@@ -153,7 +153,7 @@ A copy of that file — in a backup, on a disk somebody kept, in a folder syncin
 somewhere it should not — is useless without the key, which lives in the
 environment and not beside it.
 
-**It does not protect a compromised host.** `conduit serve` is started by an MCP
+**It does not protect a compromised host.** `pontix serve` is started by an MCP
 client with nobody present, so the key must be readable without a human, so
 anyone who can read the process's environment can read it. No design that starts
 unattended avoids that, and calling this "encrypted" is only honest alongside
@@ -161,7 +161,7 @@ saying so.
 
 ### What follows from the panel holding credentials
 
-- **`CONDUIT_PANEL_NO_AUTH` stops working.** Serving open was acceptable because
+- **`PONTIX_PANEL_NO_AUTH` stops working.** Serving open was acceptable because
   the panel held nothing worth taking; a panel that can write somebody's
   supermarket password has no version of that argument left. Setting both
   refuses to start, on loopback included.
@@ -172,13 +172,13 @@ saying so.
 - Only fields the connector **declared** can be written.
 - Clearing a stored box forgets that value; leaving it empty keeps it.
 
-Without `CONDUIT_SECRET_KEY` the panel shows no boxes at all and says where
+Without `PONTIX_SECRET_KEY` the panel shows no boxes at all and says where
 credentials come from instead — offering a form that goes nowhere is how
 somebody believes a password is stored when it is not.
 
 ## Changing a password does not need a restart
 
-A running `conduit serve` watches the credential store and picks up a change
+A running `pontix serve` watches the credential store and picks up a change
 within a couple of seconds. The module stays registered and its tools do not
 change — only the session behind them — so **nothing happens at the MCP
 protocol level and the client never needs to know**. Editing a field in a web
@@ -235,8 +235,8 @@ translations are neutral and professional rather than regional.
 Drop a file named after the connector id into the icon directory:
 
 ```
-~/.config/conduit/icons/lupa.png
-~/.config/conduit/icons/masmovil.svg
+~/.config/pontix/icons/lupa.png
+~/.config/pontix/icons/masmovil.svg
 ```
 
 `svg`, `png`, `webp`, `jpg` and `jpeg`, up to 512 KB. The panel serves them from
@@ -250,11 +250,11 @@ running the panel supplies the assets they are entitled to use.
 
 ## Offering the source
 
-Conduit is AGPL-3.0, and the panel is a network service, so section 13 applies:
+Pontix is AGPL-3.0, and the panel is a network service, so section 13 applies:
 **if you serve a modified panel to anyone but yourself, the people using it must
 be offered the source of your version.**
 
-Set `CONDUIT_PANEL_SOURCE_URL` to your own repository and the sidebar links it.
+Set `PONTIX_PANEL_SOURCE_URL` to your own repository and the sidebar links it.
 With nothing set the sidebar names the licence and offers no link — pointing at
 somebody else's repository and calling it this version would be worse than
 offering nothing.
@@ -264,5 +264,5 @@ Serving it unmodified to yourself alone triggers nothing.
 ## Exposing it
 
 Behind TLS, with `PONTIX_PANEL_SECURE_COOKIES=true` and a real passphrase.
-`CONDUIT_PANEL_NO_AUTH` cannot be part of that setup — the panel will not let it
+`PONTIX_PANEL_NO_AUTH` cannot be part of that setup — the panel will not let it
 be.

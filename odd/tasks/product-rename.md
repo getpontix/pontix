@@ -117,7 +117,7 @@ This document is the entry in that trail that explains the change.
       with the operator's migration spelled out in the README.
 - [x] **T4 — the tool and the catalogue.** `conduit_status` → `pontix_status`,
       and `catalog.json`.
-- [ ] **T5 — the prose.** README, `docs/`, adapter READMEs, code comments.
+- [x] **T5 — the prose.** README, `docs/`, adapter READMEs, code comments.
 - [x] **T6 — the exported identifiers.** `ConduitError` (88 uses),
       `ConduitErrorCode` (3) and the remaining bare `Conduit` names.
 
@@ -398,3 +398,41 @@ scratch `HOME`: every entry moved flat including the dotfile and the icons
 directory, `secrets.json` and the key arrived byte-identical, nothing nested,
 the check reported `status.json` as the only leftover, and the operator's
 explicit step cleared it. `pnpm test` 858.
+
+**T5 is done**, 16 Markdown files, and the suite stayed at 858 because no code
+was touched. The three things that made it urgent rather than cosmetic are
+closed: `packages/panel/README.md`'s quick-start command no longer launches the
+panel with no passphrase, its configuration table is no longer half-renamed, and
+`docs/adapter-guide.md` no longer tells a connector author to import a package
+that does not exist.
+
+`README.md` finally says what the name means — "from *pons, pontis*, the Latin
+for bridge" — which had been missing since the project was called conduit and
+was never explained either.
+
+Three files were renamed that the task list did not name: `CLA.md`,
+`LICENSING.md` and `adapters/gcal/src/__fixtures__/README.md`. The first two
+are the right call because nothing has been signed under either name — there is
+no remote and no contributor other than the owner.
+
+The fixtures README needed a judgement the writer flagged rather than hid. Its
+prose now names `pontix capture gcal`, but the capture it describes ran before
+the rename, and the payloads beside it still hold an event titled "Creado por
+conduit via MCP". The command is named as it is today because that is what a
+reader can run; a sentence was added saying the capture predates the rename, so
+the discrepancy is explained rather than discovered. The payloads themselves are
+untouched, as they must be.
+
+`README.md`'s migration section keeps every old name inside it. Forty hits
+remain there and nowhere else in Markdown, which is the point of the section.
+
+### Where the old name still lives, and why
+
+| What | Why it stays |
+| --- | --- |
+| `README.md`'s migration section | Naming the old variables is the section's entire purpose |
+| gcal `*.live.json` fixtures | Captured from a real account; editing them would falsify a measurement |
+| the root `package.json` name `conduit-mcp` | Not published and not imported; renaming it is cosmetic |
+| the checkout directory | The operator's to rename, and nothing depends on it |
+| internal `mkdtemp` prefixes in tests | Invisible to an operator; recorded as a follow-up |
+| `odd/tasks/*.md` from closed features | Dated records quoting measurements taken under the old name |

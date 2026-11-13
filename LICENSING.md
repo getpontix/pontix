@@ -4,18 +4,18 @@
 
 | You are | What applies |
 | --- | --- |
-| Running conduit on your own machine | AGPL-3.0. Nothing is owed. |
+| Running Pontix on your own machine | AGPL-3.0. Nothing is owed. |
 | Modifying it for yourself | AGPL-3.0. Nothing is owed. |
 | Publishing your changes | AGPL-3.0. Publish the source. |
-| **Offering conduit to others over a network** | AGPL-3.0 §13 applies: the people using it must be offered the source of **your** version. |
+| **Offering Pontix to others over a network** | AGPL-3.0 §13 applies: the people using it must be offered the source of **your** version. |
 | A company that cannot use AGPL | A commercial licence is available. Ask. |
 
-Conduit is licensed under the **GNU Affero General Public License, version 3**.
+Pontix is licensed under the **GNU Affero General Public License, version 3**.
 The full text is in [LICENSE](LICENSE).
 
 ## Why AGPL and not MIT
 
-Conduit was first released under the MIT licence and relicensed to AGPL-3.0
+Pontix was first released under the MIT licence and relicensed to AGPL-3.0
 while its author was still its only copyright holder.
 
 The reason is section 13. Under MIT, someone can take this project, host it as a
@@ -72,7 +72,7 @@ behind a payment, and there is no second branch with the good parts in it:
 | --- | --- |
 | `packages/core` | the adapter contract, the auth lifecycle, the mapper engine |
 | `packages/mcp-runtime` | the hub, and the drift reporting |
-| `packages/cli` | `conduit serve` and `conduit inspect` |
+| `packages/cli` | `pontix serve` and `pontix inspect` |
 | `packages/panel` | the control panel, complete |
 | `adapters/*` | every connector, including future ones |
 
