@@ -32,7 +32,7 @@ export const STYLES = `
   code{font-family:var(--mono);font-size:.9em;background:var(--accent-soft);color:var(--accent-bright);padding:.06em .32em;border-radius:2px}
   .hidden{display:none!important}
   .mark{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;font-size:.9rem;color:var(--ink)}
-  .mark span{color:var(--accent-bright)}
+  .mark .name span{color:var(--accent-bright)}
   .logo{width:1.9rem;height:auto;flex:none}
   .logo .arch{fill:none;stroke:var(--accent-bright);stroke-width:2.6;stroke-linecap:round}
   .logo .from{fill:var(--ink)}

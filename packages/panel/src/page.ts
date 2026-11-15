@@ -75,8 +75,14 @@ ${STYLES}
 </html>`;
 }
 
-/** The mark and the name, as the sign-in gate and the rail both show them. */
-const MARK = `<p class="mark">${LOGO}pon<span>tix</span></p>`;
+/**
+ * The mark and the name, as the sign-in gate and the rail both show them.
+ *
+ * The name is one element on purpose: the mark is a flex row, and a bare text
+ * node beside a span is two flex items, so the gap meant for the logo would
+ * split the word in two.
+ */
+const MARK = `<p class="mark">${LOGO}<span class="name">pon<span>tix</span></span></p>`;
 
 /**
  * Where the browser asks for the panel's code.

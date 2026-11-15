@@ -100,6 +100,9 @@ describe("the document and the code that runs in it", () => {
     expect(visible).not.toContain("conduit");
     expect(html.match(/class="mark"/g) ?? []).toHaveLength(2);
     expect(visible.match(/pontix/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // The mark is a flex row, and a word split across two of its children is
+    // drawn with the row's gap in the middle of it: "PON  TIX".
+    expect(html.match(/<span class="name">pon<span>tix<\/span><\/span>/g) ?? []).toHaveLength(2);
   });
 
   it("draws its mark inline, so the image policy has nothing to allow", () => {
