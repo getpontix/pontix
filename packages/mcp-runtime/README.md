@@ -1,0 +1,45 @@
+# @pontix/mcp-runtime
+
+Serves [Pontix](https://github.com/angeltonio/pontix) adapters as MCP tools.
+Hand it any number of adapters and it builds one MCP server from them: tools
+namespaced by module (`gcal_list_events`), writes left unregistered unless the
+operator allows them, one session, rate limiter and cache per module, and a
+status report of which modules came up and which did not.
+
+It speaks stdio, and streamable HTTP and server-sent events for clients that are
+not a local child process. Anything off loopback needs a bearer token.
+
+Most people never import this: the `pontix` command from
+[`@pontix/cli`](https://www.npmjs.com/package/@pontix/cli) already uses it. Install it
+when you are embedding Pontix in your own process.
+
+## Install
+
+```bash
+npm install @pontix/mcp-runtime @pontix/core
+```
+
+Node 20.12 or newer.
+
+## Use
+
+```ts
+import { serveAdapters } from "@pontix/mcp-runtime";
+import gcal from "@pontix/adapter-gcal";
+
+await serveAdapters([gcal], { allowWrites: false });
+```
+
+`serveAdapters` connects the server to stdio. `buildServer` returns the server
+without connecting it, and `serveHttp` serves the same adapters over HTTP.
+`qualifiedToolName` gives the namespaced name a tool is exposed under.
+
+## More
+
+- [Architecture](https://github.com/angeltonio/pontix/blob/main/docs/architecture.md)
+- [Project README](https://github.com/angeltonio/pontix#readme)
+
+## Licence
+
+AGPL-3.0-only. Free software: you can use, study, change and share it under the
+terms of the GNU Affero General Public License, version 3.
