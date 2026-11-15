@@ -2,6 +2,29 @@
   "name": "@pontix/panel",
   "version": "0.1.0",
   "private": true,
+  "description": "A local control panel for Pontix: choose which modules run and see why a call failed.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "panel",
+    "control-panel"
+  ],
+  "homepage": "https://github.com/angeltonio/pontix/tree/main/packages/panel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angeltonio/pontix.git",
+    "directory": "packages/panel"
+  },
+  "bugs": {
+    "url": "https://github.com/angeltonio/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,6 +42,5 @@
   },
   "dependencies": {
     "@pontix/core": "workspace:^"
-  },
-  "license": "AGPL-3.0-only"
+  }
 }

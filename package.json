@@ -1,5 +1,5 @@
 {
-  "name": "conduit-mcp",
+  "name": "pontix",
   "version": "0.1.0",
   "private": true,
   "description": "Community catalog of MCP connectors for services without an official API. Bring your own credentials.",

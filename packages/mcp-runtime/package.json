@@ -1,6 +1,30 @@
 {
   "name": "@pontix/mcp-runtime",
   "version": "0.1.0",
+  "description": "Serves any number of Pontix adapters from one MCP server, over stdio or HTTP, turning their declared tools into MCP tools.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "model-context-protocol",
+    "server",
+    "runtime"
+  ],
+  "homepage": "https://github.com/angeltonio/pontix/tree/main/packages/mcp-runtime#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angeltonio/pontix.git",
+    "directory": "packages/mcp-runtime"
+  },
+  "bugs": {
+    "url": "https://github.com/angeltonio/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,6 +43,5 @@
     "@pontix/core": "workspace:^",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "zod": "^3.23.8"
-  },
-  "license": "AGPL-3.0-only"
+  }
 }

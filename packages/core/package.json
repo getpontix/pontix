@@ -1,6 +1,30 @@
 {
   "name": "@pontix/core",
   "version": "0.1.0",
+  "description": "The contract, authentication lifecycle, HTTP client, rate limiting and cache that every Pontix connector and the runtime build on.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "adapter",
+    "connector",
+    "sdk"
+  ],
+  "homepage": "https://github.com/angeltonio/pontix/tree/main/packages/core#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angeltonio/pontix.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/angeltonio/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,6 +48,5 @@
   },
   "dependencies": {
     "zod": "^3.23.8"
-  },
-  "license": "AGPL-3.0-only"
+  }
 }

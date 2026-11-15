@@ -1,6 +1,30 @@
 {
   "name": "@pontix/cli",
   "version": "0.1.0",
+  "description": "The pontix command: serve your installed connectors as one MCP server, inspect what is installed, check and capture a module.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "cli",
+    "assistant",
+    "connectors"
+  ],
+  "homepage": "https://github.com/angeltonio/pontix/tree/main/packages/cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angeltonio/pontix.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/angeltonio/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "pontix": "./dist/index.js"
@@ -22,6 +46,5 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@pontix/adapter-playtomic": "workspace:*",
     "zod": "^3.23.0"
-  },
-  "license": "AGPL-3.0-only"
+  }
 }
