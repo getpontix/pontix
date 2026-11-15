@@ -152,6 +152,12 @@ code, pre, kbd { font-family: var(--mono); }
 .nav a.nav-cta { color: var(--button-ink); background: var(--button-bg); font-weight: 600; margin-left: 0.25rem; }
 .nav a.nav-cta:hover { background: var(--button-bg); filter: brightness(1.08); }
 
+/* GitHub mark: inherits the text colour, so it themes with whatever holds it. */
+svg.gh { width: 1.05em; height: 1.05em; flex: none; fill: currentColor; }
+.nav a.nav-gh { display: inline-flex; align-items: center; gap: 0.4rem; }
+/* On a phone the header keeps the mark and drops the word. */
+@media (max-width: 760px) { .nav-gh-label { display: none; } }
+
 /* Language switcher: the current language is plain text, the other a link. */
 .nav .lang {
   display: flex; align-items: center; gap: 0.1rem; margin-left: 0.5rem; padding-left: 0.6rem;
