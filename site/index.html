@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pontix — MCP connectors for your own accounts</title>
+  <meta name="description" content="Pontix is a community catalog of MCP connectors for your own accounts, mostly on services that never shipped an official API. You bring your credentials, connectors run on your machine, and your assistant gets real tools. Early status.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="#top" aria-label="Pontix, back to top">
+        <svg class="logo" viewBox="1.5 8.5 29.5 19.5" aria-hidden="true" focusable="false"><path class="arch" d="M6.5 18Q16 1.5 25.5 18"/><rect class="from" x="2.5" y="18.5" width="8" height="8" rx="1.6"/><circle class="to" cx="25.5" cy="22.5" r="4.2"/></svg>
+        <span class="name">pon<span>tix</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <ul>
+          <li class="opt"><a href="#how">How it works</a></li>
+          <li><a href="#connectors">Connectors</a></li>
+          <li class="opt"><a href="#trust">Your keys</a></li>
+          <li><a class="nav-cta" href="#start">Quick start</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 1. Hero -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-copy">
+          <p class="status-pill"><i aria-hidden="true"></i> Early. Two connectors confirmed against live accounts.</p>
+          <h1 id="hero-title">The bridge between your accounts and <em>your assistant.</em></h1>
+          <p class="lede">Pontix is a community catalog of MCP connectors for services that never shipped an official API or MCP server: marketplaces, supermarkets, local tools. You bring your own credentials, the connectors run on your machine, and your assistant gets a <code>mercadona_list_orders</code> tool instead of a browser tab.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="#start">Quick start</a>
+            <a class="btn btn-ghost" href="../README.md">Read the README</a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <svg class="fig" viewBox="0 0 720 320" role="img" aria-labelledby="fig-title fig-desc">
+            <title id="fig-title">From services to an assistant, across a Pontix bridge</title>
+            <desc id="fig-desc">Four services on the left, Playtomic, Mercadona, Wallapop and Google Calendar, each wired to a square. An arch leaves that square and lands on a circle labelled MCP, the standard every assistant speaks.</desc>
+
+            <g>
+              <rect class="svc" x="16" y="24" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="52">Playtomic</text>
+              <rect class="svc" x="16" y="90" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="118">Mercadona</text>
+              <rect class="svc" x="16" y="156" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="184">Wallapop</text>
+              <rect class="svc" x="16" y="222" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="250">Google Calendar</text>
+            </g>
+
+            <g aria-hidden="true">
+              <path class="wire" d="M206 47 C 240 47, 240 246, 274 246"/>
+              <path class="wire" d="M206 113 C 240 113, 240 246, 274 246"/>
+              <path class="wire" d="M206 179 C 240 179, 240 246, 274 246"/>
+              <path class="wire" d="M206 245 L 274 246"/>
+            </g>
+
+            <g aria-hidden="true">
+              <rect class="foot" x="274" y="222" width="48" height="48" rx="9"/>
+              <path class="arch-glow" d="M298 222 Q 460 -30 626 212"/>
+              <path class="arch" d="M298 222 Q 460 -30 626 212"/>
+              <path class="flow" d="M298 222 Q 460 -30 626 212"/>
+              <circle class="node" cx="626" cy="246" r="36"/>
+              <text class="node-label" x="626" y="251" text-anchor="middle">MCP</text>
+            </g>
+
+            <g aria-hidden="true">
+              <text class="cap" x="96" y="306" text-anchor="middle">your accounts</text>
+              <text class="cap" x="298" y="306" text-anchor="middle">pontix</text>
+              <text class="cap" x="626" y="306" text-anchor="middle">your assistant</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. The problem -->
+    <section id="problem" aria-labelledby="problem-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The problem</p>
+          <h2 id="problem-title">Most of the services you use every day have no API.</h2>
+        </div>
+        <div class="split">
+          <div>
+            <p class="lede">MCP made it trivial to expose a tool to an assistant. It did nothing about the hard part: the supermarket, the marketplace and the sports club app you actually use never published anything to connect to.</p>
+            <p class="lede">Writing the MCP plumbing takes an afternoon. Keeping a connector alive against an undocumented endpoint is the real, ongoing work, and it is work worth sharing.</p>
+          </div>
+          <div class="callout">
+            <p><strong>That is what Pontix is for.</strong> A shared catalog of connectors that reach <em>your own</em> accounts from an assistant, built to be maintained rather than written once and abandoned.</p>
+            <p>The scarce thing is not technology. It is a connector that still works next month.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. How it works -->
+    <section id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title">Three steps from an account to a tool.</h2>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Add a connector</h3>
+            <p>Each service is its own module. <code>pontix inspect</code> shows what is installed and what each module needs, and one MCP client entry serves every module you enable.</p>
+          </li>
+          <li>
+            <h3>Add your credentials, locally</h3>
+            <p>Set them as environment variables, or type them into the control panel, which encrypts them with one key you hold. They stay on your machine.</p>
+          </li>
+          <li>
+            <h3>Your assistant gets tools</h3>
+            <p>Tools are namespaced by module, like <code>mercadona_list_orders</code> or <code>playtomic_get_player</code>. Ask <code>pontix_status</code> which modules came up and what to fix.</p>
+          </li>
+        </ol>
+
+        <figure class="term">
+          <div class="term-bar"><span>An assistant composing two connectors</span><span>illustrative</span></div>
+<pre><span class="c"># Read from one service, act in another. No sync engine in between.</span>
+<span class="p">you      </span>What is my next padel match? Put it in my calendar.
+<span class="p">tool     </span><span class="k">playtomic_list_upcoming_matches</span>
+<span class="p">tool     </span><span class="k">gcal_create_event</span>   <span class="w">only when you started the server with --allow-writes</span></pre>
+        </figure>
+      </div>
+    </section>
+
+    <!-- 4. Connectors -->
+    <section id="connectors" aria-labelledby="connectors-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Connectors</p>
+          <h2 id="connectors-title">What exists, and what is proven.</h2>
+          <p class="lede">These services publish no schema, so a connector whose field names have never met a live account has plausible names and no evidence. Every connector declares whether one has.</p>
+        </div>
+
+        <div class="cards four">
+          <article class="card">
+            <div class="tags">
+              <span class="tag">sport</span>
+              <span class="tag">private API</span>
+              <span class="tag status ok">confirmed 2026-09-08</span>
+            </div>
+            <h3>playtomic</h3>
+            <p class="what">Padel courts and matches.</p>
+            <p>Field names checked against a live account with a real booked match.</p>
+            <p class="tools">get_player<br>list_upcoming_matches<br>search_open_matches<br>list_match_players</p>
+          </article>
+
+          <article class="card">
+            <div class="tags">
+              <span class="tag">calendar</span>
+              <span class="tag">official API</span>
+              <span class="tag status ok">confirmed 2026-11-11</span>
+            </div>
+            <h3>gcal</h3>
+            <p class="what">Google Calendar.</p>
+            <p>The only connector that writes, and the only one on a documented API. Create and delete have each been run against a real calendar.</p>
+            <p class="tools">gcal_list_events<br>gcal_create_event<br>gcal_delete_event</p>
+          </article>
+
+          <article class="card">
+            <div class="tags">
+              <span class="tag">supermarket</span>
+              <span class="tag">ES</span>
+              <span class="tag">private API</span>
+              <span class="tag status warn">unconfirmed</span>
+            </div>
+            <h3>mercadona</h3>
+            <p class="what">Supermarket account and orders.</p>
+            <p>The login flow works. The field names are guesses that have never met a real response.</p>
+            <p class="tools">get_customer<br>list_orders</p>
+          </article>
+
+          <article class="card">
+            <div class="tags">
+              <span class="tag">marketplace</span>
+              <span class="tag status mute">stub</span>
+            </div>
+            <h3>wallapop</h3>
+            <p class="what">Marketplace.</p>
+            <p>The tool surface is defined, with nothing implemented behind it. No request has been captured yet.</p>
+          </article>
+        </div>
+
+        <p class="more"><strong>Known, not installed:</strong> <code>lupa</code> (supermarket) and <code>masmovil</code> (telco) have captured requests and no adapter. A connector is published when somebody can maintain it: ten broken connectors are worse for everyone than two that work.</p>
+        <p class="legend">The full inventory, with what each tool returns and which ones need an opt-in, is in <a href="../docs/connectors.md">docs/connectors.md</a>.</p>
+      </div>
+    </section>
+
+    <!-- 5. Trust -->
+    <section class="trust" id="trust" aria-labelledby="trust-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Your keys, your machine</p>
+          <h2 id="trust-title">Built around a few rules you can check.</h2>
+        </div>
+
+        <div class="trust-grid">
+          <div class="trust-item">
+            <h3>Your credentials, your machine</h3>
+            <p>Nothing is committed, proxied, or shared between adapters. Pontix resolves a module's credentials once at startup and removes them from the environment, so an adapter cannot read one it did not declare.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Encrypted with a key you hold</h3>
+            <p>Type credentials into the control panel and they are encrypted with one key kept in a file, never inside the directory it protects. The panel reports whether a variable is set and never its value.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Read-only by default</h3>
+            <p>Write-capable tools stay unregistered unless you pass <code>--allow-writes</code>. You can grant every write tool, one module, or a single tool.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Other people's data is off by default</h3>
+            <p>A tool that can return anything about anyone but you says so, and stays unregistered without <code>--allow-third-party-data</code>.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Polite by construction</h3>
+            <p>Every request goes through a rate limiter, one per module, so one busy connector cannot spend another's budget.</p>
+          </div>
+          <div class="trust-item">
+            <h3>Honest labelling</h3>
+            <p>Each connector declares whether it sits on a documented API or an undocumented one, so you know what to expect from it.</p>
+          </div>
+        </div>
+
+        <p class="caveat"><strong>One thing to know.</strong> What a tool returns is handed to whichever model your client uses, which for most people is a third-party provider. Enable the connectors you need and ask for what you need. See <a href="../docs/legal.md">docs/legal.md</a> for the scope this project is built for: your own data, your own account, your own machine.</p>
+      </div>
+    </section>
+
+    <!-- 6. Quick start -->
+    <section id="start" aria-labelledby="start-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Quick start</p>
+          <h2 id="start-title">Run it from a checkout.</h2>
+        </div>
+        <p class="start-note"><strong>Nothing is published to npm yet.</strong> A connector runs from a checkout of the repository. The <code>pnpm add @pontix/adapter-&lt;id&gt;</code> install is how adding one is designed to work, not how it works today.</p>
+
+        <div class="start-grid">
+          <div>
+            <h3>1. Build and serve</h3>
+            <figure class="term">
+              <div class="term-bar"><span>shell</span></div>
+<pre><span class="p">$ </span>pnpm install
+<span class="p">$ </span>pnpm build
+
+<span class="p">$ </span>cp .env.example pontix.env   <span class="c"># fill in only the modules you use</span>
+<span class="p">$ </span>pontix inspect               <span class="c"># what is installed, and what each one needs</span>
+<span class="p">$ </span>pontix serve --env-file pontix.env</pre>
+            </figure>
+          </div>
+          <div>
+            <h3>2. Point your MCP client at Pontix: one entry, every module</h3>
+            <figure class="term">
+              <div class="term-bar"><span>MCP client config</span><span>json</span></div>
+<pre>{
+  <span class="k">"mcpServers"</span>: {
+    <span class="k">"pontix"</span>: {
+      <span class="k">"command"</span>: "pontix",
+      <span class="k">"args"</span>: ["serve", "--env-file", "/absolute/path/pontix.env"]
+    }
+  }
+}</pre>
+            </figure>
+          </div>
+        </div>
+
+        <p class="small">There is no <code>env</code> block, so credentials never enter a synced file, and the env file must be named. A module you have not configured goes unavailable on its own and the rest keep serving. Name modules to narrow it, for example <code>pontix serve mercadona</code>, when debugging one.</p>
+        <p class="small">Need a client that is not a local child process? <code>pontix serve --http</code> listens on loopback with no token, and anything that is not loopback requires one. Details in the <a href="../README.md#over-http-for-clients-that-are-not-a-local-child-process">README</a>.</p>
+      </div>
+    </section>
+
+    <!-- 7. Compare -->
+    <section id="compare" aria-labelledby="compare-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it compares</p>
+          <h2 id="compare-title">A server, not a gateway. Use both.</h2>
+          <p class="lede">Pontix does not proxy other people's MCP servers. It owns its connectors end to end, which is what lets it report that a service changed shape, recover an auth session, and owe politeness to an API that never agreed to be called.</p>
+        </div>
+
+        <div class="compare">
+          <div class="card">
+            <h3>An MCP gateway</h3>
+            <ul>
+              <li>Aggregates servers it does not own.</li>
+              <li>Routes, authenticates, groups and reports on them.</li>
+              <li>Forwards bytes, so what travels through it stays opaque.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Pontix</h3>
+            <ul>
+              <li>One MCP server that holds many connectors.</li>
+              <li>Owns the auth flow, the rate limit and the response mapper for each.</li>
+              <li>Can run behind a gateway, which is the normal arrangement.</li>
+            </ul>
+          </div>
+        </div>
+
+        <figure class="term">
+          <div class="term-bar"><span>When a service renames a field, the call still returns HTTP 200</span><span>from docs/positioning.md</span></div>
+<pre><span class="e">error</span>  mercadona_list_orders  [upstream_changed]
+  Keys received: count, pedidos, pagina</pre>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Where a gateway is better, written down so nobody has to discover it later</caption>
+            <thead>
+              <tr><th scope="col"></th><th scope="col">Gateway</th><th scope="col">Pontix</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Proxy any MCP server that exists</th><td>Yes</td><td>No, only its own connectors</td></tr>
+              <tr><th scope="row">Change configuration without a restart</th><td>Yes</td><td>No, Pontix requires a restart</td></tr>
+              <tr><th scope="row">Semantic routing across hundreds of tools</th><td>Yes</td><td>No</td></tr>
+              <tr><th scope="row">Multi-user, groups, per-server sharing</th><td>Yes</td><td>No, one operator</td></tr>
+              <tr><th scope="row">Install a community server from a dashboard</th><td>Yes</td><td>No, <code>pnpm add</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">The longer argument is in <a href="../docs/positioning.md">docs/positioning.md</a>.</p>
+      </div>
+    </section>
+
+    <!-- 8. Contribute -->
+    <section id="contribute" aria-labelledby="contribute-title">
+      <div class="wrap">
+        <div class="contribute-box">
+          <div>
+            <p class="eyebrow">Contribute</p>
+            <h2 id="contribute-title">Write a connector.</h2>
+            <p>New connectors are welcome. An adapter declares what it can do (tools, inputs, credentials, source kind) and never imports the MCP SDK; the runtime turns that declaration into a server. When an upstream service changes, one adapter breaks and everything else keeps working.</p>
+            <p>Start from <code>adapters/_template</code> and read the architecture notes before adding anything. Contributions require a signed <a href="../CLA.md">CLA</a>.</p>
+          </div>
+          <div class="actions">
+            <a class="btn btn-primary" href="../docs/adapter-guide.md">Adapter guide</a>
+            <a class="btn btn-ghost" href="../docs/architecture.md">Architecture</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="brand" href="#top" aria-label="Pontix, back to top">
+            <svg class="logo" viewBox="1.5 8.5 29.5 19.5" aria-hidden="true" focusable="false"><path class="arch" d="M6.5 18Q16 1.5 25.5 18"/><rect class="from" x="2.5" y="18.5" width="8" height="8" rx="1.6"/><circle class="to" cx="25.5" cy="22.5" r="4.2"/></svg>
+            <span class="name">pon<span>tix</span></span>
+          </a>
+          <p>The name comes from <em>pons, pontis</em>, the Latin for bridge. The mark says the same thing: a bridge from a square, a service with an API of its own, to a circle, the one standard every assistant speaks.</p>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="../README.md">README</a></li>
+            <li><a href="../docs/connectors.md">Connectors inventory</a></li>
+            <li><a href="../docs/architecture.md">Architecture</a></li>
+            <li><a href="../docs/legal.md">Scope and limits</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Licence</h2>
+          <p><strong>AGPL-3.0-only.</strong> Self-hosting is free forever; running Pontix as a service for other people means offering them the source of your version. A commercial licence is available for organisations that cannot use AGPL. See <a href="../LICENSING.md">LICENSING.md</a>.</p>
+        </div>
+      </div>
+      <p class="fine">Early status: the contract, the runtime and the authentication lifecycle are in place and tested; two connectors are confirmed against live accounts. Pontix is not affiliated with any of the services it connects to, and service names belong to their owners.</p>
+    </div>
+  </footer>
+</body>
+</html>

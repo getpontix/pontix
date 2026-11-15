@@ -1,0 +1,70 @@
+# Landing page
+
+## Objective
+
+A public landing page that explains what Pontix is, who it is for, how it
+works and how to start, good-looking enough to be the project's front door.
+
+## Problem / why
+
+The only explanation of Pontix today is the README, which is written for
+someone already in the repository. A person arriving from a link needs the
+idea in ten seconds, the trust story (your credentials, your machine) in
+thirty, and a way to start in a minute.
+
+## Scope
+
+- Static site in `site/`: plain HTML and CSS, no build step, no framework, no
+  third-party requests (fonts and scripts included), so it can be served as-is
+  from the operator's VPS later.
+- Reuses the mark from `packages/panel/src/brand.ts` (bridge from a square to
+  a circle) and the panel's palette.
+- Content drawn from `README.md` and `docs/` (positioning, architecture,
+  connectors, legal). Claims must match the software that exists: status is
+  early, two connectors confirmed against real accounts.
+- English copy (artifact language default); a Spanish version is a later
+  decision.
+- Local preview only. Domain and deployment are out of scope.
+
+## Constraints
+
+- Works at phone width with no horizontal scroll; dark and light both legible.
+- No tracking, no external CDN, no cookies.
+- Accessible: semantic landmarks, alt text, contrast, keyboard focus visible.
+
+## Tasks
+
+- [x] T1 — Site: `site/index.html`, `site/styles.css`, `site/logo.svg`
+      (copy of `docs/logo.svg`). Sections: hero, the problem, how it works,
+      connectors, privacy and trust, quick start, how it compares, contribute,
+      footer with licence. Route: delegated direct (writer trigger: 2+
+      non-trivial files; preparation trigger: reads README and docs).
+- [ ] T2 — Guard and preview: a test that `site/logo.svg` matches
+      `docs/logo.svg`, and a documented one-line local preview command.
+      Route: inline (one mechanical test).
+
+## Acceptance criteria
+
+- Opening `site/index.html` locally renders the full page with no network.
+- Every factual claim traces to README or docs.
+- Logo copy cannot drift from the source (test).
+
+## Checks
+
+- Panel test suite (`pnpm --filter @pontix/panel test`) still green.
+- No external URLs loaded by the page (`rg 'src="http|href="http.*\.css'`).
+
+## TDD
+
+Mode: not configured for this project; ordinary functional checks. Runner:
+vitest via `pnpm test`.
+
+## Delivery
+
+Branch `feat/landing-page`, cut from `feat/google-calendar-connector` (the
+rename and the mark live there and are not on main yet). Strategy:
+ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
+
+## Progress
+
+- 2026-11-15: document created.
