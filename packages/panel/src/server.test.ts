@@ -316,14 +316,31 @@ describe("the page's own code, served as files", () => {
     expect((await fetch(`${base}/app/server.js`)).status).toBe(404);
   });
 
+  it("serves the tab icon as an image from this origin, script-free", async () => {
+    const response = await fetch(`${base}/favicon.svg`);
+
+    expect(response.status).toBe(200);
+    // Served as SVG it is a document a browser parses, so it may carry nothing
+    // that runs.
+    expect(response.headers.get("content-type")).toBe("image/svg+xml");
+    const body = await response.text();
+    expect(body).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(body).not.toMatch(/<script|\son[a-z]+=|href=/i);
+  });
+
   it("carries no inline script at all, which is what lets the policy forbid them", async () => {
     const html = await (await fetch(base)).text();
 
     expect(html).toContain('<script type="module" src="/app/main.js">');
     expect(html.match(/<script/g) ?? []).toHaveLength(1);
-    // The page's own artwork is its nav icons, and those moved into the bundle
-    // with the code that renders them.
-    expect(html).not.toContain("<svg");
+    // The nav icons moved into the bundle with the code that renders them. The
+    // one piece of artwork left in the markup is the static brand mark, and an
+    // SVG is a place a script can hide: it may carry neither a script element
+    // nor an event-handler attribute.
+    expect(html.match(/<svg/g) ?? []).toHaveLength(2);
+    for (const svg of html.match(/<svg[\s\S]*?<\/svg>/g) ?? []) {
+      expect(svg).not.toMatch(/<script|\son[a-z]+=/i);
+    }
   });
 
   it("forbids an inline script rather than allowing one it no longer has", async () => {

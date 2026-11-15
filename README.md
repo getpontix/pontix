@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="96" alt=""></p>
+
 # Pontix
 
 A community catalog of MCP connectors for your own accounts — mostly on
@@ -6,7 +8,9 @@ tools. You bring your own credentials, the connectors run on your machine, and
 your assistant gets a `mercadona_list_orders` tool instead of a browser tab.
 
 The name comes from *pons, pontis*, the Latin for bridge: Pontix builds the span
-between your own accounts and your assistant.
+between your own accounts and your assistant. The mark says the same thing: a
+bridge from a square, a service with an API of its own, to a circle, the one
+standard every assistant speaks.
 
 > Status: **early.** The contract, the runtime and the authentication
 > lifecycle are in place and tested. Two connectors have been confirmed against

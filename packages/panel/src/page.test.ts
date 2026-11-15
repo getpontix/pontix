@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { APP, page } from "./page.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -87,6 +88,44 @@ describe("the document and the code that runs in it", () => {
   it("offers the source when the operator names one, and never somebody else's", () => {
     expect(page()).not.toContain("sourceLink");
     expect(page("https://example.test/conduit")).toContain('href="https://example.test/conduit"');
+  });
+
+  it("carries the product's name, not the one it had before", () => {
+    const html = page();
+
+    // The rename moved every identifier and missed the wordmark, because it is
+    // split across a span and no search for the whole word could find it.
+    // Matching the visible text with the markup removed is what catches that.
+    const visible = html.replace(/<[^>]+>/g, "").toLowerCase();
+    expect(visible).not.toContain("conduit");
+    expect(html.match(/class="mark"/g) ?? []).toHaveLength(2);
+    expect(visible.match(/pontix/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws its mark inline, so the image policy has nothing to allow", () => {
+    const html = page();
+
+    // `img-src 'self'` blocks a data: URI, and inline SVG is markup, not an
+    // image fetch, so the mark needs no change to the policy.
+    expect(html).not.toMatch(/src="data:/);
+    const logos = html.match(/<svg class="logo"[^>]*>/g) ?? [];
+    expect(logos).toHaveLength(2);
+    // Each one, not merely somewhere on the page: the word beside it already
+    // says the name, and a screen reader should not announce a drawing too.
+    for (const logo of logos) {
+      expect(logo).toContain('aria-hidden="true"');
+    }
+  });
+
+  it("names its tab icon on this origin", () => {
+    expect(page()).toContain(`<link rel="icon" href="${FAVICON_PATH}" type="image/svg+xml">`);
+  });
+
+  it("ships the same mark in the README as in the panel", () => {
+    // docs/logo.svg is a copy, because a README cannot import a module. A copy
+    // nobody checks is a copy that drifts, so this one is checked.
+    const copy = readFileSync(join(HERE, "..", "..", "..", "docs", "logo.svg"), "utf8");
+    expect(copy).toBe(FAVICON);
   });
 
   it("escapes a source url rather than trusting it", () => {

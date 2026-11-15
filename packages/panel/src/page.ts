@@ -1,3 +1,4 @@
+import { FAVICON_PATH, LOGO } from "./brand.js";
 import { STYLES } from "./web/styles.js";
 
 /**
@@ -31,6 +32,7 @@ export function page(sourceUrl?: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pontix</title>
+<link rel="icon" href="${FAVICON_PATH}" type="image/svg+xml">
 <style>
 ${STYLES}
 </style>
@@ -38,7 +40,7 @@ ${STYLES}
 <body>
 
 <section class="gate" id="gate">
-  <p class="mark">con<span>duit</span></p>
+  ${MARK}
   <h1 id="signInTitle">Sign in</h1>
   <p id="signInWhy">This panel decides which connectors run, so it asks first.</p>
   <label for="pass" id="passLabel">Panel passphrase</label>
@@ -49,7 +51,7 @@ ${STYLES}
 
 <div class="shell hidden" id="shell">
   <aside class="rail">
-    <p class="mark">con<span>duit</span></p>
+    ${MARK}
     <nav id="nav"></nav>
     <footer>
       <p id="credsNote">Switching a module writes only which ids are enabled.</p>
@@ -72,6 +74,9 @@ ${STYLES}
 </body>
 </html>`;
 }
+
+/** The mark and the name, as the sign-in gate and the rail both show them. */
+const MARK = `<p class="mark">${LOGO}pon<span>tix</span></p>`;
 
 /**
  * Where the browser asks for the panel's code.

@@ -8,6 +8,7 @@ import { readCatalog } from "./catalog.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
+import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import {
   CALLBACK_PATH,
@@ -163,6 +164,15 @@ async function handle(
     // A HEAD asks for the headers only, and answering it with a body is what
     // makes a proxy or a health check hang.
     response.end(request.method === "HEAD" ? undefined : page(options.sourceUrl));
+    return;
+  }
+
+  // The tab icon. Served from this origin because `img-src 'self'` would block
+  // the same drawing as a data: URI, and it is public: a browser asks for it
+  // before anyone has signed in.
+  if ((request.method === "GET" || request.method === "HEAD") && url.pathname === FAVICON_PATH) {
+    response.writeHead(200, { "content-type": "image/svg+xml" });
+    response.end(request.method === "HEAD" ? undefined : FAVICON);
     return;
   }
 

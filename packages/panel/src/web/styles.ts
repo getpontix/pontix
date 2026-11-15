@@ -31,8 +31,12 @@ export const STYLES = `
   button:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px}
   code{font-family:var(--mono);font-size:.9em;background:var(--accent-soft);color:var(--accent-bright);padding:.06em .32em;border-radius:2px}
   .hidden{display:none!important}
-  .mark{font-weight:700;letter-spacing:.15em;text-transform:uppercase;font-size:.9rem;color:var(--ink)}
+  .mark{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;font-size:.9rem;color:var(--ink)}
   .mark span{color:var(--accent-bright)}
+  .logo{width:1.9rem;height:auto;flex:none}
+  .logo .arch{fill:none;stroke:var(--accent-bright);stroke-width:2.6;stroke-linecap:round}
+  .logo .from{fill:var(--ink)}
+  .logo .to{fill:var(--accent-bright)}
   .lamp{width:.62rem;height:.62rem;flex:none}
   .lamp.live{background:var(--live);box-shadow:0 0 0 3px var(--live-soft),0 0 10px var(--live)}
   .lamp.dark{background:var(--dark);box-shadow:0 0 0 3px var(--dark-soft)}
@@ -40,7 +44,7 @@ export const STYLES = `
 
   /* ── Sign-in ─────────────────────────────────────────────────────────── */
   .gate{max-width:24rem;margin:4.5rem auto;padding:0 1.5rem}
-  .gate .mark{display:block;margin:0 0 1.8rem}
+  .gate .mark{margin:0 0 1.8rem}
   .gate h1{font-size:1.6rem;font-weight:600;margin:0 0 .4rem}
   .gate p{color:var(--ink-soft);font-size:.83rem;margin:0 0 1.6rem}
   label{display:block;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);margin-bottom:.35rem}
