@@ -47,6 +47,22 @@ thirty, and a way to start in a minute.
       JavaScript. Route: delegated direct (writer trigger: a full-page
       translation plus edits to the English page).
 
+- [x] T4 — Free software, no commercial licence (owner decision
+      2026-11-15): keep AGPL-3.0-only; drop the commercial/dual licence and
+      the CLA; contributions use the DCO (`Signed-off-by`). Files:
+      `LICENSING.md`, `CLA.md` (removed), `README.md` licence and
+      contributing text, `CONTRIBUTING.md`. Why: the catalog's value is its
+      breadth of community connectors and a CLA is the best-known deterrent
+      to contributing; AGPL §13 already keeps hosted forks open; selling a
+      licence to code built on undocumented APIs adds legal exposure for
+      revenue that does not exist yet. Route: delegated direct.
+- [x] T5 — Landing repositioned (owner feedback 2026-11-15): explain what
+      Pontix is and how it works, and invite people to write connectors.
+      Remove per-connector proven/unproven status and the commercial
+      licence; say free software, free forever. Both `site/index.html` and
+      `site/es/index.html`. Route: delegated direct, same writer as T4,
+      committed separately.
+
 ## Acceptance criteria
 
 - Opening `site/index.html` locally renders the full page with no network.
@@ -92,6 +108,15 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
   JavaScript, hreflang alternates. Verified inline: both pages measure
   scrollWidth 360 = clientWidth 360 in headless Chrome; only code tokens
   inside scrolling `<pre>` blocks overflow, as intended.
+
+- T4 done (delegated writer): CLA removed, LICENSING/README/CONTRIBUTING on
+  AGPL + DCO; the paid offerings section in LICENSING (commercial licence,
+  drift feed, support) was removed with it.
+- T5 done (delegated writer): landing explains what Pontix is and how it
+  works, connectors shown as community examples with no status, contribute
+  is the main call to action, footer says free software, free forever.
+  Verified 360px no horizontal scroll on both pages. Open: Wallapop is a
+  stub but shown without a caveat beyond a pointer to docs/connectors.md.
 
 ## Next step
 
