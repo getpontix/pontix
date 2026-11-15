@@ -131,6 +131,13 @@ describe("the document and the code that runs in it", () => {
     expect(copy).toBe(FAVICON);
   });
 
+  it("ships the same mark on the landing page", () => {
+    // site/ is deployed on its own, so it carries its own copy rather than
+    // reaching into docs/. Same reasoning as the README copy above.
+    const copy = readFileSync(join(HERE, "..", "..", "..", "site", "logo.svg"), "utf8");
+    expect(copy).toBe(FAVICON);
+  });
+
   it("escapes a source url rather than trusting it", () => {
     const html = page('https://x.test/" onload="steal()');
 

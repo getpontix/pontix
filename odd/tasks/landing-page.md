@@ -22,8 +22,7 @@ thirty, and a way to start in a minute.
 - Content drawn from `README.md` and `docs/` (positioning, architecture,
   connectors, legal). Claims must match the software that exists: status is
   early, two connectors confirmed against real accounts.
-- English copy (artifact language default); a Spanish version is a later
-  decision.
+- English copy first, then a Spanish version (T3, requested by the owner).
 - Local preview only. Domain and deployment are out of scope.
 
 ## Constraints
@@ -39,9 +38,14 @@ thirty, and a way to start in a minute.
       connectors, privacy and trust, quick start, how it compares, contribute,
       footer with licence. Route: delegated direct (writer trigger: 2+
       non-trivial files; preparation trigger: reads README and docs).
-- [ ] T2 — Guard and preview: a test that `site/logo.svg` matches
+- [x] T2 — Guard and preview: a test that `site/logo.svg` matches
       `docs/logo.svg`, and a documented one-line local preview command.
       Route: inline (one mechanical test).
+- [ ] T3 — Spanish version (requested 2026-11-15): `site/es/index.html`
+      sharing `site/styles.css` and `site/logo.svg`, neutral professional
+      Spanish, a language switcher on both pages, `hreflang` alternates, no
+      JavaScript. Route: delegated direct (writer trigger: a full-page
+      translation plus edits to the English page).
 
 ## Acceptance criteria
 
@@ -68,3 +72,13 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
 ## Progress
 
 - 2026-11-15: document created.
+- T1 done in `374951a` (delegated writer). Writer report: page renders in
+  headless Chrome at 1280px; no horizontal scroll at 360px; light theme not
+  rendered, contrast by token design only. Open points: no repository URL
+  exists, so links are relative to the checkout and will break when `site/`
+  is deployed alone; README rule 1 says one write tool while docs list two
+  (`gcal_create_event`, `gcal_delete_event`); the Playtomic example in the
+  terminal block is labelled illustrative.
+- T2 done: landing logo test in `packages/panel/src/page.test.ts`, preview
+  command in `site/README.md`.
+- Domain `pontix.dev` bought through Cloudflare by the owner, 2026-11-15.
