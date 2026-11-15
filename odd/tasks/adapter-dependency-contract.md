@@ -114,7 +114,7 @@ functional checks per task.
 
 ## Progress
 
-T1 done (`77b8ef3`): core re-exports `z`; 3 tests pin the single-instance rule.
+T1 done (`c3e3e68`): core re-exports `z`; 3 tests pin the single-instance rule.
 
 T2 done: 17 import sites moved to `@conduit/core`, `zod` dropped from all five
 adapter manifests, lockfile regenerated. 786 tests pass, build and typecheck

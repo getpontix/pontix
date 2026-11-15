@@ -123,7 +123,7 @@ removing anything from `@conduit/core`'s own root export.
 ## Delivery
 
 Forecast ~350 authored changed lines: one slice, strategy `ask-on-risk`. The
-reviewed boundary is `debb49e`.
+reviewed boundary is `88e4689`.
 
 ## Progress
 

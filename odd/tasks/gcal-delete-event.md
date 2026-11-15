@@ -129,8 +129,8 @@ which is what every existing connector's history shows. Runner: `vitest`, via
 
 ## Progress
 
-**All three tasks are done.** `2beb73e` taught core the method and recorded the
-repeat decision; `1120903` built the tool; T3 is the documentation.
+**All three tasks are done.** `209e673` taught core the method and recorded the
+repeat decision; `130ee0c` built the tool; T3 is the documentation.
 
 One decision changed during implementation, and it is the one worth knowing
 about. The tool first reported `already_deleted` before checking the title, on

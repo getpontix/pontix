@@ -88,7 +88,7 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
 ## Progress
 
 - 2026-11-15: document created.
-- T1 done in `374951a` (delegated writer). Writer report: page renders in
+- T1 done in `f5ed5c2` (delegated writer). Writer report: page renders in
   headless Chrome at 1280px; no horizontal scroll at 360px; light theme not
   rendered, contrast by token design only. Open points: no repository URL
   exists, so links are relative to the checkout and will break when `site/`
@@ -98,7 +98,7 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
 - T2 done: landing logo test in `packages/panel/src/page.test.ts`, preview
   command in `site/README.md`.
 - Domain `pontix.dev` bought through Cloudflare by the owner, 2026-11-15.
-- Review of the range from `4b38fcf` (13 files, 1058 lines, reliability
+- Review of the range from `02404b8` (13 files, 1058 lines, reliability
   lens) approved and acknowledged. Follow-ups, non-blocking: (1) WARNING the
   landing's links to repo files climb out of `site/` and break when it is
   deployed alone — needs the public repository URL; (2) the inline mark in
@@ -118,7 +118,7 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
   Verified 360px no horizontal scroll on both pages. Open: Wallapop is a
   stub but shown without a caveat beyond a pointer to docs/connectors.md.
 
-- Review of `fdf25b8..4776452` approved and acknowledged. Fixed in `1ee38ce`:
+- Review of `ddd079d..9dd3f4c` approved and acknowledged. Fixed in `867bdef`:
   switcher links to files (works from disk), hreflang absolute on
   https://pontix.dev/, test for the language pair. Open, needs owner
   decision: the landing shows Wallapop (a stub, no working tools) and
@@ -127,7 +127,14 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
 
 - Owner decision 2026-11-15: keep Wallapop and Mercadona on the landing as
   they are; the owner will finish both connectors. The gateway comparison was
-  removed from the landing in `d01143f` (kept in docs/positioning.md).
+  removed from the landing in `9c36305` (kept in docs/positioning.md).
+
+- 2026-11-15: history scrubbed of real co-player names with git filter-repo;
+  every commit hash changed. Hashes in these task documents were rewritten
+  from `.git/filter-repo/commit-map` and all resolve. Repo created private at
+  github.com/angeltonio/pontix; main fast-forwarded to the stack tip.
+- Landing links now point at GitHub blob URLs; star and fork buttons added
+  (`f15ae5d`).
 
 ## Next step
 

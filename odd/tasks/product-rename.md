@@ -200,8 +200,8 @@ the manifests, not with T4's catalogue work.
 
 Markdown prose still holds 27 occurrences, all of it T5.
 
-Committed as `3ed9950`. Reviewed under lineage `review-61f4162d52239792` —
-assessed **high** on a range covering `7177c73`, `6757277` and `3ed9950`, four
+Committed as `d429d46`. Reviewed under lineage `review-61f4162d52239792` —
+assessed **high** on a range covering `213d220`, `2cccece` and `d429d46`, four
 lenses, approved, acknowledged, authority burned. The two pieces of risk
 evidence were `adapters/gcal/src/auth.test.ts` and `packages/cli/src/index.ts`,
 where the only change was an import specifier; the assessor reads paths, not
@@ -240,7 +240,7 @@ a regression.
 | gcal `*.live.json` fixtures | They hold text captured from a real account, including an event titled "Creado por conduit via MCP". Editing them would make a recorded measurement claim something the account never returned. **Permanently out of scope.** |
 | the root `conduit-mcp` package name and the checkout directory | Neither is published or imported. The directory is the operator's to rename. |
 
-Committed as `207fe8f`. Reviewed under lineage `review-e0695db5357de5bb` —
+Committed as `eafb27f`. Reviewed under lineage `review-e0695db5357de5bb` —
 high, four lenses, approved, acknowledged, authority burned. Seven advisory
 findings, none blocking, and one of them is a real defect this plan must fix.
 
@@ -358,7 +358,7 @@ prose, so it is a missed rename, not cosmetics.
 The first review fixed the migration; this one found that the fixes were
 incomplete in ways that matter more than the originals.
 
-- **The secure-cookie guard only covered Docker.** `94fe736` gave the Compose
+- **The secure-cookie guard only covered Docker.** `9e67316` gave the Compose
   file a `${VAR:?}` guard and left `packages/panel/src/index.ts` reading the
   variable directly, treating anything other than the literal `true` as `false`.
   The operator runs the panel **as a bare process**, so the fix covered the path

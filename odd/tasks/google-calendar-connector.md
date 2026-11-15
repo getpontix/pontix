@@ -225,12 +225,12 @@ So the first task is not the connector.
       `packages/core/src/adapter.ts`), `review_due: false`, reason
       `under_budget` — 4 files, 31 lines. It stays pending inside this slice and
       is covered by the next review that reaches the budget, so the reviewed
-      boundary stays at 02d654d.
+      boundary stays at cdb2482.
 - [x] **T2b — core can post a body it encoded itself.** Not in the original
       plan, and found while briefing T3: `packages/core/src/http.ts:204` ran
       every body through `JSON.stringify`, so the form-encoded token request
       Google requires would have gone out quoted. The fix already existed as
-      `2e37b25` on `feat/duin-connector` — the same gap, hit there by a form
+      `7dc2110` on `feat/duin-connector` — the same gap, hit there by a form
       login too — so it was cherry-picked rather than rewritten, without that
       branch's task document. One history for one change when the branches
       eventually meet.
@@ -704,9 +704,9 @@ remote**, so there are no pull requests to slice into. Each task closes with one
 work-unit commit on `feat/google-calendar-connector`, and merging is the
 operator's decision as always.
 
-Branched from `feat/adapter-directory-discovery` (faf7c9f) rather than
+Branched from `feat/adapter-directory-discovery` (99539f9) rather than
 `feat/duin-connector`, which is stacked on it with 14 further commits of
-unrelated, unmerged work. Discovery is needed — without bcf6d2c a new adapter in
+unrelated, unmerged work. Discovery is needed — without 8bc8a64 a new adapter in
 the checkout is not found without installing it — and duin is not.
 
 ## Closed by T5e, after being found four times
@@ -1205,7 +1205,7 @@ the case the same documentation names it for, but the stated reason was wrong
 and a wrong reason in a comment outlives the person who wrote it.
 
 Also landed with T1, and not in its scope: `.gitignore` gained the
-`docs/research/` rule. It was written in cb2153f on `feat/duin-connector`, which
+`docs/research/` rule. It was written in cc58696 on `feat/duin-connector`, which
 is *after* this branch's base, so capture notes recording a real account's hosts
 and response shapes were sitting untracked and one `git add -A` away from the
 history. Branching from an earlier commit carried that hole in; closing it is
