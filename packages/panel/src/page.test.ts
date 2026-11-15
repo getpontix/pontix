@@ -131,6 +131,29 @@ describe("the document and the code that runs in it", () => {
     expect(copy).toBe(FAVICON);
   });
 
+  it("keeps the landing's two languages pointing at each other", () => {
+    const site = join(HERE, "..", "..", "..", "site");
+    const en = readFileSync(join(site, "index.html"), "utf8");
+    const es = readFileSync(join(site, "es", "index.html"), "utf8");
+
+    // Search engines ignore relative hreflang URLs, and an alternate set only
+    // counts when both pages declare the same one.
+    const alternates = (html: string) => html.match(/<link rel="alternate"[^>]*>/g) ?? [];
+    expect(alternates(en)).toHaveLength(3);
+    expect(alternates(es)).toEqual(alternates(en));
+    for (const link of alternates(en)) {
+      expect(link).toMatch(/href="https:\/\/pontix\.dev\//);
+    }
+
+    // The switcher names files, not directories: a directory link opens a
+    // listing when the page is read from disk, which is how it is previewed.
+    expect(en).toContain('href="es/index.html"');
+    expect(es).toContain('href="../index.html"');
+    // One level down, so the shared assets are one level up.
+    expect(es).toContain('href="../styles.css"');
+    expect(es).toContain('href="../logo.svg"');
+  });
+
   it("ships the same mark on the landing page", () => {
     // site/ is deployed on its own, so it carries its own copy rather than
     // reaching into docs/. Same reasoning as the README copy above.
