@@ -41,7 +41,7 @@ thirty, and a way to start in a minute.
 - [x] T2 — Guard and preview: a test that `site/logo.svg` matches
       `docs/logo.svg`, and a documented one-line local preview command.
       Route: inline (one mechanical test).
-- [ ] T3 — Spanish version (requested 2026-11-15): `site/es/index.html`
+- [x] T3 — Spanish version (requested 2026-11-15): `site/es/index.html`
       sharing `site/styles.css` and `site/logo.svg`, neutral professional
       Spanish, a language switcher on both pages, `hreflang` alternates, no
       JavaScript. Route: delegated direct (writer trigger: a full-page
@@ -82,3 +82,18 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
 - T2 done: landing logo test in `packages/panel/src/page.test.ts`, preview
   command in `site/README.md`.
 - Domain `pontix.dev` bought through Cloudflare by the owner, 2026-11-15.
+- Review of the range from `4b38fcf` (13 files, 1058 lines, reliability
+  lens) approved and acknowledged. Follow-ups, non-blocking: (1) WARNING the
+  landing's links to repo files climb out of `site/` and break when it is
+  deployed alone — needs the public repository URL; (2) the inline mark in
+  the landing header/footer is not held to `brand.ts` by a test; (3) the
+  favicon HEAD branch is untested.
+- T3 done (delegated writer): `site/es/index.html`, EN·ES switcher without
+  JavaScript, hreflang alternates. Verified inline: both pages measure
+  scrollWidth 360 = clientWidth 360 in headless Chrome; only code tokens
+  inside scrolling `<pre>` blocks overflow, as intended.
+
+## Next step
+
+Fix the repo links once the public repository URL is known, then deploy to
+the owner's VPS on `pontix.dev`.

@@ -152,12 +152,27 @@ code, pre, kbd { font-family: var(--mono); }
 .nav a.nav-cta { color: var(--button-ink); background: var(--button-bg); font-weight: 600; margin-left: 0.25rem; }
 .nav a.nav-cta:hover { background: var(--button-bg); filter: brightness(1.08); }
 
+/* Language switcher: the current language is plain text, the other a link. */
+.nav .lang {
+  display: flex; align-items: center; gap: 0.1rem; margin-left: 0.5rem; padding-left: 0.6rem;
+  border-left: 1px solid var(--hairline-strong);
+  font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.06em;
+}
+.nav .lang [aria-current="true"] { padding: 0.4rem 0.35rem; color: var(--mark-text); font-weight: 600; }
+.nav .lang [aria-hidden="true"] { color: var(--ink-faint); }
+.nav .lang a { padding: 0.4rem 0.35rem; font-size: inherit; }
+
 @media (max-width: 760px) {
   .nav li.opt { display: none; }
+}
+@media (max-width: 480px) {
+  .nav li.opt-sm { display: none; }
 }
 @media (max-width: 400px) {
   .name { font-size: 0.95rem; letter-spacing: 0.12em; }
   .nav a { padding-inline: 0.55rem; }
+  .nav .lang { margin-left: 0.15rem; padding-left: 0.3rem; }
+  .nav .lang [aria-current="true"], .nav .lang a { padding-inline: 0.25rem; }
 }
 
 /* ---------- Sections ---------- */
