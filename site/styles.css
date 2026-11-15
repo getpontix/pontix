@@ -415,7 +415,11 @@ h1 em { font-style: normal; color: var(--mark-text); }
 .site-footer li + li { margin-top: 0.4rem; }
 .site-footer p { margin: 0 0 0.8rem; }
 .site-footer .brand { margin-bottom: 1rem; }
-.fine { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--hairline); color: var(--ink-faint); font-size: 0.85rem; max-width: 80ch; }
+.footer-bottom { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 2rem; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--hairline); }
+.fine { color: var(--ink-faint); font-size: 0.85rem; max-width: 80ch; }
+.site-footer .footer-bottom p { margin: 0; }
+.credit { color: var(--ink-faint); font-size: 0.85rem; white-space: nowrap; }
+.credit a { color: var(--ink-soft); font-weight: 600; }
 
 /* ---------- Motion ---------- */
 
