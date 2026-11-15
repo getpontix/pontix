@@ -29,6 +29,11 @@ pnpm typecheck
 pnpm test
 ```
 
+CI runs exactly these four commands on every push and pull request
+(`.woodpecker/ci.yaml`), in `node:22-bookworm-slim` with no secrets. Tests run
+offline against each adapter's recorded responses in `__fixtures__`, so a
+connector's tests must pass without an account or a network.
+
 ## Before your first pull request
 
 Sign off every commit. Pontix takes contributions under the

@@ -1,0 +1,29 @@
+# Every push and every pull request: does the code still build, type-check and
+# pass its tests?
+#
+# This catches a change that breaks a connector. It cannot catch a service that
+# changed on its own — that needs real credentials and runs elsewhere, never in
+# a pipeline that a pull request from a stranger can trigger.
+#
+# The tests run offline against recorded responses (each adapter's
+# __fixtures__), so this pipeline needs no secrets and must never be given any.
+
+when:
+  - event: [push, pull_request, manual]
+
+steps:
+  - name: test
+    # Debian rather than Alpine: some test tooling ships glibc-only binaries.
+    # The major matches the Node the project is developed on; engines allows
+    # >=20.12.
+    image: node:22-bookworm-slim
+    environment:
+      # pnpm comes from the version pinned in package.json#packageManager.
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CI: "true"
+    commands:
+      - corepack enable
+      - pnpm install --frozen-lockfile
+      - pnpm build
+      - pnpm typecheck
+      - pnpm test
