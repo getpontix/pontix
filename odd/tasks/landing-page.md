@@ -125,6 +125,10 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
   Mercadona (field names unconfirmed) with no caveat, which advertises tools
   that do not work yet.
 
+- Owner decision 2026-11-15: keep Wallapop and Mercadona on the landing as
+  they are; the owner will finish both connectors. The gateway comparison was
+  removed from the landing in `d01143f` (kept in docs/positioning.md).
+
 ## Next step
 
 Fix the repo links once the public repository URL is known, then deploy to
