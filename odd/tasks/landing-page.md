@@ -118,6 +118,13 @@ ask-on-risk. Forecast ~450 authored lines, mostly markup and CSS.
   Verified 360px no horizontal scroll on both pages. Open: Wallapop is a
   stub but shown without a caveat beyond a pointer to docs/connectors.md.
 
+- Review of `fdf25b8..4776452` approved and acknowledged. Fixed in `1ee38ce`:
+  switcher links to files (works from disk), hreflang absolute on
+  https://pontix.dev/, test for the language pair. Open, needs owner
+  decision: the landing shows Wallapop (a stub, no working tools) and
+  Mercadona (field names unconfirmed) with no caveat, which advertises tools
+  that do not work yet.
+
 ## Next step
 
 Fix the repo links once the public repository URL is known, then deploy to
