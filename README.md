@@ -166,7 +166,8 @@ at this hub as if it were the page's own origin.
 ## Contributing
 
 New connectors are welcome — start from `adapters/_template` and follow
-[docs/adapter-guide.md](docs/adapter-guide.md).
+[docs/adapter-guide.md](docs/adapter-guide.md). Sign off your commits
+(`git commit -s`); [CONTRIBUTING.md](CONTRIBUTING.md) says why and how.
 
 ## How this compares to an MCP gateway
 
@@ -359,13 +360,14 @@ expect came up.
 
 ## License
 
-**AGPL-3.0-only.** Self-hosting is free forever; running Pontix as a service
-for other people means offering them the source of your version. A commercial
-licence is available for organisations that cannot use AGPL, and that is how the
-project is funded.
+**AGPL-3.0-only, and free software.** Self-hosting is free forever; running
+Pontix as a service for other people means offering them the source of your
+version. No feature is withheld and nothing is sold.
 
-Contributions require a signed [CLA](CLA.md). [LICENSING.md](LICENSING.md)
-explains both, and why the licence is not MIT.
+Contributions are accepted under the [Developer Certificate of
+Origin](https://developercertificate.org/): sign off each commit with
+`git commit -s`. [LICENSING.md](LICENSING.md) explains the licence, the sign-off,
+and why the licence is not MIT.
 
 Pontix is not affiliated with any of the services it connects to. See
 [docs/legal.md](docs/legal.md) for the scope this project is built for — your

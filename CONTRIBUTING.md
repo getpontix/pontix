@@ -31,25 +31,28 @@ pnpm test
 
 ## Before your first pull request
 
-Sign the [Contributor Licence Agreement](CLA.md). It is one comment on your PR.
+Sign off every commit. Pontix takes contributions under the
+[Developer Certificate of Origin](https://developercertificate.org/) (DCO 1.1):
+a short statement that you wrote the change, or have the right to submit it,
+under the project's licence. There is nothing to sign and no form.
 
-The reason is not paperwork: Pontix is offered under AGPL-3.0 **and** under a
-commercial licence, and offering the second one requires the right to license
-every line under terms other than AGPL. Only the author of a line can grant
-that, so an unsigned contribution cannot be merged.
+```bash
+git commit -s -m "feat(adapter): add the example connector"
+```
+
+`-s` adds a `Signed-off-by: Your Name <you@example.com>` line, taken from your
+git configuration. If you forgot it, `git commit --amend -s` fixes the last
+commit, and `git rebase --signoff main` fixes a whole branch. A commit without
+the line cannot be merged.
 
 You keep the copyright in what you write, and you may use your own work anywhere
-else under any terms. [LICENSING.md](LICENSING.md) explains the arrangement, and
-[CLA.md](CLA.md) says exactly what is granted and what is not.
+else under any terms. Your contribution is licensed under AGPL-3.0-only like the
+rest of the project. [LICENSING.md](LICENSING.md) explains the licence.
 
-Issues, bug reports and suggestions need no agreement, and are just as useful.
+Issues, bug reports and suggestions need no sign-off, and are just as useful.
 
 **Know what you are contributing to.** Every line here is AGPL-3.0 and stays
-free, connectors included — they are never sold. What is paid for is a
-commercial licence (the same code, different terms) and a drift feed, which is
-not a withheld feature but a dataset that only exists because installations
-report into it. LICENSING.md sets that out in full, and it is worth two minutes
-before you sign anything.
+free, connectors included. No feature is withheld and nothing is sold.
 
 ## Pull requests
 

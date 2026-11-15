@@ -8,10 +8,13 @@
 | Modifying it for yourself | AGPL-3.0. Nothing is owed. |
 | Publishing your changes | AGPL-3.0. Publish the source. |
 | **Offering Pontix to others over a network** | AGPL-3.0 §13 applies: the people using it must be offered the source of **your** version. |
-| A company that cannot use AGPL | A commercial licence is available. Ask. |
+| Contributing a change | AGPL-3.0, with a [DCO](#contributing-the-dco) sign-off on each commit. |
 
-Pontix is licensed under the **GNU Affero General Public License, version 3**.
-The full text is in [LICENSE](LICENSE).
+Pontix is free software, licensed under the **GNU Affero General Public
+License, version 3**. The full text is in [LICENSE](LICENSE).
+
+No feature is withheld and nothing is sold. There is one licence, it is this
+one, and **self-hosting is free forever.**
 
 ## Why AGPL and not MIT
 
@@ -33,35 +36,28 @@ Relicensing works forwards only. Any version published under MIT **remains MIT**
 for anyone who received it under those terms. Nothing is retroactive and nothing
 is taken back.
 
-## Commercial licence
+## Contributing: the DCO
 
-AGPL is a poor fit for some organisations — a policy against copyleft, or a
-product that cannot publish its source. For those cases the same code is
-available under a commercial licence, and that is how the project is funded.
+Contributions are accepted under the
+[Developer Certificate of Origin](https://developercertificate.org/), version
+1.1. It is a short statement that you wrote the change, or have the right to
+submit it, under the project's licence. There is no agreement to sign and no
+form to fill in.
 
-This is a **dual licence, not a paid tier**: the AGPL version is the whole
-project, with nothing withheld and no feature behind a payment. A commercial
-licence buys different terms, not more software.
+You sign off by adding one line to each commit:
 
-To ask about one, open an issue titled `licensing:` or use the address on the
-maintainer's GitHub profile.
+```
+Signed-off-by: Your Name <you@example.com>
+```
 
-## Contributing
+`git commit -s` adds it for you, using the name and email in your git
+configuration. A commit without it cannot be merged.
 
-Contributions require a signed [Contributor Licence Agreement](CLA.md).
+You keep the copyright in what you write. Your contribution is licensed under
+AGPL-3.0-only, like the rest of the project, and nothing more is granted. You may
+use your own work anywhere else under any terms you like.
 
-That is not a formality. Offering a commercial licence requires the right to
-license every line in the project under terms other than AGPL, and only the
-copyright holder of a line can grant that. A contribution with no CLA cannot go
-into a commercially licensed build, which is why it cannot be merged.
-
-You keep the copyright in what you write. [CLA.md](CLA.md) says exactly what is
-being granted and what is not.
-
-## What is free, what is paid, and what is not published
-
-Read this before you contribute. Not knowing it is how a contributor ends up
-feeling they were used, and that is a fair complaint if nobody told them.
+## What is free, and what is not published
 
 ### Free, and it is all of the code
 
@@ -79,24 +75,6 @@ behind a payment, and there is no second branch with the good parts in it:
 **Connectors are never sold.** They are also the part with the maintenance
 burden and the legal exposure, so charging for access to a service is a line
 this project does not cross — see [docs/legal.md](docs/legal.md).
-
-### Paid, and none of it is software the free version lacks
-
-Two things, and neither is a withheld feature:
-
-1. **A commercial licence.** The same code under different terms, for
-   organisations that cannot use AGPL. It buys terms, not software.
-2. **A drift feed.** When a service changes shape, the first installation to
-   notice can warn every other one — with the keys the service actually sent,
-   which is the correction. This cannot be a feature in a repository, because it
-   is not code: it is a dataset that only exists because a fleet reports into
-   it. A fork copies every line here and starts with nothing in it.
-
-Plus support and installation, which is somebody's time.
-
-That is why the free version never has to be crippled to sell the other one.
-The distinction is not *which features* but *what kind of thing*: code is free,
-legal terms and an accumulating service are not.
 
 ### Not published
 
