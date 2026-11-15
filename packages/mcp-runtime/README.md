@@ -16,8 +16,11 @@ when you are embedding Pontix in your own process.
 ## Install
 
 ```bash
-npm install @pontix/mcp-runtime @pontix/core
+npm install @pontix/mcp-runtime @pontix/core @pontix/adapter-gcal
 ```
+
+The connector is only the one the example below serves; use any
+`@pontix/adapter-<service>`. Every connector default-exports its adapter.
 
 Node 20.12 or newer.
 
