@@ -362,25 +362,7 @@ h1 em { font-style: normal; color: var(--mark-text); }
 @media (min-width: 900px) { .start-grid { grid-template-columns: 1fr 1fr; align-items: start; } .start-grid .term { margin-top: 0; } }
 .start-grid h3 { margin-bottom: 0.6rem; font-size: 1rem; color: var(--ink-soft); font-weight: 600; }
 .start-grid + .small { margin-top: 1.5rem; }
-.table-wrap + .small { margin-top: 1rem; }
 .small { color: var(--ink-soft); font-size: 0.95rem; max-width: 70ch; }
-
-/* ---------- Compare ---------- */
-
-.compare { display: grid; gap: 1.25rem; }
-@media (min-width: 860px) { .compare { grid-template-columns: 1fr 1fr; } }
-.compare .card h3 { font-family: var(--font); margin-top: 0; }
-.compare ul { margin: 0; padding-left: 1.1rem; color: var(--ink-soft); font-size: 0.95rem; }
-.compare li + li { margin-top: 0.4rem; }
-
-.table-wrap { margin-top: 1.5rem; overflow-x: auto; border: 1px solid var(--hairline-strong); border-radius: var(--radius); background: var(--raised); }
-table { width: 100%; border-collapse: collapse; font-size: 0.93rem; min-width: 520px; }
-caption { text-align: left; padding: 1rem 1.25rem 0.5rem; color: var(--ink); font-weight: 600; }
-th, td { text-align: left; padding: 0.7rem 1.25rem; border-top: 1px solid var(--hairline); }
-th { color: var(--ink-faint); font-weight: 600; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; }
-td:first-child { color: var(--ink); }
-td { color: var(--ink-soft); }
-.use-both { margin-top: 1.25rem; color: var(--ink); font-weight: 600; }
 
 /* ---------- Contribute ---------- */
 
@@ -439,7 +421,7 @@ td { color: var(--ink-soft); }
 
 /* Grid items default to min-width:auto, which lets a wide <pre> stretch the
    whole column past the viewport. Let them shrink and scroll inside instead. */
-.start-grid > *, .split > *, .compare > *, .cards > *, .trust-grid > *, .footer-grid > *, .contribute-box > *, .card-cta > * { min-width: 0; }
+.start-grid > *, .split > *, .cards > *, .trust-grid > *, .footer-grid > *, .contribute-box > *, .card-cta > * { min-width: 0; }
 .term { max-width: 100%; }
 
 .nav a { white-space: nowrap; }

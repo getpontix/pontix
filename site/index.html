@@ -293,8 +293,8 @@
             <p>Every request goes through a rate limiter, one per module, so one busy connector cannot spend another's budget.</p>
           </div>
           <div class="trust-item">
-            <h3>Honest labelling</h3>
-            <p>Each connector declares whether it sits on a documented API or an undocumented one, so you know what to expect from it.</p>
+            <h3>It notices when a service changes</h3>
+            <p>When a service renames a field, the call still returns HTTP 200 and the data is quietly wrong. Pontix checks every response against the connector's mapper and says exactly what arrived instead: <code>[upstream_changed]</code> with the keys it received.</p>
           </div>
         </div>
 
@@ -342,59 +342,6 @@
 
         <p class="small">There is no <code>env</code> block, so credentials never enter a synced file, and the env file must be named. A module you have not configured goes unavailable on its own and the rest keep serving. Name modules to narrow it, for example <code>pontix serve mercadona</code>, when debugging one.</p>
         <p class="small">Need a client that is not a local child process? <code>pontix serve --http</code> listens on loopback with no token, and anything that is not loopback requires one. Details in the <a href="../README.md#over-http-for-clients-that-are-not-a-local-child-process">README</a>.</p>
-      </div>
-    </section>
-
-    <!-- 7. Compare -->
-    <section id="compare" aria-labelledby="compare-title">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow">How it compares</p>
-          <h2 id="compare-title">A server, not a gateway. Use both.</h2>
-          <p class="lede">Pontix does not proxy other people's MCP servers. It owns its connectors end to end, which is what lets it report that a service changed shape, recover an auth session, and owe politeness to an API that never agreed to be called.</p>
-        </div>
-
-        <div class="compare">
-          <div class="card">
-            <h3>An MCP gateway</h3>
-            <ul>
-              <li>Aggregates servers it does not own.</li>
-              <li>Routes, authenticates, groups and reports on them.</li>
-              <li>Forwards bytes, so what travels through it stays opaque.</li>
-            </ul>
-          </div>
-          <div class="card">
-            <h3>Pontix</h3>
-            <ul>
-              <li>One MCP server that holds many connectors.</li>
-              <li>Owns the auth flow, the rate limit and the response mapper for each.</li>
-              <li>Can run behind a gateway, which is the normal arrangement.</li>
-            </ul>
-          </div>
-        </div>
-
-        <figure class="term">
-          <div class="term-bar"><span>When a service renames a field, the call still returns HTTP 200</span><span>from docs/positioning.md</span></div>
-<pre><span class="e">error</span>  mercadona_list_orders  [upstream_changed]
-  Keys received: count, pedidos, pagina</pre>
-        </figure>
-
-        <div class="table-wrap">
-          <table>
-            <caption>Where a gateway is better, written down so nobody has to discover it later</caption>
-            <thead>
-              <tr><th scope="col"></th><th scope="col">Gateway</th><th scope="col">Pontix</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Proxy any MCP server that exists</th><td>Yes</td><td>No, only its own connectors</td></tr>
-              <tr><th scope="row">Change configuration without a restart</th><td>Yes</td><td>No, Pontix requires a restart</td></tr>
-              <tr><th scope="row">Semantic routing across hundreds of tools</th><td>Yes</td><td>No</td></tr>
-              <tr><th scope="row">Multi-user, groups, per-server sharing</th><td>Yes</td><td>No, one operator</td></tr>
-              <tr><th scope="row">Install a community server from a dashboard</th><td>Yes</td><td>No, <code>pnpm add</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="small">The longer argument is in <a href="../docs/positioning.md">docs/positioning.md</a>.</p>
       </div>
     </section>
   </main>

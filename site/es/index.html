@@ -293,8 +293,8 @@
             <p>Cada petición pasa por un limitador de frecuencia, uno por módulo, de modo que un conector con mucha actividad no puede gastar el presupuesto de otro.</p>
           </div>
           <div class="trust-item">
-            <h3>Etiquetado honesto</h3>
-            <p>Cada conector declara si se apoya en una API documentada o no documentada, para que sepas qué esperar de él.</p>
+            <h3>Detecta cuando un servicio cambia</h3>
+            <p>Cuando un servicio renombra un campo, la llamada sigue devolviendo HTTP 200 y los datos llegan mal sin que nadie lo note. Pontix contrasta cada respuesta con el mapeo del conector y dice exactamente qué llegó: <code>[upstream_changed]</code> con las claves recibidas.</p>
           </div>
         </div>
 
@@ -342,59 +342,6 @@
 
         <p class="small">No hay bloque <code>env</code>, así que las credenciales nunca entran en un archivo sincronizado, y el archivo de entorno debe indicarse de forma explícita. Un módulo que no hayas configurado queda no disponible por sí solo y los demás siguen funcionando. Indica módulos concretos para acotarlo, por ejemplo <code>pontix serve mercadona</code>, al depurar uno.</p>
         <p class="small">¿Necesitas un cliente que no sea un proceso hijo local? <code>pontix serve --http</code> escucha en loopback sin token, y cualquier otra interfaz exige uno. Los detalles están en el <a href="../../README.md#over-http-for-clients-that-are-not-a-local-child-process">README</a>.</p>
-      </div>
-    </section>
-
-    <!-- 7. Compare -->
-    <section id="compare" aria-labelledby="compare-title">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow">Comparación</p>
-          <h2 id="compare-title">Un servidor, no una pasarela (gateway). Usa ambos.</h2>
-          <p class="lede">Pontix no actúa como proxy de servidores MCP ajenos. Es dueño de sus conectores de principio a fin, y por eso puede avisar de que un servicio cambió de forma, recuperar una sesión de autenticación y ser respetuoso con una API que nunca aceptó que la llamaran.</p>
-        </div>
-
-        <div class="compare">
-          <div class="card">
-            <h3>Una pasarela MCP (gateway)</h3>
-            <ul>
-              <li>Agrega servidores que no son suyos.</li>
-              <li>Los enruta, autentica, agrupa y monitoriza.</li>
-              <li>Reenvía bytes, así que lo que pasa por ella permanece opaco.</li>
-            </ul>
-          </div>
-          <div class="card">
-            <h3>Pontix</h3>
-            <ul>
-              <li>Un único servidor MCP que contiene muchos conectores.</li>
-              <li>Es dueño del flujo de autenticación, del límite de frecuencia y del mapeo de respuestas de cada uno.</li>
-              <li>Puede ejecutarse detrás de una pasarela, que es lo habitual.</li>
-            </ul>
-          </div>
-        </div>
-
-        <figure class="term">
-          <div class="term-bar"><span>Cuando un servicio renombra un campo, la llamada sigue devolviendo HTTP 200</span><span>de docs/positioning.md</span></div>
-<pre><span class="e">error</span>  mercadona_list_orders  [upstream_changed]
-  Claves recibidas: count, pedidos, pagina</pre>
-        </figure>
-
-        <div class="table-wrap">
-          <table>
-            <caption>Dónde una pasarela es mejor, por escrito para que nadie tenga que descubrirlo después</caption>
-            <thead>
-              <tr><th scope="col"></th><th scope="col">Pasarela</th><th scope="col">Pontix</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Hacer de proxy de cualquier servidor MCP existente</th><td>Sí</td><td>No, solo sus propios conectores</td></tr>
-              <tr><th scope="row">Cambiar la configuración sin reiniciar</th><td>Sí</td><td>No, Pontix requiere reiniciar</td></tr>
-              <tr><th scope="row">Enrutamiento semántico entre cientos de herramientas</th><td>Sí</td><td>No</td></tr>
-              <tr><th scope="row">Multiusuario, grupos, uso compartido por servidor</th><td>Sí</td><td>No, un solo operador</td></tr>
-              <tr><th scope="row">Instalar un servidor de la comunidad desde un panel</th><td>Sí</td><td>No, <code>pnpm add</code></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="small">El argumento completo está en <a href="../../docs/positioning.md">docs/positioning.md</a>.</p>
       </div>
     </section>
   </main>
