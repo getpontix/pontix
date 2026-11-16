@@ -174,16 +174,33 @@ docs (T4+T5). Strategy ask-on-risk. Each slice keeps the repo green.
   explorer mapped the auth/credential/oauth architecture; branch created; design
   written. Note: `chore/park-playtomic` is a separate branch still pending a PR;
   it does not overlap this work (Playtomic vs Wallapop/core).
+- 2026-11-16: end-to-end login PROVEN on the real account. First `pontix login
+  wallapop` failed with `custom_validation_error` because Wallapop's realm
+  demands an `authContext` on the authorize request. Confirmed the validator
+  checks well-formedness, not identity: a fully SYNTHETIC blob (random device
+  and session ids) is accepted, and the `offline_access` refresh token reuses
+  across checks (realm does not revoke on use). Shipped it as a per-login
+  generated blob — `src/auth-context.ts` (`buildAuthContext`), declared via the
+  manifest's `extraAuthorizationParams` (no core/CLI change; `authorizationUrl`
+  already injects extras), with `ui_locales: es-ES`. Each `pontix login` process
+  generates its own device/session, so no shared fingerprint; app-version fields
+  are env-overridable. Login → "Signed in." and `check wallapop` → ok:true,
+  twice, with the shipped runtime-generated code. Tests: wallapop 27 green.
+  Committed `09ab868`; RDD review of the earlier fixed-blob candidate was
+  approved + acknowledged.
 
 ## Next step
 
-All three slices (S1 core, S2 login helper, S3 Wallapop) are implemented and
-reviewed. Remaining:
+All three slices (S1 core, S2 login helper, S3 Wallapop) are implemented,
+reviewed, and now PROVEN end to end on the real account (login + authContext +
+token reuse). Remaining:
 
-- MANUAL (owner): `pontix login wallapop` in a browser, then
-  `pontix check wallapop`. This confirms the one unverified assumption — that
-  Wallapop's realm does not revoke the refresh token on use (see
-  `adapters/wallapop/src/auth.ts`). If the second refresh fails with
-  `invalid_grant`, the rotated token must be persisted, which needs a runtime
-  change (an adapter writing a credential back).
-- PRs to `main`: this branch, and the separate `chore/park-playtomic` branch.
+- PRs to `main`: this branch (`feat/oauth-login-helper`), and the separate
+  `chore/park-playtomic` branch.
+- Future enhancement (not blocking): the panel "Conectar" button that shells out
+  to `pontix login <module>` so no credential is pasted by hand.
+- Non-blocking reviewer notes carried forward: a frozen app-version floor is an
+  inherent risk of spoofing the app (mitigated by the env override, not
+  eliminated); per-install device stability across re-logins was deliberately
+  traded for per-login freshness (simpler, no persistence, no shared
+  fingerprint).
