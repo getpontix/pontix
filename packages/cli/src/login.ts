@@ -65,7 +65,15 @@ export async function runLogin(
     return 1;
   }
 
-  const store = deps.openStore?.();
+  let store: SecretStore | undefined;
+  try {
+    store = deps.openStore?.();
+  } catch (error) {
+    // runLogin reports through its exit code rather than throwing, so a store
+    // that refuses to open (a misconfigured key, say) is a message, not a crash.
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
   const clientId = spec.clientId ?? (spec.clientIdField === undefined ? undefined : store?.get(id, spec.clientIdField));
   if (clientId === undefined || clientId === "") {
     io.err(
@@ -179,7 +187,7 @@ export function matchesRedirect(url: string, redirectUri: string): boolean {
   return rest === "" || rest[0] === "?" || rest[0] === "#" || rest[0] === "/";
 }
 
-async function captureWithBrowser(
+export async function captureWithBrowser(
   pw: PwModule,
   authorizationUrl: string,
   redirectUri: string,

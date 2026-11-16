@@ -1,6 +1,6 @@
 import { defineAdapter, type Adapter, type AdapterSession, type OAuthSpec, type SecretStore } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { matchesRedirect, parseRedirect, runLogin } from "./login.js";
+import { captureWithBrowser, matchesRedirect, parseRedirect, runLogin } from "./login.js";
 
 const REDIRECT = "com.example.app://callback";
 
@@ -145,5 +145,57 @@ describe("matchesRedirect", () => {
   });
   it("rejects a different endpoint that merely shares the prefix", () => {
     expect(matchesRedirect(`${REDIRECT}.evil?code=a&state=b`, REDIRECT)).toBe(false);
+  });
+});
+
+describe("captureWithBrowser", () => {
+  type Handler = (arg?: unknown) => void;
+
+  class FakePage {
+    readonly handlers: Record<string, Handler[]> = {};
+    constructor(private readonly onGoto: (page: FakePage) => void) {}
+    on(event: string, handler: Handler): void {
+      (this.handlers[event] ??= []).push(handler);
+    }
+    emit(event: string, arg?: unknown): void {
+      for (const handler of this.handlers[event] ?? []) handler(arg);
+    }
+    async goto(): Promise<unknown> {
+      this.onGoto(this);
+      return undefined;
+    }
+  }
+
+  const pwFor = (page: FakePage): Parameters<typeof captureWithBrowser>[0] =>
+    ({
+      chromium: {
+        launch: async () => ({ newPage: async () => page, close: async () => undefined }),
+      },
+    }) as unknown as Parameters<typeof captureWithBrowser>[0];
+
+  const run = (onGoto: (page: FakePage) => void) =>
+    captureWithBrowser(pwFor(new FakePage(onGoto)), "https://accounts.example/auth", REDIRECT);
+
+  it("settles on a 302 Location carrying code and state", async () => {
+    await expect(
+      run((p) => p.emit("response", { headers: () => ({ location: `${REDIRECT}?code=C&state=S` }) })),
+    ).resolves.toEqual({ code: "C", state: "S" });
+  });
+
+  it("settles on a failed request to the custom scheme", async () => {
+    await expect(run((p) => p.emit("requestfailed", { url: () => `${REDIRECT}?code=C2&state=S2` }))).resolves.toEqual({
+      code: "C2",
+      state: "S2",
+    });
+  });
+
+  it("rejects when the provider redirects with an error instead of a code", async () => {
+    await expect(
+      run((p) => p.emit("response", { headers: () => ({ location: `${REDIRECT}?error=access_denied&state=S` }) })),
+    ).rejects.toThrow(/access_denied/);
+  });
+
+  it("rejects when the window is closed before the sign-in finishes", async () => {
+    await expect(run((p) => p.emit("close"))).rejects.toThrow(/closed/);
   });
 });

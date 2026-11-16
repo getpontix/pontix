@@ -396,9 +396,9 @@ async function handle(
       return;
     }
 
-    // The client id is the operator's own, pasted into the panel beforehand:
-    // there is no shared OAuth client to fall back on. Only the store is
-    // consulted, because the environment is read for presence and never value.
+    // A literal public client id the connector declares, or the operator's own
+    // pasted into the panel. Only the store is consulted for the latter, because
+    // the environment is read for presence and never value.
     const clientId =
       module.oauth.clientId ??
       (module.oauth.clientIdField === undefined ? undefined : options.secrets.get(id, module.oauth.clientIdField));

@@ -131,7 +131,7 @@ function mustBeHttps(raw: string, which: string): URL {
   return url;
 }
 
-/** The connector declared an endpoint the panel will not send a credential to. */
+/** The connector declared an OAuth endpoint or value a client will not send a credential to. */
 export class OAuthDeclarationError extends Error {
   constructor(message: string) {
     super(message);
