@@ -1109,10 +1109,16 @@ describe("signing in from the browser", () => {
           const firstDone = await first;
           expect(firstDone.status).toBe(200);
           expect(await firstDone.json()).toEqual({ ok: true });
+
+          // The slot is released once the first finishes, not leaked: a fresh
+          // login for the same module now runs instead of answering 409.
+          const afterDone = await realFetch(url, { method: "POST", headers });
+          expect(afterDone.status).toBe(200);
+          expect(await afterDone.json()).toEqual({ ok: true });
         } finally {
           await new Promise((done) => panel.server.close(() => done(undefined)));
         }
-      });
+      }, 10_000);
     });
 
     it("answers 503 until the panel knows which port it is on", async () => {
