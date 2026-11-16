@@ -1,4 +1,5 @@
 import { defineAdapter } from "@pontix/core/adapter";
+import { buildAuthContext } from "./auth-context.js";
 import { CLIENT_ID, TOKEN_PATH } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, TOKEN_ORIGIN, type WallapopSession } from "./session.js";
@@ -57,6 +58,14 @@ export default defineAdapter<WallapopSession>({
     clientId: CLIENT_ID,
     refreshTokenField: "refreshToken",
     redirectUri: "com.wallapop://callback",
+    // Wallapop's realm refuses an authorize request without `authContext`; the
+    // builder explains what it is and why it is synthetic. It is generated here,
+    // at module load, so each `pontix login` process sends its own device and
+    // session. `ui_locales` mirrors the app's own request.
+    extraAuthorizationParams: {
+      authContext: buildAuthContext(),
+      ui_locales: "es-ES",
+    },
   },
   tools: [getProfile, searchListings, getListing],
   createSession,

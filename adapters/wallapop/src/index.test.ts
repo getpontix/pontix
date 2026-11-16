@@ -18,7 +18,7 @@ describe("the Wallapop manifest", () => {
   });
 
   it("declares the app's public client and its custom-scheme redirect", () => {
-    expect(adapter.oauth).toEqual({
+    expect(adapter.oauth).toMatchObject({
       authorizationUrl:
         "https://accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/auth",
       tokenUrl: "https://accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/token",
@@ -26,7 +26,17 @@ describe("the Wallapop manifest", () => {
       clientId: "ios",
       refreshTokenField: "refreshToken",
       redirectUri: "com.wallapop://callback",
+      extraAuthorizationParams: { ui_locales: "es-ES" },
     });
+  });
+
+  it("carries a synthetic, well-formed authContext the realm's validator accepts", () => {
+    const authContext = adapter.oauth?.extraAuthorizationParams?.["authContext"];
+    expect(typeof authContext).toBe("string");
+    const decoded = JSON.parse(Buffer.from(authContext as string, "base64").toString("utf8"));
+    expect(Object.keys(decoded).sort()).toEqual(
+      ["appVersion", "deviceID", "deviceOS", "justRegistered", "semanticVersion", "sessionID", "trackingUserID"].sort(),
+    );
   });
 
   it("names a refresh-token field it actually declares", () => {
