@@ -127,9 +127,12 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
         // button that appeared later would say nothing.
         (module.oauth === undefined
           ? ""
-          : `<button class="quiet narrow" data-signin="${esc(module.id)}">` +
+          : // A custom-scheme redirect cannot come back to this page, so the
+            // panel host runs the CLI login; an HTTP redirect is this page's.
+            `<button class="quiet narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${esc(module.id)}">` +
             `${esc(fmt(t.signInWith, { a: module.displayName }))}</button>` +
-            `<span class="verdict" data-signin-note="${esc(module.id)}"></span>`)
+            `<span class="verdict" data-signin-note="${esc(module.id)}"></span>` +
+            (module.oauth.redirectUri === undefined ? "" : `<p class="hint">${esc(t.loginHint)}</p>`))
       : `<p class="hint">${esc(t.noStore)}</p>`)
   );
 }

@@ -2,6 +2,7 @@ import {
   SIGNED_OUT,
   checkModule,
   loadAll,
+  loginModule,
   saveCredentials,
   signIn,
   SignInError,
@@ -62,6 +63,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-signin]")) {
     button.addEventListener("click", () => {
       void connect(button.getAttribute("data-signin") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-login]")) {
+    button.addEventListener("click", () => {
+      void login(button.getAttribute("data-login") ?? "", button);
     });
   }
   // Touched, not merely present: which boxes travel is decided by whether
@@ -267,6 +273,59 @@ async function connect(id: string, button: HTMLButtonElement): Promise<void> {
   } finally {
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
+  }
+}
+
+/**
+ * Runs the CLI browser login on the panel host and waits for it to end.
+ *
+ * The request blocks for as long as the person takes in the browser, so the
+ * button stays disabled and the note says where to look.
+ */
+async function login(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const module = state.modules.find((candidate) => candidate.id === id);
+  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  if (module === undefined || note === null) return;
+
+  button.disabled = true;
+  button.textContent = t.signInStarting;
+  note.className = "verdict";
+  note.textContent = t.loginRunning;
+
+  let stored = false;
+  try {
+    const result = await loginModule(id, state.token);
+    if (result.ok) {
+      stored = true;
+    } else {
+      note.className = "verdict bad";
+      note.textContent = result.message ?? t.loginFailed;
+    }
+  } catch {
+    note.className = "verdict bad";
+    note.textContent = t.loginFailed;
+  } finally {
+    button.disabled = false;
+    button.textContent = fmt(t.signInWith, { a: module.displayName });
+  }
+
+  if (!stored) return;
+  // Reloaded so the table shows the credential as set; the row the operator
+  // was working in is kept open, and the success note is written afterwards
+  // because the reload redraws it away.
+  const open = new Set(
+    [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
+  );
+  open.add(id);
+  await load();
+  for (const row of document.querySelectorAll<HTMLElement>(".row")) {
+    if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
+  }
+  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  if (fresh !== null) {
+    fresh.className = "verdict ok";
+    fresh.textContent = t.loginDone;
   }
 }
 

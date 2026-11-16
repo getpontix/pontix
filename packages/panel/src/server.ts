@@ -3,7 +3,7 @@ import type { SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { checkModule, listModules, type Sources } from "./modules.js";
+import { checkModule, listModules, loginModule, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
@@ -434,6 +434,39 @@ async function handle(
       return;
     }
     send(response, 200, await checkModule(checking[1] as string, options.sources));
+    return;
+  }
+
+  const loggingIn = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/login$/.exec(url.pathname);
+  if (request.method === "POST" && loggingIn !== null) {
+    if (options.secrets === undefined) {
+      send(response, 501, { error: "no_credential_store" });
+      return;
+    }
+    // Opens a browser on the panel host and stores a credential, so a
+    // cross-site post must not be able to trigger it.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = loggingIn[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (module.oauth === undefined) {
+      send(response, 404, { error: "no_oauth" });
+      return;
+    }
+    // The inverse of the `/oauth/start` guard: an HTTP redirect is that route's.
+    if (module.oauth.redirectUri === undefined) {
+      send(response, 404, { error: "use_http_oauth" });
+      return;
+    }
+    send(response, 200, await loginModule(id, options.sources));
     return;
   }
 

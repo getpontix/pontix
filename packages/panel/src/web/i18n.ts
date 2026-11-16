@@ -61,6 +61,11 @@ export interface Strings {
   /** `{a}` is the variable to save first, as the table above it names it. */
   readonly signInClientMissing: string;
   readonly signInFailed: string;
+  /** Browser login run by the panel host for custom-scheme connectors. */
+  readonly loginHint: string;
+  readonly loginRunning: string;
+  readonly loginDone: string;
+  readonly loginFailed: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
@@ -204,6 +209,10 @@ export const STRINGS: Record<Locale, Strings> = {
     signInOpenLink: "Open the {a} sign-in page",
     signInClientMissing: "Save {a} first, then sign in.",
     signInFailed: "could not start the sign-in",
+    loginHint: "or paste a refresh token below",
+    loginRunning: "Opening a browser — complete the sign-in there…",
+    loginDone: "signed in — the refresh token is stored",
+    loginFailed: "the sign-in did not complete",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -333,6 +342,10 @@ export const STRINGS: Record<Locale, Strings> = {
     signInOpenLink: "Abrir el inicio de sesión de {a}",
     signInClientMissing: "Guarda primero {a} y vuelve a intentarlo.",
     signInFailed: "no se pudo comenzar el inicio de sesión",
+    loginHint: "o pega un refresh token abajo",
+    loginRunning: "Abriendo un navegador: completa ahí el inicio de sesión…",
+    loginDone: "sesión iniciada: el refresh token está guardado",
+    loginFailed: "el inicio de sesión no se completó",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

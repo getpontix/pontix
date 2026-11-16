@@ -46,6 +46,10 @@ if [ "$1" = "check" ]; then
   echo '{"module":"'"$2"'","ok":false,"code":"auth_failed","problem":"[auth_failed] upstream rejected the credentials"}'
   exit 1
 fi
+if [ "$1" = "login" ]; then
+  echo "Signed in. Stored refreshToken for $2."
+  exit 0
+fi
 cat <<'JSON'\n${JSON.stringify({
       modules: [
         {
@@ -991,6 +995,72 @@ describe("signing in from the browser", () => {
 
       expect(started.status).toBe(404);
       expect(body).toEqual({ error: "no_oauth" });
+    });
+
+    describe("logging in through the CLI", () => {
+      const login = (id: string, headers: Record<string, string> = { cookie, "x-pontix-token": token }) =>
+        fetch(`${oauthBase}/api/modules/${id}/login`, { method: "POST", headers });
+
+      /** A panel whose gcal fixture declares a custom-scheme redirect. */
+      async function custom(run: (base: string, headers: Record<string, string>) => Promise<void>): Promise<void> {
+        const panel = createPanel({
+          passphrase: PASSPHRASE,
+          configPath: join(dir, "custom-login.json"),
+          secrets: store,
+          sources: {
+            cli: fakeCli(dir, { redirectUri: "com.example.app://callback" }),
+            envFile: join(dir, "pontix.env"),
+            statusFile: join(dir, "status.json"),
+            iconDir: join(dir, "icons"),
+          },
+          port: 0,
+        });
+        const { port: bound } = await panel.listen();
+        const root = `http://127.0.0.1:${bound}`;
+        try {
+          const signedIn = await realFetch(`${root}/api/login`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ passphrase: PASSPHRASE }),
+          });
+          const customToken = ((await signedIn.json()) as { token: string }).token;
+          const customCookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+          await run(root, { cookie: customCookie, "x-pontix-token": customToken });
+        } finally {
+          await new Promise((done) => panel.server.close(() => done(undefined)));
+        }
+      }
+
+      it("runs the CLI login for a custom-scheme connector and reports success", async () => {
+        await custom(async (root, headers) => {
+          const response = await realFetch(`${root}/api/modules/gcal/login`, { method: "POST", headers });
+
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({ ok: true });
+        });
+      });
+
+      it("refuses a connector with an HTTP redirect, which /oauth/start owns", async () => {
+        const response = await login("gcal");
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ error: "use_http_oauth" });
+      });
+
+      it("refuses a connector that declares no oauth", async () => {
+        const response = await login("mercadona");
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ error: "no_oauth" });
+      });
+
+      it("refuses without the header, because it opens a browser and stores a credential", async () => {
+        expect((await login("gcal", { cookie })).status).toBe(403);
+      });
+
+      it("refuses with no session at all", async () => {
+        expect((await login("gcal", {})).status).toBe(401);
+      });
     });
 
     it("answers 503 until the panel knows which port it is on", async () => {

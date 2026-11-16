@@ -150,6 +150,25 @@ export async function checkModule(id: string, token: string | null): Promise<Che
   return (await response.json()) as CheckResult;
 }
 
+/** What one panel-run browser login answered. */
+export interface LoginResult {
+  readonly ok: boolean;
+  readonly message?: string;
+}
+
+/**
+ * Asks the panel host to run the CLI browser login for a custom-scheme
+ * connector. The request stays open until the login ends, which can be minutes.
+ */
+export async function loginModule(id: string, token: string | null): Promise<LoginResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/login`, {
+    method: "POST",
+    headers: header(token),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as LoginResult;
+}
+
 /**
  * A refused sign-in start, with what the server said about why.
  *

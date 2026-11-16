@@ -218,6 +218,34 @@ export async function checkModule(id: string, sources: Sources): Promise<CheckRe
   }
 }
 
+/** What one browser login came to: stored, or why it was not. */
+export type LoginResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Runs `pontix login <id>` for a custom-scheme OAuth connector.
+ *
+ * The CLI opens a browser on this host and stores the captured refresh token.
+ * The timeout is login-sized rather than check-sized: the login is interactive
+ * (an SMS code may be involved), so it waits for a person, not a server.
+ *
+ * No `--env-file` (login does not read it) and no `env` option: the child
+ * inherits this process's environment, which carries `PONTIX_SECRET_KEY_FILE`,
+ * exactly like `checkModule`.
+ */
+export async function loginModule(id: string, sources: Sources): Promise<LoginResult> {
+  try {
+    await run(sources.cli, ["login", id], { timeout: 300_000 });
+    return { ok: true };
+  } catch (error: unknown) {
+    // The CLI prints its failure line to stdout and exits non-zero.
+    const { stdout, stderr } = error as { stdout?: unknown; stderr?: unknown };
+    for (const text of [stdout, stderr]) {
+      if (typeof text === "string" && text.trim() !== "") return { ok: false, message: text.trim() };
+    }
+    return { ok: false, message: "The sign-in did not complete." };
+  }
+}
+
 export interface CheckResult {
   readonly module: string;
   readonly ok: boolean;

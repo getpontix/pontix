@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SIGNED_OUT, SignInError, loadAll, saveCredentials, signIn, startSignIn, switchModule } from "./api.js";
+import { SIGNED_OUT, SignInError, loadAll, loginModule, saveCredentials, signIn, startSignIn, switchModule } from "./api.js";
 
 /**
  * The page's requests, against a stub.
@@ -191,5 +191,25 @@ describe("starting a browser sign-in", () => {
     await startSignIn("a/b", "tok");
 
     expect(asked[0]).toBe("/api/modules/a%2Fb/oauth/start");
+  });
+});
+
+describe("logging in through the panel host", () => {
+  it("posts to the login route with the session header and returns the verdict", async () => {
+    let sent: { path: string; headers?: Record<string, string> } | undefined;
+    vi.stubGlobal("fetch", (path: string, init: { headers: Record<string, string> }) => {
+      sent = { path, headers: init.headers };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: false, message: "nope" }) });
+    });
+
+    await expect(loginModule("wallapop", "tok")).resolves.toEqual({ ok: false, message: "nope" });
+    expect(sent?.path).toBe("/api/modules/wallapop/login");
+    expect(sent?.headers?.["x-pontix-token"]).toBe("tok");
+  });
+
+  it("throws when the panel refuses the request", () => {
+    serve({ "/api/modules/gcal/login": { status: 404, body: { error: "use_http_oauth" } } });
+
+    return expect(loginModule("gcal", "tok")).rejects.toThrow("404");
   });
 });

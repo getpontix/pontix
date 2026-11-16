@@ -186,6 +186,24 @@ describe("signing in through the browser", () => {
     expect(html).not.toContain('data-signin="mercadona"');
   });
 
+  it("branches on the redirect: a custom scheme logs in through the CLI, an HTTP one stays in the browser", () => {
+    const custom: PanelModule = {
+      ...NOTEBOOK,
+      oauth: { ...(NOTEBOOK.oauth as NonNullable<PanelModule["oauth"]>), redirectUri: "com.example.app://callback" },
+    };
+    const html = modulesView(state({ canStore: true, modules: [custom] }));
+
+    expect(html).toContain('data-login="notebook"');
+    expect(html).not.toContain('data-signin="notebook"');
+    expect(html).toContain('data-signin-note="notebook"');
+    expect(html).toContain("or paste a refresh token below");
+    // Unchanged for the HTTP callback flow.
+    const http = modulesView(state({ canStore: true, modules: [NOTEBOOK] }));
+    expect(http).toContain('data-signin="notebook"');
+    expect(http).not.toContain("data-login");
+    expect(http).not.toContain("paste a refresh token");
+  });
+
   it("offers it with no client id stored yet, because the click explains what is missing", () => {
     // NOTEBOOK's client id is unset. A button that vanished here would teach
     // nothing; the start route answers `client_id_missing` and the page says so.
