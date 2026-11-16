@@ -237,10 +237,18 @@ export async function loginModule(id: string, sources: Sources): Promise<LoginRe
     await run(sources.cli, ["login", id], { timeout: 300_000 });
     return { ok: true };
   } catch (error: unknown) {
-    // The CLI prints its failure line to stdout and exits non-zero.
+    // The CLI prints its failure line last on stdout, and exits non-zero. An
+    // interactive login may print progress, a browser URL or SMS instructions
+    // before failing, so surface only the final line, not the whole transcript.
     const { stdout, stderr } = error as { stdout?: unknown; stderr?: unknown };
     for (const text of [stdout, stderr]) {
-      if (typeof text === "string" && text.trim() !== "") return { ok: false, message: text.trim() };
+      if (typeof text !== "string") continue;
+      const last = text
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "")
+        .at(-1);
+      if (last !== undefined) return { ok: false, message: last };
     }
     return { ok: false, message: "The sign-in did not complete." };
   }

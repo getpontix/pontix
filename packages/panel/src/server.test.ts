@@ -28,13 +28,14 @@ let close: () => Promise<void>;
  * the same key with different values get two files instead of silently
  * overwriting each other.
  */
-function fakeCli(dir: string, oauthOverride: Record<string, unknown> = {}): string {
+function fakeCli(dir: string, oauthOverride: Record<string, unknown> = {}, loginSleepSeconds = 0): string {
   // The whole declaration, not its key names: a hash of the content is what
   // makes two different values two different files. `JSON.stringify` is used
   // flat, without a key filter — a filter array applies at every depth and
   // would erase a nested value, which is the collision being fixed. Writing
   // the same keys in a different order costs one extra file and nothing else.
-  const body = JSON.stringify(oauthOverride);
+  // A login delay folds into the same hash so a slow-login variant is its own file.
+  const body = JSON.stringify(oauthOverride) + (loginSleepSeconds > 0 ? `#login-sleep-${loginSleepSeconds}` : "");
   const suffix = body === "{}" ? "" : `-${createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
   const path = join(dir, `fake-pontix${suffix}`);
   writeFileSync(
@@ -47,7 +48,7 @@ if [ "$1" = "check" ]; then
   exit 1
 fi
 if [ "$1" = "login" ]; then
-  echo "Signed in. Stored refreshToken for $2."
+${loginSleepSeconds > 0 ? `  sleep ${loginSleepSeconds}\n` : ""}  echo "Signed in. Stored refreshToken for $2."
   exit 0
 fi
 cat <<'JSON'\n${JSON.stringify({
@@ -1060,6 +1061,57 @@ describe("signing in from the browser", () => {
 
       it("refuses with no session at all", async () => {
         expect((await login("gcal", {})).status).toBe(401);
+      });
+
+      it("refuses an unknown module", async () => {
+        const response = await login("unknownconnector");
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toEqual({ error: "unknown_module" });
+      });
+
+      it("refuses a second login for the same module while one is in flight", async () => {
+        // A slow fake login holds the in-flight slot so the second request
+        // arrives while the first is still running — the state the guard exists
+        // for, since each login opens a browser on the host.
+        const panel = createPanel({
+          passphrase: PASSPHRASE,
+          configPath: join(dir, "concurrent-login.json"),
+          secrets: store,
+          sources: {
+            cli: fakeCli(dir, { redirectUri: "com.example.app://callback" }, 2),
+            envFile: join(dir, "pontix.env"),
+            statusFile: join(dir, "status.json"),
+            iconDir: join(dir, "icons"),
+          },
+          port: 0,
+        });
+        const { port: bound } = await panel.listen();
+        const root = `http://127.0.0.1:${bound}`;
+        try {
+          const signedIn = await realFetch(`${root}/api/login`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ passphrase: PASSPHRASE }),
+          });
+          const headers = {
+            cookie: (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "",
+            "x-pontix-token": ((await signedIn.json()) as { token: string }).token,
+          };
+          const url = `${root}/api/modules/gcal/login`;
+          const first = realFetch(url, { method: "POST", headers });
+          await new Promise((wait) => setTimeout(wait, 300));
+          const second = await realFetch(url, { method: "POST", headers });
+
+          expect(second.status).toBe(409);
+          expect(await second.json()).toEqual({ error: "login_in_progress" });
+
+          const firstDone = await first;
+          expect(firstDone.status).toBe(200);
+          expect(await firstDone.json()).toEqual({ ok: true });
+        } finally {
+          await new Promise((done) => panel.server.close(() => done(undefined)));
+        }
       });
     });
 

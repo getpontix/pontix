@@ -94,9 +94,13 @@ export function createPanel(options: PanelOptions): {
   const auth = options.openAccess === true ? undefined : buildAuth(options);
   const host = options.host ?? "127.0.0.1";
   const flow: OAuthFlow = { pending: new PendingAuthorizations(), bound: undefined };
+  // One browser login per module at a time: each `pontix login` opens a browser
+  // on the host, so a double-click, a reload mid-login or a second tab must not
+  // spawn a second one. Held here so it is shared across requests.
+  const loginsInFlight = new Set<string>();
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -134,6 +138,7 @@ async function handle(
   auth: PanelAuth | undefined,
   options: PanelOptions,
   flow: OAuthFlow,
+  loginsInFlight: Set<string>,
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
   const cookie = readCookie(request.headers.cookie, COOKIE);
@@ -466,7 +471,16 @@ async function handle(
       send(response, 404, { error: "use_http_oauth" });
       return;
     }
-    send(response, 200, await loginModule(id, options.sources));
+    if (loginsInFlight.has(id)) {
+      send(response, 409, { error: "login_in_progress" });
+      return;
+    }
+    loginsInFlight.add(id);
+    try {
+      send(response, 200, await loginModule(id, options.sources));
+    } finally {
+      loginsInFlight.delete(id);
+    }
     return;
   }
 

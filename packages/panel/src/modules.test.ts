@@ -38,6 +38,15 @@ describe("loginModule", () => {
     expect(result).toEqual({ ok: false, message: "The sign-in was not completed: timed out" });
   });
 
+  it("returns only the final line when the CLI prints progress before failing", async () => {
+    const result = await loginModule(
+      "wallapop",
+      sources('echo "Opening a browser…"\necho "Waiting for the SMS code"\necho "The sign-in was not completed: timed out"\nexit 1'),
+    );
+
+    expect(result).toEqual({ ok: false, message: "The sign-in was not completed: timed out" });
+  });
+
   it("falls back to stderr, then to a generic message", async () => {
     expect(await loginModule("w", sources("echo boom >&2\nexit 1"))).toEqual({ ok: false, message: "boom" });
     expect(await loginModule("w", sources("exit 1"))).toEqual({
