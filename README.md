@@ -13,10 +13,11 @@ bridge from a square, a service with an API of its own, to a circle, the one
 standard every assistant speaks.
 
 > Status: **early.** The contract, the runtime and the authentication
-> lifecycle are in place and tested. Two connectors have been confirmed against
-> a live account: Playtomic, whose field names were checked on 2026-09-08, and
-> Google Calendar, checked on 2026-11-11 — the only connector that writes, and
+> lifecycle are in place and tested. Google Calendar has been confirmed against
+> a live account, checked on 2026-11-11 — the only connector that writes, and
 > the one whose create and delete have each been run against a real calendar.
+> Playtomic is parked under `adapters/_parked`: its API now requires device
+> attestation, so Pontix can no longer authenticate against it.
 > The other two have not: Mercadona's names are guesses, and Wallapop has
 > nothing implemented behind its tools.
 >
@@ -35,7 +36,7 @@ That is still what the project is for, but the point is reaching *your own*
 accounts from an assistant, and now and then the service does publish an API.
 Google Calendar is one, and it is here for a reason other than convenience: the
 value of several connectors in one process is composition. Your assistant can
-read a padel match from Playtomic and put it in your calendar, reading from one
+read your next order from Mercadona and put it in your calendar, reading from one
 service and acting in another, with no sync engine in between. A calendar is
 somewhere to write to. Every connector before it only read. It is also the first
 `official_api` connector, so what its documented schema changes about the
@@ -48,9 +49,9 @@ packages/core          Adapter contract, auth lifecycle, HTTP client, rate limit
 packages/mcp-runtime   Serves any number of modules from one process
 packages/cli           `pontix serve` / `pontix inspect`
 adapters/_template     Starting point for a new connector
+adapters/_parked       Connectors kept but blocked upstream (see its README)
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
-adapters/playtomic     Padel matches — field names confirmed 2026-09-08
 adapters/wallapop      Stub — no captured requests yet
 ```
 
@@ -94,7 +95,7 @@ Then point your MCP client at Pontix — **one entry, every module**:
 `serve` with no module named loads the modules you enabled in the control panel,
 or every module installed if you have never used it. So adding a service is
 `pnpm add @pontix/adapter-<id>` and a switch — not another entry here. Tools
-stay namespaced by module: `mercadona_list_orders`, `playtomic_get_player`.
+stay namespaced by module: `mercadona_list_orders`, `gcal_list_events`.
 
 No `env` block, so credentials never enter a synced file — and the file must be
 named, because an implicit `.env` in whatever directory you run from could

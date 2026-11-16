@@ -27,8 +27,8 @@ are still covered only by invented fixtures. See `src/__fixtures__/README.md`.
 **They do not prohibit this.** §2(c) permits access "by the means described in
 the documentation of that API", using credentials Google assigned you, and that
 is exactly what happens here: the documented REST API, over an OAuth client you
-created, against your own calendar. The other connectors here — `mercadona`,
-`playtomic`, `wallapop` — all declare `private_api` and read endpoints their
+created, against your own calendar. The other connectors here — `mercadona`
+and `wallapop` — declare `private_api` and read endpoints their
 services never published. This one is the exception, and saying so is the point
 of this section.
 

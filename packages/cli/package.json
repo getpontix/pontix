@@ -44,7 +44,6 @@
   "devDependencies": {
     "@pontix/adapter-mercadona": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "@pontix/adapter-playtomic": "workspace:*",
     "zod": "^3.23.0"
   }
 }

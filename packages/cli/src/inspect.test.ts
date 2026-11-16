@@ -42,7 +42,7 @@ describe("pontix inspect", () => {
     );
 
     expect(byId.get("mercadona")).toBe("supermarket");
-    expect(byId.get("playtomic")).toBe("sport");
+    expect(byId.get("gcal")).toBe("calendar");
   });
 
   it("reports the country a connector declares, and omits the one that has none", async () => {
@@ -55,10 +55,10 @@ describe("pontix inspect", () => {
     );
 
     expect(byId.get("mercadona")?.country).toBe("ES");
-    // Playtomic is one account and one API across a dozen countries. A missing
+    // Google Calendar is not national. A missing
     // country is the declaration, so a catalogue that filters by one must not
     // read it as a field nobody filled in.
-    expect(byId.get("playtomic")).not.toHaveProperty("country");
+    expect(byId.get("gcal")).not.toHaveProperty("country");
   });
 
   it("reports a connector's browser sign-in declaration, and omits it where there is none", async () => {

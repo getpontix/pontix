@@ -36,12 +36,6 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
-  adapters/playtomic:
-    dependencies:
-      '@pontix/core':
-        specifier: workspace:^
-        version: link:../../packages/core
-
   adapters/wallapop:
     dependencies:
       '@pontix/core':
@@ -63,9 +57,6 @@ importers:
       '@pontix/adapter-mercadona':
         specifier: workspace:*
         version: link:../../adapters/mercadona
-      '@pontix/adapter-playtomic':
-        specifier: workspace:*
-        version: link:../../adapters/playtomic
       zod:
         specifier: ^3.23.0
         version: 3.25.76

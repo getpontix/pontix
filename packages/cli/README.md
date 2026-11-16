@@ -4,7 +4,7 @@ The `pontix` command. [Pontix](https://github.com/angeltonio/pontix) is a
 community catalog of MCP connectors for your own accounts, mostly on services
 that never shipped an official API. You bring your own credentials, the
 connectors run on your machine, and your assistant gets tools such as
-`playtomic_list_upcoming_matches`.
+`gcal_list_events`.
 
 This package is the command that serves them. Install it next to the connectors
 you want.
@@ -12,7 +12,7 @@ you want.
 ## Install
 
 ```bash
-npm install -g @pontix/cli @pontix/adapter-gcal @pontix/adapter-playtomic
+npm install -g @pontix/cli @pontix/adapter-gcal
 ```
 
 Node 20.12 or newer. Each connector is its own package, named

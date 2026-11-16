@@ -29,7 +29,7 @@ let baseUrl: string;
 let client: Client | undefined;
 const transports: StdioClientTransport[] = [];
 
-/** One stub answering for both services; each module only calls its own paths. */
+/** One stub answering for the services that accept a base URL. */
 function startUpstream(): Promise<void> {
   upstream = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -45,23 +45,6 @@ function startUpstream(): Promise<void> {
     }
     if (url.pathname === "/api/customers/42/") {
       json(200, { id: "42", first_name: "Someone", postal_code: "28001" });
-      return;
-    }
-
-    // Playtomic: an expiry and a renewal endpoint, so core renews first.
-    if (url.pathname === "/v3/auth/login") {
-      json(200, {
-        access_token: "play",
-        refresh_token: "r1",
-        access_expiration: new Date(Date.now() + 3_600_000).toISOString(),
-        user: { id: "player-42" },
-      });
-      return;
-    }
-    if (url.pathname === "/v2/users/me") {
-      // Real key names, captured from a live /v2/users/me: `user_id`, and no
-      // level anywhere — Playtomic publishes that on a different route.
-      json(200, { user_id: "player-42", full_name: "Someone Example", gender: "MALE" });
       return;
     }
 
@@ -107,11 +90,6 @@ const MERCADONA = {
   PONTIX_MERCADONA_PASSWORD: "hunter2",
 } as const;
 
-const PLAYTOMIC = {
-  PONTIX_PLAYTOMIC_EMAIL: "me@example.test",
-  PONTIX_PLAYTOMIC_PASSWORD: "hunter2",
-} as const;
-
 beforeEach(startUpstream);
 
 afterEach(async () => {
@@ -121,48 +99,46 @@ afterEach(async () => {
   await new Promise((closed) => upstream.close(closed));
 });
 
-/** Points both modules at the one stub, which every spawned server needs. */
+/**
+ * Points Mercadona at the stub, which every spawned server needs. Google
+ * Calendar has no base-URL override, so here it stays installed but
+ * unconfigured: it is the module that is discovered and goes unavailable.
+ */
 function bases(): Record<string, string> {
-  return {
-    PONTIX_MERCADONA_BASE_URL: `${baseUrl}/api`,
-    PONTIX_PLAYTOMIC_BASE_URL: baseUrl,
-  };
+  return { PONTIX_MERCADONA_BASE_URL: `${baseUrl}/api` };
 }
 
 describe("pontix serve — one entry, every module", () => {
   it("exposes the tools of every installed module through a single server", async () => {
-    const connected = await serveEverything({ ...MERCADONA, ...PLAYTOMIC, ...bases() });
+    const connected = await serveEverything({ ...MERCADONA, ...bases() });
 
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "mercadona_get_customer",
       "mercadona_list_orders",
-      "playtomic_get_player",
-      "playtomic_list_upcoming_matches",
-      "playtomic_search_open_matches",
       "pontix_status",
     ]);
   });
 
-  it("answers tools from two different modules over the same connection", async () => {
-    const connected = await serveEverything({ ...MERCADONA, ...PLAYTOMIC, ...bases() });
+  it("answers a module tool and the status tool over the same connection", async () => {
+    const connected = await serveEverything({ ...MERCADONA, ...bases() });
 
     const customer = await connected.callTool({ name: "mercadona_get_customer", arguments: {} });
-    const player = await connected.callTool({ name: "playtomic_get_player", arguments: {} });
+    const status = await connected.callTool({ name: "pontix_status", arguments: {} });
 
     expect(customer.isError).toBeFalsy();
-    expect(player.isError).toBeFalsy();
+    expect(status.isError).toBeFalsy();
     const read = (result: typeof customer): unknown =>
       JSON.parse((result.content as Array<{ text: string }>)[0]?.text ?? "{}");
     expect(read(customer)).toMatchObject({ id: "42", firstName: "Someone" });
-    expect(read(player)).toMatchObject({ id: "player-42", displayName: "Someone Example" });
+    expect(read(status)).toMatchObject({ modules: expect.any(Array) });
   });
 
   it("serves only the module named, even when a flag comes first", async () => {
     // Splitting positionals at the first dashed token dropped every id after a
     // flag, so this invocation used to serve EVERY installed module instead.
-    const connected = await serveEverything({ ...MERCADONA, ...PLAYTOMIC, ...bases() }, [
+    const connected = await serveEverything({ ...MERCADONA, ...bases() }, [
       "--rpm",
       "600",
       "mercadona",
@@ -178,13 +154,13 @@ describe("pontix serve — one entry, every module", () => {
   });
 
   it("keeps serving when one module is not configured, and says which and why", async () => {
-    // Playtomic has no credentials here. Without tolerant startup this would
+    // Google Calendar has no credentials here. Without tolerant startup this would
     // take Mercadona down too, which is the objection to a single process.
     const connected = await serveEverything({ ...MERCADONA, ...bases() });
 
     const { tools } = await connected.listTools();
     expect(tools.map((tool) => tool.name)).toContain("mercadona_get_customer");
-    expect(tools.map((tool) => tool.name)).not.toContain("playtomic_get_player");
+    expect(tools.map((tool) => tool.name)).not.toContain("gcal_list_events");
 
     const status = await connected.callTool({ name: "pontix_status", arguments: {} });
     const { modules } = JSON.parse(
@@ -192,10 +168,10 @@ describe("pontix serve — one entry, every module", () => {
     ) as { modules: Array<{ id: string; state: string; problem?: string; credentials: string[] }> };
 
     expect(modules.find((module) => module.id === "mercadona")?.state).toBe("ready");
-    const down = modules.find((module) => module.id === "playtomic");
+    const down = modules.find((module) => module.id === "gcal");
     expect(down?.state).toBe("unavailable");
     // Actionable: it names the variables to go and set.
-    expect(down?.credentials).toContain("PONTIX_PLAYTOMIC_PASSWORD");
+    expect(down?.credentials).toContain("PONTIX_GCAL_REFRESH_TOKEN");
     expect(down?.problem).toContain("auth_required");
   });
 });
@@ -208,31 +184,40 @@ describe("the control panel's switch actually decides what runs", () => {
     return path;
   }
 
-  it("serves only the module that was enabled, out of two installed", async () => {
+  it("serves only the module that was enabled, out of those installed", async () => {
     // The whole point of the panel. Before this the switch wrote a file that
     // nothing read, so toggling a module changed nothing at all.
     const connected = await serveEverything({
       ...MERCADONA,
-      ...PLAYTOMIC,
       ...bases(),
-      PONTIX_PANEL_CONFIG: choose(["playtomic"]),
+      PONTIX_PANEL_CONFIG: choose(["mercadona"]),
     });
 
     const names = (await connected.listTools()).tools.map((tool) => tool.name);
 
-    expect(names.some((name) => name.startsWith("playtomic_"))).toBe(true);
-    expect(names.some((name) => name.startsWith("mercadona_"))).toBe(false);
+    expect(names.some((name) => name.startsWith("mercadona_"))).toBe(true);
+    const status = await connected.callTool({ name: "pontix_status", arguments: {} });
+    const { modules } = JSON.parse(
+      (status.content as Array<{ text: string }>)[0]?.text ?? "{}",
+    ) as { modules: Array<{ id: string }> };
+    // gcal is installed but was not chosen, so it is not even attempted.
+    expect(modules.map((module) => module.id)).not.toContain("gcal");
   });
 
   it("serves everything when no choice has been recorded", async () => {
     // Nobody using the panel should be forced into it: with no file, the hub
     // behaves as it did before the panel existed.
-    const connected = await serveEverything({ ...MERCADONA, ...PLAYTOMIC, ...bases() });
+    const connected = await serveEverything({ ...MERCADONA, ...bases() });
 
     const names = (await connected.listTools()).tools.map((tool) => tool.name);
 
-    expect(names.some((name) => name.startsWith("playtomic_"))).toBe(true);
     expect(names.some((name) => name.startsWith("mercadona_"))).toBe(true);
+    const status = await connected.callTool({ name: "pontix_status", arguments: {} });
+    const { modules } = JSON.parse(
+      (status.content as Array<{ text: string }>)[0]?.text ?? "{}",
+    ) as { modules: Array<{ id: string }> };
+    // Nothing chosen means everything installed is attempted.
+    expect(modules.map((module) => module.id)).toContain("gcal");
   });
 
   it("refuses an empty choice with a message that says how to fix it", async () => {
@@ -266,7 +251,7 @@ describe("the control panel's switch actually decides what runs", () => {
   it("lets a named module override the panel, as the escape hatch", async () => {
     // When the panel is wrong or unavailable, the command line still wins.
     const connected = await serveEverything(
-      { ...MERCADONA, ...bases(), PONTIX_PANEL_CONFIG: choose(["playtomic"]) },
+      { ...MERCADONA, ...bases(), PONTIX_PANEL_CONFIG: choose(["gcal"]) },
       ["mercadona"],
     );
 

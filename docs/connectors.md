@@ -18,51 +18,6 @@ connector declares the date. Absent means nobody has run it.
 Confirmed connectors come first, then the ones nobody has run, so a reader meets
 the evidence before the guesses.
 
-### `playtomic` — padel courts and matches
-
-| | |
-| --- | --- |
-| Source | `private_api` — undocumented, expect breakage |
-| Category | `sport` |
-| Country | none — one account and one API across a dozen of them |
-| **Field names confirmed** | **2026-09-08, against a live account with a real booked match** |
-| Base | `https://api.app.playtomic.io` |
-
-| Tool | Returns | Opt-in |
-| --- | --- | --- |
-| `get_player` | your name, email, gender | — |
-| `list_upcoming_matches` | when, where, court, how many players | — |
-| `search_open_matches` | the same, for a club you name | — |
-| `list_match_players` | **other players' names and levels** — yours, or a club's | `--allow-third-party-data` |
-
-Credentials: `PONTIX_PLAYTOMIC_EMAIL`, `PONTIX_PLAYTOMIC_PASSWORD`, and
-`PONTIX_PLAYTOMIC_BASE_URL` (optional).
-
-**What the live runs settled**, and none of it was guessable:
-
-- **This API publishes a zone-less UTC wall clock.** A match booked for 18:30
-  arrives as `16:30:00`. Asking "from now" with a local clock excluded a match
-  ninety minutes away and made the account look empty; and the token expiry,
-  read as local, landed an hour in the past, so the proactive renewal this
-  connector exists to demonstrate silently never fired. `startsAt` is returned
-  marked (`…Z`) for the same reason.
-- `/v2/users/me` returns **33 keys and none is a level or rating**, so `level`
-  was removed rather than left answering null forever. It lives on
-  `/v1/social/users/me/stats`.
-- The match route answers a **bare array**, no envelope, so `hasMore` is worked
-  out from page fullness.
-- `/v1/matches` answers **400 without a `user_id` or a `tenant_id`** — a scope
-  is mandatory, which is why searching needs a club. The captured collection
-  sends `visibility=PUBLIC`, which the service now **rejects outright**.
-- `venue` comes from nested `tenant.tenant_name`; `court` from a flat
-  `resource_name`, because this route has no `resource` object at all.
-- `playerCount` is summed across `teams`, each with its own players.
-
-**What it deliberately does not return.** Every player object carries an email,
-a phone number, a DUPR id and photographs. `list_match_players` reads a name and
-a level, and never the account holder — see [legal.md](legal.md) for why those
-are rules rather than choices.
-
 ### `mercadona` — supermarket account and orders
 
 | | |
@@ -144,6 +99,9 @@ A deleted Google event is not destroyed: it becomes a tombstone with
 [../adapters/gcal/README.md](../adapters/gcal/README.md).
 
 ## Known, not installed
+
+Playtomic is parked under `adapters/_parked`: its API now requires device
+attestation (Firebase App Check), so Pontix cannot authenticate against it.
 
 | Connector | Category | State |
 | --- | --- | --- |

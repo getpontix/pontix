@@ -313,6 +313,7 @@ h1 em { font-style: normal; color: var(--mark-text); }
 .cards { display: grid; gap: 1rem; }
 @media (min-width: 640px) { .cards { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1000px) { .cards.four { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 1000px) { .cards.three { grid-template-columns: repeat(3, 1fr); } }
 
 .card {
   display: flex; flex-direction: column;

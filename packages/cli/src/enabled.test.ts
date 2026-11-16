@@ -27,9 +27,9 @@ afterEach(() => {
 
 describe("reading the operator's choice", () => {
   it("reads the ids the panel wrote", () => {
-    expect(readEnabledIds(write({ enabled: ["mercadona", "playtomic"] }))).toEqual([
+    expect(readEnabledIds(write({ enabled: ["mercadona", "gcal"] }))).toEqual([
       "mercadona",
-      "playtomic",
+      "gcal",
     ]);
   });
 
@@ -50,22 +50,22 @@ describe("reading the operator's choice", () => {
   });
 
   it("ignores entries that are not usable ids", () => {
-    expect(readEnabledIds(write({ enabled: ["mercadona", "", 42, null, "playtomic"] }))).toEqual([
+    expect(readEnabledIds(write({ enabled: ["mercadona", "", 42, null, "gcal"] }))).toEqual([
       "mercadona",
-      "playtomic",
+      "gcal",
     ]);
   });
 });
 
 describe("narrowing what is installed to what was chosen", () => {
-  const installed = ["mercadona", "playtomic", "wallapop"];
+  const installed = ["mercadona", "gcal", "wallapop"];
 
   it("runs everything installed when nobody has chosen", () => {
     expect(selectEnabled(installed, undefined)).toEqual(installed);
   });
 
   it("runs only what was chosen", () => {
-    expect(selectEnabled(installed, ["playtomic"])).toEqual(["playtomic"]);
+    expect(selectEnabled(installed, ["gcal"])).toEqual(["gcal"]);
   });
 
   it("runs nothing when nothing was chosen", () => {
@@ -77,7 +77,7 @@ describe("narrowing what is installed to what was chosen", () => {
   it("ignores a chosen module that is not installed", () => {
     // The panel's file outlives an uninstall, so a stale id must not become a
     // startup failure.
-    expect(selectEnabled(installed, ["playtomic", "lupa"])).toEqual(["playtomic"]);
+    expect(selectEnabled(installed, ["gcal", "lupa"])).toEqual(["gcal"]);
   });
 
   it("keeps the discovered order, not the order they were chosen in", () => {

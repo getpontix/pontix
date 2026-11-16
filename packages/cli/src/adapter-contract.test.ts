@@ -89,8 +89,8 @@ describe("the adapters in this checkout", () => {
   it("finds every adapter that has a manifest, and at least the ones built here", () => {
     const directories = manifests.map((one) => one.directory);
 
-    expect(directories).toEqual(expect.arrayContaining(["gcal", "mercadona", "playtomic", "wallapop"]));
-    expect(manifests.length).toBeGreaterThanOrEqual(5);
+    expect(directories).toEqual(expect.arrayContaining(["gcal", "mercadona", "wallapop"]));
+    expect(manifests.length).toBeGreaterThanOrEqual(4);
   });
 
   it.each(

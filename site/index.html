@@ -52,24 +52,21 @@
         <div class="hero-visual">
           <svg class="fig" viewBox="0 0 720 320" role="img" aria-labelledby="fig-title fig-desc">
             <title id="fig-title">From services to an assistant, across a Pontix bridge</title>
-            <desc id="fig-desc">Four services on the left, Playtomic, Mercadona, Wallapop and Google Calendar, each wired to a square. An arch leaves that square and lands on a circle labelled MCP, the standard every assistant speaks.</desc>
+            <desc id="fig-desc">Three services on the left, Mercadona, Wallapop and Google Calendar, each wired to a square. An arch leaves that square and lands on a circle labelled MCP, the standard every assistant speaks.</desc>
 
             <g>
-              <rect class="svc" x="16" y="24" width="190" height="46" rx="9"/>
-              <text class="svc-label" x="34" y="52">Playtomic</text>
-              <rect class="svc" x="16" y="90" width="190" height="46" rx="9"/>
-              <text class="svc-label" x="34" y="118">Mercadona</text>
-              <rect class="svc" x="16" y="156" width="190" height="46" rx="9"/>
-              <text class="svc-label" x="34" y="184">Wallapop</text>
-              <rect class="svc" x="16" y="222" width="190" height="46" rx="9"/>
-              <text class="svc-label" x="34" y="250">Google Calendar</text>
+              <rect class="svc" x="16" y="57" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="85">Mercadona</text>
+              <rect class="svc" x="16" y="123" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="151">Wallapop</text>
+              <rect class="svc" x="16" y="189" width="190" height="46" rx="9"/>
+              <text class="svc-label" x="34" y="217">Google Calendar</text>
             </g>
 
             <g aria-hidden="true">
-              <path class="wire" d="M206 47 C 240 47, 240 246, 274 246"/>
-              <path class="wire" d="M206 113 C 240 113, 240 246, 274 246"/>
-              <path class="wire" d="M206 179 C 240 179, 240 246, 274 246"/>
-              <path class="wire" d="M206 245 L 274 246"/>
+              <path class="wire" d="M206 80 C 240 80, 240 246, 274 246"/>
+              <path class="wire" d="M206 146 C 240 146, 240 246, 274 246"/>
+              <path class="wire" d="M206 212 C 240 212, 240 246, 274 246"/>
             </g>
 
             <g aria-hidden="true">
@@ -130,15 +127,15 @@
           </li>
           <li>
             <h3>Your assistant calls the tools</h3>
-            <p>Tools are namespaced by module, like <code>mercadona_list_orders</code> or <code>playtomic_get_player</code>. Ask <code>pontix_status</code> which modules came up and what to fix.</p>
+            <p>Tools are namespaced by module, like <code>mercadona_list_orders</code> or <code>gcal_list_events</code>. Ask <code>pontix_status</code> which modules came up and what to fix.</p>
           </li>
         </ol>
 
         <figure class="term">
           <div class="term-bar"><span>An assistant composing two connectors</span><span>illustrative</span></div>
 <pre><span class="c"># Read from one service, act in another. No sync engine in between.</span>
-<span class="p">you      </span>What is my next padel match? Put it in my calendar.
-<span class="p">tool     </span><span class="k">playtomic_list_upcoming_matches</span>
+<span class="p">you      </span>When does my next grocery order arrive? Put it in my calendar.
+<span class="p">tool     </span><span class="k">mercadona_list_orders</span>
 <span class="p">tool     </span><span class="k">gcal_create_event</span>   <span class="w">only when you started the server with --allow-writes</span></pre>
         </figure>
 
@@ -166,21 +163,10 @@
         <div class="section-head">
           <p class="eyebrow">Connectors</p>
           <h2 id="connectors-title">Connectors are written by the community.</h2>
-          <p class="lede">Pontix is a catalog, and a catalog is only as useful as the services it reaches. These four show what a connector looks like: a name, a kind of service, and a handful of tools your assistant can call.</p>
+          <p class="lede">Pontix is a catalog, and a catalog is only as useful as the services it reaches. These three show what a connector looks like: a name, a kind of service, and a handful of tools your assistant can call.</p>
         </div>
 
-        <div class="cards four">
-          <article class="card">
-            <div class="tags">
-              <span class="tag">sport</span>
-              <span class="tag">private API</span>
-            </div>
-            <h3>playtomic</h3>
-            <p class="what">Padel courts and matches.</p>
-            <p>Read your player profile and upcoming matches, search open matches and see who is playing.</p>
-            <p class="tools">get_player<br>list_upcoming_matches<br>search_open_matches<br>list_match_players</p>
-          </article>
-
+        <div class="cards three">
           <article class="card">
             <div class="tags">
               <span class="tag">calendar</span>

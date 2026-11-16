@@ -166,9 +166,10 @@ describe("discovering modules", () => {
   });
 
   it("still lists what is installed next to the CLI", () => {
-    // The node_modules scan is not replaced by the directory one. Both adapters
-    // below are dependencies of this package and must keep being found.
-    expect(discoverAdapterIds()).toEqual(expect.arrayContaining(["mercadona", "playtomic"]));
+    // The node_modules scan is not replaced by the directory one. Mercadona is a
+    // dependency of this package and gcal is found by the directory scan; both
+    // must keep being found.
+    expect(discoverAdapterIds()).toEqual(expect.arrayContaining(["mercadona", "gcal"]));
   });
 });
 
