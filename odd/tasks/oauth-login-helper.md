@@ -177,4 +177,13 @@ docs (T4+T5). Strategy ask-on-risk. Each slice keeps the repo green.
 
 ## Next step
 
-Implement S1 (core: T1 + T2), then S2, then S3.
+All three slices (S1 core, S2 login helper, S3 Wallapop) are implemented and
+reviewed. Remaining:
+
+- MANUAL (owner): `pontix login wallapop` in a browser, then
+  `pontix check wallapop`. This confirms the one unverified assumption — that
+  Wallapop's realm does not revoke the refresh token on use (see
+  `adapters/wallapop/src/auth.ts`). If the second refresh fails with
+  `invalid_grant`, the rotated token must be persisted, which needs a runtime
+  change (an adapter writing a credential back).
+- PRs to `main`: this branch, and the separate `chore/park-playtomic` branch.

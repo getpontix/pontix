@@ -80,10 +80,17 @@ function mustHave(value: unknown, payload: unknown): string {
  * Exchanges the operator's refresh token for a ~5 minute access token.
  *
  * There is no `renew`, deliberately: the refresh exchange *is* the renewal, and
- * core falls back to `login` on its own. Keycloak rotates the refresh token on
- * each exchange, but the one the operator stored keeps working (the
- * `offline_access` scope makes it a non-expiring offline token), so it is not
- * written back.
+ * core falls back to `login` on its own.
+ *
+ * The stored `offline_access` token is reused on every exchange, and the rotated
+ * `refresh_token` the response carries is discarded. This is correct only while
+ * Wallapop's realm does not revoke a refresh token on use: an `offline_access`
+ * token is meant to stay valid across exchanges, so the stored one keeps
+ * working. If a live run shows the second refresh failing with `invalid_grant`,
+ * that assumption is wrong for this realm and the rotated token must be
+ * persisted — which needs the runtime to hand an adapter a way to write a
+ * credential back, something it does not do today. This is the one thing the
+ * manual `pontix login wallapop` → `pontix check wallapop` run must confirm.
  *
  * There is no browser step at runtime. `pontix login wallapop` obtains the
  * refresh token once, in a browser, and stores it as a credential.
