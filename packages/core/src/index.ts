@@ -6,6 +6,7 @@ export * from "./errors.js";
 export * from "./http.js";
 export * from "./instant.js";
 export * from "./logger.js";
+export * from "./login.js";
 export * from "./mapper.js";
 export * from "./oauth.js";
 export * from "./rate-limit.js";

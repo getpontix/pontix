@@ -16,6 +16,7 @@ import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
+import { runLogin } from "./login.js";
 import { discoverAdapterIds, adapterMappersPath, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -30,6 +31,8 @@ Usage:
                 [--secret-key-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
   pontix check <module> [--env-file <path>] [--secret-key-file <path>]
+  pontix login <module> [--env-file <path>] [--secrets-file <path>]
+                [--secret-key-file <path>]
   pontix inspect [<module>...]
 
 Write-capable tools are off unless allowed. --allow-writes alone allows every
@@ -77,6 +80,12 @@ async function main(argv: readonly string[]): Promise<void> {
 
   if (command === "capture") {
     await runCapture(named, flags);
+    return;
+  }
+
+  if (command === "login") {
+    const code = await runLogin(named, flags, { openStore: () => openCredentialStore(flags) });
+    if (code !== 0) process.exitCode = code;
     return;
   }
 

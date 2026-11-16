@@ -118,9 +118,16 @@ imports the helper and, if the browser is absent, prints how to install it.
   literal path on the gcal fixture is awkward because the JSON override cannot
   unset `clientIdField`; Wallapop's `ios` client exercises it for real.)
 
-- [ ] T3 — Login helper + `pontix login <module>` with lazy Playwright: build
-      authorize URL, drive browser, capture custom-scheme 302, exchange, store.
-      Tests with the browser + exchange mocked.
+- [x] T3 — Login helper + `pontix login <module>` with lazy Playwright.
+      Core `performLogin` (packages/core/src/login.ts): validate, PKCE begin,
+      authorize URL, injected `capture`, state redeem (LoginStateError on
+      mismatch, never exchanges), `exchangeCode`. CLI `runLogin`
+      (packages/cli/src/login.ts): resolves oauth+clientId+store, dynamically
+      imports `playwright-core` via a NON-LITERAL specifier (no package.json
+      dep, nothing resolves/installs it), drives a headed browser, captures the
+      custom-scheme redirect off the 302 `Location` or a failed request, writes
+      the token (never prints it). Tests inject a fake capture; the real
+      `captureWithBrowser` is manual E2E. Green: cli 163 tests.
 - [ ] T4 — Wallapop: oauth spec + refresh-token creds + `auth.ts` + session
       wiring + real healthcheck + `get_profile` tool. Adapter tests.
 - [ ] T5 — Docs: CLI README `login` command; wallapop README; connectors.md.
