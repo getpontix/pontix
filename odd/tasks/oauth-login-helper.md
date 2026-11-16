@@ -106,8 +106,12 @@ imports the helper and, if the browser is absent, prints how to install it.
       (panel `oauth.ts` re-exports them; keeps `redirectUriFor`/`CALLBACK_PATH`/
       `resultPage`). Panel `/oauth/start` now 404s on a custom-scheme redirect
       (that path is the CLI's) and resolves a literal `clientId` else the stored
-      field. All green: core 210, panel 210, cli 155.
-      Gap: no panel test for the new 404/literal-clientId guard in `server.ts`.
+      field. All green: core 212, panel 211, cli 155.
+      Review follow-up (commit 2): wired `validateOAuthSpec` into the panel
+      `/oauth/start` route (it was dead code); tightened the redirect-scheme
+      check to refuse `javascript:`/`data:`/`file:`/`ftp:`/`ws(s):` etc., not
+      only http(s); added core tests for those schemes and a panel test for the
+      custom-scheme 404 guard.
 - [ ] T3 — Login helper + `pontix login <module>` with lazy Playwright: build
       authorize URL, drive browser, capture custom-scheme 302, exchange, store.
       Tests with the browser + exchange mocked.

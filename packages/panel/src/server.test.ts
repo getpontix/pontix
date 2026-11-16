@@ -966,6 +966,33 @@ describe("signing in from the browser", () => {
       expect(body.reason).toMatch(/https/);
     });
 
+    it("answers 404 for a connector whose redirect is a custom scheme, which the CLI login owns", async () => {
+      // A fixed custom-scheme redirect is captured by the CLI's driven browser,
+      // not by this HTTP callback, so the panel declines to start the flow.
+      const panel = createPanel({
+        openAccess: true,
+        configPath: join(dir, "custom-scheme.json"),
+        secrets: store,
+        sources: {
+          cli: fakeCli(dir, { redirectUri: "com.example.app://callback" }),
+          envFile: join(dir, "pontix.env"),
+          statusFile: join(dir, "status.json"),
+          iconDir: join(dir, "icons"),
+        },
+        port: 0,
+      });
+      const { port: bound } = await panel.listen();
+      const server = panel.server;
+      store.set("gcal", "clientId", CLIENT_ID);
+
+      const started = await realFetch(`http://127.0.0.1:${bound}/api/modules/gcal/oauth/start`, { method: "POST" });
+      const body = await started.json();
+      await new Promise((done) => server.close(() => done(undefined)));
+
+      expect(started.status).toBe(404);
+      expect(body).toEqual({ error: "no_oauth" });
+    });
+
     it("answers 503 until the panel knows which port it is on", async () => {
       // Started through the raw server, bypassing the wrapper that records the
       // bound address, which is the state this guard exists for.

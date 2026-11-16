@@ -323,9 +323,34 @@ export function validateOAuthSpec(spec: OAuthSpec): void {
   } catch {
     throw new OAuthDeclarationError(`The redirect URI is not a URL; it must be ${CUSTOM_SCHEME_HINT}.`);
   }
-  if (url.protocol === "http:" || url.protocol === "https:") {
-    throw new OAuthDeclarationError(
-      `The redirect URI must not be ${url.protocol.replace(":", "")}; it must be ${CUSTOM_SCHEME_HINT}.`,
-    );
+  const scheme = url.protocol.replace(":", "");
+  // A redirect the browser can hand back locally is a *hierarchical* custom app
+  // scheme — `com.example.app://callback`, with an authority after `://`. Two
+  // things are refused. http(s) and the other network schemes could carry an
+  // authorization code off the machine. The opaque pseudo-schemes
+  // (`javascript:`, `data:`, …) are not an app callback at all and only ever
+  // smuggle something executable onto a page; they have no `://`.
+  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme) || !spec.redirectUri.includes("://")) {
+    throw new OAuthDeclarationError(`The redirect URI must be ${CUSTOM_SCHEME_HINT}, not ${scheme}.`);
   }
 }
+
+/**
+ * Schemes a `redirectUri` may never use: http(s) and the other network schemes
+ * could send a code to another host, and the pseudo-schemes carry code. The
+ * `://` check in `validateOAuthSpec` catches the opaque ones that parse without
+ * an authority; this set also refuses the hierarchical ones that do not.
+ */
+const FORBIDDEN_REDIRECT_SCHEMES: ReadonlySet<string> = new Set([
+  "http",
+  "https",
+  "file",
+  "ftp",
+  "ws",
+  "wss",
+  "data",
+  "javascript",
+  "blob",
+  "about",
+  "vbscript",
+]);

@@ -410,4 +410,16 @@ describe("validating a declaration", () => {
   it("accepts a custom-scheme redirect alongside a client id field", () => {
     expect(() => validateOAuthSpec({ ...SPEC, redirectUri: "com.example.app://callback" })).not.toThrow();
   });
+
+  it("refuses the opaque pseudo-schemes that carry code rather than a callback", () => {
+    for (const redirectUri of ["javascript:alert(1)", "data:text/html,x", "vbscript:x"]) {
+      expect(() => validateOAuthSpec({ ...SPEC, redirectUri }), redirectUri).toThrow(OAuthDeclarationError);
+    }
+  });
+
+  it("refuses the hierarchical network schemes a code could escape through", () => {
+    for (const redirectUri of ["file:///etc/passwd", "ftp://host/x", "ws://host/x", "wss://host/x"]) {
+      expect(() => validateOAuthSpec({ ...SPEC, redirectUri }), redirectUri).toThrow(OAuthDeclarationError);
+    }
+  });
 });

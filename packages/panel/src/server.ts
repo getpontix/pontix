@@ -21,6 +21,7 @@ import {
   plainErrorCode,
   redirectUriFor,
   resultPage,
+  validateOAuthSpec,
   type BoundAddress,
 } from "./oauth.js";
 
@@ -397,6 +398,7 @@ async function handle(
     // Checked before the state is minted: a declaration this panel will not
     // send a credential to should cost nothing and leave nothing behind.
     try {
+      validateOAuthSpec(module.oauth);
       checkEndpoints(module.oauth);
     } catch (error) {
       if (!(error instanceof OAuthDeclarationError)) throw error;
