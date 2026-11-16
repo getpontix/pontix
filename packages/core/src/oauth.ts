@@ -325,12 +325,14 @@ export function validateOAuthSpec(spec: OAuthSpec): void {
   }
   const scheme = url.protocol.replace(":", "");
   // A redirect the browser can hand back locally is a *hierarchical* custom app
-  // scheme — `com.example.app://callback`, with an authority after `://`. Two
-  // things are refused. http(s) and the other network schemes could carry an
-  // authorization code off the machine. The opaque pseudo-schemes
+  // scheme — `com.example.app://callback`, which parses to a real authority.
+  // Two things are refused. http(s) and the other network schemes could carry
+  // an authorization code off the machine. The opaque pseudo-schemes
   // (`javascript:`, `data:`, …) are not an app callback at all and only ever
-  // smuggle something executable onto a page; they have no `://`.
-  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme) || !spec.redirectUri.includes("://")) {
+  // smuggle something executable onto a page; they parse to an empty host. The
+  // host is read off the parsed URL rather than from the raw string, so a `://`
+  // sitting inside an opaque body cannot pass for an authority.
+  if (FORBIDDEN_REDIRECT_SCHEMES.has(scheme) || url.hostname === "") {
     throw new OAuthDeclarationError(`The redirect URI must be ${CUSTOM_SCHEME_HINT}, not ${scheme}.`);
   }
 }

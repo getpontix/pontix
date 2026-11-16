@@ -377,9 +377,6 @@ async function handle(
       return;
     }
 
-    // The client id is the operator's own, pasted into the panel beforehand:
-    // there is no shared OAuth client to fall back on. Only the store is
-    // consulted, because the environment is read for presence and never value.
     // A fixed custom-scheme redirect is captured by the CLI's driven browser,
     // never by this HTTP callback.
     if (module.oauth.redirectUri !== undefined) {
@@ -387,22 +384,26 @@ async function handle(
       return;
     }
 
-    const clientId =
-      module.oauth.clientId ??
-      (module.oauth.clientIdField === undefined ? undefined : options.secrets.get(id, module.oauth.clientIdField));
-    if (clientId === undefined || clientId === "") {
-      send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
-      return;
-    }
-
-    // Checked before the state is minted: a declaration this panel will not
-    // send a credential to should cost nothing and leave nothing behind.
+    // Validated before anything is read off the declaration: a malformed one
+    // should be refused as malformed, not as a missing client id, and nothing
+    // should be minted for it. Checked before the state exists to be redeemed.
     try {
       validateOAuthSpec(module.oauth);
       checkEndpoints(module.oauth);
     } catch (error) {
       if (!(error instanceof OAuthDeclarationError)) throw error;
       send(response, 500, { error: "bad_oauth_declaration", reason: error.message });
+      return;
+    }
+
+    // The client id is the operator's own, pasted into the panel beforehand:
+    // there is no shared OAuth client to fall back on. Only the store is
+    // consulted, because the environment is read for presence and never value.
+    const clientId =
+      module.oauth.clientId ??
+      (module.oauth.clientIdField === undefined ? undefined : options.secrets.get(id, module.oauth.clientIdField));
+    if (clientId === undefined || clientId === "") {
+      send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
       return;
     }
 
