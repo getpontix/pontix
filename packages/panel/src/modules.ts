@@ -15,7 +15,9 @@ export interface PanelOAuth {
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly scopes: readonly string[];
-  readonly clientIdField: string;
+  readonly clientIdField?: string;
+  readonly clientId?: string;
+  readonly redirectUri?: string;
   readonly clientSecretField?: string;
   readonly refreshTokenField: string;
   readonly extraAuthorizationParams?: Readonly<Record<string, string>>;

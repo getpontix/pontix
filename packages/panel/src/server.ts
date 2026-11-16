@@ -379,7 +379,16 @@ async function handle(
     // The client id is the operator's own, pasted into the panel beforehand:
     // there is no shared OAuth client to fall back on. Only the store is
     // consulted, because the environment is read for presence and never value.
-    const clientId = options.secrets.get(id, module.oauth.clientIdField);
+    // A fixed custom-scheme redirect is captured by the CLI's driven browser,
+    // never by this HTTP callback.
+    if (module.oauth.redirectUri !== undefined) {
+      send(response, 404, { error: "no_oauth" });
+      return;
+    }
+
+    const clientId =
+      module.oauth.clientId ??
+      (module.oauth.clientIdField === undefined ? undefined : options.secrets.get(id, module.oauth.clientIdField));
     if (clientId === undefined || clientId === "") {
       send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
       return;
@@ -513,7 +522,8 @@ async function finishSignIn(
       return;
     }
 
-    const clientId = options.secrets.get(module.id, spec.clientIdField);
+    const clientId =
+      spec.clientId ?? (spec.clientIdField === undefined ? undefined : options.secrets.get(module.id, spec.clientIdField));
     if (clientId === undefined || clientId === "") {
       sendPage(
         response,

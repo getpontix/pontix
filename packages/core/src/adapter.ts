@@ -88,7 +88,32 @@ export interface OAuthSpec {
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly scopes: readonly string[];
-  readonly clientIdField: string;
+  /**
+   * The credential field holding the operator's own client id, for providers
+   * where each user registers a client (Google). Exactly one of this and
+   * `clientId` is present; `validateOAuthSpec` enforces it.
+   */
+  readonly clientIdField?: string;
+  /**
+   * A literal, public client id, for app clients that are not per-user (for
+   * example an official mobile app's `ios`). It is not a secret: it is sent in
+   * every authorization URL. Exactly one of this and `clientIdField` is present.
+   */
+  readonly clientId?: string;
+  /**
+   * A fixed, custom-scheme redirect such as `com.example.app://callback`, for
+   * providers that accept only the app's own scheme. When present, the connector
+   * is captured by the driven-browser login path and never by the panel's HTTP
+   * callback.
+   *
+   * It must not be http(s). The declaration is data from outside this package,
+   * and a declared http(s) redirect could send an authorization code to
+   * somebody else's server, which is why the protocol code never lets a
+   * declaration set `redirect_uri` over HTTP. A custom scheme is caught locally
+   * by the browser this process drives and reaches no network server, so it is
+   * safe, and it is used only by that path. `validateOAuthSpec` enforces this.
+   */
+  readonly redirectUri?: string;
   /**
    * Optional because a desktop client is a public client: Google's own
    * installed-app documentation makes the secret optional on the token
