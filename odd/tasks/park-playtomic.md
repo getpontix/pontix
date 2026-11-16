@@ -80,7 +80,14 @@ forecast ~150 authored lines, mostly HTML and JSON.
 
 - 2026-11-16: branch created; T1 done (git mv, 22 tracked files). `duin` on
   disk is untracked local cruft, ignored.
+- 2026-11-16: T2–T8 done by one writer; T9 (extra user-facing cleanup) and the
+  accepted writer test changes done by the parent. `pnpm build`, `typecheck`
+  and `test` green (147 tests). Committed as `b3c7f22`.
+- 2026-11-16: native review approved (4 lenses, no blocking findings; advisory
+  doc/test notes recorded as follow-ups). Authority acknowledged.
 
 ## Next step
 
-T2–T8 via one writer, then verify.
+PR to `main` (user decision). Advisory follow-ups, non-blocking: tighten the
+`_parked` revive instructions, and revisit the `e2e-hub` multi-module coverage
+and its gcal-env dependence when a second configurable live module exists.
