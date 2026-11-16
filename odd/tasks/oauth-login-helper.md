@@ -112,6 +112,12 @@ imports the helper and, if the browser is absent, prints how to install it.
       check to refuse `javascript:`/`data:`/`file:`/`ftp:`/`ws(s):` etc., not
       only http(s); added core tests for those schemes and a panel test for the
       custom-scheme 404 guard.
+- Deferred to S3 (where a real literal-`clientId` adapter exists): panel tests
+  for the literal-`clientId` path in `/oauth/start` and `finishSignIn`; reject
+  an empty-string literal `clientId` in `validateOAuthSpec`. (Testing the
+  literal path on the gcal fixture is awkward because the JSON override cannot
+  unset `clientIdField`; Wallapop's `ios` client exercises it for real.)
+
 - [ ] T3 — Login helper + `pontix login <module>` with lazy Playwright: build
       authorize URL, drive browser, capture custom-scheme 302, exchange, store.
       Tests with the browser + exchange mocked.
