@@ -128,12 +128,26 @@ imports the helper and, if the browser is absent, prints how to install it.
       custom-scheme redirect off the 302 `Location` or a failed request, writes
       the token (never prints it). Tests inject a fake capture; the real
       `captureWithBrowser` is manual E2E. Green: cli 163 tests.
-- [ ] T4 — Wallapop: oauth spec + refresh-token creds + `auth.ts` + session
-      wiring + real healthcheck + `get_profile` tool. Adapter tests.
-- [ ] T5 — Docs: CLI README `login` command; wallapop README; connectors.md.
-- [ ] T6 — `pnpm build && typecheck && test` green; end-to-end `pontix login
-      wallapop` → `pontix check wallapop` green against a real account (manual,
-      owner-run).
+- [x] T4 — Wallapop migrated: `oauth` (literal `clientId: "ios"`,
+      `com.wallapop://callback`), `refreshToken` credential, `src/auth.ts`
+      (refresh_token grant → bearer; a 400 becomes `RefreshTokenRefused`
+      pointing at `pontix login wallapop`; no `renew`; offline token not written
+      back), `session.ts` (two clients — token origin + api — one limiter;
+      healthcheck = token() then GET /api/v3/users/me), and a `get_profile`
+      tool (users/me → id/name/email/phone/webSlug/registeredAt, epoch→ISO).
+      `verifiedAt: 2026-11-16`. The two listing tools stay honest stubs
+      (`not_supported`, uncaptured). Adapter tests + a users/me fixture.
+- [x] Deferred (S1/S2) done: `resolveClientId(spec, getField)` in core, shared
+      by the panel `/oauth/start` + `finishSignIn` and the CLI `runLogin`;
+      `validateOAuthSpec` rejects an empty-string literal `clientId`; a CLI test
+      drives the literal-`clientId` path (store never consulted).
+- [x] T5 — Docs: CLI README `pontix login` section; wallapop README rewritten;
+      `docs/connectors.md` wallapop entry; `.env.example`
+      `PONTIX_WALLAPOP_REFRESH_TOKEN`.
+- [x] T6 — `pnpm build && typecheck && test` green (core 222, cli 171, panel
+      211, wallapop passes). End-to-end `pontix login wallapop` →
+      `pontix check wallapop` is a MANUAL owner step (needs a browser + the real
+      account); not run here.
 
 ## Acceptance criteria
 

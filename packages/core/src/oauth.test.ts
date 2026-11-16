@@ -7,6 +7,7 @@ import {
   authorizationUrl,
   checkEndpoints,
   exchangeCode,
+  resolveClientId,
   validateOAuthSpec,
 } from "./oauth.js";
 import type { OAuthSpec } from "./adapter.js";
@@ -381,6 +382,12 @@ describe("validating a declaration", () => {
     expect(() => validateOAuthSpec({ ...rest, clientId: "ios", redirectUri: "com.example.app://callback" })).not.toThrow();
   });
 
+  it("refuses a literal client id that is the empty string", () => {
+    const { clientIdField: _field, ...rest } = SPEC;
+
+    expect(() => validateOAuthSpec({ ...rest, clientId: "" })).toThrow(/empty string/);
+  });
+
   it("refuses a declaration with neither a client id nor a field for one", () => {
     const { clientIdField: _field, ...rest } = SPEC;
 
@@ -421,5 +428,27 @@ describe("validating a declaration", () => {
     for (const redirectUri of ["file:///etc/passwd", "ftp://host/x", "ws://host/x", "wss://host/x"]) {
       expect(() => validateOAuthSpec({ ...SPEC, redirectUri }), redirectUri).toThrow(OAuthDeclarationError);
     }
+  });
+});
+
+describe("resolving the client id", () => {
+  const lookup = (field: string): string | undefined => (field === "clientId" ? "stored-id" : undefined);
+
+  it("prefers the literal and never asks the lookup for it", () => {
+    const { clientIdField: _field, ...rest } = SPEC;
+    const get = vi.fn(lookup);
+
+    expect(resolveClientId({ ...rest, clientId: "ios" }, get)).toBe("ios");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("reads the declared field when there is no literal", () => {
+    expect(resolveClientId({ ...SPEC, clientIdField: "clientId" }, lookup)).toBe("stored-id");
+  });
+
+  it("has nothing when it declares neither", () => {
+    const { clientIdField: _field, ...rest } = SPEC;
+
+    expect(resolveClientId(rest, lookup)).toBeUndefined();
   });
 });

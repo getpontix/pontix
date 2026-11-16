@@ -21,6 +21,7 @@ import {
   plainErrorCode,
   redirectUriFor,
   resultPage,
+  resolveClientId,
   validateOAuthSpec,
   type BoundAddress,
 } from "./oauth.js";
@@ -399,9 +400,9 @@ async function handle(
     // A literal public client id the connector declares, or the operator's own
     // pasted into the panel. Only the store is consulted for the latter, because
     // the environment is read for presence and never value.
-    const clientId =
-      module.oauth.clientId ??
-      (module.oauth.clientIdField === undefined ? undefined : options.secrets.get(id, module.oauth.clientIdField));
+    // Narrowed here, so a closure sees the store and not `undefined`.
+    const secrets = options.secrets;
+    const clientId = resolveClientId(module.oauth, (field) => secrets.get(id, field));
     if (clientId === undefined || clientId === "") {
       send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
       return;
@@ -525,8 +526,8 @@ async function finishSignIn(
       return;
     }
 
-    const clientId =
-      spec.clientId ?? (spec.clientIdField === undefined ? undefined : options.secrets.get(module.id, spec.clientIdField));
+    const secrets = options.secrets;
+    const clientId = resolveClientId(spec, (field) => secrets.get(module.id, field));
     if (clientId === undefined || clientId === "") {
       sendPage(
         response,

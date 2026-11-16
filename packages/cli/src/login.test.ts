@@ -111,6 +111,42 @@ describe("pontix login", () => {
     expect([...h.out, ...h.err].join("\n")).not.toContain("secret-refresh");
   });
 
+  it("uses a literal client id as declared, without consulting the store for one", async () => {
+    const h = harness();
+    const store = fakeStore();
+    const lookups: string[] = [];
+    const get = store.get.bind(store);
+    store.get = (module: string, field: string) => {
+      lookups.push(`${module}.${field}`);
+      return get(module, field);
+    };
+    const exchanged: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        exchanged.push(String(init.body));
+        return new Response(JSON.stringify({ refresh_token: "secret-refresh" }), { status: 200 });
+      }),
+    );
+    let authorizeUrl = "";
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter: async () => adapterWith(SPEC),
+      openStore: () => store,
+      capture: async () => async (url) => {
+        authorizeUrl = url;
+        return { code: "c", state: new URL(url).searchParams.get("state") as string };
+      },
+    });
+
+    expect(SPEC.clientIdField).toBeUndefined();
+    expect(code).toBe(0);
+    expect(new URL(authorizeUrl).searchParams.get("client_id")).toBe("ios");
+    expect(new URLSearchParams(exchanged[0]).get("client_id")).toBe("ios");
+    expect(lookups).toEqual([]);
+  });
+
   it("stores nothing when the state does not match", async () => {
     const h = harness();
     const store = fakeStore();

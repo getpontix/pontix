@@ -293,6 +293,19 @@ export function plainErrorCode(value: string | null): string | undefined {
   return value !== null && PLAIN_TOKEN.test(value) ? value : undefined;
 }
 
+/**
+ * The client id for a declaration: its literal `clientId` when it has one, else
+ * whatever `getField` returns for `clientIdField`. One place for the rule, so
+ * the panel's two entry points and the CLI cannot drift apart on it. A literal
+ * empty string is returned as is and refused by the caller, like a missing one.
+ */
+export function resolveClientId(
+  spec: OAuthSpec,
+  getField: (field: string) => string | undefined,
+): string | undefined {
+  return spec.clientId ?? (spec.clientIdField === undefined ? undefined : getField(spec.clientIdField));
+}
+
 const CUSTOM_SCHEME_HINT = "a custom app scheme such as com.example.app://callback";
 
 /**
@@ -306,6 +319,11 @@ const CUSTOM_SCHEME_HINT = "a custom app scheme such as com.example.app://callba
  * this process drives and reaches no network server.
  */
 export function validateOAuthSpec(spec: OAuthSpec): void {
+  if (spec.clientId === "") {
+    throw new OAuthDeclarationError(
+      "The declaration sets clientId to an empty string; omit it, or give the literal client id.",
+    );
+  }
   const hasLiteral = spec.clientId !== undefined;
   const hasField = spec.clientIdField !== undefined;
   if (hasLiteral === hasField) {

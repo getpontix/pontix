@@ -78,11 +78,19 @@ describe("pontix inspect", () => {
       refreshTokenField: "refreshToken",
       extraAuthorizationParams: { prompt: "consent" },
     });
+    // A literal public client id and a custom-scheme redirect, with no client
+    // id field: the shape the browser login (`pontix login`) runs from.
+    expect(byId.get("wallapop")?.oauth).toEqual({
+      authorizationUrl: "https://accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/auth",
+      tokenUrl: "https://accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/token",
+      scopes: ["openid", "offline_access"],
+      clientId: "ios",
+      refreshTokenField: "refreshToken",
+      redirectUri: "com.wallapop://callback",
+    });
     // Absent, not null and not {}: a panel offering a sign-in button to a
     // connector that has no sign-in would be reading "{}" as "yes".
-    for (const id of ["mercadona", "wallapop"]) {
-      expect(byId.get(id), id).not.toHaveProperty("oauth");
-    }
+    expect(byId.get("mercadona")).not.toHaveProperty("oauth");
   });
 
   it("carries no credential value in the sign-in declaration", async () => {

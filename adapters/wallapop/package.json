@@ -2,7 +2,7 @@
   "name": "@pontix/adapter-wallapop",
   "version": "0.1.0",
   "private": true,
-  "description": "Pontix connector for Wallapop: a stub with the tool surface defined and no upstream calls implemented yet.",
+  "description": "Pontix connector for Wallapop: signs in with a refresh token obtained by `pontix login wallapop` and reads the account profile (private API).",
   "keywords": [
     "pontix",
     "mcp",
@@ -32,12 +32,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@pontix/core": "workspace:^"
   },
   "files": [
-    "dist"
+    "dist",
+    "mappers.json"
   ]
 }

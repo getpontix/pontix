@@ -1,0 +1,24 @@
+{
+  "$comment": "Where each field is read from. Data, not code. Wallapop publishes no API, so these names come from a real capture (Proxyman, app 1.338.0, 2026-11-16) of the Keycloak token response and of GET /api/v3/users/me, against one account. Each list holds the one spelling that capture showed, except the name, which falls back to micro_name. If Wallapop ever renames a field, this is the file to correct.",
+  "token": {
+    "kind": "object",
+    "describe": "The token response",
+    "fields": {
+      "accessToken": { "from": ["access_token"], "as": "text", "required": true },
+      "expiresInSeconds": { "from": ["expires_in"], "as": "number" }
+    }
+  },
+  "profile": {
+    "kind": "object",
+    "describe": "The users/me response",
+    "$comment": "Deliberately absent: image, gender, last_name, type and has_accepted_terms — the tool promises only identity and contact details. register_date is epoch milliseconds and is read as a number; the tool turns it into an ISO instant.",
+    "fields": {
+      "id": { "from": ["id"], "as": "text", "required": true },
+      "name": { "from": ["first_name"], "as": "text", "or": { "from": ["micro_name"], "as": "text" } },
+      "email": { "from": ["email"], "as": "text" },
+      "phone": { "from": ["phone"], "as": "text" },
+      "webSlug": { "from": ["web_slug"], "as": "text" },
+      "registeredAtMs": { "from": ["register_date"], "as": "number" }
+    }
+  }
+}

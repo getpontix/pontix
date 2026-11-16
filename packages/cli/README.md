@@ -54,6 +54,26 @@ pass `--allow-writes`. `pontix serve --http` serves over HTTP for clients that
 are not a local child process. The other commands are `pontix check <module>`
 and `pontix capture <module>`; run `pontix --help` for every flag.
 
+## Sign in with a browser
+
+```bash
+pontix login <module> [--env-file <path>] [--secrets-file <path>]
+```
+
+For a connector whose sign-in cannot be done by pasting a token, such as
+`wallapop`, `pontix login <module>` opens a browser window, lets you sign in to
+the service as you normally would (SMS codes and captchas included), captures
+the result and stores the **refresh token** in your credential store under the
+connector's own field. The token is never printed. After that `pontix serve`
+refreshes access tokens by itself; there is no browser at runtime.
+
+It needs a credential store (a secret key, see the project README) and a browser
+it can drive: `playwright-core` plus Google Chrome. Pontix does not install
+either, because serving connectors must never carry a browser. Install
+`playwright-core` where `pontix` can find it (`npm install -g playwright-core`),
+or set `PONTIX_LOGIN_BROWSER` to the path of a Chromium or Chrome executable.
+A connector that declares no custom-scheme sign-in says so and exits.
+
 ## More
 
 - [Project README](https://github.com/angeltonio/pontix#readme)

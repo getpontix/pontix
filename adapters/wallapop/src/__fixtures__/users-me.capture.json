@@ -1,0 +1,14 @@
+{
+  "id": "u5k2m9q7w1zx",
+  "micro_name": "Testuser",
+  "type": "normal",
+  "image": { "original": "https://cdn.example.test/avatar.jpg" },
+  "gender": "undefined",
+  "web_slug": "testuser-100200300",
+  "register_date": 1670341523000,
+  "email": "someone@example.test",
+  "first_name": "Testuser",
+  "last_name": "",
+  "phone": "+34600000000",
+  "has_accepted_terms": true
+}

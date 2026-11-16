@@ -1,5 +1,6 @@
 import {
   performLogin,
+  resolveClientId,
   type Adapter,
   type AdapterSession,
   type LoginCapture,
@@ -74,7 +75,7 @@ export async function runLogin(
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const clientId = spec.clientId ?? (spec.clientIdField === undefined ? undefined : store?.get(id, spec.clientIdField));
+  const clientId = resolveClientId(spec, (field) => store?.get(id, field));
   if (clientId === undefined || clientId === "") {
     io.err(
       `No client id for ${id}. Set the credential field "${spec.clientIdField ?? "clientId"}" for ${id} before logging in.`,

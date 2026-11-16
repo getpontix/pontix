@@ -1,0 +1,52 @@
+import { RateLimiter, type AdapterContext } from "@pontix/core/adapter";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import adapter from "./index.js";
+
+function context(): AdapterContext {
+  return {
+    credentials: Object.freeze({ refreshToken: "refresh-token-value" }),
+    logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    limiter: new RateLimiter(600),
+  };
+}
+
+const TOKEN = { access_token: "access-1", expires_in: 300, token_type: "Bearer" };
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("the healthcheck", () => {
+  it("exchanges the token first, then reads users/me with it", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      String(url).startsWith("https://accounts.wallapop.com/") ? json(TOKEN) : json({ id: "x" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+    await session.healthcheck();
+
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      "https://accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/token",
+      "https://api.wallapop.com/api/v3/users/me",
+    ]);
+    const apiCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect((apiCall[1].headers as Record<string, string>)["authorization"]).toBe("Bearer access-1");
+  });
+
+  it("reports a refused credential as one, without calling the API at all", async () => {
+    const fetchMock = vi.fn(async (_url: string) => json({ error: "invalid_grant" }, 400));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+
+    await expect(session.healthcheck()).rejects.toMatchObject({ code: "auth_required" });
+    expect(fetchMock.mock.calls.every((call) => String(call[0]).startsWith("https://accounts.wallapop.com/"))).toBe(
+      true,
+    );
+  });
+});

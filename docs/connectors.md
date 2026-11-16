@@ -98,6 +98,29 @@ A deleted Google event is not destroyed: it becomes a tombstone with
 `outcome_unknown` is easier to settle for a delete than for a create; see
 [../adapters/gcal/README.md](../adapters/gcal/README.md).
 
+### `wallapop` — Wallapop
+
+| | |
+| --- | --- |
+| Source | `private_api` — undocumented, expect breakage |
+| Category | `marketplace` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-11-16, against one live account: the token response and `users/me` only** |
+| Base | `https://api.wallapop.com`, with tokens from `https://accounts.wallapop.com` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `get_profile` | your id, name, email, phone, public page slug and registration instant | — |
+
+Credential: `PONTIX_WALLAPOP_REFRESH_TOKEN`, obtained with `pontix login
+wallapop` (a browser sign-in; see the CLI README). Wallapop signs in through
+Keycloak OIDC for its mobile app's public client, and `offline_access` makes the
+refresh token non-expiring, so there is no browser at runtime. The package is
+`private: true` and is discovered from a checkout of this repository, not
+installed from npm. `search_listings` and `get_listing` are still stubs that
+answer `not_supported`: no listing request was ever captured. See
+[../adapters/wallapop/README.md](../adapters/wallapop/README.md).
+
 ## Known, not installed
 
 Playtomic is parked under `adapters/_parked`: its API now requires device
@@ -105,7 +128,6 @@ attestation (Firebase App Check), so Pontix cannot authenticate against it.
 
 | Connector | Category | State |
 | --- | --- | --- |
-| `wallapop` | `marketplace` | Built, and discovered from a checkout of this repository. It is `private: true` and cannot be installed from npm at all, which is deliberate: no request was ever captured, so its tool surface and shapes are defined with nothing implemented behind them. |
 | `lupa` | `supermarket` | Requests captured, no adapter written. |
 | `masmovil` | `telco` | Requests captured, no adapter written. |
 

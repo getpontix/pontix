@@ -11,6 +11,7 @@ export {
   checkEndpoints,
   exchangeCode,
   plainErrorCode,
+  resolveClientId,
   validateOAuthSpec,
   type AuthorizationParams,
   type ExchangeFailure,
