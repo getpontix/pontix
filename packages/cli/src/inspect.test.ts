@@ -87,6 +87,9 @@ describe("pontix inspect", () => {
       clientId: "ios",
       refreshTokenField: "refreshToken",
       redirectUri: "com.wallapop://callback",
+      // authContext is a synthetic blob generated per process, so it is matched
+      // by type, not value; the rest stays strict so a dropped field still fails.
+      extraAuthorizationParams: { authContext: expect.any(String), ui_locales: "es-ES" },
     });
     // Absent, not null and not {}: a panel offering a sign-in button to a
     // connector that has no sign-in would be reading "{}" as "yes".
