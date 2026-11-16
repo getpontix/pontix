@@ -1,6 +1,6 @@
 import { defineAdapter, type Adapter, type AdapterSession, type OAuthSpec, type SecretStore } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseRedirect, runLogin } from "./login.js";
+import { matchesRedirect, parseRedirect, runLogin } from "./login.js";
 
 const REDIRECT = "com.example.app://callback";
 
@@ -127,10 +127,23 @@ describe("pontix login", () => {
 
 describe("parseRedirect", () => {
   it("reads code and state off a custom-scheme URL", () => {
-    expect(parseRedirect(`${REDIRECT}?code=abc&state=xyz`)).toEqual({ code: "abc", state: "xyz" });
+    expect(parseRedirect(`${REDIRECT}?code=abc&state=xyz`)).toEqual({ kind: "code", code: "abc", state: "xyz" });
   });
-  it("returns nothing without both", () => {
+  it("reads an OAuth error, so a denial ends the wait instead of hanging", () => {
+    expect(parseRedirect(`${REDIRECT}?error=access_denied&state=xyz`)).toEqual({ kind: "error", error: "access_denied" });
+  });
+  it("returns nothing without a code, a state, or an error", () => {
     expect(parseRedirect(`${REDIRECT}?code=abc`)).toBeUndefined();
     expect(parseRedirect("not a url")).toBeUndefined();
+  });
+});
+
+describe("matchesRedirect", () => {
+  it("accepts the declared URI at a boundary", () => {
+    expect(matchesRedirect(`${REDIRECT}?code=a&state=b`, REDIRECT)).toBe(true);
+    expect(matchesRedirect(REDIRECT, REDIRECT)).toBe(true);
+  });
+  it("rejects a different endpoint that merely shares the prefix", () => {
+    expect(matchesRedirect(`${REDIRECT}.evil?code=a&state=b`, REDIRECT)).toBe(false);
   });
 });

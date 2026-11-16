@@ -23,6 +23,12 @@ export type LoginCapture = (
 export interface LoginDeps {
   readonly spec: OAuthSpec;
   readonly clientId: string;
+  /**
+   * The client secret, when the connector declares one. A custom-scheme app
+   * client is usually public and has none, but a provider is free to issue one,
+   * so it is passed through rather than assumed absent.
+   */
+  readonly clientSecret?: string | undefined;
   /** The connector's declared, fixed custom-scheme redirect. */
   readonly redirectUri: string;
   readonly capture: LoginCapture;
@@ -46,7 +52,7 @@ export class LoginStateError extends Error {
  * token endpoint.
  */
 export async function performLogin(deps: LoginDeps): Promise<{ refreshToken: string }> {
-  const { spec, clientId, redirectUri, capture } = deps;
+  const { spec, clientId, clientSecret, redirectUri, capture } = deps;
   validateOAuthSpec(spec);
   checkEndpoints(spec);
 
@@ -70,6 +76,7 @@ export async function performLogin(deps: LoginDeps): Promise<{ refreshToken: str
 
   return await exchangeCode(spec, {
     clientId,
+    clientSecret,
     code: result.code,
     verifier: redeemed.verifier,
     redirectUri,

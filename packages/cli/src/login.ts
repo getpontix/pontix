@@ -19,7 +19,7 @@ export interface LoginIo {
   readonly err: (line: string) => void;
 }
 
-export interface LoginDeps {
+export interface RunLoginDeps {
   readonly loadAdapter?: (id: string) => Promise<Adapter<AdapterSession>>;
   readonly openStore?: () => SecretStore | undefined;
   /** Replaces the browser; tests inject one. */
@@ -38,7 +38,7 @@ const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 export async function runLogin(
   named: readonly string[],
   _flags: readonly string[],
-  deps: LoginDeps = {},
+  deps: RunLoginDeps = {},
 ): Promise<number> {
   const io: LoginIo = deps.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
@@ -86,10 +86,13 @@ export async function runLogin(
     return 1;
   }
 
+  const clientSecret = spec.clientSecretField === undefined ? undefined : store.get(id, spec.clientSecretField);
+
   try {
     const { refreshToken } = await performLogin({
       spec,
       clientId,
+      clientSecret,
       redirectUri: spec.redirectUri,
       capture,
     });
@@ -138,17 +141,42 @@ async function browserCapture(_redirectUri: string): Promise<LoginCapture> {
   return (url, redirectUri) => captureWithBrowser(pw, url, redirectUri);
 }
 
-/** Parses `code` and `state` from the provider's redirect URL. */
-export function parseRedirect(raw: string): { code: string; state: string } | undefined {
+/** A redirect to the connector's URI either carries a code+state, or an OAuth error, or is not one we want. */
+export type Redirect = { kind: "code"; code: string; state: string } | { kind: "error"; error: string } | undefined;
+
+/**
+ * Classifies the provider's redirect URL.
+ *
+ * An `error` parameter (the person denied consent, the request was invalid) is
+ * read first, so that denial ends the wait with a message instead of hanging
+ * until the timeout. A plain `code` + `state` is the success.
+ */
+export function parseRedirect(raw: string): Redirect {
   let params: URLSearchParams;
   try {
     params = new URL(raw).searchParams;
   } catch {
     return undefined;
   }
+  const error = params.get("error");
+  if (error !== null) return { kind: "error", error };
   const code = params.get("code");
   const state = params.get("state");
-  return code === null || state === null ? undefined : { code, state };
+  return code === null || state === null ? undefined : { kind: "code", code, state };
+}
+
+/**
+ * Does this URL land on the connector's redirect, at a boundary?
+ *
+ * A bare `startsWith` would also accept `com.app://callback.evil?code=…`, a
+ * different endpoint that merely shares a prefix. The code must arrive at the
+ * declared URI itself, so the next character is a query, a fragment, a path, or
+ * the end.
+ */
+export function matchesRedirect(url: string, redirectUri: string): boolean {
+  if (!url.startsWith(redirectUri)) return false;
+  const rest = url.slice(redirectUri.length);
+  return rest === "" || rest[0] === "?" || rest[0] === "#" || rest[0] === "/";
 }
 
 async function captureWithBrowser(
@@ -163,8 +191,15 @@ async function captureWithBrowser(
         ? { headless: false, channel: "chrome" }
         : { headless: false, executablePath: executable },
     )
-    .catch(() => {
-      throw new Error(INSTALL_HINT);
+    .catch((error: unknown) => {
+      // Playwright is installed (we loaded it); the browser itself would not
+      // start. That is a different problem from a missing library, so the real
+      // cause is kept rather than replaced with the install hint.
+      const cause = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Could not start a browser. Install Google Chrome, or set PONTIX_LOGIN_BROWSER to a Chromium or ` +
+          `Chrome executable. (${cause})`,
+      );
     });
 
   try {
@@ -172,21 +207,24 @@ async function captureWithBrowser(
     const captured = new Promise<{ code: string; state: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Timed out waiting for the sign-in.")), LOGIN_TIMEOUT_MS);
       const finish = (raw: string): void => {
+        if (!matchesRedirect(raw, redirectUri)) return;
         const parsed = parseRedirect(raw);
         if (parsed === undefined) return;
         clearTimeout(timer);
-        resolve(parsed);
+        if (parsed.kind === "error") {
+          reject(new Error(`The sign-in was not completed: the provider returned "${parsed.error}".`));
+          return;
+        }
+        resolve({ code: parsed.code, state: parsed.state });
       };
       // The provider answers with `302 Location: <custom scheme>`; read it off
       // the response before Chromium tries to follow it.
       page.on("response", (response) => {
         const location = response.headers()["location"];
-        if (location !== undefined && location.startsWith(redirectUri)) finish(location);
+        if (location !== undefined) finish(location);
       });
       // Chromium may instead turn the custom-scheme navigation into a failed request.
-      page.on("requestfailed", (request) => {
-        if (request.url().startsWith(redirectUri)) finish(request.url());
-      });
+      page.on("requestfailed", (request) => finish(request.url()));
       page.on("close", () => {
         clearTimeout(timer);
         reject(new Error("The browser window was closed before the sign-in finished."));

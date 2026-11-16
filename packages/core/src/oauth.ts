@@ -340,8 +340,9 @@ export function validateOAuthSpec(spec: OAuthSpec): void {
 /**
  * Schemes a `redirectUri` may never use: http(s) and the other network schemes
  * could send a code to another host, and the pseudo-schemes carry code. The
- * `://` check in `validateOAuthSpec` catches the opaque ones that parse without
- * an authority; this set also refuses the hierarchical ones that do not.
+ * empty-host check in `validateOAuthSpec` catches the opaque ones
+ * (`javascript:`, `data:`), which parse without an authority; this set also
+ * refuses the hierarchical ones (`file://`, `ftp://`) that do parse one.
  */
 const FORBIDDEN_REDIRECT_SCHEMES: ReadonlySet<string> = new Set([
   "http",
