@@ -1,0 +1,241 @@
+{
+  "$comment": "Where each field is read from. Data, not code. The two authentication responses are captured (docs/research/duin-egym.md) and their names are real. The `plan` definitions are recorded names (see its own comment); the workout definitions are NOT: the capture records the endpoint and its query parameters but no field name of a workout entry, so every name under `workout` and `workoutList` is UNVERIFIED. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `pontix capture duin` has run against a real account.",
+  "login": {
+    "kind": "object",
+    "describe": "The login response",
+    "$comment": "Key names from the capture notes, one candidate each: nothing observed suggests an alternative spelling, and an invented one would be a claim about somebody else's API. `uuid` is the exerciser id the token route needs; `homeClubUuid` is the gym location every eGym read takes, and only this response returns it.",
+    "fields": {
+      "exerciserId": {
+        "from": [
+          "uuid"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "gymLocationId": {
+        "from": [
+          "homeClubUuid"
+        ],
+        "as": "text",
+        "required": true
+      }
+    }
+  },
+  "fitnessToken": {
+    "kind": "object",
+    "describe": "The eGym token response",
+    "$comment": "No expiry field on purpose: the service publishes none, so none is read.",
+    "fields": {
+      "access": {
+        "from": [
+          "accessToken"
+        ],
+        "as": "text",
+        "required": true
+      }
+    }
+  },
+  "workout": {
+    "kind": "object",
+    "describe": "A workout in the response",
+    "$comment": "Every name here is UNVERIFIED. Candidates come from the vocabulary the capture does record for eGym activities and sets, plus the `completedAfter`/`completedBefore` query parameters, which are the only evidence for a completed-flavoured timestamp. `pontix capture duin --write` collapses each list to the name that hit. A field that hits nothing keeps its whole list. `duration` is read as a bare number and its unit is unknown, which src/shapes.ts says too. `name` tries a localized map first because eGym publishes activity names as `{ es: ..., en: ... }`; whether a workout does is a guess, and a plain string falls through to the second rule. Counting exercises is `count`, which takes an array or an integer. Sorting and the totals are computed in code and are not here.",
+    "fields": {
+      "id": {
+        "from": [
+          "id",
+          "workoutId",
+          "uuid"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "completedAt": {
+        "from": [
+          "completedAt",
+          "completedDate",
+          "completedOn",
+          "completionDate"
+        ],
+        "as": "text"
+      },
+      "name": {
+        "in": [
+          [
+            "name",
+            "title"
+          ]
+        ],
+        "from": [
+          "es",
+          "es-ES",
+          "en",
+          "en-US"
+        ],
+        "as": "text",
+        "or": {
+          "from": [
+            "name",
+            "title",
+            "category"
+          ],
+          "as": "text"
+        }
+      },
+      "duration": {
+        "from": [
+          "duration",
+          "durationSeconds",
+          "totalDuration"
+        ],
+        "as": "number"
+      },
+      "exerciseCount": {
+        "from": [
+          "exercises",
+          "performedExercises",
+          "activities",
+          "exerciseCount"
+        ],
+        "as": "count"
+      }
+    }
+  },
+  "workoutList": {
+    "kind": "page",
+    "describe": "The workout history response",
+    "$comment": "The endpoint answered 556 entries in one response with no pagination envelope observed, so a bare array is the expected case and the engine reads it directly. The envelope keys below are guesses for the day it is wrapped. No `fields`: there is no cursor to read, and the total is counted in code.",
+    "rows": {
+      "from": [
+        "workouts",
+        "items",
+        "content",
+        "data",
+        "results"
+      ],
+      "of": "workout",
+      "into": "workouts"
+    }
+  },
+  "plan": {
+    "kind": "object",
+    "describe": "A plan in the response",
+    "$comment": "Unlike `workout`, these names came off a real response: the capture notes record `id`, `name`, `groupType`, `exerciseValueSource`, `editable`, `deletable` and `plannedExercises[]` on each plan. They are still one-element candidate lists that `pontix capture duin --write` has not collapsed. Only the length of `plannedExercises` is taken; each entry carries a full activity object (names in every language, muscle mapping, images, videos), which is what makes the response about 1.2 MB, and none of it is read. `editable` and `deletable` are real booleans and are NOT here: the vocabulary has no boolean coercion (`text` drops a boolean, `present` answers true for `false`), so src/tools/list-plans.ts reads them off the raw row.",
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "from": [
+          "name"
+        ],
+        "as": "text"
+      },
+      "groupType": {
+        "from": [
+          "groupType"
+        ],
+        "as": "text"
+      },
+      "exerciseValueSource": {
+        "from": [
+          "exerciseValueSource"
+        ],
+        "as": "text"
+      },
+      "exerciseCount": {
+        "from": [
+          "plannedExercises"
+        ],
+        "as": "count"
+      }
+    }
+  },
+  "activity": {
+    "kind": "object",
+    "describe": "An activity in the response",
+    "$comment": "Names come off a real response: the capture notes record `activityId`, `name` (a map keyed by language), `category`, `difficulty` and `met` on an activity. They are still one-element candidate lists that `pontix capture duin --write` has not collapsed, except `name`, whose language keys follow `workout.name`. `activityId` is an integer upstream and `text` stringifies numbers, so it reads as it is. `category` here is the row's own vocabulary (WEIGHT_MACHINE_BASED, FREE_WEIGHTS, ...), not the STRENGTH/COORDINATION/... the search filters by. Deliberately left out: description, synonyms, images, videos, muscleMapping and equipmentsV2. The tool's job is to find an activity and its id; equipment and muscle mapping could be added by a tool that is asked for one activity.",
+    "fields": {
+      "id": {
+        "from": [
+          "activityId"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "in": [
+          [
+            "name"
+          ]
+        ],
+        "from": [
+          "es",
+          "es-ES",
+          "en",
+          "en-US"
+        ],
+        "as": "text",
+        "or": {
+          "from": [
+            "name"
+          ],
+          "as": "text"
+        }
+      },
+      "category": {
+        "from": [
+          "category"
+        ],
+        "as": "text"
+      },
+      "difficulty": {
+        "from": [
+          "difficulty"
+        ],
+        "as": "text"
+      },
+      "met": {
+        "from": [
+          "met"
+        ],
+        "as": "number"
+      }
+    }
+  },
+  "activityList": {
+    "kind": "page",
+    "describe": "The activity catalogue response",
+    "$comment": "The envelope keys are recorded in the capture: `count`, `page`, `items`, `nextPageToken` and `categories`. `categories` is left out because its content was not recorded, and guessing a shape for it would be a claim about somebody else's API. `nextPageToken` is read so the tool can say whether there is more, and is not handed on: the tool pages by number. `fields` run against the payload root, so a bare array (which the engine reads as rows) would leave `total`, `page` and `nextPageToken` null; the code treats each of those as absent, not as a value.",
+    "rows": {
+      "from": [
+        "items"
+      ],
+      "of": "activity",
+      "into": "activities"
+    },
+    "fields": {
+      "total": {
+        "from": [
+          "count"
+        ],
+        "as": "count"
+      },
+      "page": {
+        "from": [
+          "page"
+        ],
+        "as": "count"
+      },
+      "nextPageToken": {
+        "from": [
+          "nextPageToken"
+        ],
+        "as": "text"
+      }
+    }
+  }
+}

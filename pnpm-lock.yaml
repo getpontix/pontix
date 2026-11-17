@@ -27,6 +27,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/duin:
+    dependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/gcal:
     dependencies:
       '@pontix/core':

@@ -1,0 +1,46 @@
+{
+  "name": "@pontix/adapter-duin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pontix connector for DUIN (an eGym / NetPulse gym): signs in with your own My DUIN account and reads your workouts, training plans and the exercise catalogue (private API).",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "duin",
+    "egym",
+    "netpulse",
+    "gym"
+  ],
+  "homepage": "https://github.com/angeltonio/pontix/tree/main/adapters/duin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angeltonio/pontix.git",
+    "directory": "adapters/duin"
+  },
+  "bugs": {
+    "url": "https://github.com/angeltonio/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "files": [
+    "dist",
+    "mappers.json"
+  ]
+}
