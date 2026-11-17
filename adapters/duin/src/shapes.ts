@@ -14,23 +14,28 @@ import { z } from "@pontix/core/adapter";
  * Enough to answer "how often did I train" and "what did I do on Tuesday", and
  * no more. Sets, weights and heart rate are health data and belong to a tool
  * that is asked for them.
+ *
+ * No `id` and no `duration`: the live response has neither at workout level.
+ * A workout is identified by its date and plan, and a duration exists only per
+ * exercise (a set's `duration` and the exercise `summary`), which this summary
+ * does not open.
  */
 export const workout = z.object({
-  id: z.string(),
   /**
-   * Exactly as the service reports it, with no zone or format guessed on our
-   * side. Whether it is a UTC instant or a gym-local wall clock has not been
-   * observed, so nothing here claims either.
+   * Exactly as the service reports it: the gym-local wall clock with no
+   * offset, such as `2026-11-16T19:08:17.216`. Read it together with
+   * `timezone`; it is not a UTC instant.
    */
   completedAt: z.string().nullable(),
-  /** The workout's own name or, failing that, its category. Null when neither came. */
-  name: z.string().nullable(),
+  /** The IANA zone `completedAt` is local to, such as `Europe/Madrid`. */
+  timezone: z.string().nullable(),
   /**
-   * How long it took, as the service reports it. The unit has NOT been
-   * confirmed: the capture records a `duration` on sets but not what it is
-   * counted in, so a reader must not assume seconds.
+   * The name of the plan the member trained, or null when there was none: a
+   * session logged from a connected app (Apple Health, for one) carries no plan.
    */
-  duration: z.number().nullable(),
+  name: z.string().nullable(),
+  /** `USER_OWN`, `TRAINER_ASSIGNED` or `BRAND_SPECIFIC` of that plan, as the service says; null with no plan. */
+  planGroupType: z.string().nullable(),
   /** How many exercises the workout held; null when the entry does not list them. */
   exerciseCount: z.number().int().nullable(),
 });
@@ -41,15 +46,15 @@ export const workoutList = z.object({
   /**
    * How many workouts fell inside the window, before `limit` was applied.
    *
-   * The service paginates nothing and answered 556 entries in one response, so
-   * the tool is what bounds the output. Without this a model that sees twenty
+   * The service paginates nothing and answers every entry in the window in one
+   * response, so the tool is what bounds the output. Without this a model that sees twenty
    * rows cannot tell a member who trained twenty times from one who trained
    * five hundred.
    *
-   * Counted here rather than taken from the response length, because the field
-   * the window is matched on is still a guess and the service's own filtering
-   * is unobserved. Reporting what came back as what the window held would turn
-   * either mistake into a confident wrong number.
+   * Counted here rather than taken from the response length, because nobody
+   * has watched the service honour the window it was asked for. Reporting what
+   * came back as what the window held would turn that mistake into a confident
+   * wrong number.
    */
   total: z.number().int(),
   returned: z.number().int(),
@@ -58,8 +63,8 @@ export const workoutList = z.object({
    * Entries whose `completedAt` could not be read as a date, and which are
    * therefore in neither count above.
    *
-   * The field name is unverified. If it is wrong, or holds epoch numbers
-   * instead of a string, this is where that shows up instead of the tool
+   * If the service ever sends a missing, malformed or non-date `completedAt`
+   * (epoch numbers, say), this is where that shows up instead of the tool
    * quietly sorting and truncating the wrong rows — so a model reading a
    * non-zero value here should say the dates could not be read rather than
    * answer "how often did I train".
@@ -76,7 +81,7 @@ export type WorkoutList = z.infer<typeof workoutList>;
  * One plan, summarised.
  *
  * Enough to answer "which plans do I have" and "how big is it". The embedded
- * activities are what make the response 1.2 MB, and the sets are per-exercise
+ * activities are what make the response about 1.3 MB, and the sets are per-exercise
  * detail, so neither is here: a tool that is asked for a plan's exercises can
  * fetch them.
  */
@@ -147,8 +152,8 @@ export const activity = z.object({
   name: z.string().nullable(),
   /**
    * What the service calls this activity's `category`: `WEIGHT_MACHINE_BASED`,
-   * `EGYM_MACHINE`, `FREE_WEIGHTS`, `BODY_WEIGHT_BASED`, `ELLIPTICAL`,
-   * `TREADMILL` or `BIKES`, as recorded.
+   * `EGYM_MACHINE`, `FREE_WEIGHTS`, `BODY_WEIGHT_BASED`, `FITNESS_CLASS`, `SPORT`,
+   * `STRETCHING`, `ELLIPTICAL`, `TREADMILL` or `BIKES`, as recorded.
    *
    * **Not the `category` the search filters by.** That one is `STRENGTH`,
    * `COORDINATION`, `MOBILITY` or `FITNESS_CLASS`; both are the service's own

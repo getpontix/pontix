@@ -1,45 +1,69 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listWorkouts, listWorkoutsInput, resolveWindow, toWorkoutList } from "./list-workouts.js";
-import workoutsFixture from "../__fixtures__/workouts.hypothesis.json" with { type: "json" };
+import workoutsFixture from "../__fixtures__/workouts.capture.json" with { type: "json" };
 import type { DuinSession } from "../session.js";
 
 /**
- * The fixture is a hypothesis, not a recording — see `__fixtures__/README.md`.
- * What these pin regardless is what the tool promises: the shape the model
+ * The fixture is a scrubbed, trimmed copy of a live response (2026-11-17), see
+ * `__fixtures__/README.md`: real keys and structure, invented identities and
+ * dates. What the rest pin is what the tool promises: the shape the model
  * receives, that the output is bounded and says so, and that a bad window is
  * refused before the service is asked.
  */
 const WINDOW = { from: new Date("2026-10-01T00:00:00Z"), to: new Date("2026-10-31T23:59:59Z") };
 
+/** A workout identified by its plan name: the live response has no workout id. */
 const entry = (n: number, completedAt: string | null): Record<string, unknown> => ({
-  id: `w-${n}`,
+  workoutPlanName: `w-${n}`,
   ...(completedAt === null ? {} : { completedAt }),
 });
 
 describe("toWorkoutList", () => {
-  it("summarises each workout, most recent first", () => {
+  it("summarises each workout, most recent first, as the live response reports it", () => {
     const list = toWorkoutList(workoutsFixture, WINDOW, 20);
 
     expect(list.workouts).toEqual([
-      { id: "w-0003", completedAt: "2026-10-27T08:10:00Z", name: "Full body", duration: 2700, exerciseCount: 2 },
-      { id: "w-0002", completedAt: "2026-10-20T17:45:00Z", name: "Pierna y core", duration: 3300, exerciseCount: 3 },
-      { id: "w-0001", completedAt: "2026-10-13T19:00:00Z", name: "FITNESS_CLASS", duration: null, exerciseCount: null },
+      {
+        completedAt: "2026-10-18T23:59:59",
+        timezone: "Europe/Madrid",
+        name: null,
+        planGroupType: null,
+        exerciseCount: 1,
+      },
+      {
+        completedAt: "2026-10-17T23:59:59",
+        timezone: "Europe/Madrid",
+        name: null,
+        planGroupType: null,
+        exerciseCount: 1,
+      },
+      {
+        completedAt: "2026-10-17T19:08:17.216",
+        timezone: "Europe/Madrid",
+        name: "Full Body A",
+        planGroupType: "USER_OWN",
+        exerciseCount: 2,
+      },
     ]);
   });
 
   it("never forwards what it was not asked for", () => {
-    // `sets` carries reps and weights. That is per-set health detail and belongs
-    // to a tool a member asks for it with, not to a list of workouts.
+    // `exercises[].sets` carries reps and weights. That is per-set health
+    // detail and belongs to a tool a member asks for it with, not to a list of
+    // workouts.
     const [first] = toWorkoutList(workoutsFixture, WINDOW, 20).workouts;
 
     expect(Object.keys(first ?? {}).sort()).toEqual([
       "completedAt",
-      "duration",
       "exerciseCount",
-      "id",
       "name",
+      "planGroupType",
+      "timezone",
     ]);
-    expect(JSON.stringify(toWorkoutList(workoutsFixture, WINDOW, 20))).not.toContain("numberOfReps");
+    const out = JSON.stringify(toWorkoutList(workoutsFixture, WINDOW, 20));
+    for (const leaked of ["numberOfReps", "weight", "workoutPlanImageUrl", "cdn.example", "Rutina diaria"]) {
+      expect(out).not.toContain(leaked);
+    }
   });
 
   it("says how many the window held when it truncates", () => {
@@ -54,8 +78,8 @@ describe("toWorkoutList", () => {
     const list = toWorkoutList(rows, wide, 20);
 
     expect(list).toMatchObject({ total: 556, returned: 20, truncated: true, undated: 0 });
-    expect(list.workouts[0]?.id).toBe("w-555");
-    expect(list.workouts.at(-1)?.id).toBe("w-536");
+    expect(list.workouts[0]?.name).toBe("w-555");
+    expect(list.workouts.at(-1)?.name).toBe("w-536");
   });
 
   it("counts what fell in the window, not what the service sent back", () => {
@@ -74,7 +98,7 @@ describe("toWorkoutList", () => {
       20,
     );
 
-    expect(list.workouts.map((w) => w.id)).toEqual(["w-3", "w-2"]);
+    expect(list.workouts.map((w) => w.name)).toEqual(["w-3", "w-2"]);
     expect(list).toMatchObject({ total: 2, returned: 2, truncated: false, undated: 0 });
   });
 
@@ -88,9 +112,9 @@ describe("toWorkoutList", () => {
   });
 
   it("counts an entry it cannot date instead of guessing where it belongs", () => {
-    // `completedAt`'s name is a candidate list and its format unobserved. If
-    // the guess is wrong this is where it shows, rather than in rows silently
-    // sorted and truncated on a date nobody could read. "We could not read the
+    // If `completedAt` ever arrives missing or malformed, this is where it
+    // shows, rather than in rows silently sorted and truncated on a date
+    // nobody could read. "We could not read the
     // dates" and "you did not train" are different answers.
     const list = toWorkoutList(
       [
@@ -103,7 +127,7 @@ describe("toWorkoutList", () => {
       20,
     );
 
-    expect(list.workouts.map((w) => w.id)).toEqual(["w-4", "w-2"]);
+    expect(list.workouts.map((w) => w.name)).toEqual(["w-4", "w-2"]);
     expect(list).toMatchObject({ total: 2, returned: 2, undated: 2 });
   });
 
@@ -171,17 +195,56 @@ describe("toWorkoutList", () => {
     expect(absent).toMatchObject({ total: 0, undated: 0 });
   });
 
-  it("reports every entry as undated when the date field guess is wrong", () => {
-    // The failure this is really for: the mapper matched a field that is not a
-    // date at all, so nothing is in the window and nothing is sortable. The
-    // answer must not be an empty list that reads as a month off the gym.
+  it("reports every entry as undated when the date field is not a date", () => {
+    // The failure this is really for: the service sends epoch numbers, so
+    // nothing is in the window and nothing is sortable. The answer must not be
+    // an empty list that reads as a month off the gym.
     const list = toWorkoutList([entry(1, "1761984000"), entry(2, "1762070400")], WINDOW, 20);
 
     expect(list).toMatchObject({ total: 0, returned: 0, undated: 2 });
   });
 
-  it("reads a wrapped list as well as a bare one", () => {
-    expect(toWorkoutList({ items: [entry(1, "2026-10-02T10:00:00Z")] }, WINDOW, 20).total).toBe(1);
+  it("refuses a wrapped list: the live response is a bare array", () => {
+    expect(() => toWorkoutList({ items: [entry(1, "2026-10-02T10:00:00Z")] }, WINDOW, 20)).toThrowError(
+      /Keys received: items/,
+    );
+  });
+
+  describe("completedAt is the gym's wall clock in `timezone`", () => {
+    const at = (completedAt: string, timezone: string | null): Record<string, unknown> => ({
+      workoutPlanName: "w",
+      completedAt,
+      ...(timezone === null ? {} : { timezone }),
+    });
+
+    it("places a late-night workout by the zone it was logged in, not by UTC", () => {
+      // 00:30 on 1 November in Madrid (UTC+1 after the October change) is
+      // 23:30 on 31 October UTC, so it belongs to October. Read as UTC it
+      // would fall out of the month the member trained it in.
+      const list = toWorkoutList([at("2026-11-01T00:30:00", "Europe/Madrid")], WINDOW, 20);
+
+      expect(list).toMatchObject({ total: 1, undated: 0 });
+    });
+
+    it("keeps an early-morning workout out of the month before it", () => {
+      // 01:00 on 1 October in Madrid (UTC+2, summer time) is 23:00 on 30
+      // September UTC, so it is outside October. Read as UTC it would be in.
+      const list = toWorkoutList([at("2026-10-01T01:00:00", "Europe/Madrid")], WINDOW, 20);
+
+      expect(list).toMatchObject({ total: 0, undated: 0 });
+    });
+
+    it("falls back to reading the wall clock as UTC for a zone this runtime does not know", () => {
+      const list = toWorkoutList([at("2026-10-01T01:00:00", "Mars/Olympus_Mons")], WINDOW, 20);
+
+      expect(list).toMatchObject({ total: 1, undated: 0 });
+    });
+
+    it("reads a timestamp that names its own offset as it says, whatever the zone", () => {
+      const list = toWorkoutList([at("2026-10-01T01:00:00+02:00", "America/New_York")], WINDOW, 20);
+
+      expect(list).toMatchObject({ total: 0, undated: 0 });
+    });
   });
 
   it("echoes the window it was given", () => {
@@ -198,10 +261,8 @@ describe("toWorkoutList", () => {
     expect(() => toWorkoutList({ message: "secret-value" }, WINDOW, 20)).not.toThrowError(/secret-value/);
   });
 
-  it("fails loudly when an entry has no id", () => {
-    expect(() => toWorkoutList([{ completedAt: "2026-10-02T10:00:00Z" }], WINDOW, 20)).toThrowError(
-      /Keys received: completedAt/,
-    );
+  it("reads an entry with none of the fields as an undated, unnamed one, not as a failure", () => {
+    expect(toWorkoutList([{}], WINDOW, 20)).toMatchObject({ total: 0, undated: 1 });
   });
 });
 

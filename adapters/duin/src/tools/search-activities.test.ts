@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { searchActivities, searchActivitiesInput, toActivityList } from "./search-activities.js";
+import activitiesFixture from "../__fixtures__/activities.capture.json" with { type: "json" };
 import type { DuinSession } from "../session.js";
 
 /**
@@ -41,6 +42,34 @@ const ask = (page = 0): { page: number } => ({ page });
  * test arithmetic nobody runs.
  */
 const many = (n: number, from = 1): Record<string, unknown>[] => Array.from({ length: n }, (_, i) => row(from + i));
+
+describe("toActivityList against a live response", () => {
+  // `activities.capture.json` is a scrubbed, trimmed copy of the v2.0
+  // activities response (2026-11-17): the real envelope, three real-shaped rows.
+  it("reads the envelope and each row, including a null met and an English-only name", () => {
+    const list = toActivityList(activitiesFixture, ask());
+
+    expect(list).toEqual({
+      page: 0,
+      total: 2057,
+      returned: 3,
+      hasMore: true,
+      activities: [
+        { id: "1609", name: "Press de pecho inclinado en prensa", category: "WEIGHT_MACHINE_BASED", difficulty: "INBETWEEN", met: null },
+        { id: "1535", name: "4Streatz", category: "FITNESS_CLASS", difficulty: "UNTRAINED", met: 6.8 },
+        { id: "2418", name: "Airbike", category: "BIKES", difficulty: "UNTRAINED", met: 7.6 },
+      ],
+    });
+  });
+
+  it("does not hand on the facet counts or the next-page token", () => {
+    const out = JSON.stringify(toActivityList(activitiesFixture, ask()));
+
+    for (const leaked of ["docCount", "nextPageToken", "muscleMapping", "cdn.example"]) {
+      expect(out).not.toContain(leaked);
+    }
+  });
+});
 
 describe("toActivityList", () => {
   it("summarises a row without the fat the catalogue carries", () => {

@@ -1,4 +1,4 @@
-import { PontixError, applyMapper, defineTool, z } from "@pontix/core/adapter";
+import { PontixError, applyMapper, defineTool, upstreamChanged, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { workout, workoutList, type WorkoutList } from "../shapes.js";
 import type { DuinSession } from "../session.js";
@@ -117,31 +117,73 @@ export function resolveWindow(input: Pick<Input, "from" | "to">, now: Date): { f
 }
 
 /**
+ * The UTC offset of an IANA zone at a given instant, in milliseconds, or
+ * undefined when the zone name is not one this runtime knows.
+ */
+function zoneOffsetMs(timeZone: string, at: number): number | undefined {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).formatToParts(new Date(at));
+    const part = (type: string): number => Number(parts.find((p) => p.type === type)?.value);
+    const wallAsUtc = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+    return wallAsUtc - Math.floor(at / 1000) * 1000;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The instant a gym-local wall clock means in an IANA zone, or undefined when
+ * the zone is unknown. Two passes, so a time on the far side of a DST change
+ * still lands on the right offset.
+ */
+function wallClockMs(wallAsUtc: number, timeZone: string): number | undefined {
+  const first = zoneOffsetMs(timeZone, wallAsUtc);
+  if (first === undefined) return undefined;
+  const second = zoneOffsetMs(timeZone, wallAsUtc - first) ?? first;
+  return wallAsUtc - second;
+}
+
+/**
  * When a workout says it happened, or nothing readable.
  *
- * `completedAt`'s name is a candidate list and its format is unobserved, so
- * this is the one place that admits it could come back unreadable instead of
- * letting `NaN` flow into a comparison and a filter.
+ * The live response gives `completedAt` as a local wall clock with no offset
+ * (`2026-11-16T19:08:17.216`) and the IANA zone it is local to in `timezone`
+ * (`Europe/Madrid`), so the two are read together. Without the zone, or with
+ * one this runtime does not know, the wall clock is read as UTC instead: wrong
+ * by a fixed and nameable amount, rather than by wherever the process runs.
+ * A timestamp that does carry its own offset is taken as it says.
+ *
+ * This is also the one place that admits a value could come back unreadable
+ * instead of letting `NaN` flow into a comparison and a filter.
  */
-function completedMs(entry: { completedAt: string | null }): number | undefined {
+function completedMs(entry: { completedAt: string | null; timezone: string | null }): number | undefined {
   if (entry.completedAt === null) return undefined;
-  // A timestamp that names no zone is read as UTC, not as the host's. `Date`
-  // would use wherever the process happens to run, so the same question would
-  // put a late-evening workout in a different month on a laptop in Madrid and
-  // on a server in UTC — and nothing would say which. Choosing UTC can still
-  // be wrong, if the service means a gym-local wall clock, but it is wrong by
-  // a fixed and nameable amount instead of by the deployment.
   const raw = entry.completedAt;
-  // A bare day becomes midnight UTC rather than `2026-10-31Z`, which V8 happens
-  // to accept and the ISO grammar does not — so the same value would be a date
-  // on one runtime and `undated` on another.
-  const named = ZONED.test(raw) ? raw : DATE_ONLY.test(raw) ? `${raw}T00:00:00Z` : `${raw}Z`;
-  const ms = Date.parse(named);
+  // A bare day becomes midnight rather than `2026-10-31Z`, which V8 happens to
+  // accept and the ISO grammar does not — so the same value would be a date on
+  // one runtime and `undated` on another.
+  const wall = ZONED.test(raw) ? raw : DATE_ONLY.test(raw) ? `${raw}T00:00:00` : raw;
   // An upstream day the calendar lacks is unreadable, not a different day:
   // rolled over to 2 March it would be counted in a month the member may not
   // have trained in, with nothing saying so. `undated` is where that shows.
-  if (Number.isNaN(ms) || !dayExists(raw)) return undefined;
-  return ms;
+  if (!dayExists(raw)) return undefined;
+  if (ZONED.test(wall)) {
+    const ms = Date.parse(wall);
+    return Number.isNaN(ms) ? undefined : ms;
+  }
+  const asUtc = Date.parse(`${wall}Z`);
+  if (Number.isNaN(asUtc)) return undefined;
+  if (entry.timezone === null) return asUtc;
+  return wallClockMs(asUtc, entry.timezone) ?? asUtc;
 }
 
 /**
@@ -150,8 +192,7 @@ function completedMs(entry: { completedAt: string | null }): number | undefined 
  * we work out from it. `execute` only calls this.
  *
  * The window is applied here rather than trusted to the query parameters. The
- * service's own filtering has never been watched, and the field it would be
- * filtering on is a guess on our side too — so echoing the window that was
+ * service's own filtering has never been watched — so echoing the window that was
  * asked for while counting whatever came back would turn either mistake into a
  * confident wrong number: a member told they trained five hundred times in
  * October.
@@ -165,8 +206,12 @@ export function toWorkoutList(
   window: { from: Date; to: Date },
   limit: number,
 ): WorkoutList {
-  const mapped = applyMapper(MAPPERS, "workoutList", payload, ADAPTER_ID);
-  const all = (mapped["workouts"] as unknown[]).map((row) => workout.parse(row));
+  // The response is a bare array (live capture, 2026-11-17), so there is no
+  // envelope to look through: anything else is drift, and says which keys came.
+  if (!Array.isArray(payload)) {
+    throw upstreamChanged(ADAPTER_ID, "The workouts response", payload);
+  }
+  const all = payload.map((row) => workout.parse(applyMapper(MAPPERS, "workout", row, ADAPTER_ID)));
 
   const from = window.from.getTime();
   const to = window.to.getTime();
@@ -195,7 +240,8 @@ export const listWorkouts = defineTool<DuinSession, typeof listWorkoutsInput>({
   name: "list_workouts",
   description:
     `List the signed-in member's own gym workouts in a date range, most recent first (default: the last ${DEFAULT_WINDOW_DAYS} days). ` +
-    "Each has an id, when it was completed, a name, how long it took and how many exercises it held. " +
+    "Each has when it was completed (the gym's local clock, with its `timezone`), the name and kind of the plan it followed when there was one, and how many exercises it held. " +
+    "A session logged from a connected app such as Apple Health has no plan, and is often stamped 23:59:59 for its day. " +
     "`total` is how many fell in the window and `returned` how many you got, so say when it was truncated. " +
     "`undated` counts entries whose date could not be read at all: above zero, say some entries could not be dated instead of counting them, " +
     "and when `total` is zero while `undated` is not, do not answer how often they trained — the dates were unreadable, which is not the same as a month off. " +
@@ -203,7 +249,8 @@ export const listWorkouts = defineTool<DuinSession, typeof listWorkoutsInput>({
   descriptions: {
     es:
       `Lista los entrenamientos propios del gimnasio de la persona que ha iniciado sesión en un rango de fechas, del más reciente al más antiguo (por defecto, los últimos ${DEFAULT_WINDOW_DAYS} días). ` +
-      "Cada uno trae identificador, cuándo se completó, nombre, cuánto duró y cuántos ejercicios tenía. " +
+      "Cada uno trae cuándo se completó (la hora local del gimnasio, con su `timezone`), el nombre y el tipo del plan que siguió si hubo alguno, y cuántos ejercicios tenía. " +
+      "Una sesión registrada desde una app conectada, como Apple Health, no tiene plan y suele llevar la hora 23:59:59 de su día. " +
       "`total` es cuántos cayeron en el rango y `returned` cuántos se devolvieron, así que avisa cuando se haya truncado. " +
       "`undated` cuenta las entradas cuya fecha no se pudo leer: si es mayor que cero, di que algunas no se pudieron fechar en vez de contarlas, " +
       "y si `total` es cero mientras `undated` no lo es, no respondas cuántas veces entrenó — las fechas no se pudieron leer, que no es lo mismo que un mes sin ir. " +

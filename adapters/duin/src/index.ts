@@ -25,8 +25,12 @@ export default defineAdapter<DuinSession>({
   // `AdapterCategory` has no gym or fitness member, so it files under `sport`.
   category: "sport",
   country: "ES",
-  // No `verifiedAt`, deliberately. It is a claim that `pontix capture duin`
-  // confirmed the field names against a live account, and that has not been run.
+  // The three data surfaces (`list_workouts`, `list_plans`, `search_activities`)
+  // and the opt-ins healthcheck were captured live on 2026-11-17, from one
+  // account at one gym, and the mappers and fixtures follow those responses.
+  // The two sign-in responses (NetPulse login, eGym token) come from earlier
+  // capture notes, not from that run.
+  verifiedAt: "2026-11-17",
   credentials: {
     fields: [
       {

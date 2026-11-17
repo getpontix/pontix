@@ -1,0 +1,402 @@
+[
+  {
+    "id": 9000000000001,
+    "name": "Full Body A",
+    "groupType": "USER_OWN",
+    "editable": true,
+    "deletable": true,
+    "imageUrl": "https://cdn.example/1032x5041.png",
+    "exerciseValueSource": "HISTORIC",
+    "labels": [],
+    "type": "USER_TRAINING_PLAN",
+    "gym": null,
+    "plannedExercises": [
+      {
+        "id": 9000000000002,
+        "activity": {
+          "activityId": 2,
+          "activityParentId": null,
+          "category": "TREADMILL",
+          "difficulty": "UNTRAINED",
+          "met": 8.5,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "RECTUS_FEMORIS": 80.0,
+            "GASTROCNEMIUS": 80.0,
+            "SOLEUS": 80.0
+          },
+          "name": {
+            "en": "Treadmill",
+            "es": "Correr en la cinta"
+          },
+          "description": {
+            "es": "- Fija la inclinación en 1% para simular el consumo de energía de correr fuera con la resistencia del aire.\r\n- Para mejorar la técnica al correr, imagínate que la cinta no se mueve sola y que, en su lugar, tienes que activarla tú mismo empujándola hacia atrás activamente."
+          },
+          "synonyms": {
+            "en": [
+              "running jogging Precor Matrix walk"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 300,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "notes": null,
+        "attributesSource": "MANUAL_INPUT",
+        "vendorEquipments": [],
+        "hideWeights": null
+      },
+      {
+        "id": 9000000000003,
+        "activity": {
+          "activityId": 581,
+          "activityParentId": null,
+          "category": "EGYM_MACHINE",
+          "difficulty": "UNTRAINED",
+          "met": null,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "RECTUS_FEMORIS": 40.0,
+            "GASTROCNEMIUS": 20.0,
+            "SOLEUS": 20.0
+          },
+          "name": {
+            "en": "EGYM Leg Press",
+            "es": "EGYM Prensa de piernas"
+          },
+          "description": {
+            "es": "(cero)"
+          },
+          "synonyms": {
+            "en": [
+              "Smart Strength"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 12,
+            "weight": null,
+            "duration": 32,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": "BOTH"
+          },
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 12,
+            "weight": null,
+            "duration": 33,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": "BOTH"
+          }
+        ],
+        "notes": null,
+        "attributesSource": "HISTORIC",
+        "vendorEquipments": [],
+        "hideWeights": null
+      }
+    ]
+  },
+  {
+    "id": 9000000000004,
+    "name": "Assigned plan 1",
+    "groupType": "TRAINER_ASSIGNED",
+    "editable": false,
+    "deletable": false,
+    "imageUrl": "https://cdn.example/29.png",
+    "exerciseValueSource": "HISTORIC",
+    "labels": [],
+    "type": "TRAINER_TRAINING_PLAN",
+    "gym": null,
+    "plannedExercises": [
+      {
+        "id": 9000000000005,
+        "activity": {
+          "activityId": 1,
+          "activityParentId": null,
+          "category": "ELLIPTICAL",
+          "difficulty": "UNTRAINED",
+          "met": 7.6,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "BRACHIORADIALIS": 20.0,
+            "BICEPS": 60.0,
+            "SOLEUS": 80.0
+          },
+          "name": {
+            "en": "Elliptical",
+            "es": "Máquina elíptica"
+          },
+          "description": {
+            "es": "- Utilízalo con las piernas y los brazos al mismo tiempo o solo con las piernas.\r\n- Concentra tu fuerza en extender la pierna y la cadera hacia atrás.\r\n\r\nProgresión:\r\n- Ponte en cuclillas suavemente mientras sigues avanzando. Mayor esfuerzo en los glúteos."
+          },
+          "synonyms": {
+            "en": [
+              "Crosstrainer Precor EFX CrossRamp Matrix"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 480,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "notes": null,
+        "attributesSource": "MANUAL_INPUT",
+        "vendorEquipments": [],
+        "hideWeights": null
+      },
+      {
+        "id": 9000000000006,
+        "activity": {
+          "activityId": 1407,
+          "activityParentId": null,
+          "category": "WEIGHT_MACHINE_BASED",
+          "difficulty": "UNTRAINED_PLUS",
+          "met": null,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "SERRATUS_ANTERIOR": 40.0,
+            "PECTORALIS_MAJOR_CLAVICULAR": 40.0,
+            "PECTORALIS_MAJOR_STERNAL": 80.0
+          },
+          "name": {
+            "en": "Cable Machine Chest Press",
+            "es": "Press de pecho sentado en Kinesis"
+          },
+          "description": {
+            "es": "Posición inicial:\n- Las palmas de las manos hacia dentro, brazos flexionados, codos ligeramente hacia dentro.\n\nRealización:\n- Empujar los agarres hacia delante.\n- No extender los codos por completo.\n"
+          },
+          "synonyms": {
+            "en": [
+              "Freemotion Human Sport Kinesis Cable Art"
+            ]
+          },
+          "images": [
+            "https://cdn.example/VMdpw1bdD4WQ-gTLkhF9WQ_b"
+          ],
+          "videos": [],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 12,
+            "weight": 54.0,
+            "duration": null,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          },
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 12,
+            "weight": 54.0,
+            "duration": null,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "notes": null,
+        "attributesSource": "HISTORIC",
+        "vendorEquipments": [],
+        "hideWeights": null
+      }
+    ]
+  },
+  {
+    "id": 9000000000007,
+    "name": "👩‍🦰👨‍🦰 Bienestar +60 | Fuerza General",
+    "groupType": "BRAND_SPECIFIC",
+    "editable": false,
+    "deletable": false,
+    "imageUrl": "https://cdn.example/1032X504_4.png",
+    "exerciseValueSource": "MANUAL_INPUT",
+    "labels": [],
+    "type": "GLOBAL_TEMPLATE",
+    "gym": null,
+    "plannedExercises": [
+      {
+        "id": 9000000000008,
+        "activity": {
+          "activityId": 1120,
+          "activityParentId": null,
+          "category": "CARDIO_OUTDOOR",
+          "difficulty": "UNTRAINED",
+          "met": 2.0,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "RECTUS_FEMORIS": 80.0,
+            "GASTROCNEMIUS": 80.0,
+            "SOLEUS": 80.0
+          },
+          "name": {
+            "en": "Walking",
+            "es": "Caminar"
+          },
+          "description": {
+            "es": "Para el gasto de energía se calcula con una velocidad de caminar a 5 km / h."
+          },
+          "synonyms": {
+            "en": [
+              "Walk"
+            ]
+          },
+          "images": [
+            "https://cdn.example/gXDMVSCnuG2X4TzN.png"
+          ],
+          "videos": [],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 600,
+            "distance": 0.0,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "notes": null,
+        "attributesSource": "MANUAL_INPUT",
+        "vendorEquipments": [],
+        "hideWeights": null
+      },
+      {
+        "id": 9000000000009,
+        "activity": {
+          "activityId": 1471,
+          "activityParentId": null,
+          "category": "BODY_WEIGHT_BASED",
+          "difficulty": "UNTRAINED_PLUS",
+          "met": null,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "RECTUS_FEMORIS": 80.0,
+            "QUADRICEPS": 100.0
+          },
+          "name": {
+            "en": "Leg Extensions Seated",
+            "es": "Extensión de piernas sentado"
+          },
+          "description": {
+            "es": "Posición inicial:\r\n- Sentado en la banqueta, abdomen contraído, colocar las manos lateralmente.\r\n\r\nRealización:\r\n- Extender lentamente la pierna, mantener brevemente, volver a la posición inicial y cambiar.\r\n"
+          },
+          "synonyms": {
+            "en": [
+              "Knee Legs Thighs"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 15,
+            "weight": null,
+            "duration": null,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          },
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 15,
+            "weight": null,
+            "duration": null,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "notes": null,
+        "attributesSource": "MANUAL_INPUT",
+        "vendorEquipments": [],
+        "hideWeights": null
+      }
+    ]
+  }
+]

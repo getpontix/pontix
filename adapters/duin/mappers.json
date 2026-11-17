@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. The two authentication responses are captured (docs/research/duin-egym.md) and their names are real. The `plan` definitions are recorded names (see its own comment); the workout definitions are NOT: the capture records the endpoint and its query parameters but no field name of a workout entry, so every name under `workout` and `workoutList` is UNVERIFIED. The output shapes live in src/shapes.ts and are NOT editable from here. `verifiedAt` stays unset until `pontix capture duin` has run against a real account.",
+  "$comment": "Where each field is read from. Data, not code. The login and eGym token definitions come from earlier capture notes. The `workout`, `plan` and `activity` definitions were checked against live responses from one account at one gym on 2026-11-17: each list holds the one spelling that response showed, except the localized names, which fall back through a few languages. None of the three data endpoints wraps its rows except the activity catalogue, so only that one has a page definition; the workout and plan lists are bare arrays and are read in code. The output shapes live in src/shapes.ts and are NOT editable from here.",
   "login": {
     "kind": "object",
     "describe": "The login response",
@@ -38,88 +38,44 @@
   "workout": {
     "kind": "object",
     "describe": "A workout in the response",
-    "$comment": "Every name here is UNVERIFIED. Candidates come from the vocabulary the capture does record for eGym activities and sets, plus the `completedAfter`/`completedBefore` query parameters, which are the only evidence for a completed-flavoured timestamp. `pontix capture duin --write` collapses each list to the name that hit. A field that hits nothing keeps its whole list. `duration` is read as a bare number and its unit is unknown, which src/shapes.ts says too. `name` tries a localized map first because eGym publishes activity names as `{ es: ..., en: ... }`; whether a workout does is a guess, and a plain string falls through to the second rule. Counting exercises is `count`, which takes an array or an integer. Sorting and the totals are computed in code and are not here.",
+    "$comment": "Names from the live capture of GET /mwa/api/workouts/v1.0/workouts (2026-11-17): a workout has `completedAt` (a local wall-clock ISO string with no offset, e.g. 2026-11-16T19:08:17.216), `timezone` (an IANA zone, e.g. Europe/Madrid), `workoutPlanName`, `workoutPlanGroupType`, `templateGroupId`, `workoutPlanImageUrl` and `exercises[]`. There is NO workout id and NO workout-level duration: a duration exists only per exercise, so none is read. `completedAt` is read as text, not `instant`, because `instant` would label a local time as UTC; the tool combines it with `timezone`. Entries logged from a connected app (for example Apple Health) carry no plan name, and some are stamped 23:59:59 for the day. Counting exercises is `count`, which takes an array. Sorting, windowing and totals are computed in code.",
     "fields": {
-      "id": {
-        "from": [
-          "id",
-          "workoutId",
-          "uuid"
-        ],
-        "as": "text",
-        "required": true
-      },
       "completedAt": {
         "from": [
-          "completedAt",
-          "completedDate",
-          "completedOn",
-          "completionDate"
+          "completedAt"
+        ],
+        "as": "text"
+      },
+      "timezone": {
+        "from": [
+          "timezone"
         ],
         "as": "text"
       },
       "name": {
-        "in": [
-          [
-            "name",
-            "title"
-          ]
-        ],
         "from": [
-          "es",
-          "es-ES",
-          "en",
-          "en-US"
+          "workoutPlanName"
         ],
-        "as": "text",
-        "or": {
-          "from": [
-            "name",
-            "title",
-            "category"
-          ],
-          "as": "text"
-        }
+        "as": "text"
       },
-      "duration": {
+      "planGroupType": {
         "from": [
-          "duration",
-          "durationSeconds",
-          "totalDuration"
+          "workoutPlanGroupType"
         ],
-        "as": "number"
+        "as": "text"
       },
       "exerciseCount": {
         "from": [
-          "exercises",
-          "performedExercises",
-          "activities",
-          "exerciseCount"
+          "exercises"
         ],
         "as": "count"
       }
     }
   },
-  "workoutList": {
-    "kind": "page",
-    "describe": "The workout history response",
-    "$comment": "The endpoint answered 556 entries in one response with no pagination envelope observed, so a bare array is the expected case and the engine reads it directly. The envelope keys below are guesses for the day it is wrapped. No `fields`: there is no cursor to read, and the total is counted in code.",
-    "rows": {
-      "from": [
-        "workouts",
-        "items",
-        "content",
-        "data",
-        "results"
-      ],
-      "of": "workout",
-      "into": "workouts"
-    }
-  },
   "plan": {
     "kind": "object",
     "describe": "A plan in the response",
-    "$comment": "Unlike `workout`, these names came off a real response: the capture notes record `id`, `name`, `groupType`, `exerciseValueSource`, `editable`, `deletable` and `plannedExercises[]` on each plan. They are still one-element candidate lists that `pontix capture duin --write` has not collapsed. Only the length of `plannedExercises` is taken; each entry carries a full activity object (names in every language, muscle mapping, images, videos), which is what makes the response about 1.2 MB, and none of it is read. `editable` and `deletable` are real booleans and are NOT here: the vocabulary has no boolean coercion (`text` drops a boolean, `present` answers true for `false`), so src/tools/list-plans.ts reads them off the raw row.",
+    "$comment": "Names from the live capture of GET /mwa/api/workouts/v1.1/available-plans (2026-11-17): a bare array whose entries carry `id` (a number), `name`, `groupType`, `exerciseValueSource`, `editable`, `deletable`, `plannedExercises[]`, `type`, `labels`, `gym` and `imageUrl`. `editable` and `deletable` are real booleans and are deliberately NOT here: the vocabulary has no boolean coercion (`text` drops a boolean, `present` answers true for `false`), so src/tools/list-plans.ts reads them off the raw row. Only the length of `plannedExercises` is taken; each entry carries a full activity object (names in every language, muscle mapping, images, videos), which is what makes the response about 1.3 MB, and none of it is read.",
     "fields": {
       "id": {
         "from": [
@@ -157,7 +113,7 @@
   "activity": {
     "kind": "object",
     "describe": "An activity in the response",
-    "$comment": "Names come off a real response: the capture notes record `activityId`, `name` (a map keyed by language), `category`, `difficulty` and `met` on an activity. They are still one-element candidate lists that `pontix capture duin --write` has not collapsed, except `name`, whose language keys follow `workout.name`. `activityId` is an integer upstream and `text` stringifies numbers, so it reads as it is. `category` here is the row's own vocabulary (WEIGHT_MACHINE_BASED, FREE_WEIGHTS, ...), not the STRENGTH/COORDINATION/... the search filters by. Deliberately left out: description, synonyms, images, videos, muscleMapping and equipmentsV2. The tool's job is to find an activity and its id; equipment and muscle mapping could be added by a tool that is asked for one activity.",
+    "$comment": "Names from the live capture of GET /mwa/api/workouts/v2.0/activities (2026-11-17): `activityId` (an integer; `text` stringifies numbers), `name` (a map keyed by language that, in the capture, held only the one locale the service had: `es`, or `en` when there was no Spanish name), `category`, `difficulty` and `met` (null on most rows). `category` here is the row's own vocabulary (WEIGHT_MACHINE_BASED, BODY_WEIGHT_BASED, FITNESS_CLASS, SPORT, ...), not the STRENGTH/COORDINATION/... the search filters by. Deliberately left out: description, synonyms, images, videos, muscleMapping and equipmentsV2. The tool's job is to find an activity and its id; equipment and muscle mapping could be added by a tool that is asked for one activity.",
     "fields": {
       "id": {
         "from": [
@@ -209,7 +165,7 @@
   "activityList": {
     "kind": "page",
     "describe": "The activity catalogue response",
-    "$comment": "The envelope keys are recorded in the capture: `count`, `page`, `items`, `nextPageToken` and `categories`. `categories` is left out because its content was not recorded, and guessing a shape for it would be a claim about somebody else's API. `nextPageToken` is read so the tool can say whether there is more, and is not handed on: the tool pages by number. `fields` run against the payload root, so a bare array (which the engine reads as rows) would leave `total`, `page` and `nextPageToken` null; the code treats each of those as absent, not as a value.",
+    "$comment": "The envelope is the one recorded live (2026-11-17): `count`, `page`, `items`, `nextPageToken` (a string, \"1\" on the first page) and `categories` (a facet list of {category, docCount}, left out: it is counts per filter value, not rows). `nextPageToken` is read so the tool can say whether there is more, and is not handed on: the tool pages by number. `fields` run against the payload root, so a bare array (which the engine reads as rows) would leave `total`, `page` and `nextPageToken` null; the code treats each of those as absent, not as a value.",
     "rows": {
       "from": [
         "items"

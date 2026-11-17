@@ -1,0 +1,324 @@
+[
+  {
+    "exercises": [
+      {
+        "id": 9000000000010,
+        "label": "Rutina diaria",
+        "activity": {
+          "activityId": 1703,
+          "activityParentId": null,
+          "category": "DAILY_ROUTINE",
+          "difficulty": "INBETWEEN",
+          "met": 4.0,
+          "status": "INACTIVE",
+          "muscleMapping": {},
+          "name": {
+            "en": "Daily routine",
+            "es": "Rutina diaria"
+          },
+          "description": {
+            "es": "'La rutina diaria es la suma de las actividades realizadas durante el día, lo que incluye correr, hacer ejercicio y caminar. Los datos sobre tu rutina diaria provienen de dispositivos conectados como rastreadores de aptitud física y relojes inteligentes.'\r\n"
+          },
+          "synonyms": {},
+          "images": [
+            "https://cdn.example/NFPlMMqGSQzJ5mJj"
+          ],
+          "videos": [],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 0,
+            "distance": 1000.0,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "editable": false,
+        "deletable": false,
+        "completedAt": "2026-10-18T23:59:59",
+        "timezone": "Europe/Madrid",
+        "sourceType": "CONNECTED_APP",
+        "source": "APPLE_HEALTH",
+        "origin": null,
+        "kiloCalories": 2.0,
+        "points": 0,
+        "hrmData": null,
+        "matrixSprint8": null,
+        "partnerData": null,
+        "summary": {
+          "totalDuration": 0,
+          "totalDistance": 1000.0,
+          "verticalDistance": null,
+          "avgPace": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgSpeed": null,
+          "avgIncline": null
+        },
+        "netpulseWorkoutExerciseId": "00000000-0000-4000-8000-000000000002",
+        "netpulseWorkoutId": "00000000-0000-4000-8000-000000000003_00000000-0000-4000-8000-000000000002"
+      }
+    ],
+    "completedAt": "2026-10-18T23:59:59",
+    "timezone": "Europe/Madrid",
+    "templateGroupId": null,
+    "workoutPlanName": null,
+    "workoutPlanImageUrl": null,
+    "workoutPlanGroupType": null
+  },
+  {
+    "exercises": [
+      {
+        "id": 9000000000011,
+        "label": "Rutina diaria",
+        "activity": {
+          "activityId": 1703,
+          "activityParentId": null,
+          "category": "DAILY_ROUTINE",
+          "difficulty": "INBETWEEN",
+          "met": 4.0,
+          "status": "INACTIVE",
+          "muscleMapping": {},
+          "name": {
+            "en": "Daily routine",
+            "es": "Rutina diaria"
+          },
+          "description": {
+            "es": "'La rutina diaria es la suma de las actividades realizadas durante el día, lo que incluye correr, hacer ejercicio y caminar. Los datos sobre tu rutina diaria provienen de dispositivos conectados como rastreadores de aptitud física y relojes inteligentes.'\r\n"
+          },
+          "synonyms": {},
+          "images": [
+            "https://cdn.example/NFPlMMqGSQzJ5mJj"
+          ],
+          "videos": [],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 0,
+            "distance": 1000.0,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "editable": false,
+        "deletable": false,
+        "completedAt": "2026-10-17T23:59:59",
+        "timezone": "Europe/Madrid",
+        "sourceType": "CONNECTED_APP",
+        "source": "APPLE_HEALTH",
+        "origin": null,
+        "kiloCalories": 139.0,
+        "points": 18,
+        "hrmData": null,
+        "matrixSprint8": null,
+        "partnerData": null,
+        "summary": {
+          "totalDuration": 0,
+          "totalDistance": 1000.0,
+          "verticalDistance": null,
+          "avgPace": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgSpeed": null,
+          "avgIncline": null
+        },
+        "netpulseWorkoutExerciseId": "00000000-0000-4000-8000-000000000004",
+        "netpulseWorkoutId": "00000000-0000-4000-8000-000000000005_00000000-0000-4000-8000-000000000004"
+      }
+    ],
+    "completedAt": "2026-10-17T23:59:59",
+    "timezone": "Europe/Madrid",
+    "templateGroupId": null,
+    "workoutPlanName": null,
+    "workoutPlanImageUrl": null,
+    "workoutPlanGroupType": null
+  },
+  {
+    "exercises": [
+      {
+        "id": 9000000000012,
+        "label": "Correr en la cinta",
+        "activity": {
+          "activityId": 2,
+          "activityParentId": null,
+          "category": "TREADMILL",
+          "difficulty": "UNTRAINED",
+          "met": 8.5,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "TIBIALIS_ANTERIOR": 60.0,
+            "HIP_ADDUCTORS": 80.0,
+            "HAMSTRINGS": 80.0
+          },
+          "name": {
+            "en": "Treadmill",
+            "es": "Correr en la cinta"
+          },
+          "description": {
+            "es": "- Fija la inclinación en 1% para simular el consumo de energía de correr fuera con la resistencia del aire.\r\n- Para mejorar la técnica al correr, imagínate que la cinta no se mueve sola y que, en su lugar, tienes que activarla tú mismo empujándola hacia atrás activamente."
+          },
+          "synonyms": {
+            "en": [
+              "running jogging Precor Matrix walk"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "TIME_BASED",
+            "numberOfReps": null,
+            "weight": null,
+            "duration": 300,
+            "distance": 1000.0,
+            "heartRate": null,
+            "speed": 3.3333333333333335,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": null,
+            "sideMode": null
+          }
+        ],
+        "editable": false,
+        "deletable": true,
+        "completedAt": "2026-10-17T19:08:17.216",
+        "timezone": "Europe/Madrid",
+        "sourceType": "MANUAL",
+        "source": "MANUAL",
+        "origin": null,
+        "kiloCalories": 54.0,
+        "points": 43,
+        "hrmData": null,
+        "matrixSprint8": null,
+        "partnerData": null,
+        "summary": {
+          "totalDuration": 300,
+          "totalDistance": 1000.0,
+          "verticalDistance": null,
+          "avgPace": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgSpeed": 3.3333333333333335,
+          "avgIncline": null
+        },
+        "netpulseWorkoutExerciseId": "00000000-0000-4000-8000-000000000006",
+        "netpulseWorkoutId": "00000000-0000-4000-8000-000000000007_00000000-0000-4000-8000-000000000006"
+      },
+      {
+        "id": 9000000000013,
+        "label": "EGYM Flexión de pierna",
+        "activity": {
+          "activityId": 332,
+          "activityParentId": null,
+          "category": "EGYM_MACHINE",
+          "difficulty": "UNTRAINED",
+          "met": null,
+          "status": "ACTIVE",
+          "muscleMapping": {
+            "GASTROCNEMIUS": 40.0,
+            "HAMSTRINGS": 100.0
+          },
+          "name": {
+            "en": "EGYM Leg Curl",
+            "es": "EGYM Flexión de pierna"
+          },
+          "description": {
+            "es": "- Siéntate sobre el respaldo del asiento e inclínate respecto al mismo, agarrando firmemente las asas laterales.\n- Coloca el cojinete de los muslos firmemente frente a ti."
+          },
+          "synonyms": {
+            "en": [
+              "Smart Strength"
+            ]
+          },
+          "images": [
+            "https://cdn.example/preview_0000000000.jpeg"
+          ],
+          "videos": [
+            "https://cdn.example/video.mp4"
+          ],
+          "ownerId": "00000000-0000-4000-8000-000000000001"
+        },
+        "sets": [
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 12,
+            "weight": 40.0,
+            "duration": 27,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": "REGULAR_REPBASED",
+            "sideMode": "BOTH"
+          },
+          {
+            "setType": "REP_BASED",
+            "numberOfReps": 19,
+            "weight": 40.0,
+            "duration": 33,
+            "distance": null,
+            "heartRate": null,
+            "speed": null,
+            "incline": null,
+            "recoveryTime": null,
+            "trainingMethod": "REGULAR_REPBASED",
+            "sideMode": "BOTH"
+          }
+        ],
+        "editable": false,
+        "deletable": false,
+        "completedAt": "2026-10-17T18:55:51",
+        "timezone": "Europe/Madrid",
+        "sourceType": "FITNESS_MACHINE_SOURCE",
+        "source": null,
+        "origin": null,
+        "kiloCalories": 88.0,
+        "points": 69,
+        "hrmData": null,
+        "matrixSprint8": null,
+        "partnerData": null,
+        "summary": {
+          "totalDuration": null,
+          "totalDistance": null,
+          "verticalDistance": null,
+          "avgPace": null,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgSpeed": null,
+          "avgIncline": null
+        },
+        "netpulseWorkoutExerciseId": null,
+        "netpulseWorkoutId": null
+      }
+    ],
+    "completedAt": "2026-10-17T19:08:17.216",
+    "timezone": "Europe/Madrid",
+    "templateGroupId": 9000000000014,
+    "workoutPlanName": "Full Body A",
+    "workoutPlanImageUrl": "https://cdn.example/1032x5041.png",
+    "workoutPlanGroupType": "USER_OWN"
+  }
+]

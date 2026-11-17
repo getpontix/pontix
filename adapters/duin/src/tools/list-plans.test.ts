@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { listPlans, listPlansInput, toPlanList } from "./list-plans.js";
+import plansFixture from "../__fixtures__/plans.capture.json" with { type: "json" };
 import type { DuinSession } from "../session.js";
 
 /**
@@ -27,6 +28,53 @@ const plan = (id: string, groupType: string | undefined, exercises = 2): Record<
   exerciseValueSource: "MANUAL_INPUT",
   ...(groupType === undefined ? {} : { groupType }),
   plannedExercises: Array.from({ length: exercises }, () => ({ activity, sets: [{ numberOfReps: 10 }] })),
+});
+
+describe("toPlanList against a live response", () => {
+  // `plans.capture.json` is a scrubbed, trimmed copy of the v1.1 available-plans
+  // response (2026-11-17): one plan of each kind the member sees.
+  it("reads each kind of plan, with the editable and deletable flags the service sent", () => {
+    const list = toPlanList(plansFixture, undefined, 20);
+
+    expect(list.plans).toEqual([
+      {
+        id: "9000000000001",
+        name: "Full Body A",
+        groupType: "USER_OWN",
+        exerciseValueSource: "HISTORIC",
+        editable: true,
+        deletable: true,
+        exerciseCount: 2,
+      },
+      {
+        id: "9000000000004",
+        name: "Assigned plan 1",
+        groupType: "TRAINER_ASSIGNED",
+        exerciseValueSource: "HISTORIC",
+        editable: false,
+        deletable: false,
+        exerciseCount: 2,
+      },
+      {
+        id: "9000000000007",
+        name: "👩‍🦰👨‍🦰 Bienestar +60 | Fuerza General",
+        groupType: "BRAND_SPECIFIC",
+        exerciseValueSource: "MANUAL_INPUT",
+        editable: false,
+        deletable: false,
+        exerciseCount: 2,
+      },
+    ]);
+    expect(list.groups).toEqual({ USER_OWN: 1, TRAINER_ASSIGNED: 1, BRAND_SPECIFIC: 1, other: 0 });
+  });
+
+  it("leaves the embedded activities, images and ids of the catalogue out of the result", () => {
+    const out = JSON.stringify(toPlanList(plansFixture, undefined, 20));
+
+    for (const leaked of ["muscleMapping", "cdn.example", "00000000-0000", "Treadmill", "numberOfReps"]) {
+      expect(out).not.toContain(leaked);
+    }
+  });
 });
 
 describe("toPlanList", () => {

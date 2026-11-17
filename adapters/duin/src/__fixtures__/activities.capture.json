@@ -1,0 +1,119 @@
+{
+  "count": 2057,
+  "page": 0,
+  "nextPageToken": "1",
+  "categories": [
+    {
+      "category": "STRENGTH",
+      "docCount": 1219
+    },
+    {
+      "category": "FITNESS_CLASS",
+      "docCount": 295
+    },
+    {
+      "category": "MOBILITY",
+      "docCount": 220
+    },
+    {
+      "category": "COORDINATION",
+      "docCount": 145
+    },
+    {
+      "category": "SPORT",
+      "docCount": 116
+    },
+    {
+      "category": "ENDURANCE",
+      "docCount": 61
+    }
+  ],
+  "items": [
+    {
+      "activityId": 1609,
+      "activityParentId": null,
+      "category": "WEIGHT_MACHINE_BASED",
+      "difficulty": "INBETWEEN",
+      "met": null,
+      "status": "ACTIVE",
+      "name": {
+        "es": "Press de pecho inclinado en prensa"
+      },
+      "description": {
+        "es": "Posición inicial:\r\n- La espalda acostada, los agarres al nivel del pecho, hombros abajo, codos ligeramente hacia dentro.\r\n\r\nRealización:\r\n- Empujar los agarres hacia delante hasta que los codos estén ligeramente flexionados y volver hacia atrás.\r\n"
+      },
+      "images": [
+        "https://cdn.example/preview_0000000000.jpeg"
+      ],
+      "videos": [
+        "https://cdn.example/video.mp4"
+      ],
+      "muscleMapping": {
+        "PECTORALIS_MAJOR_STERNAL": 80.0,
+        "TRICEPS": 60.0,
+        "PECTORALIS_MAJOR_CLAVICULAR": 40.0
+      },
+      "synonyms": {},
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "updatedAt": 1789636664640
+    },
+    {
+      "activityId": 1535,
+      "activityParentId": null,
+      "category": "FITNESS_CLASS",
+      "difficulty": "UNTRAINED",
+      "met": 6.8,
+      "status": "ACTIVE",
+      "name": {
+        "es": "4Streatz"
+      },
+      "description": {
+        "es": "4Streatz es un ejercicio de baile dinámico que se puede adaptar a diferentes niveles de condición física.\n"
+      },
+      "images": [
+        "https://cdn.example/35KVZ0JRiERmhnm6sjROZw_b"
+      ],
+      "videos": [],
+      "muscleMapping": {},
+      "synonyms": {
+        "en": [
+          "Dance"
+        ]
+      },
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "updatedAt": 1787584964325
+    },
+    {
+      "activityId": 2418,
+      "activityParentId": null,
+      "category": "BIKES",
+      "difficulty": "UNTRAINED",
+      "met": 7.6,
+      "status": "ACTIVE",
+      "name": {
+        "en": "Airbike"
+      },
+      "description": {
+        "en": "Airbikes are stationary bikes with movable handles, similar to a cross trainer. By pedaling and moving the handles, a large fan on the bike is powered, which creates the resistance. The faster the pedaling frequency, the higher the resistance."
+      },
+      "images": [
+        "https://cdn.example/preview_0000000000.jpeg"
+      ],
+      "videos": [
+        "https://cdn.example/video.mp4"
+      ],
+      "muscleMapping": {
+        "DEEP_HIP_ABDUCTORS": 60.0,
+        "QUADRICEPS": 80.0,
+        "SOLEUS": 80.0
+      },
+      "synonyms": {
+        "en": [
+          "Ergometer Bike Cross trainer bike full body endurance Cardio"
+        ]
+      },
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "updatedAt": 1790855070103
+    }
+  ]
+}
