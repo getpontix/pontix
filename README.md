@@ -53,6 +53,7 @@ adapters/_parked       Connectors kept but blocked upstream (see its README)
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
 adapters/wallapop      Stub — no captured requests yet
+adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
 ```
 
 **[docs/connectors.md](docs/connectors.md) is the inventory**: what each

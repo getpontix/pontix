@@ -121,6 +121,30 @@ installed from npm. `search_listings` and `get_listing` are still stubs that
 answer `not_supported`: no listing request was ever captured. See
 [../adapters/wallapop/README.md](../adapters/wallapop/README.md).
 
+### `duin` — DUIN gym (eGym / NetPulse)
+
+| | |
+| --- | --- |
+| Source | `private_api` — undocumented, expect breakage |
+| Category | `sport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-11-17, against one live account at one gym: the plans, activities and workouts responses and the opt-ins healthcheck. The two sign-in responses come from earlier capture notes.** |
+| Base | sign-in on `https://duetsport.netpulse.com`, data on `https://mwa-api.int.api.egym.com` with a bearer token |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `duin_list_workouts` | your workouts in a date range, most recent first: local completion time and timezone, plan name and kind, exercise count | — |
+| `duin_list_plans` | the plans you can start (your own, a trainer's, the gym's), with kind, exercise count and whether you may edit or delete each | — |
+| `duin_search_activities` | a page of eGym's exercise catalogue: id, name, category, difficulty, met | — |
+
+Credentials: `PONTIX_DUIN_EMAIL` and `PONTIX_DUIN_PASSWORD`, plus two optional
+test-only host overrides (`PONTIX_DUIN_BASE_URL`, `PONTIX_DUIN_EGYM_BASE_URL`).
+The package is `private: true` and is discovered from a checkout of this
+repository, not installed from npm. The catalogue is eGym's whole exercise line,
+not the gym's inventory. It is one account at one gym; `search_activities` filter
+values beyond the four the tool accepts have not been exercised. See
+[../adapters/duin/README.md](../adapters/duin/README.md).
+
 ## Known, not installed
 
 Playtomic is parked under `adapters/_parked`: its API now requires device
