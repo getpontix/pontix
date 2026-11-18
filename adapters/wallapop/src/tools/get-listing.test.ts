@@ -18,33 +18,33 @@ describe("toListingDetail", () => {
       currency: "EUR",
       city: "Cerdanyola del Vallès",
       region: null,
-      postalCode: "08990",
-      latitude: item.location.latitude,
-      longitude: item.location.longitude,
-      locationApproximated: true,
       shippingAllowed: true,
-      sellerId: "uuu999vvv000",
       characteristics: "Como nuevo · Sony · PlayStation 5 Slim · Negro",
       url: "https://es.wallapop.com/item/consola-ejemplo-slim-1000000005",
       modifiedAt: "2026-10-11T22:48:38.000Z",
     });
   });
 
-  it("hands over the seller's id and nothing else about them", () => {
-    const keys = Object.keys(toListingDetail(item));
-    expect(keys).toContain("sellerId");
-    expect(keys).not.toContain("user");
-    expect(JSON.stringify(toListingDetail(item))).not.toContain("is_top_profile");
+  it("carries no seller id, postal code or coordinates", () => {
+    const out = toListingDetail(item);
+    for (const key of ["sellerId", "latitude", "longitude", "postalCode", "user", "locationApproximated"]) {
+      expect(out).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(out)).not.toContain("uuu999vvv000");
+  });
+
+  it("redacts contacts in the title and the description", () => {
+    const out = toListingDetail({
+      ...item,
+      title: { original: "Consola, llama al 612 34 56 78" },
+      description: { original: "Escribe a vendedor@example.com o al +34 612-345-678. Precio 620€." },
+    });
+    expect(out.title).toBe("Consola, llama al [redacted]");
+    expect(out.description).toBe("Escribe a [redacted] o al [redacted]. Precio 620€.");
   });
 
   it("reads modified_date as seconds, unlike a search row's milliseconds", () => {
     expect(toListingDetail({ ...item, modified_date: 0 }).modifiedAt).toBe("1970-01-01T00:00:00.000Z");
-  });
-
-  it("reports an exact location as not approximated, and an absent flag as unknown", () => {
-    expect(toListingDetail({ ...item, location: { ...item.location, approximated: false } }).locationApproximated).toBe(false);
-    const { approximated: _drop, ...exact } = item.location;
-    expect(toListingDetail({ ...item, location: exact }).locationApproximated).toBeNull();
   });
 
   it("says shipping is not allowed when the seller opted out", () => {
@@ -67,9 +67,7 @@ describe("toListingDetail", () => {
     expect(toListingDetail({ id: "abc123", title: { original: "t" }, slug: "t-1" })).toMatchObject({
       description: null,
       price: null,
-      sellerId: null,
       modifiedAt: null,
-      locationApproximated: null,
       shippingAllowed: null,
     });
   });
@@ -96,6 +94,6 @@ describe("the tool", () => {
 
   it("is read-only and declares that it returns other people's data", () => {
     expect(getListing.readOnly).toBe(true);
-    expect(getListing.thirdPartyData?.length).toBeGreaterThan(0);
+    expect(getListing.thirdPartyData).toEqual(["ad text written by sellers"]);
   });
 });

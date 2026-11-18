@@ -10,9 +10,9 @@ import { z } from "@pontix/core/adapter";
  * One ad in a search result.
  *
  * It carries what a buyer weighs, and not the seller's account, the photos or
- * Wallapop's ranking internals (bump, taxonomy, favourite flags). A seller's id
- * is deliberately absent here: `get_listing` is where a listing is looked at in
- * detail, and it is the only place that names one.
+ * Wallapop's ranking internals (bump, taxonomy, favourite flags). Data
+ * minimization: no seller id, no postal code and no coordinates in any output;
+ * the distance from the caller's own centre is all the position a buyer needs.
  */
 export const listing = z.object({
   id: z.string(),
@@ -24,9 +24,6 @@ export const listing = z.object({
   currency: z.string().nullable(),
   city: z.string().nullable(),
   region: z.string().nullable(),
-  postalCode: z.string().nullable(),
-  latitude: z.number().nullable(),
-  longitude: z.number().nullable(),
   /**
    * Straight-line kilometres from the search centre, to one decimal. Null
    * unless the search had coordinates, and when the ad has none. It is not a
@@ -64,14 +61,7 @@ export const listingDetail = z.object({
   currency: z.string().nullable(),
   city: z.string().nullable(),
   region: z.string().nullable(),
-  postalCode: z.string().nullable(),
-  latitude: z.number().nullable(),
-  longitude: z.number().nullable(),
-  /** True when Wallapop blurs the position on purpose, so the point is only roughly where the item is. */
-  locationApproximated: z.boolean().nullable(),
   shippingAllowed: z.boolean().nullable(),
-  /** The seller's public id and nothing else about them. */
-  sellerId: z.string().nullable(),
   /** Wallapop's one-line summary, such as "Como nuevo · Sony · Negro". */
   characteristics: z.string().nullable(),
   url: z.string().url(),

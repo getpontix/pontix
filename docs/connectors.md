@@ -112,7 +112,7 @@ A deleted Google event is not destroyed: it becomes a tombstone with
 | --- | --- | --- |
 | `get_profile` | your id, name, email, phone, public page slug and registration instant | — |
 | `search_listings` | public ads for a text, price range and search centre: price, place, reserved, shipping, url, straight-line distance; paged | third-party data |
-| `get_listing` | one ad in full, with the seller's public id | third-party data |
+| `get_listing` | one ad in full (no seller id or coordinates) | third-party data |
 
 Credential: `PONTIX_WALLAPOP_REFRESH_TOKEN`, obtained with `pontix login
 wallapop` (a browser sign-in; see the CLI README). Wallapop signs in through

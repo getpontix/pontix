@@ -53,6 +53,20 @@ export function isoFromMs(ms: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+const REDACTED = "[redacted]";
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+/** Nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix. */
+const PHONE = /(?<![\w.,])(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
+
+/**
+ * Replaces emails and Spanish phone numbers in text a seller wrote with
+ * `[redacted]`, so contact details never reach the model. Prices, years and
+ * versions are shorter than nine digits and are left alone.
+ */
+export function redactContacts(text: string): string {
+  return text.replace(EMAIL, REDACTED).replace(PHONE, REDACTED);
+}
+
 const EARTH_RADIUS_KM = 6371.0088;
 
 /** Great-circle distance in kilometres, to one decimal. */

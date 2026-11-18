@@ -1,5 +1,5 @@
 import { PontixError, applyMapper, defineTool, z } from "@pontix/core/adapter";
-import { haversineKm, isoFromMs, listingUrl, readFlag, readKey, readShippingAllowed } from "../listings.js";
+import { haversineKm, isoFromMs, listingUrl, readFlag, redactContacts, readKey, readShippingAllowed } from "../listings.js";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { listing, listingSearch, type Listing, type ListingSearch } from "../shapes.js";
 import type { WallapopSession } from "../session.js";
@@ -100,9 +100,11 @@ function invalid(message: string): PontixError {
   return new PontixError("invalid_input", message, { adapterId: ADAPTER_ID });
 }
 
-function truncate(text: string | null): string | null {
-  if (text === null || text.length <= DESCRIPTION_LIMIT) return text;
-  return `${text.slice(0, DESCRIPTION_LIMIT).trimEnd()}…`;
+/** Redacts contacts first, so a number is never cut in half by the limit and left readable. */
+function clean(text: string | null): string | null {
+  if (text === null) return text;
+  const safe = redactContacts(text);
+  return safe.length <= DESCRIPTION_LIMIT ? safe : `${safe.slice(0, DESCRIPTION_LIMIT).trimEnd()}…`;
 }
 
 /**
@@ -148,9 +150,11 @@ function toListing(
   raw: unknown,
   centre: { latitude: number; longitude: number } | undefined,
 ): Listing {
-  const { webSlug, createdAtMs, modifiedAtMs, description, ...rest } = mapped;
-  const latitude = rest["latitude"] as number | null;
-  const longitude = rest["longitude"] as number | null;
+  // Coordinates are read only to compute the distance; they never reach the output.
+  const { webSlug, createdAtMs, modifiedAtMs, description, title, latitude, longitude, ...rest } = mapped as Record<
+    string,
+    unknown
+  > & { latitude: number | null; longitude: number | null };
   const distanceKm =
     centre !== undefined && latitude !== null && longitude !== null
       ? haversineKm(centre, { latitude, longitude })
@@ -158,7 +162,8 @@ function toListing(
 
   return listing.parse({
     ...rest,
-    description: truncate(description as string | null),
+    title: clean(title as string),
+    description: clean(description as string | null),
     distanceKm,
     reserved: readFlag(raw, "reserved"),
     shippingAllowed: readShippingAllowed(readKey(raw, "shipping")),
@@ -172,7 +177,7 @@ export const searchListings = defineTool<WallapopSession, typeof searchListingsI
   name: "search_listings",
   description:
     "Search public Wallapop (Spain) listings by free text, with optional price range and a search centre. " +
-    "Each listing has id, title, a description cut to 300 characters, price, city, region, postal code, coordinates, " +
+    "Each listing has id, title, a description cut to 300 characters, price, city, region, " +
     "reserved, shippingAllowed (item shippable and the seller allows it), url and created/modified instants. " +
     "With latitude and longitude each listing also has distanceKm: a straight-line distance from that point, not a driving one, " +
     "and Wallapop's own coordinates for an ad can be approximate, so treat it as a guide. " +
@@ -184,7 +189,7 @@ export const searchListings = defineTool<WallapopSession, typeof searchListingsI
   descriptions: {
     es:
       "Busca anuncios públicos de Wallapop (España) por texto libre, con rango de precio y un centro de búsqueda opcionales. " +
-      "Cada anuncio trae id, título, descripción recortada a 300 caracteres, precio, ciudad, región, código postal, coordenadas, " +
+      "Cada anuncio trae id, título, descripción recortada a 300 caracteres, precio, ciudad, región, " +
       "reservado, shippingAllowed (se puede enviar y el vendedor lo permite), url y fechas de creación y modificación. " +
       "Con latitud y longitud cada anuncio trae además distanceKm: distancia en línea recta desde ese punto, no por carretera, " +
       "y las coordenadas que da Wallapop de un anuncio pueden ser aproximadas, así que tómala como orientación. " +
@@ -197,7 +202,7 @@ export const searchListings = defineTool<WallapopSession, typeof searchListingsI
   input: searchListingsInput,
   readOnly: true,
   // Other people's ads: names, places and free text that are not the operator's.
-  thirdPartyData: ["ad text written by sellers", "approximate seller locations"],
+  thirdPartyData: ["ad text written by sellers"],
   cacheTtlMs: 120_000,
   async execute(session, input) {
     const payload = await session.publicHttp.requestJson<unknown>(SEARCH_PATH, { query: buildSearchQuery(input) });

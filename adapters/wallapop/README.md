@@ -37,8 +37,8 @@ There is no client id or secret to set: the client id is the app's public `ios`.
 | Tool | Read-only | State |
 | --- | --- | --- |
 | `wallapop_get_profile` | yes | Works: id, name, email, phone, public page slug, registration instant |
-| `wallapop_search_listings` | yes | Works: free text, price range, search centre, `closest` or relevance order, paging; each ad with price, place, reserved, shipping, url and distance |
-| `wallapop_get_listing` | yes | Works: one ad in full, with the seller's public id and whether its location is approximated |
+| `wallapop_search_listings` | yes | Works: free text, price range, search centre, `closest` or relevance order, paging; each ad with price, city, region, reserved, shipping, url and distance; no seller id, postal code or coordinates |
+| `wallapop_get_listing` | yes | Works: one ad in full (price, city, region, shipping, characteristics, url); no seller id, postal code or coordinates |
 
 The two listing tools return other people's ads, so they declare third-party
 data and are left unregistered until the operator opts in, like any connector
@@ -51,8 +51,13 @@ tool that carries data about other people.
   refused.
 - `minPriceEur` and `maxPriceEur` are sent as `min_sale_price` and
   `max_sale_price`; Wallapop applies them (confirmed live).
-- `distanceKm` is a straight line from your search centre, and Wallapop's own
-  coordinates for an ad can be approximate. Use it as a guide.
+- `distanceKm` is a straight line from your search centre, rounded to 0.1 km, and
+  Wallapop's own coordinates for an ad can be approximate. Use it as a guide.
+  The ad's coordinates are used only for this calculation and are never returned.
+  `get_listing` takes no search centre, so it has no distance.
+- Data minimization: titles and descriptions have phone numbers and emails
+  replaced by `[redacted]` before they reach the model. Redaction is best effort
+  (Spanish nine-digit numbers and email addresses), not a guarantee.
 - A page holds up to 40 ads. `nextPageToken` is an opaque cursor: pass it back as
   `pageToken` for the next page. Ads cut by `limit` are not on the next page, so
   ask for `limit: 40` when you want every ad on the page.
@@ -64,6 +69,6 @@ tool that carries data about other people.
 Field names live in `mappers.json`, not in code, so a rename upstream is a data
 fix. Every response is parsed into `src/shapes.ts`, so a change fails loudly
 instead of returning silent garbage. A tool is only written from a captured request.
-The one exception is the three boolean flags
-(`reserved`, shipping, `approximated`), which a mapper cannot coerce and the
+The one exception is the boolean flags
+(`reserved`, shipping), which a mapper cannot coerce and the
 tools read directly.

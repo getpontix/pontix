@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertListingId, haversineKm, isoFromMs, readShippingAllowed } from "./listings.js";
+import { assertListingId, haversineKm, isoFromMs, readShippingAllowed, redactContacts } from "./listings.js";
 
 describe("haversineKm", () => {
   it("matches a known distance: Madrid to Barcelona is about 505 km in a straight line", () => {
@@ -41,5 +41,31 @@ describe("assertListingId", () => {
   it("accepts an id as Wallapop writes it and refuses a path", () => {
     expect(() => assertListingId("3zlmv9xw98jx")).not.toThrow();
     expect(() => assertListingId("../users/me")).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+  });
+});
+
+describe("redactContacts", () => {
+  it.each([
+    ["612345678", "[redacted]"],
+    ["llama al 612 34 56 78 ya", "llama al [redacted] ya"],
+    ["+34 612-345-678", "[redacted]"],
+    ["0034 612.345.678", "[redacted]"],
+    ["+34612345678", "[redacted]"],
+    ["912 345 678", "[redacted]"],
+    ["escribe a juan.perez+wp@example.com ahora", "escribe a [redacted] ahora"],
+  ])("redacts %j", (input, expected) => {
+    expect(redactContacts(input)).toBe(expected);
+  });
+
+  it.each([
+    "PS5 con firmware 13.60",
+    "Precio 620€, no negociable",
+    "Comprada en 2023",
+    "Talla 30-32, peso 60 Kg",
+    "Ref 12345",
+    "Pedido 1234567890123",
+    "Sin contacto",
+  ])("leaves %j alone", (input) => {
+    expect(redactContacts(input)).toBe(input);
   });
 });

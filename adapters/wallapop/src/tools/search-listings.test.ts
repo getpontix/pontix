@@ -82,9 +82,6 @@ describe("toListingSearch", () => {
       currency: "EUR",
       city: "Igollo de Camargo",
       region: "Cantabria",
-      postalCode: "39990",
-      latitude: 43.45193004517708,
-      longitude: -3.907447643336886,
       distanceKm: 23.8,
       reserved: false,
       shippingAllowed: true,
@@ -92,6 +89,27 @@ describe("toListingSearch", () => {
       createdAt: "2026-04-03T19:34:51.370Z",
       modifiedAt: "2026-09-10T06:23:11.906Z",
     });
+  });
+
+  it("carries no seller id, postal code or coordinates in any row", () => {
+    for (const row of result.listings) {
+      for (const key of ["sellerId", "latitude", "longitude", "postalCode", "userId"]) {
+        expect(row).not.toHaveProperty(key);
+      }
+    }
+    expect(result.listings[0]!.distanceKm).toBe(23.8);
+  });
+
+  it("redacts contacts before cutting the description, never leaving digits behind", () => {
+    const raw = structuredClone(search);
+    const filler = "y".repeat(285);
+    raw.data.section.items[0]!.title = "Llama al 612345678";
+    raw.data.section.items[0]!.description = `${filler} 612 34 56 78 o a@b.es`;
+    const row = toListingSearch(raw, { limit: 1, ...CENTRE }).listings[0]!;
+    expect(row.title).toBe("Llama al [redacted]");
+    expect(row.description).toContain(`${filler} [redacted]`);
+    expect(row.description).not.toMatch(/\d{2}|@/);
+    expect(row.description!.endsWith("…")).toBe(true);
   });
 
   it("reports the reserved flag as the ad has it", () => {
@@ -153,9 +171,6 @@ describe("toListingSearch", () => {
       currency: null,
       city: null,
       region: null,
-      postalCode: null,
-      latitude: null,
-      longitude: null,
       distanceKm: null,
       reserved: null,
       shippingAllowed: null,
@@ -214,7 +229,7 @@ describe("the tool", () => {
 
   it("is read-only and declares that it returns other people's data", () => {
     expect(searchListings.readOnly).toBe(true);
-    expect(searchListings.thirdPartyData?.length).toBeGreaterThan(0);
+    expect(searchListings.thirdPartyData).toEqual(["ad text written by sellers"]);
   });
 
   it("keeps limit within one page", () => {

@@ -53,11 +53,21 @@ the public API.
   anonymous client; not yet through the MCP server, which needs
   `--allow-third-party-data` to expose them).
 
+- [x] T4 Data minimization (owner decision 2026-11-18; route: delegated direct,
+  writer trigger: 2+ non-trivial files). Drop `sellerId`, `latitude`,
+  `longitude` and `postalCode` from every output; keep `distanceKm` (rounded
+  to 0.1 km, computed in the adapter); redact phone numbers and emails in
+  seller descriptions with `[redacted]`; narrow `thirdPartyData` to
+  `["ad text written by sellers"]` on both tools.
+
 ## Acceptance
 
 - Search near given coordinates returns mapped listings with distance-relevant
-  fields (city, coordinates), price, reserved, shipping, url; `closest` order is
-  available; paging is exposed honestly.
+  fields (city, region, `distanceKm`; no coordinates, postal code or seller id),
+  price, reserved, shipping, url; `closest` order is available; paging is
+  exposed honestly.
+- Descriptions and titles have phone numbers and emails replaced by
+  `[redacted]`; `thirdPartyData` is exactly `["ad text written by sellers"]`.
 - `get_listing` returns the detail of an id from search.
 - Adapter tests, typecheck and build pass; live run returns real data.
 
@@ -75,6 +85,15 @@ the public API.
   detail. Size: ~970 authored lines plus 505 fixture lines; one coherent unit,
   most of it tests. Known gaps: last-page shape assumed (no `next_page`); no
   real reserved listing seen; `closest` ordering mixes loose keyword matches.
+
+- 2026-11-18: T4 done. `sellerId`, `latitude`, `longitude`, `postalCode` and
+  `locationApproximated` are gone from both tools; search keeps `distanceKm`
+  (haversine, 0.1 km) with upstream coordinates read only internally.
+  `get_listing` takes no search centre, so it has no distance, and
+  `locationApproximated` was removed because it only qualified the dropped
+  coordinates. `redactContacts` (src/listings.ts) is applied to titles and
+  descriptions in both tools, before the 300-character cut in search.
+  Evidence: adapter tests 95 passed, typecheck and build clean.
 
 ## Next step
 
