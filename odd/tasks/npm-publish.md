@@ -111,6 +111,10 @@ the GitHub repo stays private. A later feature (live npm catalog with
   tarballs: `pontix inspect` lists duin, gcal, wallapop; `npm ls @pontix/core`
   shows one core, deduped under every adapter, the cli and the runtime.
 
+- 2026-11-18: T5 committed as `7af3fc4`; parent spot check: cli tests 176
+  passed. RDD assess (base `dc99f84`): medium, `review_due` false
+  (`under_budget`, 255 lines).
+
 ## Next step
 
 Owner merges this branch, then runs the first publish: `npm login`, then
