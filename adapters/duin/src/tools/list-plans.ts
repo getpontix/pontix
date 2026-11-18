@@ -1,6 +1,7 @@
 import { applyMapper, defineTool, upstreamChanged, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { plan, planList, type PlanList } from "../shapes.js";
+import { fetchAvailablePlans } from "../available-plans.js";
 import type { DuinSession } from "../session.js";
 
 const DEFAULT_LIMIT = 20;
@@ -121,17 +122,7 @@ export const listPlans = defineTool<DuinSession, typeof listPlansInput>({
   readOnly: true,
   // No cache: the member may create a plan and ask about it straight away.
   async execute(session, input) {
-    const { gymLocationId } = await session.auth.token();
-    const payload = await session.egymHttp.requestJson<unknown>("/mwa/api/workouts/v1.1/available-plans", {
-      query: {
-        gymLocationId,
-        // Copied from the capture, like the workouts call: METRIC is what a
-        // Spanish gym reports in, and the locale picks which translation of a
-        // name comes back.
-        measurementSystem: "METRIC",
-        locale: "es-ES",
-      },
-    });
+    const payload = await fetchAvailablePlans(session);
     return toPlanList(payload, input.groupType, input.limit);
   },
 });

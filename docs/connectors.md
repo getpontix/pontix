@@ -137,6 +137,7 @@ with no token, so reading ads never spends the refresh token. See
 | --- | --- | --- |
 | `duin_list_workouts` | your workouts in a date range, most recent first: local completion time and timezone, plan name and kind, exercise count | — |
 | `duin_list_plans` | the plans you can start (your own, a trainer's, the gym's), with kind, exercise count and whether you may edit or delete each | — |
+| `duin_get_plan` | one plan with its exercises (name, activity id, category, main muscles) and sets (type, reps or duration, weight) | — |
 | `duin_search_activities` | a page of eGym's exercise catalogue: id, name, category, difficulty, met | — |
 
 Credentials: `PONTIX_DUIN_EMAIL` and `PONTIX_DUIN_PASSWORD`, plus two optional

@@ -1,0 +1,72 @@
+# DUIN plan detail and plan editing
+
+## Objective
+
+Let the member read the exercises of one of their training plans and change
+those plans (add, remove or adjust exercises) from the assistant, using the
+exercise catalogue to pick what to add.
+
+## Problem and why
+
+`duin_list_plans` returns names and exercise counts only, so the assistant
+cannot judge or improve a plan without going around the tools. Editing is not
+supported at all; no capture of the plan-edit endpoints exists yet.
+
+## Evidence
+
+- Plan detail is already in the live `GET /mwa/api/workouts/v1.1/available-plans`
+  response: each plan carries `plannedExercises[]` with `activity` (id, name,
+  category, muscleMapping) and `sets[]` (`setType`, `numberOfReps`, `duration`,
+  `weight`). Seen live 2026-11-18.
+- The edit endpoints are unknown: the existing captures (Bruno collection
+  `_captures/`) hold no PUT/POST/DELETE for plans.
+
+## Scope
+
+- In: `duin_get_plan` (read); a capture of editing a USER_OWN plan in My DUIN
+  iOS; write tools for the member's own plans (add, remove, change sets/reps)
+  once the capture confirms the endpoints; tests, scrubbed fixtures, docs.
+- Out: trainer-assigned and gym plans (not editable upstream), creating
+  workouts/logging sessions.
+
+## Constraints
+
+- Writes only on plans the API marks `editable: true` (USER_OWN).
+- Write tools are not read-only and must say exactly what they change.
+- Fixtures scrubbed per `adapters/duin/src/__fixtures__/README.md`.
+- TDD: off. Runner: `pnpm --filter @pontix/adapter-duin test`.
+- Delivery strategy: `ask-on-risk`.
+
+## Tasks
+
+- [x] T1 `duin_get_plan`: one plan by id with its exercises (name, activity id,
+  category, main muscles) and sets (type, reps or duration, weight).
+  Route: delegated direct (writer trigger: tool, mappers, shapes, tests, docs).
+- [ ] T2 Capture plan editing in My DUIN iOS (owner edits a plan while
+  Proxyman records): add an exercise, change its sets/reps, remove it.
+- [ ] T3 Write tools from the T2 capture, gated to editable plans.
+- [ ] T4 Live verification on the owner's plan, then restore it.
+
+## Acceptance
+
+- `duin_get_plan` returns the real exercises of "Día A" and "Día B".
+- An exercise found with `duin_search_activities` can be added to and removed
+  from a USER_OWN plan; non-editable plans are refused.
+- Adapter tests, typecheck and build pass.
+
+## Progress
+
+- 2026-11-18: branch `feat/duin-plan-edit` from `main` (`104944a`).
+
+- 2026-11-18: T1 done (route: delegated direct, one writer). `duin_get_plan`
+  reads one plan from the same available-plans call (shared
+  `src/available-plans.ts`); unknown id is `invalid_input` (no not-found code
+  exists). Muscles: top three by weight. Sets drop null fields; distance, speed
+  and incline are not returned (units unconfirmed). Evidence: adapter-duin
+  tests 147 passed, typecheck and build clean, cli tests 176 passed; live check
+  returned the real exercises and sets of "Día A" (8 exercises) and "Día B"
+  (8 exercises).
+
+## Next step
+
+T2 waits on the owner's capture session.

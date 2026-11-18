@@ -198,3 +198,44 @@ export const activityList = z.object({
 
 export type Activity = z.infer<typeof activity>;
 export type ActivityList = z.infer<typeof activityList>;
+
+/**
+ * One set of a planned exercise. Fields the service left null are absent, so a
+ * cardio set reads `{ type: "TIME_BASED", durationSeconds: 300 }` and not a row
+ * of nulls.
+ */
+export const plannedSet = z.object({
+  /** `REP_BASED` or `TIME_BASED` as recorded; a plain string so a new kind reaches the model. */
+  type: z.string().nullable(),
+  reps: z.number().optional(),
+  durationSeconds: z.number().optional(),
+  /** Kilograms: the plans call asks for `measurementSystem=METRIC`. */
+  weightKg: z.number().optional(),
+});
+
+export const plannedExercise = z.object({
+  /** The entry of this exercise in this plan (`plannedExercises[].id`), not the catalogue id. */
+  plannedExerciseId: z.string(),
+  /** The catalogue id, the one `duin_search_activities` returns as `id`. */
+  activityId: z.string(),
+  /** Spanish, then English, then any language the service sent. */
+  name: z.string().nullable(),
+  /** The activity's own `category`, such as `TREADMILL` or `EGYM_MACHINE`. */
+  category: z.string().nullable(),
+  /** The (at most) three muscles the activity loads most, strongest first. */
+  primaryMuscles: z.array(z.string()),
+  sets: z.array(plannedSet),
+});
+
+export const planDetail = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  groupType: z.string().nullable(),
+  editable: z.boolean().nullable(),
+  deletable: z.boolean().nullable(),
+  exercises: z.array(plannedExercise),
+});
+
+export type PlannedSet = z.infer<typeof plannedSet>;
+export type PlannedExercise = z.infer<typeof plannedExercise>;
+export type PlanDetail = z.infer<typeof planDetail>;

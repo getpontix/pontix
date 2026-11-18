@@ -1,6 +1,7 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DuinSession } from "./session.js";
+import { getPlan } from "./tools/get-plan.js";
 import { listPlans } from "./tools/list-plans.js";
 import { listWorkouts } from "./tools/list-workouts.js";
 import { searchActivities } from "./tools/search-activities.js";
@@ -25,7 +26,7 @@ export default defineAdapter<DuinSession>({
   // `AdapterCategory` has no gym or fitness member, so it files under `sport`.
   category: "sport",
   country: "ES",
-  // The three data surfaces (`list_workouts`, `list_plans`, `search_activities`)
+  // The data surfaces (`list_workouts`, `list_plans`, `get_plan`, `search_activities`)
   // and the opt-ins healthcheck were captured live on 2026-11-17, from one
   // account at one gym, and the mappers and fixtures follow those responses.
   // The two sign-in responses (NetPulse login, eGym token) come from earlier
@@ -68,6 +69,6 @@ export default defineAdapter<DuinSession>({
       },
     ],
   },
-  tools: [listWorkouts, listPlans, searchActivities],
+  tools: [listWorkouts, listPlans, getPlan, searchActivities],
   createSession,
 });

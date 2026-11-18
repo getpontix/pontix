@@ -31,13 +31,14 @@ and were not part of that run.
 
 ## Tools
 
-All read-only. Two are about your own data; the catalogue search is about
+All read-only. Three are about your own data; the catalogue search is about
 eGym's.
 
 | Tool | Returns |
 | --- | --- |
 | `duin_list_workouts` | Your workouts in a date range (default: the last 30 days), most recent first: when completed (the gym's local clock, with its `timezone`), the plan's name and kind when there was one, and exercise count. A session logged from a connected app such as Apple Health has no plan. The service sends no workout id and no workout-level duration, so neither is returned. `limit` defaults to 20 (at most 100) and the result says how many the window held, because the service sends the whole window in one response and this tool does the bounding. No per-set detail. |
 | `duin_list_plans` | The plans you can start: id, name, kind (`USER_OWN`, `TRAINER_ASSIGNED` or `BRAND_SPECIFIC`), where its exercise values come from, how many exercises it holds, and whether you may edit (`editable`) or delete (`deletable`) it. Your own plans come first, then those a trainer assigned, then the gym's catalogue, and `groups` counts each kind so the catalogue is not listed to be counted. Optional `groupType` filter; `limit` defaults to 20 (at most 100). The service sends about 1.3 MB, almost all of it exercise detail, which is dropped. `editable` and `deletable` are `true`, `false` or `null`: `true` for your own plans and `false` for the gym's and a trainer's, and `null` is a third answer, the service said nothing, which is not the same as no. |
+| `duin_get_plan` | One plan by `planId` (from `duin_list_plans`) with its exercises: name (Spanish, then English, then any language), the catalogue `activityId` (the `id` `duin_search_activities` returns), `category`, the three muscles it loads most (strongest first) and its sets: `type` (`REP_BASED` or `TIME_BASED`), `reps`, `durationSeconds` and `weightKg`, each omitted when the service sent null. Also `editable` and `deletable`. Distance, speed, incline and heart rate are not returned (their units were never confirmed). An id that is not among your plans is refused as `invalid_input`. No descriptions, images or videos. |
 | `duin_search_activities` | A search of eGym's exercise catalogue: id, name, `category`, difficulty and met value. Optional `name` (part of a name, at most 100 characters) and `category` filter. One page per call: `page` counts from 0, `limit` defaults to 20 (at most 50), and the result carries `total` (null when the service did not say), `returned` and `hasMore`. No description, images, videos, muscles or equipment. |
 
 ### Reading `duin_search_activities`
