@@ -1,12 +1,12 @@
 # @pontix/adapter-wallapop
 
-Reads your own Wallapop account. Wallapop publishes no API, so this talks to the
-endpoints its mobile app uses.
+Reads your own Wallapop account and searches its public listings. Wallapop
+publishes no API, so this talks to the endpoints its apps use.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
 - Access: read-only, with your own account, rate limited.
 - Field names confirmed 2026-11-16 against one real account (the token response
-  and `GET /api/v3/users/me`).
+  and `GET /api/v3/users/me`), and 2026-11-18 for search and item detail.
 
 ## Sign in
 
@@ -37,12 +37,38 @@ There is no client id or secret to set: the client id is the app's public `ios`.
 | Tool | Read-only | State |
 | --- | --- | --- |
 | `wallapop_get_profile` | yes | Works: id, name, email, phone, public page slug, registration instant |
-| `wallapop_search_listings` | yes | Stub, answers `not_supported` |
-| `wallapop_get_listing` | yes | Stub, answers `not_supported` |
+| `wallapop_search_listings` | yes | Works: free text, price range, search centre, `closest` or relevance order, paging; each ad with price, city, region, reserved, shipping, url and distance; no seller id, postal code or coordinates |
+| `wallapop_get_listing` | yes | Works: one ad in full (price, city, region, shipping, characteristics, url); no seller id, postal code or coordinates |
+
+The two listing tools return other people's ads, so they declare third-party
+data and are left unregistered until the operator opts in, like any connector
+tool that carries data about other people.
+
+### Search notes
+
+- `orderBy` defaults to `closest` when `latitude` and `longitude` are given and
+  to Wallapop's relevance ranking otherwise. `closest` without coordinates is
+  refused.
+- `minPriceEur` and `maxPriceEur` are sent as `min_sale_price` and
+  `max_sale_price`; Wallapop applies them (confirmed live).
+- `distanceKm` is a straight line from your search centre, rounded to 0.1 km, and
+  Wallapop's own coordinates for an ad can be approximate. Use it as a guide.
+  The ad's coordinates are used only for this calculation and are never returned.
+  `get_listing` takes no search centre, so it has no distance.
+- Data minimization: titles and descriptions have phone numbers and emails
+  replaced by `[redacted]` before they reach the model. Redaction is best effort
+  (Spanish nine-digit numbers and email addresses), not a guarantee.
+- A page holds up to 40 ads. `nextPageToken` is an opaque cursor: pass it back as
+  `pageToken` for the next page. Ads cut by `limit` are not on the next page, so
+  ask for `limit: 40` when you want every ad on the page.
+- Search and item detail need no sign-in. They go through a client with no token,
+  so reading listings never spends your refresh token.
 
 ## Implementation notes
 
 Field names live in `mappers.json`, not in code, so a rename upstream is a data
 fix. Every response is parsed into `src/shapes.ts`, so a change fails loudly
-instead of returning silent garbage. The listing tools need a captured request
-before they can be written.
+instead of returning silent garbage. A tool is only written from a captured request.
+The one exception is the boolean flags
+(`reserved`, shipping), which a mapper cannot coerce and the
+tools read directly.

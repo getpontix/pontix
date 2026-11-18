@@ -34,9 +34,10 @@ export default defineAdapter<WallapopSession>({
   // with its own listings, and the endpoints below are the Spanish one.
   country: "ES",
   // The token response and the users/me field names were confirmed against a
-  // real account on 2026-11-16: one account, one capture. The two listing
-  // tools are still stubs and have not been captured at all.
-  verifiedAt: "2026-11-16",
+  // real account on 2026-11-16: one account, one capture. The search and item
+  // detail shapes, and the price and paging parameters, were captured and
+  // confirmed live on 2026-11-18, anonymously.
+  verifiedAt: "2026-11-18",
   credentials: {
     fields: [
       {

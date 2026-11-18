@@ -6,7 +6,7 @@ describe("the Wallapop manifest", () => {
     expect(adapter.id).toBe("wallapop");
     expect(adapter.sourceKind).toBe("private_api");
     expect(adapter.country).toBe("ES");
-    expect(adapter.verifiedAt).toBe("2026-11-16");
+    expect(adapter.verifiedAt).toBe("2026-11-18");
   });
 
   it("asks for one credential, the refresh token, and no client id or secret", () => {

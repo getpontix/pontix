@@ -1,0 +1,131 @@
+{
+  "id": "iii999jjj000",
+  "title": {
+    "original": "Consola de sobremesa slim con SSD 1TB"
+  },
+  "description": {
+    "original": "Consola con firmware actualizado y varios juegos digitales.\n\nSe acepta cambio o rebaja."
+  },
+  "taxonomy": [
+    {
+      "id": "24200",
+      "name": "Tecnología y electrónica",
+      "icon": "robot",
+      "link": "https://wallapop.com/discover-content?query=cursor-24200"
+    },
+    {
+      "id": "24203",
+      "name": "Gaming: consolas y videojuegos",
+      "link": "https://wallapop.com/discover-content?query=cursor-24203"
+    },
+    {
+      "id": "10087",
+      "name": "Consolas y accesorios",
+      "link": "https://wallapop.com/discover-content?query=cursor-10087"
+    },
+    {
+      "id": "10088",
+      "name": "Consolas",
+      "link": "https://wallapop.com/discover-content?query=cursor-10088"
+    }
+  ],
+  "type": "consumer_goods",
+  "user": {
+    "id": "uuu999vvv000",
+    "is_top_profile": false
+  },
+  "slug": "consola-ejemplo-slim-1000000005",
+  "share_url": "https://wallapop.com/item/consola-ejemplo-slim-1000000005",
+  "modified_date": 1791758918,
+  "images": [
+    {
+      "id": "imgiii999jjj",
+      "average_color": "13C1AC",
+      "urls": {
+        "small": "https://cdn.example/iii999jjj000-1.jpg?w=320",
+        "medium": "https://cdn.example/iii999jjj000-1.jpg?w=640",
+        "big": "https://cdn.example/iii999jjj000-1.jpg?w=800"
+      }
+    }
+  ],
+  "price": {
+    "cash": {
+      "amount": 600,
+      "currency": "EUR"
+    }
+  },
+  "location": {
+    "latitude": 41.504840192212356,
+    "longitude": 2.118466829596287,
+    "approximated": true,
+    "country_code": "ES",
+    "city": "Cerdanyola del Vallès",
+    "postal_code": "08990"
+  },
+  "type_attributes": {
+    "brand": {
+      "value": "Sony",
+      "title": "Marca",
+      "text": "Sony",
+      "icon_text": "Sony"
+    },
+    "model": {
+      "value": "PlayStation 5 Slim",
+      "title": "Modelo",
+      "text": "PlayStation 5 Slim",
+      "icon_text": "PlayStation 5 Slim"
+    },
+    "color": {
+      "value": "black",
+      "title": "Color",
+      "text": "Negro",
+      "icon_text": "Negro"
+    },
+    "condition": {
+      "value": "as_good_as_new",
+      "title": "Estado",
+      "text": "Como nuevo",
+      "icon_text": "Como nuevo"
+    },
+    "up_to_kg": {
+      "value": "20.0",
+      "title": "Kg",
+      "text": "20.0",
+      "icon_text": "20.0"
+    }
+  },
+  "supports_shipping": {
+    "flag": true
+  },
+  "shipping": {
+    "item_is_shippable": true,
+    "user_allows_shipping": true,
+    "cost_configuration_id": "00000000-0000-4000-8000-000000000000"
+  },
+  "hashtags": {
+    "values": []
+  },
+  "favorited": {
+    "flag": false
+  },
+  "counters": {
+    "views": 12,
+    "favorites": 1,
+    "conversations": 0
+  },
+  "characteristics": {
+    "text": "Como nuevo · Sony · PlayStation 5 Slim · Negro",
+    "original": "Como nuevo · Sony · PlayStation 5 Slim · Negro"
+  },
+  "characteristics_details": [
+    {
+      "attribute": "Modelo",
+      "value": "PlayStation 5 Slim"
+    },
+    {
+      "attribute": "Color",
+      "value": "Negro"
+    }
+  ],
+  "limit_status": "allowed"
+}

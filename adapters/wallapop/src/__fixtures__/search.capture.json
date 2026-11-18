@@ -1,0 +1,374 @@
+{
+  "data": {
+    "section": {
+      "type": "organic_search_results",
+      "title": "Find what you want",
+      "items": [
+        {
+          "id": "aaa111bbb222",
+          "user_id": "uuu111vvv222",
+          "title": "Patines en línea infantiles talla 30-32",
+          "description": "Patines en línea para niños, extensibles en tres tallas.\n\n- Talla EU 30-32.\n- Peso máximo: 60 Kg.",
+          "category_id": 12579,
+          "price": {
+            "amount": 10,
+            "currency": "EUR"
+          },
+          "images": [
+            {
+              "id": "imgaaa111bbb",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/aaa111bbb222-1.jpg?w=320",
+                "medium": "https://cdn.example/aaa111bbb222-1.jpg?w=640",
+                "big": "https://cdn.example/aaa111bbb222-1.jpg?w=800"
+              }
+            },
+            {
+              "id": "imgaaa111bbb",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/aaa111bbb222-2.jpg?w=320",
+                "medium": "https://cdn.example/aaa111bbb222-2.jpg?w=640",
+                "big": "https://cdn.example/aaa111bbb222-2.jpg?w=800"
+              }
+            }
+          ],
+          "reserved": {
+            "flag": false
+          },
+          "location": {
+            "latitude": 43.45193004517708,
+            "longitude": -3.907447643336886,
+            "postal_code": "39990",
+            "city": "Igollo de Camargo",
+            "region": "Cantabria",
+            "region2": "Cantabria",
+            "country_code": "ES"
+          },
+          "shipping": {
+            "item_is_shippable": true,
+            "user_allows_shipping": true,
+            "cost_configuration_id": "00000000-0000-4000-8000-000000000000"
+          },
+          "favorited": {
+            "flag": false
+          },
+          "bump": {
+            "type": "none"
+          },
+          "web_slug": "patines-infantiles-ejemplo-1000000001",
+          "created_at": 1775244891370,
+          "modified_at": 1789021391906,
+          "taxonomy": [
+            {
+              "id": 12579,
+              "name": "Sports & leisure",
+              "icon": "ball"
+            },
+            {
+              "id": 10106,
+              "name": "Scooters & skating",
+              "icon": null
+            }
+          ],
+          "is_favoriteable": {
+            "flag": true
+          },
+          "is_refurbished": {
+            "flag": false
+          },
+          "is_top_profile": {
+            "flag": false
+          },
+          "has_warranty": {
+            "flag": false
+          }
+        },
+        {
+          "id": "ccc333ddd444",
+          "user_id": "uuu333vvv444",
+          "title": "Consola de sobremesa 1TB con lector y caja",
+          "description": "Consola con lector de discos y caja original.\nEnvío solo en mano.",
+          "category_id": 24200,
+          "price": {
+            "amount": 620,
+            "currency": "EUR"
+          },
+          "images": [
+            {
+              "id": "imgccc333ddd",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/ccc333ddd444-1.jpg?w=320",
+                "medium": "https://cdn.example/ccc333ddd444-1.jpg?w=640",
+                "big": "https://cdn.example/ccc333ddd444-1.jpg?w=800"
+              }
+            },
+            {
+              "id": "imgccc333ddd",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/ccc333ddd444-2.jpg?w=320",
+                "medium": "https://cdn.example/ccc333ddd444-2.jpg?w=640",
+                "big": "https://cdn.example/ccc333ddd444-2.jpg?w=800"
+              }
+            }
+          ],
+          "reserved": {
+            "flag": false
+          },
+          "location": {
+            "latitude": 43.288620983736415,
+            "longitude": -2.9589956753624898,
+            "postal_code": "48990",
+            "city": "Bilbao",
+            "region": "País Vasco",
+            "region2": "Vizcaya",
+            "country_code": "ES"
+          },
+          "shipping": {
+            "item_is_shippable": true,
+            "user_allows_shipping": false,
+            "cost_configuration_id": "00000000-0000-4000-8000-000000000000"
+          },
+          "favorited": {
+            "flag": false
+          },
+          "bump": {
+            "type": "none"
+          },
+          "web_slug": "consola-ejemplo-con-lector-1000000002",
+          "created_at": 1790583576203,
+          "modified_at": 1792154277761,
+          "taxonomy": [
+            {
+              "id": 24200,
+              "name": "Technology & electronics",
+              "icon": "robot"
+            },
+            {
+              "id": 24203,
+              "name": "Gaming: consoles & video games",
+              "icon": null
+            },
+            {
+              "id": 10087,
+              "name": "Consoles & accessories",
+              "icon": null
+            },
+            {
+              "id": 10088,
+              "name": "Consoles",
+              "icon": null
+            }
+          ],
+          "is_favoriteable": {
+            "flag": true
+          },
+          "is_refurbished": {
+            "flag": false
+          },
+          "is_top_profile": {
+            "flag": false
+          },
+          "has_warranty": {
+            "flag": false
+          }
+        },
+        {
+          "id": "eee555fff666",
+          "user_id": "uuu555vvv666",
+          "title": "Lote videojuegos consola y portátil",
+          "description": "Lote de 20 juegos variados en buen estado.",
+          "category_id": 24200,
+          "price": {
+            "amount": 550,
+            "currency": "EUR"
+          },
+          "images": [
+            {
+              "id": "imgeee555fff",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/eee555fff666-1.jpg?w=320",
+                "medium": "https://cdn.example/eee555fff666-1.jpg?w=640",
+                "big": "https://cdn.example/eee555fff666-1.jpg?w=800"
+              }
+            },
+            {
+              "id": "imgeee555fff",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/eee555fff666-2.jpg?w=320",
+                "medium": "https://cdn.example/eee555fff666-2.jpg?w=640",
+                "big": "https://cdn.example/eee555fff666-2.jpg?w=800"
+              }
+            }
+          ],
+          "reserved": {
+            "flag": false
+          },
+          "location": {
+            "latitude": 42.87451994905025,
+            "longitude": -2.7155294015184976,
+            "postal_code": "01990",
+            "city": "Centro Militar Araka",
+            "region": "País Vasco",
+            "region2": "Álava",
+            "country_code": "ES"
+          },
+          "shipping": {
+            "item_is_shippable": true,
+            "user_allows_shipping": true,
+            "cost_configuration_id": "00000000-0000-4000-8000-000000000000"
+          },
+          "favorited": {
+            "flag": false
+          },
+          "bump": {
+            "type": "none"
+          },
+          "web_slug": "lote-videojuegos-ejemplo-1000000003",
+          "created_at": 1777795815729,
+          "modified_at": 1790749136116,
+          "taxonomy": [
+            {
+              "id": 24200,
+              "name": "Technology & electronics",
+              "icon": "robot"
+            },
+            {
+              "id": 24203,
+              "name": "Gaming: consoles & video games",
+              "icon": null
+            },
+            {
+              "id": 24131,
+              "name": "Video games & more",
+              "icon": null
+            },
+            {
+              "id": 10093,
+              "name": "Video games",
+              "icon": null
+            }
+          ],
+          "is_favoriteable": {
+            "flag": true
+          },
+          "is_refurbished": {
+            "flag": false
+          },
+          "is_top_profile": {
+            "flag": false
+          },
+          "has_warranty": {
+            "flag": false
+          }
+        },
+        {
+          "id": "ggg777hhh888",
+          "user_id": "uuu777vvv888",
+          "title": "Tocadiscos de tracción directa",
+          "description": "Tocadiscos en perfecto funcionamiento. Reservado por un comprador.",
+          "category_id": 24200,
+          "price": {
+            "amount": 121.95,
+            "currency": "EUR"
+          },
+          "images": [
+            {
+              "id": "imgggg777hhh",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/ggg777hhh888-1.jpg?w=320",
+                "medium": "https://cdn.example/ggg777hhh888-1.jpg?w=640",
+                "big": "https://cdn.example/ggg777hhh888-1.jpg?w=800"
+              }
+            },
+            {
+              "id": "imgggg777hhh",
+              "average_color": "13C1AC",
+              "urls": {
+                "small": "https://cdn.example/ggg777hhh888-2.jpg?w=320",
+                "medium": "https://cdn.example/ggg777hhh888-2.jpg?w=640",
+                "big": "https://cdn.example/ggg777hhh888-2.jpg?w=800"
+              }
+            }
+          ],
+          "reserved": {
+            "flag": true
+          },
+          "location": {
+            "latitude": 41.5211500856001,
+            "longitude": -5.76861365518717,
+            "postal_code": "49990",
+            "city": "Zamora",
+            "region": "Castilla y León",
+            "region2": "Zamora",
+            "country_code": "ES"
+          },
+          "shipping": {
+            "item_is_shippable": false,
+            "user_allows_shipping": true,
+            "cost_configuration_id": "00000000-0000-4000-8000-000000000000"
+          },
+          "favorited": {
+            "flag": false
+          },
+          "bump": {
+            "type": "none"
+          },
+          "web_slug": "tocadiscos-ejemplo-1000000004",
+          "created_at": 1790257838823,
+          "modified_at": 1791064160246,
+          "taxonomy": [
+            {
+              "id": 24200,
+              "name": "Technology & electronics",
+              "icon": "robot"
+            },
+            {
+              "id": 24149,
+              "name": "Sound: headphones & speakers",
+              "icon": null
+            },
+            {
+              "id": 10070,
+              "name": "Record players",
+              "icon": null
+            }
+          ],
+          "is_favoriteable": {
+            "flag": true
+          },
+          "is_refurbished": {
+            "flag": false
+          },
+          "is_top_profile": {
+            "flag": true
+          },
+          "has_warranty": {
+            "flag": false
+          }
+        }
+      ],
+      "footer": null,
+      "omnibus": null
+    },
+    "tracking": {
+      "variant": null,
+      "location": {
+        "latitude": 43.3,
+        "longitude": -3.7,
+        "country_code": "ES"
+      },
+      "section": "organic_search_results",
+      "event": "search"
+    }
+  },
+  "meta": {
+    "next_page": "NEXT_PAGE_CURSOR_PLACEHOLDER"
+  }
+}
