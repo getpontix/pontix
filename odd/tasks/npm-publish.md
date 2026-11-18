@@ -1,0 +1,85 @@
+# npm publish readiness
+
+## Objective
+
+Make the Pontix packages publishable to the `@pontix` npm org so connectors can
+be installed from npm and updated independently when an upstream API changes.
+This feature prepares and proves the packages; it does **not** run
+`npm publish` (an outward-facing, irreversible step the owner triggers).
+
+## Problem and why
+
+Adapters are separate versioned packages loaded from `node_modules`, and the
+install path was proven from tarballs on 2026-11-13, but three adapters are
+`private: true`, versioning is undecided, and nobody has audited what each
+tarball would expose. Publishing makes the packaged source public even while
+the GitHub repo stays private. A later feature (live npm catalog with
+"update available" in the panel) depends on this one.
+
+## Scope
+
+- In: `package.json` publish metadata for core, mcp-runtime, cli and the
+  live-verified adapters (gcal, duin, wallapop); tarball content audit; a
+  versioning convention; a release doc; an out-of-repo install proof.
+- Out: running `npm publish`, the panel catalog/update feature, CI release
+  automation, mercadona (field names unconfirmed; stays private), panel
+  (stays private), `_template`/`_parked`.
+
+## Constraints
+
+- Independent per-package versions (owner-approved recommendation): a fix to
+  one adapter ships as that adapter's patch release only. Internal deps use
+  `workspace:^` (see memory `publish-contract`); no package at 0.0.x.
+- No new release tooling unless needed: `pnpm -r publish` already skips
+  versions present on the registry.
+- Tarballs must not contain unscrubbed captures, secrets, tests or local
+  paths.
+- TDD: off for this repo. Runner: `pnpm -r test`.
+- Delivery strategy: `ask-on-risk`; forecast ~150 authored lines (mostly
+  metadata and docs).
+
+## Tasks
+
+- [x] T1 Publish metadata (route: delegated direct, writer trigger: 6+
+  manifests plus docs). Remove `private` from duin and wallapop; add
+  `files`, `publishConfig.access: public`, `repository`, `homepage`,
+  `bugs`, `engines` where missing; confirm `workspace:^` internal deps.
+- [x] T2 Tarball audit: `pnpm pack` every publishable package and list the
+  contents; nothing outside `dist`, `mappers.json`, README, LICENSE,
+  package.json; fixtures and tests excluded.
+- [x] T3 Versioning and release doc: `docs/releasing.md` describing
+  independent versions, when to bump, and the exact publish command.
+- [x] T4 Install proof: install the packed tarballs into an empty directory
+  outside the checkout and confirm `pontix inspect` reports duin, gcal and
+  wallapop.
+
+## Acceptance
+
+- `pnpm -r test`, `pnpm -r typecheck`, `pnpm -r build` pass.
+- Every publishable tarball contains only runtime files.
+- Out-of-repo install discovers the three adapters.
+- `docs/releasing.md` lets the owner publish with one documented command.
+
+## Progress
+
+- 2026-11-18: branch `feat/npm-publish` from `main` (`730f977`).
+
+- 2026-11-18: T1-T4 done in one delegated work unit (route: delegated
+  direct, writer trigger: 6 manifests plus docs). Evidence: `pnpm -r build`,
+  `pnpm -r typecheck`, `pnpm -r test` pass (core 222, cli 166, duin 131,
+  gcal 133, wallapop 95, runtime 76, panel 225). `pnpm pack` of the six
+  packages holds only dist, mappers.json (adapters), README, LICENSE and
+  package.json; no tests or fixtures; no absolute paths or secrets found.
+  `pnpm -r publish --dry-run --no-git-checks` lists exactly the six packages.
+  Installing the six tarballs into an empty directory outside the checkout and
+  running `pontix inspect` reports modules duin, gcal, wallapop. The cli
+  depends on private adapter-mercadona only as a devDependency (tests); its
+  "no modules installed" hint now names adapter-duin. Homepage set to
+  https://pontix.dev; LICENSE copied into each published package. pnpm's
+  default publish branch is `master`, so publishing from main needs
+  `--publish-branch main` (documented in docs/releasing.md).
+
+## Next step
+
+Owner merges this branch, then runs the first publish: `npm login`, then
+`pnpm -r publish --access public --publish-branch main` from a clean main.

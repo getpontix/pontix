@@ -275,7 +275,7 @@ async function resolveModules(
 
   const discovered = discoverAdapterIds();
   if (discovered.length === 0) {
-    throw new Error("No modules installed. Try: pnpm add @pontix/adapter-mercadona");
+    throw new Error("No modules installed. Try: pnpm add @pontix/adapter-duin");
   }
 
   const enabled = readEnabledIds();

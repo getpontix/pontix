@@ -169,7 +169,8 @@ at this hub as if it were the page's own origin.
 
 New connectors are welcome — start from `adapters/_template` and follow
 [docs/adapter-guide.md](docs/adapter-guide.md). Sign off your commits
-(`git commit -s`); [CONTRIBUTING.md](CONTRIBUTING.md) says why and how.
+(`git commit -s`); [CONTRIBUTING.md](CONTRIBUTING.md) says why and how. Maintainers: see
+[docs/releasing.md](docs/releasing.md) for versioning and publishing.
 
 ## How this compares to an MCP gateway
 
