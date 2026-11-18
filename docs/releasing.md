@@ -51,13 +51,13 @@ release alone; nothing else is bumped.
 4. Publish:
 
    ```sh
-   pnpm -r publish --access public
+   pnpm -r publish --access public --publish-branch main
    ```
 
    pnpm skips every package whose version already exists on the registry, so
    unchanged packages are left alone, and publishes in dependency order. By
    default pnpm refuses to publish unless the branch is the publish branch
-   (`master` by default, so on `main` pass `--publish-branch main`), the tree is
+   (`master` by default, hence `--publish-branch main`), the tree is
    clean and the branch is up to date. `--no-git-checks` turns all three checks
    off; use it only deliberately, never to publish uncommitted work.
 5. Tag and push: `git tag <package>@<version>` and `git push --tags`.
