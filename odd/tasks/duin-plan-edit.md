@@ -67,6 +67,11 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   returned the real exercises and sets of "Día A" (8 exercises) and "Día B"
   (8 exercises).
 
+- 2026-11-18: T1 reviewed (medium, 1 lens) and approved; advisories: silent
+  empty plannedExercise id and silent empty exercises/sets in `get-plan.ts`.
+  T2 postponed by the owner to 2026-11-19; Proxyman recording stopped.
+
 ## Next step
 
-T2 waits on the owner's capture session.
+T2: owner sets the iPhone Wi-Fi proxy to 192.168.1.166:9090, starts Proxyman
+recording, and in My DUIN adds, adjusts and removes an exercise on "Día B".
