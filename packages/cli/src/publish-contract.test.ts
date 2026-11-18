@@ -29,6 +29,13 @@ describe("offendingWorkspacePins", () => {
     ]);
   });
 
+  it("judges peerDependencies the same way", () => {
+    expect(offendingWorkspacePins({ peerDependencies: { "@pontix/core": "workspace:^" } })).toEqual([]);
+    expect(offendingWorkspacePins({ peerDependencies: { "@pontix/core": "workspace:*" } })).toEqual([
+      "@pontix/core",
+    ]);
+  });
+
   it("ignores a dependency that is not on the workspace protocol", () => {
     // A real registry range is somebody else's package and not this rule's business.
     expect(offendingWorkspacePins({ dependencies: { zod: "^3.23.8", undici: "*" } })).toEqual([]);

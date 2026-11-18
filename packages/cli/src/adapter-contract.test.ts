@@ -10,6 +10,7 @@ import {
   adapterManifests,
   adapterSourceFiles,
   hostImportLines,
+  lacksCorePeer,
   offendingDependencies,
   workspaceRoot,
 } from "./adapter-contract.js";
@@ -23,38 +24,56 @@ import {
  * is what makes the contract true today rather than merely stated.
  */
 describe("offendingDependencies", () => {
-  it("allows a manifest that declares only core", () => {
-    expect(offendingDependencies({ dependencies: { "@pontix/core": "workspace:*" } })).toEqual([]);
+  it("allows a manifest that declares core as a peer", () => {
+    expect(offendingDependencies({ peerDependencies: { "@pontix/core": "workspace:^" } })).toEqual([]);
   });
 
   it("allows a manifest that declares no dependencies at all", () => {
     expect(offendingDependencies({})).toEqual([]);
-    expect(offendingDependencies({ dependencies: {} })).toEqual([]);
+    expect(offendingDependencies({ dependencies: {}, peerDependencies: {} })).toEqual([]);
+  });
+
+  it("names core when it is a regular dependency", () => {
+    // The case this rule exists for: a regular core installs a second copy
+    // under version skew, and `instanceof PontixError` fails across the two.
+    expect(offendingDependencies({ dependencies: { "@pontix/core": "workspace:^" } })).toEqual([
+      "@pontix/core",
+    ]);
   });
 
   it("names a dependency the contract does not allow", () => {
-    // The exact case this feature removed. Without this, the check could pass
-    // by never having been able to fail.
+    // Without this, the check could pass by never having been able to fail.
     const offenders = offendingDependencies({
-      dependencies: { "@pontix/core": "workspace:*", zod: "^3.23.8" },
+      peerDependencies: { "@pontix/core": "workspace:^" },
+      dependencies: { zod: "^3.23.8" },
     });
 
     expect(offenders).toEqual(["zod"]);
   });
 
-  it("names every offender, sorted, so one fix at a time is not needed", () => {
+  it("names a peer that is not core", () => {
     const offenders = offendingDependencies({
-      dependencies: { undici: "^6", "@pontix/core": "workspace:*", "fast-xml-parser": "^4" },
+      peerDependencies: { "@pontix/core": "workspace:^", undici: "^6" },
     });
 
-    expect(offenders).toEqual(["fast-xml-parser", "undici"]);
+    expect(offenders).toEqual(["undici"]);
+  });
+
+  it("names every offender, sorted, so one fix at a time is not needed", () => {
+    const offenders = offendingDependencies({
+      dependencies: { undici: "^6", "fast-xml-parser": "^4" },
+      peerDependencies: { "@pontix/core": "workspace:^", "left-pad": "^1" },
+    });
+
+    expect(offenders).toEqual(["fast-xml-parser", "left-pad", "undici"]);
   });
 
   it("ignores devDependencies, which never reach the operator's process", () => {
-    // An adapter must still be able to have tests and a build.
+    // An adapter must still be able to have tests and a build, and the build
+    // resolves core through a devDependency.
     const offenders = offendingDependencies({
-      dependencies: { "@pontix/core": "workspace:*" },
-      devDependencies: { vitest: "^2.1.0", typescript: "^5.6.0" },
+      peerDependencies: { "@pontix/core": "workspace:^" },
+      devDependencies: { "@pontix/core": "workspace:^", vitest: "^2.1.0", typescript: "^5.6.0" },
     });
 
     expect(offenders).toEqual([]);
@@ -64,6 +83,18 @@ describe("offendingDependencies", () => {
     for (const odd of [null, undefined, "text", 7, [], { dependencies: "zod" }, { dependencies: [] }]) {
       expect(offendingDependencies(odd)).toEqual([]);
     }
+  });
+});
+
+describe("lacksCorePeer", () => {
+  it("is false when core is a peer", () => {
+    expect(lacksCorePeer({ peerDependencies: { "@pontix/core": "workspace:^" } })).toBe(false);
+  });
+
+  it("is true when core is missing, or only a regular dependency", () => {
+    expect(lacksCorePeer({})).toBe(true);
+    expect(lacksCorePeer({ dependencies: { "@pontix/core": "workspace:^" } })).toBe(true);
+    expect(lacksCorePeer({ devDependencies: { "@pontix/core": "workspace:^" } })).toBe(true);
   });
 });
 
@@ -102,10 +133,21 @@ describe("the adapters in this checkout", () => {
 
     expect(
       offenders,
-      `${one.path} declares ${offenders.join(", ")}. An adapter may depend only on ` +
-        `${ALLOWED_ADAPTER_DEPENDENCIES.join(", ")} — core re-exports what an adapter needs. ` +
-        `See packages/cli/src/adapter-contract.ts for why.`,
+      `${one.path} declares ${offenders.join(", ")}. An adapter has no \`dependencies\`, and ` +
+        `its \`peerDependencies\` hold ${ALLOWED_ADAPTER_DEPENDENCIES.join(", ")} alone — core ` +
+        `re-exports what an adapter needs. See packages/cli/src/adapter-contract.ts for why.`,
     ).toEqual([]);
+  });
+
+  it.each(
+    (adaptersDir === undefined ? [] : adapterManifests(adaptersDir)).map(
+      (one) => [one.directory, one] as const,
+    ),
+  )("%s declares core as a peer dependency", (_directory, one) => {
+    expect(
+      lacksCorePeer(one.manifest),
+      `${one.path} must list @pontix/core in peerDependencies, so the host and the adapter share one copy.`,
+    ).toBe(false);
   });
 });
 

@@ -150,7 +150,7 @@ time. Measured by packing an adapter with core at `0.1.0`:
 | `workspace:*` | `"0.1.0"` — an exact pin |
 | `workspace:^` | `"^0.1.0"` — a range |
 
-**Every `dependencies` entry uses `workspace:^`.** An exact pin is not a
+**Every `dependencies` and `peerDependencies` entry uses `workspace:^`.** An exact pin is not a
 stricter version of the same thing. Publish a core bugfix, publish a connector
 against it, and an operator holding an older CLI ends up with two copies of
 `@pontix/core`, because two exact requirements cannot both be satisfied by
@@ -158,9 +158,15 @@ one. Two cores is two zods, and a schema built by one fails every `instanceof`
 the other makes — the failure `packages/core/src/zod.test.ts` exists to catch,
 arriving one level up.
 
-`devDependencies` keep `workspace:*`. They are never published, so their
-spelling reaches no consumer, and the copy in this checkout is the honest
-answer for a developer dependency.
+**Adapters declare core as a peer dependency**, with no `dependencies` of their
+own, and repeat it in `devDependencies` so local builds and tests resolve it.
+The host checks `error instanceof PontixError`; with core as a regular
+dependency, a version skew installs a second copy and that check silently fails
+across the two. A peer resolves to the single copy the CLI already holds.
+
+Other `devDependencies` keep `workspace:*`. They are never installed by a
+consumer, so their spelling reaches no one, and the copy in this checkout is the
+honest answer for a developer dependency.
 
 **No package sits at `0.0.x`**, and that is the same rule rather than a second
 one. Semver narrows the caret as leading zeros accumulate: `^1.2.3` allows any
@@ -187,7 +193,8 @@ regress quietly on the way to a release.
 | `sourceKind` declared per adapter | Sets the maintenance expectation honestly: `gcal` is `official_api`, the others `private_api` |
 | A built `adapters/<id>` is discovered, installed packages win ties | Building a connector is enough to run it; adding one can never change what an install already resolves |
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
-| Published dependencies range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
+| Published dependencies and peers range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
+| Adapters declare `@pontix/core` as a peer, never a dependency | One shared core instance, so `instanceof PontixError` holds between the host and every connector |
 | Adapters import `@pontix/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 

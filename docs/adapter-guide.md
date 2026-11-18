@@ -360,7 +360,7 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
-- [ ] `dependencies` holds `@pontix/core` alone
+- [ ] No `dependencies`; `peerDependencies` holds `@pontix/core` alone (`workspace:^`), and `devDependencies` repeats it so the build resolves it
 - [ ] Every import is from `@pontix/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`
 - [ ] One file per tool under `src/tools/`, and `src/index.ts` is the manifest alone

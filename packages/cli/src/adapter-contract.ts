@@ -16,6 +16,13 @@ import { dirname, join } from "node:path";
  * `packages/core/src/zod.ts`. That leaves reviewing a connector a question
  * about one package rather than about a dependency tree.
  *
+ * **Core is a peer dependency, never a regular one.** The host checks
+ * `error instanceof PontixError`; with core as a regular dependency, a version
+ * skew between the CLI and a connector installs a second copy of core, and that
+ * check silently fails across the two. A peer is resolved to the one copy the
+ * host already holds. So an adapter declares no `dependencies` at all, and its
+ * `peerDependencies` hold `@pontix/core` alone.
+ *
  * **The rule only moves one way.** Loosening it later breaks nobody; tightening
  * it later breaks everyone who already installed a plugin. When a connector
  * genuinely needs a library, the answer is to add it to core deliberately, or
@@ -23,25 +30,41 @@ import { dirname, join } from "node:path";
  */
 export const ALLOWED_ADAPTER_DEPENDENCIES: readonly string[] = ["@pontix/core"];
 
+function keysOf(manifest: unknown, field: string): readonly string[] {
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return [];
+  const declared = (manifest as Record<string, unknown>)[field];
+  if (typeof declared !== "object" || declared === null || Array.isArray(declared)) return [];
+  return Object.keys(declared);
+}
+
 /**
  * The runtime dependencies a manifest declares that the contract does not allow.
  *
- * Only `dependencies` is judged. `devDependencies` never reaches the operator's
- * process — it is what the adapter's own tests and build need — and policing it
- * would forbid an adapter from having tests at all.
+ * Every `dependencies` entry offends, `@pontix/core` included: it belongs in
+ * `peerDependencies`, where one core is shared with the host. A peer offends
+ * only when it is not core.
+ *
+ * `devDependencies` is not judged. It never reaches the operator's process — it
+ * is what the adapter's own tests and build need — and policing it would forbid
+ * an adapter from having tests at all.
  *
  * Anything that is not a dependency map reads as declaring nothing. That is the
  * safe direction here: this answers "what is forbidden", and a malformed
  * manifest is caught by the loader, which has to resolve an entrypoint from it.
  */
 export function offendingDependencies(manifest: unknown): readonly string[] {
-  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return [];
-  const declared = (manifest as { dependencies?: unknown }).dependencies;
-  if (typeof declared !== "object" || declared === null || Array.isArray(declared)) return [];
+  const peers = keysOf(manifest, "peerDependencies").filter(
+    (name) => !ALLOWED_ADAPTER_DEPENDENCIES.includes(name),
+  );
+  return [...new Set([...keysOf(manifest, "dependencies"), ...peers])].sort();
+}
 
-  return Object.keys(declared)
-    .filter((name) => !ALLOWED_ADAPTER_DEPENDENCIES.includes(name))
-    .sort();
+/**
+ * Whether a manifest fails to declare core as a peer. An adapter that imports
+ * `@pontix/core/adapter` without declaring it only works by accident of hoisting.
+ */
+export function lacksCorePeer(manifest: unknown): boolean {
+  return !keysOf(manifest, "peerDependencies").includes("@pontix/core");
 }
 
 /** One adapter directory and the manifest found in it, if there was one. */

@@ -53,6 +53,15 @@ the GitHub repo stays private. A later feature (live npm catalog with
   outside the checkout and confirm `pontix inspect` reports duin, gcal and
   wallapop.
 
+- [x] T5 Core as a peer dependency of adapters (owner decision 2026-11-18;
+  route: delegated direct, writer trigger: manifests, two contract tests and
+  docs). Adapters declare `@pontix/core` in `peerDependencies` (`workspace:^`)
+  and `devDependencies` so one core instance is shared with the cli and
+  `instanceof PontixError` holds across packages; the adapter dependency and
+  publish contracts enforce it.
+- [ ] T6 First publish of the six packages (owner authorized 2026-11-18),
+  after merging this branch into `main`.
+
 ## Acceptance
 
 - `pnpm -r test`, `pnpm -r typecheck`, `pnpm -r build` pass.
@@ -87,6 +96,20 @@ the GitHub repo stays private. A later feature (live npm catalog with
   text); verified deterministically instead: all six copies are byte-identical
   to the root LICENSE. Parent spot check: `pnpm -r publish --dry-run
   --no-git-checks` lists exactly the six packages.
+
+- 2026-11-18: T5 done (route: delegated direct, writer trigger: six
+  manifests, two contract tests, docs). Adapters (duin, gcal, wallapop,
+  mercadona, _template, _parked/playtomic) now have no `dependencies`;
+  `@pontix/core` is a `peerDependencies` and `devDependencies` entry, both
+  `workspace:^`. Contract: `offendingDependencies` flags every `dependencies`
+  entry and any non-core peer; new `lacksCorePeer` requires the core peer;
+  `offendingWorkspacePins` also judges peers. Evidence: `pnpm install
+  --offline`, `pnpm -r build`, `pnpm -r typecheck` clean; `pnpm -r test`
+  passes (core 222, cli 176, duin 131, gcal 133, wallapop 95, mercadona 32,
+  runtime 76, panel 225). Packed duin manifest: peerDependencies
+  `@pontix/core ^0.1.0`, no dependencies. Out-of-repo install of the six
+  tarballs: `pontix inspect` lists duin, gcal, wallapop; `npm ls @pontix/core`
+  shows one core, deduped under every adapter, the cli and the runtime.
 
 ## Next step
 

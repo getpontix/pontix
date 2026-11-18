@@ -42,15 +42,19 @@ function dependencyMap(manifest: unknown, key: string): Record<string, unknown> 
 }
 
 /**
- * The `dependencies` entries that use the workspace protocol with any spelling
- * but `workspace:^`.
+ * The `dependencies` and `peerDependencies` entries that use the workspace
+ * protocol with any spelling but `workspace:^`. Both are what a consumer sees:
+ * a peer range that is an exact pin demands one precise core.
  *
- * `devDependencies` are deliberately not judged. They are never published, so
- * their protocol reaches no consumer, and `workspace:*` is the honest answer
- * for a developer dependency: always the copy in this checkout.
+ * `devDependencies` are deliberately not judged. They are never installed by a
+ * consumer, so their protocol reaches no one, and `workspace:*` is the honest
+ * answer for a developer dependency: always the copy in this checkout.
  */
 export function offendingWorkspacePins(manifest: unknown): readonly string[] {
-  return Object.entries(dependencyMap(manifest, "dependencies"))
+  return [
+    ...Object.entries(dependencyMap(manifest, "dependencies")),
+    ...Object.entries(dependencyMap(manifest, "peerDependencies")),
+  ]
     .filter(
       ([, range]) =>
         typeof range === "string" &&
@@ -58,6 +62,7 @@ export function offendingWorkspacePins(manifest: unknown): readonly string[] {
         range !== REQUIRED_WORKSPACE_PROTOCOL,
     )
     .map(([name]) => name)
+    .filter((name, index, all) => all.indexOf(name) === index)
     .sort();
 }
 

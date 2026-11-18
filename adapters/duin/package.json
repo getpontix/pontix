@@ -35,11 +35,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "dependencies": {
-    "@pontix/core": "workspace:^"
-  },
   "files": [
     "dist",
     "mappers.json"
-  ]
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
 }

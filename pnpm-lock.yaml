@@ -22,31 +22,31 @@ importers:
         version: 2.1.9(@types/node@22.20.1)
 
   adapters/_template:
-    dependencies:
+    devDependencies:
       '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/duin:
-    dependencies:
+    devDependencies:
       '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/gcal:
-    dependencies:
+    devDependencies:
       '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/mercadona:
-    dependencies:
+    devDependencies:
       '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core
 
   adapters/wallapop:
-    dependencies:
+    devDependencies:
       '@pontix/core':
         specifier: workspace:^
         version: link:../../packages/core

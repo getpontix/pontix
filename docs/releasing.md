@@ -27,7 +27,7 @@ release alone; nothing else is bumped.
 - A change to the `@pontix/core` contract (anything under `@pontix/core/adapter`
   or the runtime's use of it) is coordinated: release core first, then bump
   every package that must follow.
-- Internal dependencies use `workspace:^`, which pnpm rewrites to a caret range
+- Internal dependencies and peers use `workspace:^`, which pnpm rewrites to a caret range
   (`^0.1.0`) on publish. Never use `workspace:*` (it publishes an exact pin) and
   never version a package at `0.0.x` (the caret pins exactly there).
 
