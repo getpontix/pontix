@@ -95,6 +95,11 @@ the public API.
   descriptions in both tools, before the 300-character cut in search.
   Evidence: adapter tests 95 passed, typecheck and build clean.
 
+- 2026-11-18: T4 committed as `0d9451d`; parent spot check: adapter tests 95
+  passed. RDD assess (base `27a2808`, committed-only): risk medium,
+  `review_due` false (`under_budget`, 220 changed lines); stays pending in the
+  slice.
+
 ## Next step
 
 Owner decides whether to start `pontix serve` with `--allow-third-party-data`.
