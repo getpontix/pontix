@@ -379,12 +379,35 @@ describe("list_workouts", () => {
 
     expect(requestJson).toHaveBeenCalledWith("/mwa/api/workouts/v1.0/workouts", {
       query: {
-        completedAfter: "2026-10-04T12:00:00.000Z",
-        completedBefore: "2026-11-03T12:00:00.000Z",
+        completedAfter: "2026-10-04T12:00:00Z",
+        completedBefore: "2026-11-03T12:00:00Z",
         gymLocationId: "club-9",
         measurementSystem: "METRIC",
         locale: "es-ES",
       },
+    });
+  });
+
+  // Live, 2026-11-18: `2026-11-16T00:00:00.000Z` is refused with 400
+  // `completedBefore-wrongFormat`, and the same instant without the fraction
+  // is answered 200. Whole seconds only, widened outwards so the last second of
+  // a day (where connected-app sessions are stamped, 23:59:59) stays inside.
+  it("sends whole-second bounds, widened outwards, never a fraction", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-18T10:15:30.500Z") });
+    const { session: fake, requestJson } = session([]);
+
+    await listWorkouts.execute(fake, listWorkoutsInput.parse({ from: "2026-11-16", to: "2026-11-17" }), {} as never);
+    await listWorkouts.execute(
+      fake,
+      listWorkoutsInput.parse({ from: "2026-11-17T08:00:00.250Z" }),
+      {} as never,
+    );
+
+    expect(requestJson.mock.calls[0]?.[1]).toMatchObject({
+      query: { completedAfter: "2026-11-16T00:00:00Z", completedBefore: "2026-11-18T00:00:00Z" },
+    });
+    expect(requestJson.mock.calls[1]?.[1]).toMatchObject({
+      query: { completedAfter: "2026-11-17T08:00:00Z", completedBefore: "2026-11-18T10:15:31Z" },
     });
   });
 

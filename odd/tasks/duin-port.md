@@ -120,9 +120,26 @@ per task; PR to `main` is the owner's decision.
   gcal 133, duin 130, wallapop 27, mcp-runtime 76, panel 225, cli 166);
   `pnpm build` and `pnpm typecheck` exit 0; `pontix inspect` lists `duin` with
   `verifiedAt` 2026-11-17 and three tools.
-- Not resolved: the capture's `baggage: client_id=egym` request header is not
-  sent by the adapter (whether the service requires it is unknown without a live
-  run); the NetPulse login and eGym token shapes are not re-captured; the
+- 2026-11-18: live end-to-end verification. Credentials entered in the panel
+  (encrypted in `~/.config/pontix/secrets.json`); `pontix check duin` returned
+  `{ "module": "duin", "ok": true }`, so the real NetPulse login + eGym token
+  fetch both succeed with the stored credentials. This also settles the
+  `baggage: client_id=egym` question: the adapter does NOT send it and the
+  service accepted login and the token route anyway, so the header is not
+  required. MCP wiring: removed the dead `conduit` server (pointed at the old
+  `conduit-mcp` repo); the `pontix` MCP server (serves every installed module
+  from the same secret store) is configured and connects. Its tools load into a
+  Claude Code session at startup, so a session restart is needed to expose
+  `mcp__pontix__duin_*` for in-chat use.
+- 2026-11-18: first in-chat use of `duin_list_workouts` failed with 400 on
+  every window. Live probe: the route answers `completedBefore-wrongFormat` to
+  `toISOString()`'s millisecond fraction and 200 to the same instant without it
+  (the app sends `2026-11-22T23:00:00Z`). Fix: `toQueryInstant` sends whole
+  seconds, `from` floored and `to` ceiled so 23:59:59 connected-app entries
+  stay inside. The old test had pinned the wrong format. Evidence: duin tests
+  131 passed, typecheck and build exit 0, live run of the built tool returned
+  1 workout for 2026-11-17 and 33 for the default window, `undated` 0.
+- Still not re-captured: the NetPulse login and eGym token response shapes; the
   `search_activities` category filter was only exercised with an empty value.
 
 ## Next step

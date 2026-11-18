@@ -236,6 +236,21 @@ export function toWorkoutList(
   });
 }
 
+/**
+ * A window bound as the workouts route accepts it: whole seconds, `Z`.
+ *
+ * Live, 2026-11-18: the route refuses `toISOString()`'s fraction with 400
+ * `completedBefore-wrongFormat`, and answers the same instant without it. The
+ * fraction is dropped by widening outwards — `from` down, `to` up — so the end
+ * of a bare-date window (23:59:59.999) still reaches the last second of the
+ * day, where connected-app sessions are stamped. Anything the extra second lets
+ * in is trimmed again by `toWorkoutList`, which filters on the exact window.
+ */
+export function toQueryInstant(at: Date, round: "down" | "up"): string {
+  const seconds = (round === "down" ? Math.floor : Math.ceil)(at.getTime() / 1000);
+  return `${new Date(seconds * 1000).toISOString().slice(0, 19)}Z`;
+}
+
 export const listWorkouts = defineTool<DuinSession, typeof listWorkoutsInput>({
   name: "list_workouts",
   description:
@@ -264,8 +279,8 @@ export const listWorkouts = defineTool<DuinSession, typeof listWorkoutsInput>({
     const { gymLocationId } = await session.auth.token();
     const payload = await session.egymHttp.requestJson<unknown>("/mwa/api/workouts/v1.0/workouts", {
       query: {
-        completedAfter: window.from.toISOString(),
-        completedBefore: window.to.toISOString(),
+        completedAfter: toQueryInstant(window.from, "down"),
+        completedBefore: toQueryInstant(window.to, "up"),
         gymLocationId,
         // Both copied from the capture, which is the only reason they are
         // these values. METRIC is what a Spanish gym reports in, and the
