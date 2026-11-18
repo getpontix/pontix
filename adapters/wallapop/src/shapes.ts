@@ -6,15 +6,76 @@ import { z } from "@pontix/core/adapter";
  * These are ours, not Wallapop's. Upstream fields are mapped into this shape
  * so that an upstream rename breaks one mapper instead of every consumer.
  */
+/**
+ * One ad in a search result.
+ *
+ * It carries what a buyer weighs, and not the seller's account, the photos or
+ * Wallapop's ranking internals (bump, taxonomy, favourite flags). A seller's id
+ * is deliberately absent here: `get_listing` is where a listing is looked at in
+ * detail, and it is the only place that names one.
+ */
 export const listing = z.object({
   id: z.string(),
   title: z.string(),
+  /** Cut to `DESCRIPTION_LIMIT` characters, ending in an ellipsis when it was. `get_listing` has all of it. */
   description: z.string().nullable(),
-  priceEur: z.number().nullable(),
-  currency: z.string().default("EUR"),
-  location: z.string().nullable(),
+  /** In `currency`; null when the ad carried no price at all. */
+  price: z.number().nullable(),
+  currency: z.string().nullable(),
+  city: z.string().nullable(),
+  region: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
+  /**
+   * Straight-line kilometres from the search centre, to one decimal. Null
+   * unless the search had coordinates, and when the ad has none. It is not a
+   * driving distance, and Wallapop's own coordinates for an ad can be approximate.
+   */
+  distanceKm: z.number().nullable(),
+  /** Null when Wallapop did not say, never a guess. */
+  reserved: z.boolean().nullable(),
+  /** True only when the item can be shipped and the seller allows shipping. */
+  shippingAllowed: z.boolean().nullable(),
   url: z.string().url(),
-  publishedAt: z.string().nullable(),
+  createdAt: z.string().nullable(),
+  modifiedAt: z.string().nullable(),
+});
+
+/** One page of a search. The counts describe this call, not the whole market. */
+export const listingSearch = z.object({
+  /** How many listings are in `listings`. */
+  returned: z.number().int(),
+  /** Listings Wallapop sent on this page that `limit` cut off. They are not on the next page either. */
+  omittedByLimit: z.number().int(),
+  /** Whether Wallapop offered a next page. Follow it with `nextPageToken`. */
+  hasMore: z.boolean(),
+  /** Opaque; pass it back as `pageToken`, with the same query. Null on the last page. */
+  nextPageToken: z.string().nullable(),
+  listings: z.array(listing),
+});
+
+/** One ad in full. */
+export const listingDetail = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  price: z.number().nullable(),
+  currency: z.string().nullable(),
+  city: z.string().nullable(),
+  region: z.string().nullable(),
+  postalCode: z.string().nullable(),
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
+  /** True when Wallapop blurs the position on purpose, so the point is only roughly where the item is. */
+  locationApproximated: z.boolean().nullable(),
+  shippingAllowed: z.boolean().nullable(),
+  /** The seller's public id and nothing else about them. */
+  sellerId: z.string().nullable(),
+  /** Wallapop's one-line summary, such as "Como nuevo · Sony · Negro". */
+  characteristics: z.string().nullable(),
+  url: z.string().url(),
+  modifiedAt: z.string().nullable(),
 });
 
 /**
@@ -37,4 +98,6 @@ export const profile = z.object({
 });
 
 export type Listing = z.infer<typeof listing>;
+export type ListingSearch = z.infer<typeof listingSearch>;
+export type ListingDetail = z.infer<typeof listingDetail>;
 export type Profile = z.infer<typeof profile>;

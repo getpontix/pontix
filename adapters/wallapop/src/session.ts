@@ -11,7 +11,14 @@ const API_URL = "https://api.wallapop.com";
 
 /** What every tool in this connector is handed. See the built connectors. */
 export interface WallapopSession extends AdapterSession {
+  /** Signed in as the user. For the account's own endpoints only. */
   readonly http: HttpClient;
+  /**
+   * No token, no session: for the public marketplace endpoints (search, item
+   * detail), which the capture showed answering 200 with no bearer at all.
+   * See `createSession` for why these do not share `http`.
+   */
+  readonly publicHttp: HttpClient;
   readonly auth: AuthSession<WallapopToken>;
 }
 
@@ -33,8 +40,28 @@ export async function createSession(context: AdapterContext): Promise<WallapopSe
   );
   const http = new HttpClient({ ...shared, baseUrl: API_URL, auth });
 
+  // Public reads get a client with no `auth`, on purpose. Anyone browsing
+  // es.wallapop.com can search and open an ad without signing in, and the
+  // capture confirmed both answer without a bearer. Routing them through `http`
+  // would make every search exchange the refresh token for an access token, and
+  // Keycloak may rotate a refresh token when it is used: spending it on reads
+  // that never needed it risks locking the user out of `pontix login` for
+  // nothing. It also means search keeps working when the stored credential has
+  // expired. The headers are the ones the web app sends and the capture used.
+  const publicHttp = new HttpClient({
+    ...shared,
+    baseUrl: API_URL,
+    defaultHeaders: {
+      ...shared.defaultHeaders,
+      "x-deviceos": "0",
+      origin: "https://es.wallapop.com",
+      referer: "https://es.wallapop.com/",
+    },
+  });
+
   return {
     http,
+    publicHttp,
     auth,
     async healthcheck(): Promise<void> {
       // Ask for the token first, so a refused credential is reported as one and

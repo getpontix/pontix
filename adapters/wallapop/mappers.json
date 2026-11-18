@@ -1,5 +1,5 @@
 {
-  "$comment": "Where each field is read from. Data, not code. Wallapop publishes no API, so these names come from a real capture (Proxyman, app 1.338.0, 2026-11-16) of the Keycloak token response and of GET /api/v3/users/me, against one account. Each list holds the one spelling that capture showed, except the name, which falls back to micro_name. If Wallapop ever renames a field, this is the file to correct.",
+  "$comment": "Where each field is read from. Data, not code. Wallapop publishes no API, so these names come from a real capture (Proxyman, app 1.338.0, 2026-11-16) of the Keycloak token response and of GET /api/v3/users/me, against one account. Each list holds the one spelling that capture showed, except the name, which falls back to micro_name. If Wallapop ever renames a field, this is the file to correct. The listing mappers (searchMeta, searchResults, searchItem, listingDetail) come from a second capture, es.wallapop.com on 2026-11-18, of GET /api/v3/search/section and GET /api/v3/items/{id}, both answered anonymously. Booleans (reserved, shipping, approximated) cannot pass through a coercion, so the tools read those three.",
   "token": {
     "kind": "object",
     "describe": "The token response",
@@ -19,6 +19,60 @@
       "phone": { "from": ["phone"], "as": "text" },
       "webSlug": { "from": ["web_slug"], "as": "text" },
       "registeredAtMs": { "from": ["register_date"], "as": "number" }
+    }
+  },
+  "searchMeta": {
+    "kind": "object",
+    "describe": "The search response's meta",
+    "fields": {
+      "nextPageToken": { "from": ["next_page"], "as": "text", "in": [["meta"]] }
+    }
+  },
+  "searchResults": {
+    "kind": "page",
+    "describe": "The search section",
+    "rows": { "from": ["items"], "of": "searchItem", "into": "items" }
+  },
+  "searchItem": {
+    "kind": "object",
+    "describe": "A search result",
+    "$comment": "Deliberately absent: user_id, images, taxonomy, category_id, bump and the favourite flags. created_at and modified_at are epoch milliseconds; the tool turns them into ISO instants.",
+    "fields": {
+      "id": { "from": ["id"], "as": "text", "required": true },
+      "title": { "from": ["title"], "as": "text", "required": true },
+      "description": { "from": ["description"], "as": "text" },
+      "price": { "from": ["amount"], "as": "number", "in": [["price"]] },
+      "currency": { "from": ["currency"], "as": "text", "in": [["price"]] },
+      "city": { "from": ["city"], "as": "text", "in": [["location"]] },
+      "region": { "from": ["region"], "as": "text", "in": [["location"]] },
+      "postalCode": { "from": ["postal_code"], "as": "text", "in": [["location"]] },
+      "latitude": { "from": ["latitude"], "as": "number", "in": [["location"]] },
+      "longitude": { "from": ["longitude"], "as": "number", "in": [["location"]] },
+      "webSlug": { "from": ["web_slug"], "as": "text", "required": true },
+      "createdAtMs": { "from": ["created_at"], "as": "number" },
+      "modifiedAtMs": { "from": ["modified_at"], "as": "number" }
+    }
+  },
+  "listingDetail": {
+    "kind": "object",
+    "describe": "The item detail response",
+    "$comment": "Shaped unlike a search row: title and description are objects with an `original`, the price sits under `cash`, and modified_date is epoch seconds where a search row's modified_at is milliseconds. Deliberately absent: images, counters, taxonomy and the favourite flag.",
+    "fields": {
+      "id": { "from": ["id"], "as": "text", "required": true },
+      "title": { "from": ["original"], "as": "text", "in": [["title"]], "required": true },
+      "description": { "from": ["original"], "as": "text", "in": [["description"]] },
+      "price": { "from": ["amount"], "as": "number", "in": [["price"], ["cash"]] },
+      "currency": { "from": ["currency"], "as": "text", "in": [["price"], ["cash"]] },
+      "city": { "from": ["city"], "as": "text", "in": [["location"]] },
+      "region": { "from": ["region"], "as": "text", "in": [["location"]] },
+      "postalCode": { "from": ["postal_code"], "as": "text", "in": [["location"]] },
+      "latitude": { "from": ["latitude"], "as": "number", "in": [["location"]] },
+      "longitude": { "from": ["longitude"], "as": "number", "in": [["location"]] },
+      "sellerId": { "from": ["id"], "as": "text", "in": [["user"]] },
+      "characteristics": { "from": ["original"], "as": "text", "in": [["characteristics"]] },
+      "webSlug": { "from": ["slug"], "as": "text", "required": true },
+      "shareUrl": { "from": ["share_url"], "as": "text" },
+      "modifiedAtSec": { "from": ["modified_date"], "as": "number" }
     }
   }
 }
