@@ -79,6 +79,15 @@ the GitHub repo stays private. A later feature (live npm catalog with
   default publish branch is `master`, so publishing from main needs
   `--publish-branch main` (documented in docs/releasing.md).
 
+- 2026-11-18: work unit split for review into `22dd5f3` (six LICENSE copies)
+  and `e7f39d1` (publish metadata, docs, cli hint). RDD: `e7f39d1` high risk,
+  4-lens review approved and acknowledged; its one actionable warning (the
+  publish command lacked `--publish-branch main`) fixed in `b687bbe`.
+  `22dd5f3` hit `lens_context_budget_exceeded` (≈4,000 lines of licence
+  text); verified deterministically instead: all six copies are byte-identical
+  to the root LICENSE. Parent spot check: `pnpm -r publish --dry-run
+  --no-git-checks` lists exactly the six packages.
+
 ## Next step
 
 Owner merges this branch, then runs the first publish: `npm login`, then
