@@ -174,7 +174,7 @@ describe("POST /api/modules/:id/update", () => {
   });
 
   it("runs npm install in the install root for a local project, with an argv and a timeout", async () => {
-    const app = root("app", ["package-lock.json"]);
+    const app = root("app", ["package.json", "package-lock.json"]);
     writeInspect([module("alpha", "0.1.0", "npm", app)]);
     const panel = await start(async (file) => {
       if (file === "npm") return { stdout: join(dir, "nowhere"), stderr: "" };
@@ -202,6 +202,23 @@ describe("POST /api/modules/:id/update", () => {
     const install = panel.runner.mock.calls.find((call) => call[1][0] === "install");
     expect(install?.[1]).toEqual(["install", "--global", "--no-audit", "--no-fund", "@pontix/adapter-alpha@0.2.0"]);
     expect(install?.[2]).not.toHaveProperty("cwd");
+  });
+
+  it("refuses rather than running a local install where npm's global prefix cannot be read and there is no project", async () => {
+    // A global lib directory whose `npm prefix -g` lookup failed: no
+    // package.json, so a local `npm install` there would prune it.
+    const prefix = join(dir, "g");
+    mkdirSync(join(prefix, "lib", "node_modules"), { recursive: true });
+    writeInspect([module("alpha", "0.1.0", "npm", join(prefix, "lib"))]);
+    const panel = await start(async (_file, args) => {
+      if (args[0] === "prefix") throw new Error("npm prefix -g failed");
+      return { stdout: "", stderr: "" };
+    });
+
+    const response = await panel.post("alpha");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "install_root_unknown" });
+    expect(panel.runner.mock.calls.filter((call) => call[1][0] === "install")).toHaveLength(0);
   });
 
   it("uses pnpm when the root has a pnpm lockfile", async () => {

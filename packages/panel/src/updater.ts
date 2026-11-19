@@ -55,7 +55,8 @@ export type UpdateRefusal =
   | "not_npm_install"
   | "container"
   | "no_update"
-  | "yarn_unsupported";
+  | "yarn_unsupported"
+  | "install_root_unknown";
 
 export type Planned =
   | { readonly ok: true; readonly plan: UpdatePlan; readonly from: string; readonly to: string }
@@ -129,6 +130,16 @@ export class Updater {
       const args = ["install", "--global", "--no-audit", "--no-fund", target];
       return planned({ file: "npm", args, display: `npm ${args.join(" ")}` }, ran);
     }
+    // A local `npm install` is only safe inside a project: run in a directory
+    // without package.json (a global lib directory npm could not identify, for
+    // one) it would write a manifest there and prune everything it does not
+    // list, npm itself included. Not knowing where we are means not running.
+    if (!existsSync(join(installRoot, "package.json"))) {
+      return refuse(
+        "install_root_unknown",
+        `Could not tell how ${name} was installed, so nothing was run. Update it by hand: npm install --global ${target} for a global install, or npm install ${target} in its project.`,
+      );
+    }
     const args = ["install", "--no-audit", "--no-fund", target];
     return planned({ file: "npm", args, cwd: installRoot, display: `npm ${args.join(" ")}` }, ran);
   }
@@ -183,7 +194,8 @@ export class Updater {
       if (prefix === "") return null;
       return process.platform === "win32" ? join(prefix, "node_modules") : join(prefix, "lib", "node_modules");
     } catch {
-      // Not knowing means a local install, which is the narrower of the two.
+      // Unknown: `plan` then runs a local install only inside a project
+      // (package.json present) and refuses anywhere else. Asked again next time.
       this.#globalModules = undefined;
       return null;
     }

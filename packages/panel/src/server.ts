@@ -326,7 +326,7 @@ async function handle(
       const planned = await registry.updater.plan(module);
       updates[id] = planned.ok
         ? { ...update, command: planned.plan.display }
-        : planned.error === "yarn_unsupported"
+        : planned.error === "yarn_unsupported" || planned.error === "install_root_unknown"
           ? { ...update, manual: planned.message }
           : update;
     }
