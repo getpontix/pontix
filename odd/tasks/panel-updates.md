@@ -1,0 +1,85 @@
+# Panel: connector updates from npm
+
+## Objective
+
+The panel tells the operator when a newer version of an installed connector
+(`@pontix/adapter-*`) is on npm, and updates it with one button when Pontix was
+installed from npm.
+
+## Problem and why
+
+Connectors follow other people's APIs; when one changes, the fix ships as a new
+adapter version on npm (first publish 2026-11-19). Today the panel shows no
+versions, makes no registry calls and only prints `pnpm add <package>` for
+uninstalled connectors, so an operator never learns a fix exists.
+
+## Evidence (code map 2026-11-19)
+
+- Discovery (`packages/cli/src/registry.ts`): `resolveAdapterEntry` resolves
+  `@pontix/adapter-<id>` from `node_modules` (`source: "installed"`) or falls
+  back to the checkout's `adapters/<id>` (`source: "checkout"`). In the
+  monorepo the installed copy is a pnpm symlink into the checkout.
+- `pontix inspect` (`describeModule`, `packages/cli/src/index.ts`) emits no
+  package name, version or source.
+- Panel: `GET /api/modules` runs `pontix inspect` via `execFile` (argv, no
+  shell); POST routes check session + double-submit CSRF (`csrfOk`); CSP
+  `connect-src 'self'`, so registry calls must be server-side; no outbound
+  network code today; `loginsInFlight` is a single-flight precedent.
+- `pontix serve` imports adapters once at start: an update applies after the MCP
+  client restarts the server.
+- Docker image bakes the workspace (`read_only: true`): updating means
+  rebuilding the image, not an in-place install.
+
+## Scope
+
+- In: versions in `inspect`; server-side npm registry check limited to the
+  official `@pontix/adapter-*` names, cached and offline-tolerant; "update
+  available" badge; Update button for npm installs only; instructions for
+  checkout (`git pull`, `pnpm install`, `pnpm -r build`) and Docker (rebuild);
+  "restart your MCP client" notice.
+- Out: installing new connectors from a live npm catalog (later), updating
+  `@pontix/cli`/core from the panel, community/non-`@pontix` packages.
+
+## Constraints
+
+- The client sends only a module id; package name and target version are
+  derived server-side, and the version is validated as semver before it reaches
+  an argv. No shell.
+- Update route: session + CSRF like the other POST routes, single-flight per
+  module, bounded timeout.
+- The registry check never blocks the module list (timeout, cache, failure =
+  "unknown").
+- TDD: off. Runners: `pnpm --filter @pontix/cli test`,
+  `pnpm --filter @pontix/panel test`.
+- Delivery strategy: `ask-on-risk`; forecast ~800 authored lines (half tests);
+  one review slice per task.
+
+## Tasks
+
+- [ ] T1 `pontix inspect` reports per module: package name, installed version,
+  and install kind (`npm` | `checkout`; a symlink into a workspace counts as
+  checkout). Route: delegated direct.
+- [ ] T2 Panel: server-side registry check (`dist-tags.latest`, cached ~1 h,
+  short timeout), `GET` exposure, "update available vX → vY" badge, and the
+  per-kind instructions. Route: delegated direct.
+- [ ] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
+  of the exact latest version in the install root, global installs handled),
+  result + restart notice in the UI. Route: delegated direct.
+- [ ] T4 Live check: badge against the real registry from the checkout; an
+  out-of-repo npm install of an older version updated through the panel.
+
+## Acceptance
+
+- The panel shows installed and latest versions for each connector and flags
+  newer ones; offline it still lists modules.
+- In an npm install, Update moves the adapter to the latest version and the
+  panel reflects it; in a checkout or Docker it explains how instead.
+- cli and panel tests, typecheck and build pass.
+
+## Progress
+
+- 2026-11-19: code mapped; branch `feat/panel-updates` from `main` (`a05cafc`).
+
+## Next step
+
+T1.
