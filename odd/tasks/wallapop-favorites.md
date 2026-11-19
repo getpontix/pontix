@@ -85,3 +85,19 @@ listing to favourites is the natural next step after a search.
   adapter also works on core 0.1.0 (an unknown method falls back to not
   repeating, and the tools pass `safeToRepeat`). Pending: merge, push and the
   release workflow (needs Trusted Publishing on npm).
+
+- 2026-11-19: release trust (user chose Trusted Publishing over a scope-wide
+  token, to keep anyone from publishing with a leaked token). npm facts
+  checked in its docs: trust is per package, the package must exist first, a
+  new configuration expires after 2 days without a publish, listing needs 2FA,
+  `npm trust` needs npm >= 11.15.0, OIDC keeps working with "disallow tokens".
+  `scripts/npm-trust.sh` (`pnpm release:trust`): only packages about to ship;
+  placeholder `0.0.0-bootstrap.0` (tag `bootstrap`) for packages not on npm;
+  only a real E404 counts as absent, any other npm error stops the script;
+  failed trusts reported with exit 1. Workflow discovers adapters; an adapter
+  or the cli failing to publish no longer blocks the rest (core/runtime still
+  stop the run). Commits `8349f24`, `d47793b`, `28572e0`; RDD high on each
+  (4 lenses, granted, approved, acknowledged); the second and third commits
+  fix warnings the reviews raised (placeholder on a network error, `exit`
+  swallowed inside `$(...)`). Evidence: dry runs plan core, cli, wallapop
+  only; a simulated ECONNRESET stops with exit 1; macOS bash 3.2 ok.
