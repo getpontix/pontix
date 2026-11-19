@@ -112,6 +112,15 @@ uninstalled connectors, so an operator never learns a fix exists.
   builds ok, `pnpm -r typecheck` clean; parent spot check: panel 264 passed.
   Not handled: `npm.cmd` on Windows.
 
+- 2026-11-19: T3 committed as `7646814`; RDD high (4 lenses, granted):
+  correction required for one CRITICAL finding (a global install whose
+  `npm prefix -g` lookup failed fell back to a local `npm install` in the
+  global lib dir, which could prune it). Corrected in `efd16b6`: a local npm
+  install runs only where `package.json` exists, otherwise 409
+  `install_root_unknown` with the manual commands; test added (panel 265
+  passed). Targeted validation (second attempt after a killed transport)
+  approved; acknowledged.
+
 ## Next step
 
 T4 live checks.
