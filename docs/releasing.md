@@ -31,7 +31,28 @@ release alone; nothing else is bumped.
   (`^0.1.0`) on publish. Never use `workspace:*` (it publishes an exact pin) and
   never version a package at `0.0.x` (the caret pins exactly there).
 
-## Release
+## Release from CI (preferred)
+
+`.github/workflows/release.yml` publishes from GitHub Actions with npm Trusted
+Publishing: GitHub proves the run's identity to npm (OIDC), so no npm token is
+stored anywhere and no local two-factor prompt is needed.
+
+1. Bump and commit the versions on `main` (step 2 below), and push.
+2. GitHub → Actions → **release** → **Run workflow** on `main`. `dry_run` is on
+   by default: the run builds, typechecks, tests and lists each tarball that
+   would ship. Run it again with `dry_run` off to publish.
+
+The workflow skips every package whose version is already on npm and publishes
+in dependency order (core, runtime, adapters, cli).
+
+**One-time setup, per package.** On npmjs.com, open the package → Settings →
+Trusted Publisher → GitHub Actions, and enter owner `angeltonio`, repository
+`pontix`, workflow `release.yml` (no environment). A new package must exist on
+npm before it can trust the workflow, so its very first version is published
+locally (below). Provenance attestations are generated only while the
+repository is public.
+
+## Release from a terminal
 
 1. Be on `main` with a clean working tree, up to date with `origin`.
 2. Bump the version of each package that changed:
@@ -71,7 +92,11 @@ pnpm -r publish --dry-run --publish-branch main
 ## First time
 
 Log in as a member of the `pontix` npm org with publish rights, then run the
-command above. With two-factor authentication on, pass `--otp <code>`.
+command above from an interactive terminal. npm requires two-factor
+authentication to publish: with an authenticator app pass `--otp <code>`; with
+a security key npm opens the browser to confirm, which does not work from a
+non-interactive shell. New packages go through npm's staged publishing, which
+first creates a `0.0.0-stage` placeholder version and then the real one.
 
 ```sh
 npm login

@@ -1,0 +1,79 @@
+name: release
+
+# Publishes every publishable package whose version is not on npm yet.
+#
+# Authentication is npm Trusted Publishing (OIDC): no npm token is stored in
+# this repository. Each package must list this repository and this workflow
+# file (`release.yml`) as a trusted publisher on npmjs.com, see
+# docs/releasing.md. Run it by hand from the Actions tab; `dry_run` is on by
+# default so a first run only shows what would ship.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show what would be published"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm Trusted Publishing exchanges this for a publish token
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@11
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -r build
+
+      - run: pnpm -r typecheck
+
+      - run: pnpm -r test
+
+      # `pnpm pack` rewrites `workspace:^` into real version ranges; `npm
+      # publish` of the tarball then performs the OIDC exchange. Order matters:
+      # core first, cli last, so a dependency is always on the registry before
+      # the package that needs it.
+      - name: Publish new versions
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/tarballs"
+          mkdir -p "$out"
+          for dir in packages/core packages/mcp-runtime adapters/gcal adapters/duin adapters/wallapop packages/cli; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "skip $name@$version (already on npm)"
+              continue
+            fi
+            tarball=$(cd "$dir" && pnpm pack --pack-destination "$out" | tail -n 1)
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "would publish $name@$version from $tarball"
+              tar -tzf "$tarball"
+            else
+              npm publish "$tarball" --access public
+              echo "published $name@$version"
+            fi
+          done
