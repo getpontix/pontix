@@ -1,6 +1,6 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
-import type { ActivityReport, CatalogEntry, PanelModule, Section } from "./contract.js";
+import type { ActivityReport, CatalogEntry, ModuleUpdate, PanelModule, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -23,6 +23,10 @@ export interface AppState {
   icons: readonly string[];
   /** Whether credentials can be written here at all. */
   canStore: boolean;
+  /** Newer versions npm reports, by module id. Empty until (and unless) known. */
+  updates: Readonly<Record<string, ModuleUpdate>>;
+  /** Whether the panel runs in a container, where an update means a rebuild. */
+  container: boolean;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -36,6 +40,8 @@ export function emptyState(locale: Locale): AppState {
     activity: { reported: false, events: [], drift: [] },
     icons: [],
     canStore: false,
+    updates: {},
+    container: false,
   };
 }
 

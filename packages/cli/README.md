@@ -27,6 +27,11 @@ pontix inspect                       # what is installed, and what each module n
 pontix serve --env-file pontix.env   # one MCP server for every installed module
 ```
 
+`inspect` also reports, per module, `package` (`@pontix/adapter-<id>`),
+`version` (from the package's own manifest) and `install`: `npm` for a copy a
+package manager placed in `node_modules`, `checkout` for a directory of this
+repository, including a `node_modules` symlink into one.
+
 Point your MCP client at it, one entry for every module:
 
 ```json

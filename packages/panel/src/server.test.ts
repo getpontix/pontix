@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { SecretStore } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPanel } from "./server.js";
+import { UpdateChecker } from "./updates.js";
 
 /**
  * The panel is the one component meant to face a network, so what is pinned
@@ -1591,5 +1592,104 @@ describe("offering the source, as the licence requires", () => {
     // early — not the absence of the text.
     expect(page).not.toMatch(/"\s+onmouseover\s*=/);
     expect(page).toContain("&quot; onmouseover=&quot;");
+  });
+});
+
+describe("GET /api/updates", () => {
+  /** A CLI whose inspect names packages and versions, as the real one now does. */
+  function versionedCli(): string {
+    const path = join(dir, "versioned-pontix");
+    const module = (id: string, version: string, install: string) => ({
+      id,
+      package: `@pontix/adapter-${id}`,
+      version,
+      install,
+      displayName: id,
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: [],
+      tools: [],
+    });
+    writeFileSync(
+      path,
+      `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify({ modules: [module("alpha", "0.1.0", "npm"), module("beta", "0.5.0", "checkout")] })}\nJSON\n`,
+      { mode: 0o755 },
+    );
+    return path;
+  }
+
+  async function panelWith(updates: UpdateChecker | null, container = false) {
+    const { server, listen } = createPanel({
+      openAccess: true,
+      configPath: join(dir, "updates.json"),
+      sources: { cli: versionedCli(), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      updates,
+      container,
+    });
+    const address = await listen();
+    return {
+      url: `http://127.0.0.1:${address.port}`,
+      stop: () => new Promise<void>((done) => server.close(() => done())),
+    };
+  }
+
+  it("reports the newer registry version per module and passes package, version and install through", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ "dist-tags": { latest: "0.2.0" } })));
+    const panel = await panelWith(new UpdateChecker({ fetch: fetcher as never }), true);
+    try {
+      const answer = (await (await fetch(`${panel.url}/api/updates`)).json()) as {
+        enabled: boolean;
+        container: boolean;
+        updates: Record<string, { latest: string; updateAvailable: boolean }>;
+      };
+      expect(answer.enabled).toBe(true);
+      expect(answer.container).toBe(true);
+      expect(answer.updates["alpha"]).toEqual({ latest: "0.2.0", updateAvailable: true });
+      expect(answer.updates["beta"]).toEqual({ latest: "0.2.0", updateAvailable: false });
+
+      const { modules } = (await (await fetch(`${panel.url}/api/modules`)).json()) as {
+        modules: { id: string; package?: string; version?: string; install?: string }[];
+      };
+      expect(modules.find((m) => m.id === "alpha")).toMatchObject({
+        package: "@pontix/adapter-alpha",
+        version: "0.1.0",
+        install: "npm",
+      });
+    } finally {
+      await panel.stop();
+    }
+  });
+
+  it("makes no registry request at all when the check is off", async () => {
+    const panel = await panelWith(null);
+    try {
+      const answer = (await (await fetch(`${panel.url}/api/updates`)).json()) as { enabled: boolean; updates: object };
+      expect(answer).toMatchObject({ enabled: false, updates: {} });
+    } finally {
+      await panel.stop();
+    }
+  });
+
+  it("still answers when the registry cannot be reached", async () => {
+    const offline = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const panel = await panelWith(new UpdateChecker({ fetch: offline as never }));
+    try {
+      const answer = (await (await fetch(`${panel.url}/api/updates`)).json()) as {
+        updates: Record<string, { latest: string | null; updateAvailable: boolean }>;
+      };
+      expect(answer.updates["alpha"]).toEqual({ latest: null, updateAvailable: false });
+    } finally {
+      await panel.stop();
+    }
+  });
+
+  it("is behind the session gate like the other reads", async () => {
+    // The default panel of this file has a front door and the default checker,
+    // which is never reached: the gate answers first.
+    expect((await fetch(`${base}/api/updates`)).status).toBe(401);
   });
 });

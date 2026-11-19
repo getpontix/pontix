@@ -5,6 +5,8 @@ import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { checkModule, listModules, loginModule, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
+import { UpdateChecker, checkUpdates, type UpdatesAnswer } from "./updates.js";
+import { existsSync } from "node:fs";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
@@ -70,6 +72,13 @@ export interface PanelOptions {
   readonly port?: number;
   /** Set when a proxy terminates TLS, so the session cookie can demand https. */
   readonly secureCookies?: boolean;
+  /**
+   * The npm registry client behind `GET /api/updates`. A test hands in one with
+   * a stub `fetch`; `null` turns the check off, and no request is ever made.
+   */
+  readonly updates?: UpdateChecker | null;
+  /** Whether this panel runs in a container. Detected from the filesystem when absent. */
+  readonly container?: boolean;
 }
 
 const COOKIE = "pontix_panel";
@@ -98,9 +107,12 @@ export function createPanel(options: PanelOptions): {
   // on the host, so a double-click, a reload mid-login or a second tab must not
   // spawn a second one. Held here so it is shared across requests.
   const loginsInFlight = new Set<string>();
+  const updates =
+    options.updates === null ? null : (options.updates ?? new UpdateChecker());
+  const container = options.container ?? inContainer();
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -139,6 +151,7 @@ async function handle(
   options: PanelOptions,
   flow: OAuthFlow,
   loginsInFlight: Set<string>,
+  registry: { readonly updates: UpdateChecker | null; readonly container: boolean },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
   const cookie = readCookie(request.headers.cookie, COOKIE);
@@ -283,6 +296,21 @@ async function handle(
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
     });
+    return;
+  }
+
+  // Separate from the module list on purpose: it is the one answer that leaves
+  // the machine, so it can take its full timeout without holding the list (and
+  // the page's first paint) hostage. The page asks after it has drawn.
+  if (request.method === "GET" && url.pathname === "/api/updates") {
+    const config = readConfig(options.configPath);
+    const modules = await listModules(config, options.sources, options.secrets);
+    const answer: UpdatesAnswer = {
+      enabled: registry.updates !== null,
+      container: registry.container,
+      updates: registry.updates === null ? {} : await checkUpdates(modules, registry.updates),
+    };
+    send(response, 200, answer);
     return;
   }
 
@@ -658,4 +686,9 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return undefined;
   }
+}
+
+/** Docker and Podman each leave a marker file at the root of the container. */
+function inContainer(): boolean {
+  return existsSync("/.dockerenv") || existsSync("/run/.containerenv");
 }

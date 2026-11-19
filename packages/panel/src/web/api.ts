@@ -1,4 +1,4 @@
-import type { ActivityReport, CatalogEntry, PanelModule } from "./contract.js";
+import type { ActivityReport, CatalogEntry, PanelModule, UpdatesAnswer } from "./contract.js";
 
 /**
  * Every call the page makes to the panel.
@@ -71,6 +71,21 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     activity: activity ?? { reported: false, events: [], drift: [] },
     icons: artwork === null ? [] : artwork.ids,
   };
+}
+
+/**
+ * What npm says about the installed connectors, or null when it cannot be read.
+ *
+ * Asked apart from `loadAll` and never awaited by it: the answer comes from a
+ * request the server makes to a registry, and a slow or absent network must not
+ * delay the page. Any failure is "no information", not an error to show.
+ */
+export async function loadUpdates(): Promise<UpdatesAnswer | null> {
+  try {
+    return await readOrNull<UpdatesAnswer>("/api/updates");
+  } catch {
+    return null;
+  }
 }
 
 /** The CSRF value, or null when the passphrase was refused. */

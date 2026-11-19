@@ -1,0 +1,194 @@
+/**
+ * Whether a newer version of an installed connector is on npm.
+ *
+ * The one place the panel talks to the network, and it is deliberately narrow:
+ *
+ * - only packages named `@pontix/adapter-<id>` are ever asked about, so a
+ *   module list cannot make the panel fetch an arbitrary name;
+ * - only `registry.npmjs.org`, only a GET, and only the abbreviated metadata
+ *   document, which carries `dist-tags` and nothing a request could be steered
+ *   by;
+ * - failure of any kind answers "unknown", never an error, so an offline host
+ *   still lists its modules.
+ *
+ * Runs server-side because the page's policy is `connect-src 'self'`: the
+ * browser never calls npm, and the operator's IP is the only one the registry
+ * sees.
+ */
+
+/** An official connector package, and nothing else. */
+export const OFFICIAL_PACKAGE = /^@pontix\/adapter-[a-z][a-z0-9-]{0,39}$/;
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+const REGISTRY = "https://registry.npmjs.org";
+const TIMEOUT_MS = 3_000;
+const HIT_TTL_MS = 60 * 60 * 1000;
+const MISS_TTL_MS = 5 * 60 * 1000;
+
+/** What the page needs to know about one module. */
+export interface ModuleUpdate {
+  /** The registry's `latest` release, or null when it could not be learned. */
+  readonly latest: string | null;
+  readonly updateAvailable: boolean;
+}
+
+/** `GET /api/updates`. */
+export interface UpdatesAnswer {
+  /** False when the operator turned the check off: no request was made. */
+  readonly enabled: boolean;
+  /** Whether the panel runs in a container, where updating means rebuilding. */
+  readonly container: boolean;
+  readonly updates: Readonly<Record<string, ModuleUpdate>>;
+}
+
+/**
+ * `a` against `b` by semver precedence: negative when `a` is lower. A release
+ * outranks any prerelease of the same version, so `1.0.0-rc.1` is below `1.0.0`
+ * and `0.0.0-stage` is below everything released. Returns null for input that is
+ * not semver at all.
+ */
+export function compareVersions(a: string, b: string): number | null {
+  const left = SEMVER.exec(a);
+  const right = SEMVER.exec(b);
+  if (left === null || right === null) return null;
+
+  for (let index = 1; index <= 3; index += 1) {
+    const difference = Number(left[index]) - Number(right[index]);
+    if (difference !== 0) return difference;
+  }
+
+  const leftPre = left[4];
+  const rightPre = right[4];
+  if (leftPre === undefined && rightPre === undefined) return 0;
+  if (leftPre === undefined) return 1;
+  if (rightPre === undefined) return -1;
+
+  const leftIds = leftPre.split(".");
+  const rightIds = rightPre.split(".");
+  for (let index = 0; index < Math.max(leftIds.length, rightIds.length); index += 1) {
+    const x = leftIds[index];
+    const y = rightIds[index];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) return Number(x) - Number(y);
+    if (xNumeric) return -1;
+    if (yNumeric) return 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export interface UpdateCheckerOptions {
+  /** Defaults to the global `fetch`. Injected by tests so none touches a network. */
+  readonly fetch?: typeof fetch;
+  /** Defaults to `Date.now`. */
+  readonly now?: () => number;
+  readonly timeoutMs?: number;
+  readonly registry?: string;
+}
+
+interface Remembered {
+  readonly latest: string | null;
+  readonly expires: number;
+}
+
+export class UpdateChecker {
+  readonly #fetch: typeof fetch;
+  readonly #now: () => number;
+  readonly #timeoutMs: number;
+  readonly #registry: string;
+  readonly #remembered = new Map<string, Remembered>();
+  /** One request per package at a time, however many callers ask. */
+  readonly #inFlight = new Map<string, Promise<string | null>>();
+
+  constructor(options: UpdateCheckerOptions = {}) {
+    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#now = options.now ?? Date.now;
+    this.#timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+    this.#registry = options.registry ?? REGISTRY;
+  }
+
+  /**
+   * The registry's `latest` release of an official package, or null. Never
+   * rejects, and never asks about a name that is not an official connector.
+   */
+  async latest(packageName: string): Promise<string | null> {
+    if (!OFFICIAL_PACKAGE.test(packageName)) return null;
+
+    const known = this.#remembered.get(packageName);
+    if (known !== undefined && known.expires > this.#now()) return known.latest;
+
+    const pending = this.#inFlight.get(packageName);
+    if (pending !== undefined) return pending;
+
+    const request = this.#ask(packageName).then((latest) => {
+      this.#remembered.set(packageName, {
+        latest,
+        expires: this.#now() + (latest === null ? MISS_TTL_MS : HIT_TTL_MS),
+      });
+      return latest;
+    });
+    this.#inFlight.set(packageName, request);
+    try {
+      return await request;
+    } finally {
+      this.#inFlight.delete(packageName);
+    }
+  }
+
+  async #ask(packageName: string): Promise<string | null> {
+    try {
+      // `@pontix/adapter-x` travels as `@pontix%2fadapter-x`: the registry reads
+      // the slash of a scoped name as a path separator unless it is encoded.
+      const url = `${this.#registry}/${packageName.replace("/", "%2f")}`;
+      const response = await this.#fetch(url, {
+        headers: { accept: "application/vnd.npm.install-v1+json" },
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      if (!response.ok) return null;
+
+      const body = (await response.json()) as { "dist-tags"?: { latest?: unknown } };
+      const latest = body["dist-tags"]?.latest;
+      if (typeof latest !== "string") return null;
+
+      const match = SEMVER.exec(latest);
+      // A prerelease under `latest` is a publishing slip, not a release anyone
+      // asked to move to; offering it would swap a working connector for a stage
+      // build.
+      return match === null || match[4] !== undefined ? null : latest;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** What `listModules` hands over for each module; the rest is not needed here. */
+export interface Versioned {
+  readonly id: string;
+  readonly package?: string;
+  readonly version?: string | null;
+}
+
+/**
+ * Asks about every official module at once, so the slowest registry call, not
+ * their sum, bounds the wait.
+ */
+export async function checkUpdates(
+  modules: readonly Versioned[],
+  checker: UpdateChecker,
+): Promise<Record<string, ModuleUpdate>> {
+  const entries = await Promise.all(
+    modules.map(async (module): Promise<[string, ModuleUpdate] | undefined> => {
+      if (module.package === undefined || !OFFICIAL_PACKAGE.test(module.package)) return undefined;
+      const latest = await checker.latest(module.package);
+      const installed = module.version ?? null;
+      const order = latest === null || installed === null ? null : compareVersions(installed, latest);
+      return [module.id, { latest, updateAvailable: order !== null && order < 0 }];
+    }),
+  );
+  return Object.fromEntries(entries.filter((entry) => entry !== undefined));
+}

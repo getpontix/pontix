@@ -103,6 +103,11 @@ export interface Strings {
   readonly verified: string;
   readonly unverified: string;
   readonly unverifiedWhy: string;
+  readonly updateAvailable: string;
+  readonly updateCheckout: string;
+  readonly updateContainer: string;
+  readonly updateNpm: string;
+  readonly updateRestart: string;
   readonly othersData: string;
   readonly othersDataWhy: string;
   readonly enableAria: string;
@@ -248,6 +253,11 @@ export const STRINGS: Record<Locale, Strings> = {
     unverified: "field names unconfirmed",
     unverifiedWhy:
       "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: pontix capture <module>",
+    updateAvailable: "Update available: v{a} → v{b}",
+    updateCheckout: "Update from the repository:",
+    updateContainer: "This panel runs in a container. Rebuild the image and recreate the container to update.",
+    updateNpm: "Installed from npm. An Update button is coming; until then run:",
+    updateRestart: "The new version applies once your MCP client restarts the pontix server.",
     othersData: "other people's data",
     othersDataWhy:
       "{a} is left out unless pontix is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
@@ -382,6 +392,11 @@ export const STRINGS: Record<Locale, Strings> = {
     unverified: "nombres de campo sin confirmar",
     unverifiedWhy:
       "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: pontix capture <módulo>",
+    updateAvailable: "Actualización disponible: v{a} → v{b}",
+    updateCheckout: "Actualiza desde el repositorio:",
+    updateContainer: "Este panel corre en un contenedor. Reconstruye la imagen y recrea el contenedor para actualizar.",
+    updateNpm: "Instalado desde npm. Pronto habrá un botón Actualizar; mientras tanto ejecuta:",
+    updateRestart: "La nueva versión se aplica cuando tu cliente MCP reinicie el servidor pontix.",
     othersData: "datos de otras personas",
     othersDataWhy:
       "{a} se excluye salvo que pontix arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",

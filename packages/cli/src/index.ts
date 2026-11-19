@@ -17,7 +17,7 @@ import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
-import { discoverAdapterIds, adapterMappersPath, loadAdapter } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -371,6 +371,9 @@ async function describeModule(id: string) {
   const adapter = await loadAdapter(id);
   return {
     id: adapter.id,
+    // Where it came from, so a panel can say a newer version exists and how to
+    // get it. Keyed by the id asked for, which is the one that resolved.
+    ...describeInstall(id),
     displayName: adapter.displayName,
     homepage: adapter.homepage,
     sourceKind: adapter.sourceKind,

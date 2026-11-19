@@ -2,6 +2,7 @@ import {
   SIGNED_OUT,
   checkModule,
   loadAll,
+  loadUpdates,
   loginModule,
   saveCredentials,
   signIn,
@@ -363,8 +364,28 @@ async function load(): Promise<void> {
     state.icons = loaded.icons;
     show("shell");
     redraw();
+    void refreshUpdates();
   } catch {
     toast(stringsFor(state).cannotRead);
+  }
+}
+
+/**
+ * Fetches what npm says and redraws once it arrives, with the rows left open
+ * as they were: the answer can come seconds after the page, when somebody is
+ * already reading a connector.
+ */
+async function refreshUpdates(): Promise<void> {
+  const answer = await loadUpdates();
+  if (answer === null) return;
+  const open = new Set(
+    [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
+  );
+  state.updates = answer.updates;
+  state.container = answer.container;
+  redraw();
+  for (const row of document.querySelectorAll<HTMLElement>(".row")) {
+    if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
   }
 }
 

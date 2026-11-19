@@ -32,6 +32,21 @@ describe("pontix inspect", () => {
     }
   });
 
+  it("reports package, version and install kind for every module", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const modules = (
+      JSON.parse(stdout) as { modules: { id: string; package: string; version: string | null; install: string }[] }
+    ).modules;
+
+    for (const module of modules) {
+      expect(module.package).toBe(`@pontix/adapter-${module.id}`);
+      expect(module.version, `${module.id}.version`).toMatch(/^\d+\.\d+\.\d+/);
+      // This test runs inside the monorepo, where every connector is a workspace
+      // directory even when reached through a node_modules symlink.
+      expect(module.install).toBe("checkout");
+    }
+  });
+
   it("reports each adapter's own declared category", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const byId = new Map(

@@ -147,6 +147,11 @@ export const STYLES = `
   .verdict{margin-left:.6rem;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft)}
   .verdict.ok{color:var(--live)}
   .verdict.bad{color:var(--bad)}
+  .ver{font-family:var(--mono);font-size:.7rem;color:var(--ink-faint);margin-left:.4rem}
+  .upd{font-family:var(--mono);font-size:.68rem;color:var(--accent-bright);background:var(--accent-soft);padding:.08rem .4rem;border-radius:2px;margin-right:.5rem}
+  .update{margin:.6rem 0 0;font-size:.8rem}
+  .update p{margin:.2rem 0}
+  .update .sub{margin:.4rem 0 0}
   .note{border-left:2px solid var(--warn);background:var(--warn-soft);color:var(--warn);font-family:var(--mono);font-size:.78rem;padding:.6rem .8rem;margin:.6rem 0 0}
 
   /* ── Activity ────────────────────────────────────────────────────────── */

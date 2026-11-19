@@ -90,7 +90,29 @@ decorative, and the panel no longer needs it.
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
+| `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request; the panel then never shows "update available". See below. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
+
+## Update checks, and what the panel contacts on the network
+
+The panel makes no outbound request except this one: for each installed
+`@pontix/adapter-*` connector it asks `registry.npmjs.org` for the package's
+`latest` version (a GET of the abbreviated metadata, nothing sent but the package
+name) and compares it with the installed version. It never asks about any other
+name, and the browser never talks to npm: the request is made by the panel
+process, so the page's policy stays `connect-src 'self'`.
+
+- Results are cached in memory for an hour (five minutes after a failure) and the
+  call times out after three seconds. Offline, the answer is "unknown" and the
+  module list is unaffected. The check runs after the page has drawn, through
+  `GET /api/updates`, behind the same session as every other read.
+- A prerelease under `latest` is never offered over a release.
+- Set `PONTIX_PANEL_UPDATE_CHECK=off` to make no request at all.
+- What the badge tells you to do depends on how the connector was installed
+  (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
+  install && pnpm -r build`; from npm, `npm install @pontix/adapter-<id>@<version>`;
+  in a container (detected from `/.dockerenv`), rebuild the image. In every case
+  the new version applies once your MCP client restarts `pontix serve`.
 
 ## The catalogue
 

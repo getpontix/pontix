@@ -56,10 +56,10 @@ uninstalled connectors, so an operator never learns a fix exists.
 
 ## Tasks
 
-- [ ] T1 `pontix inspect` reports per module: package name, installed version,
+- [x] T1 `pontix inspect` reports per module: package name, installed version,
   and install kind (`npm` | `checkout`; a symlink into a workspace counts as
   checkout). Route: delegated direct.
-- [ ] T2 Panel: server-side registry check (`dist-tags.latest`, cached ~1 h,
+- [x] T2 Panel: server-side registry check (`dist-tags.latest`, cached ~1 h,
   short timeout), `GET` exposure, "update available vX → vY" badge, and the
   per-kind instructions. Route: delegated direct.
 - [ ] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
@@ -80,6 +80,20 @@ uninstalled connectors, so an operator never learns a fix exists.
 
 - 2026-11-19: code mapped; branch `feat/panel-updates` from `main` (`a05cafc`).
 
+- 2026-11-19: T1-T2 done in one delegated unit (route: delegated direct,
+  writer trigger: cli + panel server + web + docs). `inspect` adds `package`,
+  `version`, `install` (`npm` only when the entry's real path has a
+  `node_modules` segment; the monorepo symlink resolves into `adapters/`, so
+  checkout). Separate `GET /api/updates` (`{enabled, container, updates}`) so
+  the module list never waits on npm; page draws, then fetches updates.
+  Registry: only `@pontix/adapter-*`, abbreviated metadata, 3 s timeout,
+  parallel + shared in-flight, cache 1 h ok / 5 min failure, prerelease or bad
+  semver latest = null; `PONTIX_PANEL_UPDATE_CHECK=off`. Container detected by
+  `/.dockerenv` or `/run/.containerenv` (shows "rebuild the image"). Evidence:
+  cli 181 and panel 247 tests passed, both builds ok, `pnpm -r typecheck`
+  clean, `inspect` reports `install: "checkout"` for every module here;
+  parent spot check: panel 247 passed.
+
 ## Next step
 
-T1.
+T3 Update button for npm installs.

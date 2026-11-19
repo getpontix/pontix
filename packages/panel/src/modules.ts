@@ -2,6 +2,9 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { ID, type PanelConfig } from "./config.js";
+import { OFFICIAL_PACKAGE } from "./updates.js";
+
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 const run = promisify(execFile);
 
@@ -30,6 +33,16 @@ export interface PanelModule {
   readonly homepage: string;
   readonly sourceKind: string;
   readonly category: string;
+  /** The npm package this connector ships as, when `inspect` is new enough to say. */
+  readonly package?: string;
+  /** Its installed version. Absent when `inspect` predates it or the manifest is unreadable. */
+  readonly version?: string;
+  /**
+   * `npm` is a copy a package manager installed; `checkout` is a directory of
+   * this repository. Decides how an update is applied, so it is never guessed
+   * here: absent means "do not claim either".
+   */
+  readonly install?: "npm" | "checkout";
   /**
    * ISO 3166-1 alpha-2, when the connector declares one.
    *
@@ -90,6 +103,9 @@ interface InspectOutput {
     homepage: string;
     sourceKind: string;
     category: string;
+    package?: unknown;
+    version?: unknown;
+    install?: unknown;
     country?: string;
     verifiedAt?: string;
     oauth?: PanelOAuth;
@@ -156,6 +172,17 @@ export async function listModules(
         homepage: module.homepage,
         sourceKind: module.sourceKind,
         category: module.category,
+        // Read defensively: this is another process's output, and what it says
+        // here ends up in an install command's text.
+        ...(typeof module.package === "string" && OFFICIAL_PACKAGE.test(module.package)
+          ? { package: module.package }
+          : {}),
+        ...(typeof module.version === "string" && VERSION.test(module.version)
+          ? { version: module.version }
+          : {}),
+        ...(module.install === "npm" || module.install === "checkout"
+          ? { install: module.install }
+          : {}),
         ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
         ...(module.oauth === undefined ? {} : { oauth: module.oauth }),

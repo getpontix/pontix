@@ -62,6 +62,10 @@ async function main(): Promise<void> {
       iconDir:
         process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
     },
+    // `off` skips every registry request. Anything else leaves the check on.
+    ...(process.env["PONTIX_PANEL_UPDATE_CHECK"]?.trim().toLowerCase() === "off"
+      ? { updates: null }
+      : {}),
     host,
     port,
     // Behind a proxy that terminates TLS, the session cookie should refuse to

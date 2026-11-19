@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { adapterMappersPath, discoverAdapterIds, loadAdapter, resolveAdapterEntry } from "./registry.js";
+import {
+  adapterMappersPath,
+  describeInstall,
+  discoverAdapterIds,
+  loadAdapter,
+  resolveAdapterEntry,
+} from "./registry.js";
 import { plantInstalledFixture, type InstalledFixture } from "./testing/installed-fixtures.js";
 
 /**
@@ -314,5 +320,47 @@ describe("locating a module's files", () => {
     expect(() => adapterMappersPath("nowhere", deepInside())).toThrow(
       /Adapter "nowhere" is not installed\. Try: pnpm add @pontix\/adapter-nowhere/,
     );
+  });
+});
+
+describe("describing an install", () => {
+  it("calls a built workspace directory a checkout and reads its version", () => {
+    workspace();
+    adapter("checkout-only");
+    writeFileSync(
+      join(root, "adapters", "checkout-only", "package.json"),
+      JSON.stringify({ name: "@pontix/adapter-checkout-only", main: "./dist/index.js", version: "1.2.3" }),
+    );
+
+    expect(describeInstall("checkout-only", deepInside())).toEqual({
+      package: "@pontix/adapter-checkout-only",
+      version: "1.2.3",
+      install: "checkout",
+    });
+  });
+
+  it("calls a package under node_modules an npm install", () => {
+    const { id, dir } = installed("npm-kind", "export default {};");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: `@pontix/adapter-${id}`, main: "./index.js", version: "0.4.0" }),
+    );
+
+    // The fixture's entry is `index.js` in the package root, so the root the
+    // registry derives (two levels up from the entry) is `@pontix`, which still
+    // sits under node_modules: the kind is what is asserted here.
+    expect(describeInstall(id).install).toBe("npm");
+  });
+
+  it("calls a node_modules symlink into a workspace a checkout", () => {
+    // Inside this repository the installed copy of every connector is such a link.
+    expect(describeInstall("mercadona").install).toBe("checkout");
+  });
+
+  it("reports a null version rather than failing when the manifest has none", () => {
+    workspace();
+    adapter("no-version");
+
+    expect(describeInstall("no-version", deepInside()).version).toBeNull();
   });
 });

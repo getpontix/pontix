@@ -461,3 +461,53 @@ describe("the sidebar", () => {
     expect(html).toContain('class="badge hot">1<');
   });
 });
+
+describe("update notices", () => {
+  const withVersion = (install: "npm" | "checkout" | undefined): PanelModule => ({
+    ...MERCADONA,
+    package: "@pontix/adapter-mercadona",
+    version: "0.1.0",
+    ...(install === undefined ? {} : { install }),
+    enabled: true,
+  });
+  const newer = { mercadona: { latest: "0.2.0", updateAvailable: true } };
+
+  it("shows the installed version and says nothing when there is no update", () => {
+    const html = modulesView(state({ modules: [withVersion("npm")] }));
+    expect(html).toContain("v0.1.0");
+    expect(html).not.toContain("Update available");
+    expect(html).not.toContain("data-update=");
+  });
+
+  it("badges the update and gives the repository commands for a checkout", () => {
+    const html = modulesView(state({ modules: [withVersion("checkout")], updates: newer }));
+    expect(html).toContain("Update available: v0.1.0 → v0.2.0");
+    expect(html).toContain('data-install="checkout"');
+    expect(html).toContain("git pull &amp;&amp; pnpm install &amp;&amp; pnpm -r build");
+    expect(html).toContain("restarts the pontix server");
+  });
+
+  it("gives the npm command and leaves a hook for the Update button on an npm install", () => {
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: newer }));
+    expect(html).toContain('data-install="npm"');
+    expect(html).toContain("npm install @pontix/adapter-mercadona@0.2.0");
+    expect(html).toContain('data-update-action="mercadona"');
+    expect(html).not.toContain("<button class=\"primary narrow\" data-update");
+  });
+
+  it("says to rebuild the image in a container, whatever the install kind", () => {
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: newer, container: true }));
+    expect(html).toContain("Rebuild the image");
+    expect(html).not.toContain("npm install @pontix");
+  });
+
+  it("treats an unknown install kind as a checkout rather than claiming npm", () => {
+    const html = modulesView(state({ modules: [withVersion(undefined)], updates: newer }));
+    expect(html).toContain("git pull");
+  });
+
+  it("renders in Spanish too", () => {
+    const html = modulesView(state({ locale: "es", modules: [withVersion("checkout")], updates: newer }));
+    expect(html).toContain("Actualización disponible: v0.1.0 → v0.2.0");
+  });
+});

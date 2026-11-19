@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Adapter, AdapterSession } from "@pontix/core";
 
@@ -100,6 +100,58 @@ export function adapterMappersPath(
   const { path: entry } = resolveAdapterEntry(id, from);
   // dist/index.js -> ../mappers.json, the layout every adapter uses.
   return join(dirname(dirname(entry)), "mappers.json");
+}
+
+/** Where a module's bytes came from, as far as an operator needs to act on it. */
+export interface AdapterInstall {
+  /** The npm package name, `@pontix/adapter-<id>`. */
+  readonly package: string;
+  /** `version` from the package's own manifest, or `null` when it cannot be read. */
+  readonly version: string | null;
+  /**
+   * `npm`: a copy a package manager put in `node_modules`, which the registry's
+   * newer version can replace. `checkout`: a directory of this repository (a
+   * workspace build, or a `node_modules` symlink into one), which is updated by
+   * pulling and rebuilding, never by installing a package over it.
+   */
+  readonly install: "npm" | "checkout";
+}
+
+/**
+ * Package, version and install kind of one module.
+ *
+ * The kind is decided by where the entrypoint really lives, after symlinks: a
+ * package under a `node_modules` directory (pnpm's `.pnpm` store included) was
+ * installed from a registry, anything else is a workspace directory. Inside this
+ * repository `node_modules/@pontix/adapter-x` is a symlink to `adapters/x`, so
+ * judging by the link's location would call a checkout an npm install and offer
+ * to overwrite the working tree.
+ */
+export function describeInstall(
+  id: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+): AdapterInstall {
+  const entry = resolveAdapterEntry(id, from);
+  const real = realpathSync(entry.path);
+  // dist/index.js -> the package root, the layout `adapterMappersPath` relies on.
+  const root = dirname(dirname(real));
+
+  let version: string | null = null;
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      version?: unknown;
+    };
+    if (typeof manifest.version === "string") version = manifest.version;
+  } catch {
+    /* An unreadable manifest costs the version, not the module. */
+  }
+
+  const underNodeModules = root.split(sep).includes("node_modules");
+  return {
+    package: `${PACKAGE_PREFIX}${id}`,
+    version,
+    install: entry.source === "installed" && underNodeModules ? "npm" : "checkout",
+  };
 }
 
 /**

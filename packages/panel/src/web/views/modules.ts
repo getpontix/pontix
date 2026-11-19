@@ -48,14 +48,20 @@ function brandOf(state: AppState, id: string): Readonly<Record<string, string>> 
 function row(module: PanelModule, state: AppState, t: Strings): string {
   const status = statusOf(module, t);
   const missing = module.credentials.filter((field) => field.required && !field.set);
+  const update = pendingUpdate(module, state);
 
   return (
     `<article class="row${module.enabled ? "" : " off"}" data-id="${esc(module.id)}">` +
     `<div class="head">` +
     mark(module.id, module.displayName, brandOf(state, module.id), state.icons) +
-    `<span><span class="id">${esc(module.id)}</span> ` +
+    `<span><span class="id">${esc(module.id)}</span>` +
+    (module.version === undefined ? "" : `<span class="ver">v${esc(module.version)}</span>`) +
+    ` ` +
     `<span class="name">${esc(module.displayName)} · ${esc(module.sourceKind)}</span></span>` +
     `<span class="state">` +
+    (update === undefined
+      ? ""
+      : `<span class="upd">${esc(fmt(t.updateAvailable, { a: module.version ?? "", b: update.latest }))}</span>`) +
     (module.verifiedAt === undefined
       ? `<span class="unconfirmed" title="${esc(t.unverifiedWhy)}">${esc(t.unverified)}</span> `
       : "") +
@@ -77,9 +83,43 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
         : fmt(t.verified, { a: module.verifiedAt }),
     ) +
     `</p>` +
+    (update === undefined ? "" : updateNotice(module, update.latest, state, t)) +
     credentials(module, state, t) +
     tools(module, state, t) +
     `</div></article>`
+  );
+}
+
+/** The newer release of a module, when npm named one and it is ahead of ours. */
+function pendingUpdate(
+  module: PanelModule,
+  state: AppState,
+): { readonly latest: string } | undefined {
+  const known = state.updates[module.id];
+  return known?.updateAvailable === true && known.latest !== null ? { latest: known.latest } : undefined;
+}
+
+/**
+ * How to get the newer version, by how this one was installed.
+ *
+ * A container wins over the install kind: its filesystem is read-only, so
+ * whatever put the package there, replacing it means a new image. Without a
+ * known kind the checkout instructions are the safe ones — they change nothing
+ * the operator did not already do by hand.
+ */
+function updateNotice(module: PanelModule, latest: string, state: AppState, t: Strings): string {
+  const how = state.container
+    ? `<p>${esc(t.updateContainer)}</p>`
+    : module.install === "npm"
+      ? // T3 puts the Update button in this slot; until then the command is the way.
+        `<p>${esc(t.updateNpm)}</p>` +
+        `<p><code>npm install ${esc(module.package ?? "")}@${esc(latest)}</code></p>` +
+        `<span data-update-action="${esc(module.id)}"></span>`
+      : `<p>${esc(t.updateCheckout)}</p><p><code>git pull &amp;&amp; pnpm install &amp;&amp; pnpm -r build</code></p>`;
+  return (
+    `<div class="update" data-update="${esc(module.id)}" data-install="${esc(module.install ?? "checkout")}">` +
+    how +
+    `<p class="sub">${esc(t.updateRestart)}</p></div>`
   );
 }
 
