@@ -47,7 +47,7 @@ supported at all; no capture of the plan-edit endpoints exists yet.
 - [x] T3 Write tools from the T2 capture, gated to editable plans.
   Route: delegated direct (writer trigger: shared helper, three tools, tests,
   docs).
-- [ ] T4 Live verification on the owner's plan, then restore it.
+- [x] T4 Live verification on the owner's plan, then restore it.
 
 ## Acceptance
 
@@ -105,8 +105,19 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   landed; `editable: null` refusal untested; removing the last exercise is
   allowed.
 
+- 2026-11-19: T4 done live on "Día B" (built tools, owner's credentials).
+  First POST answered 400 `exercises[1].sets[0].weight-empty`: the service
+  reads a strength set without weight as `weight: null` but refuses null back;
+  the app sends 0 and the service reads it back as null. Fixed in `82a0ebf`
+  (`writableSet` in `src/plan-edit.ts`, tests 167 passed, typecheck and build
+  clean). Then: `set_plan_exercise_sets` (curl 3x12 @50), `remove_plan_exercise`,
+  `add_plan_exercise` (curl 2x15 @50, restored) each succeeded, and after every
+  step the raw upstream data of the other 8 exercises (ids, activity ids, sets)
+  was deep-equal to the snapshot taken before. Each plan read takes ~30 s, so
+  one edit takes about a minute. The curl's plannedExerciseId changed on re-add.
+
 ## Next step
 
-T4: with the owner's go-ahead, run the three tools live on "Día B" (set the
-biceps curl sets, remove it, add it back) and confirm with `duin_get_plan`
-that the other exercises are unchanged.
+Feature complete. To use the tools from Claude, the MCP server needs
+`--allow-writes` (owner decision) and a session restart. Optional follow-ups
+from review: re-read failure after a landed write; `editable: null` test.
