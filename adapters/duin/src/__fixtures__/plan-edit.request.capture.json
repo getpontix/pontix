@@ -1,0 +1,56 @@
+{
+  "name": "Full Body A",
+  "exercises": [
+    {
+      "id": 9000000000002,
+      "activityId": 2,
+      "sets": [
+        {
+          "setType": "TIME_BASED",
+          "numberOfReps": null,
+          "weight": null,
+          "duration": 300,
+          "distance": null,
+          "heartRate": null,
+          "speed": null,
+          "incline": null,
+          "recoveryTime": null,
+          "trainingMethod": null,
+          "sideMode": null
+        }
+      ]
+    },
+    {
+      "id": 9000000000003,
+      "activityId": 581,
+      "sets": [
+        {
+          "setType": "REP_BASED",
+          "numberOfReps": 12,
+          "weight": null,
+          "duration": 32,
+          "distance": null,
+          "heartRate": null,
+          "speed": null,
+          "incline": null,
+          "recoveryTime": null,
+          "trainingMethod": null,
+          "sideMode": "BOTH"
+        },
+        {
+          "setType": "REP_BASED",
+          "numberOfReps": 12,
+          "weight": null,
+          "duration": 33,
+          "distance": null,
+          "heartRate": null,
+          "speed": null,
+          "incline": null,
+          "recoveryTime": null,
+          "trainingMethod": null,
+          "sideMode": "BOTH"
+        }
+      ]
+    }
+  ]
+}

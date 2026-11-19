@@ -139,6 +139,9 @@ with no token, so reading ads never spends the refresh token. See
 | `duin_list_plans` | the plans you can start (your own, a trainer's, the gym's), with kind, exercise count and whether you may edit or delete each | — |
 | `duin_get_plan` | one plan with its exercises (name, activity id, category, main muscles) and sets (type, reps or duration, weight) | — |
 | `duin_search_activities` | a page of eGym's exercise catalogue: id, name, category, difficulty, met | — |
+| `duin_add_plan_exercise` | **writes**: appends a catalogue exercise with sets to one of your own plans (rewrites the whole plan) and returns the plan | `--allow-writes` |
+| `duin_remove_plan_exercise` | **writes**: removes one exercise from one of your own plans (rewrites the whole plan) and returns the plan | `--allow-writes` |
+| `duin_set_plan_exercise_sets` | **writes**: replaces all the sets of one exercise in one of your own plans (rewrites the whole plan) and returns the plan | `--allow-writes` |
 
 Credentials: `PONTIX_DUIN_EMAIL` and `PONTIX_DUIN_PASSWORD`, plus two optional
 test-only host overrides (`PONTIX_DUIN_BASE_URL`, `PONTIX_DUIN_EGYM_BASE_URL`).

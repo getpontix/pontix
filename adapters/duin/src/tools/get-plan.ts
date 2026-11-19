@@ -102,13 +102,14 @@ function toExercise(raw: unknown): PlannedExercise {
 }
 
 /**
- * One plan out of the available-plans response, with its exercises and sets.
+ * The raw row of one plan in the available-plans response.
  *
  * The id is compared as text: the service sends it as a number and the tools
  * return it as a string, so a caller passing back what `list_plans` gave works.
  * An unknown id is `invalid_input`, since the error code set has no not-found.
+ * Shared with the write tools, which build the request body from this row.
  */
-export function toPlanDetail(payload: unknown, planId: string): PlanDetail {
+export function findPlanRow(payload: unknown, planId: string): Record<string, unknown> {
   if (!Array.isArray(payload)) {
     throw upstreamChanged(ADAPTER_ID, "The available plans response", payload);
   }
@@ -123,7 +124,12 @@ export function toPlanDetail(payload: unknown, planId: string): PlanDetail {
       { adapterId: ADAPTER_ID },
     );
   }
-  const raw = record(row) as Record<string, unknown>;
+  return record(row) as Record<string, unknown>;
+}
+
+/** One plan out of the available-plans response, with its exercises and sets. */
+export function toPlanDetail(payload: unknown, planId: string): PlanDetail {
+  const raw = findPlanRow(payload, planId);
   const header = applyMapper(MAPPERS, "plan", raw, ADAPTER_ID);
   const exercises = raw["plannedExercises"];
   return planDetail.parse({

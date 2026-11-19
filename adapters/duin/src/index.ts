@@ -1,10 +1,13 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DuinSession } from "./session.js";
+import { addPlanExercise } from "./tools/add-plan-exercise.js";
 import { getPlan } from "./tools/get-plan.js";
 import { listPlans } from "./tools/list-plans.js";
 import { listWorkouts } from "./tools/list-workouts.js";
+import { removePlanExercise } from "./tools/remove-plan-exercise.js";
 import { searchActivities } from "./tools/search-activities.js";
+import { setPlanExerciseSets } from "./tools/set-plan-exercise-sets.js";
 
 /**
  * DUIN connector. `adapters/wallapop` is the worked example.
@@ -12,7 +15,9 @@ import { searchActivities } from "./tools/search-activities.js";
  * DUIN publishes no API. Its app is a NetPulse white label and the training
  * data comes from eGym, so this adapter talks to the endpoints those two
  * backends serve the app, on behalf of the member who owns the account,
- * read-only and rate limited. They are undocumented and change without notice.
+ * rate limited. Reading is the rule; the only writes are the three plan-edit
+ * tools, which rewrite one of the member's own plans and say so. The endpoints
+ * are undocumented and change without notice.
  *
  * This file is the manifest and nothing else. Each tool is a file in `tools/`.
  */
@@ -69,6 +74,14 @@ export default defineAdapter<DuinSession>({
       },
     ],
   },
-  tools: [listWorkouts, listPlans, getPlan, searchActivities],
+  tools: [
+    listWorkouts,
+    listPlans,
+    getPlan,
+    searchActivities,
+    addPlanExercise,
+    removePlanExercise,
+    setPlanExerciseSets,
+  ],
   createSession,
 });

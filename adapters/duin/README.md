@@ -12,7 +12,7 @@ responses (NetPulse login and the eGym token) come from earlier capture notes
 and were not part of that run.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
-- Access: read-only, with your own My DUIN account, rate limited.
+- Access: with your own My DUIN account, rate limited. Reads by default; three tools write to your own training plans (see Tools).
 - Backends: the gym chain's NetPulse host (login, and the token eGym accepts)
   and eGym's `mwa-api` (catalogue, plans, workouts). The NetPulse session cookie
   is only the sign-in bootstrap and is never sent to eGym; every data call
@@ -31,8 +31,10 @@ and were not part of that run.
 
 ## Tools
 
-All read-only. Three are about your own data; the catalogue search is about
-eGym's.
+The first four are read-only: three are about your own data, the catalogue
+search is about eGym's. The last three **write** to your account: they change
+your own training plans, and nothing else; the runtime leaves them
+unregistered unless you start with `--allow-writes`.
 
 | Tool | Returns |
 | --- | --- |
@@ -40,6 +42,19 @@ eGym's.
 | `duin_list_plans` | The plans you can start: id, name, kind (`USER_OWN`, `TRAINER_ASSIGNED` or `BRAND_SPECIFIC`), where its exercise values come from, how many exercises it holds, and whether you may edit (`editable`) or delete (`deletable`) it. Your own plans come first, then those a trainer assigned, then the gym's catalogue, and `groups` counts each kind so the catalogue is not listed to be counted. Optional `groupType` filter; `limit` defaults to 20 (at most 100). The service sends about 1.3 MB, almost all of it exercise detail, which is dropped. `editable` and `deletable` are `true`, `false` or `null`: `true` for your own plans and `false` for the gym's and a trainer's, and `null` is a third answer, the service said nothing, which is not the same as no. |
 | `duin_get_plan` | One plan by `planId` (from `duin_list_plans`) with its exercises: name (Spanish, then English, then any language), the catalogue `activityId` (the `id` `duin_search_activities` returns), `category`, the three muscles it loads most (strongest first) and its sets: `type` (`REP_BASED` or `TIME_BASED`), `reps`, `durationSeconds` and `weightKg`, each omitted when the service sent null. Also `editable` and `deletable`. Distance, speed, incline and heart rate are not returned (their units were never confirmed). An id that is not among your plans is refused as `invalid_input`. No descriptions, images or videos. |
 | `duin_search_activities` | A search of eGym's exercise catalogue: id, name, `category`, difficulty and met value. Optional `name` (part of a name, at most 100 characters) and `category` filter. One page per call: `page` counts from 0, `limit` defaults to 20 (at most 50), and the result carries `total` (null when the service did not say), `returned` and `hasMore`. No description, images, videos, muscles or equipment. |
+| `duin_add_plan_exercise` | **Writes.** Appends one exercise to the end of one of your own plans. Takes `planId`, `activityId` (a number: the `id` `duin_search_activities` returns) and `sets` (1 to 20, each `{ reps, weightKg? }` or `{ durationSeconds }`; a missing weight is sent as 0). The service has no per-exercise call: it takes the whole plan, so the tool reads the plan, appends the exercise and sends everything back, then reads the plan again and returns it as `duin_get_plan` does. Existing exercises and their sets are sent exactly as read, fields this connector does not return included. The new exercise gets a numeric id made from the clock, as the app does. |
+| `duin_remove_plan_exercise` | **Writes, and deletes data.** Removes one exercise and its sets from one of your own plans. Takes `planId` and `plannedExerciseId` (from `duin_get_plan`, not the catalogue id); an id the plan does not hold is `invalid_input`. Rewrites the whole plan without it and returns the plan read again. |
+| `duin_set_plan_exercise_sets` | **Writes.** Replaces all the sets of one exercise in one of your own plans. Takes `planId`, `plannedExerciseId` and `sets` as above. The old sets are discarded, including recovery time, speed and the like, which the new ones do not carry. Rewrites the whole plan and returns it read again. |
+
+### Writing plans
+
+- **Only your own plans.** A plan whose `editable` is not exactly `true` (a
+  trainer's, the gym's) is refused as `not_supported` before anything is sent.
+- **Every write replaces the whole plan.** One `POST` carries the full list of
+  exercises; a change that lands between the read and the write is overwritten.
+  The result is read back from the service, so what it shows is what is saved.
+- **Captured once, on 2026-11-19, from the iOS app.** Not yet exercised by this
+  connector against the live service.
 
 ### Reading `duin_search_activities`
 

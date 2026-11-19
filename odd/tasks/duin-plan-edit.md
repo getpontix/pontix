@@ -44,7 +44,9 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   Route: delegated direct (writer trigger: tool, mappers, shapes, tests, docs).
 - [x] T2 Capture plan editing in My DUIN iOS (owner edits a plan while
   Proxyman records): add an exercise, change its sets/reps, remove it.
-- [ ] T3 Write tools from the T2 capture, gated to editable plans.
+- [x] T3 Write tools from the T2 capture, gated to editable plans.
+  Route: delegated direct (writer trigger: shared helper, three tools, tests,
+  docs).
 - [ ] T4 Live verification on the owner's plan, then restore it.
 
 ## Acceptance
@@ -84,8 +86,20 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   (activity 2530, 2×15 at 50 kg) to "Día B"; a live re-read shows the 9
   exercises with the earlier reps unchanged (weights not re-checked).
 
+- 2026-11-19: T3 done. `duin_add_plan_exercise`, `duin_remove_plan_exercise`
+  and `duin_set_plan_exercise_sets` (`readOnly: false`, registered only with
+  `--allow-writes`) share `src/plan-edit.ts`: read the plan, refuse
+  `editable !== true` with `not_supported`, unknown plan or planned exercise
+  with `invalid_input` (all before any POST), apply one change, POST the whole
+  plan, re-read and return the `duin_get_plan` shape. Untouched sets round-trip
+  every field as read (nulls and `distance` included); a new exercise gets a
+  `Date.now()` id. Not repeatable on 5xx/timeout (`outcome_unknown`).
+  Evidence: adapter-duin tests 166 passed (19 new), typecheck and build clean,
+  cli tests 176 passed; parent spot check: adapter tests 166 passed. Risk for
+  T4: if the live POST answers 400, drop the passed-through `distance` first.
+
 ## Next step
 
-T3: `duin_update_plan` (or add/remove/set tools) built on the full-replace POST:
-read the plan, apply the change, send the whole list back; refuse plans with
-`editable: false`.
+T4: with the owner's go-ahead, run the three tools live on "Día B" (set the
+biceps curl sets, remove it, add it back) and confirm with `duin_get_plan`
+that the other exercises are unchanged.
