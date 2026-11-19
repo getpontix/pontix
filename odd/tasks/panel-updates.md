@@ -65,7 +65,7 @@ uninstalled connectors, so an operator never learns a fix exists.
 - [x] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
   of the exact latest version in the install root, global installs handled),
   result + restart notice in the UI. Route: delegated direct.
-- [ ] T4 Live check: badge against the real registry from the checkout; an
+- [~] T4 Live check: badge against the real registry from the checkout; an
   out-of-repo npm install of an older version updated through the panel.
 
 ## Acceptance
@@ -121,6 +121,19 @@ uninstalled connectors, so an operator never learns a fix exists.
   passed). Targeted validation (second attempt after a killed transport)
   approved; acknowledged.
 
+- 2026-11-19: T4 partly verified live. Real registry from the checkout:
+  duin, gcal, wallapop latest 0.1.0 = installed, no update; mercadona (never
+  published) null. Simulated latest 0.2.0 flags every module. Out-of-repo
+  install (this branch's core/runtime/cli packed + `@pontix/adapter-duin@0.1.0`
+  from npm): `inspect` reports `install: "npm"` and the right `installRoot`;
+  `Updater.plan` yields `npm install --no-audit --no-fund
+  @pontix/adapter-duin@0.2.0` in that directory. Not yet run: a real update,
+  because no newer adapter version exists on npm; the published cli 0.1.0
+  predates these inspect fields, so npm users get the feature with the next
+  cli release.
+
 ## Next step
 
-T4 live checks.
+Merge to main; release cli/panel changes (cli minor bump) through the release
+workflow once Trusted Publishing is set; run a real update with the first
+adapter patch release.
