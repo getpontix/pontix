@@ -124,7 +124,19 @@ the GitHub repo stays private. A later feature (live npm catalog with
   clean install from npm in an empty directory, `npm ls @pontix/core` shows one
   deduped core, `pontix inspect` lists duin, gcal, wallapop.
 
+- 2026-11-19: release pipeline on branch `ci/release-pipeline` (`16bbdb5`):
+  `.github/workflows/release.yml`, manual dispatch on `main`, dry run by
+  default, build/typecheck/test, `pnpm pack` then `npm publish` of each new
+  version via npm Trusted Publishing (OIDC); docs/releasing.md updated.
+  actionlint clean. RDD high, 4 lenses, granted, approved and acknowledged.
+  Advisories: put publishing behind a GitHub environment with required
+  reviewer; `npm view` treats any error as "not published"; pin actions to
+  SHAs and npm to an exact version; package list is hard-coded; tarball path
+  read from pnpm's human output; dry run does not exercise `npm publish`.
+
 ## Next step
 
-Optional: deprecate the `0.0.0-stage` placeholders; release pipeline (GitHub
-Actions + npm Trusted Publishing) so later releases need no local 2FA prompt.
+Owner: push, then on npmjs.com add the trusted publisher (angeltonio/pontix,
+release.yml) to each of the six packages. Optional: deprecate the
+`0.0.0-stage` placeholders. Later: live npm catalog with "update available" in
+the panel.
