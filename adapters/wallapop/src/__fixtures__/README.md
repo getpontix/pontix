@@ -7,6 +7,7 @@ Files named `*.capture.json` are trimmed copies of live responses, scrubbed.
 | `users-me.capture.json` | `GET /api/v3/users/me` | 2026-11-16, signed in | one account object |
 | `search.capture.json` | `GET /api/v3/search/section` (`order_by=closest`, keyword search) | 2026-11-18, anonymous | `{ data: { section: { items[] }, tracking }, meta: { next_page } }`; four ads cut from a 36-ad page |
 | `item.capture.json` | `GET /api/v3/items/{id}` | 2026-11-18, anonymous | one item detail object |
+| `favorited.capture.json` | `GET /api/v3/user/items/favorited?query=&order_by=newest` | 2026-11-19, signed in | `{ data: [item…], meta }`; two of three favourites |
 
 Key names and structure are the real ones. The search and item calls carried no
 credentials at all: `accept`, `x-deviceos: 0`, `origin` and `referer` of
@@ -34,6 +35,12 @@ Two things are **not** real, and the tests depend on them:
 
 The third row keeps a real oddity: a city that is not a town ("Centro Militar
 Araka").
+
+The favourites capture was signed in and is scrubbed more heavily: every ad id,
+seller id, name and slug, title, description and image URL is synthetic
+(`https://cdn.example/...`), and the second row's `user_allows_shipping: false`
+is set by hand to cover the shipping conjunction. Prices, scores and review
+counts are the real ones; they identify nobody.
 
 ## Adding or refreshing one
 

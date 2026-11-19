@@ -4,7 +4,10 @@ import { CLIENT_ID, TOKEN_PATH } from "./auth.js";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, TOKEN_ORIGIN, type WallapopSession } from "./session.js";
 import { getListing } from "./tools/get-listing.js";
+import { addFavorite } from "./tools/add-favorite.js";
 import { getProfile } from "./tools/get-profile.js";
+import { listFavorites } from "./tools/list-favorites.js";
+import { removeFavorite } from "./tools/remove-favorite.js";
 import { searchListings } from "./tools/search-listings.js";
 
 /**
@@ -68,6 +71,6 @@ export default defineAdapter<WallapopSession>({
       ui_locales: "es-ES",
     },
   },
-  tools: [getProfile, searchListings, getListing],
+  tools: [getProfile, searchListings, getListing, listFavorites, addFavorite, removeFavorite],
   createSession,
 });

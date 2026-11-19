@@ -1,10 +1,11 @@
 # @pontix/adapter-wallapop
 
-Reads your own Wallapop account and searches its public listings. Wallapop
+Reads your own Wallapop account, searches its public listings and manages its favourites. Wallapop
 publishes no API, so this talks to the endpoints its apps use.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
-- Access: read-only, with your own account, rate limited.
+- Access: reads by default, with your own account, rate limited. Adding and removing
+  favourites are writes and register only with `--allow-writes`.
 - Field names confirmed 2026-11-16 against one real account (the token response
   and `GET /api/v3/users/me`), and 2026-11-18 for search and item detail.
 
@@ -39,8 +40,11 @@ There is no client id or secret to set: the client id is the app's public `ios`.
 | `wallapop_get_profile` | yes | Works: id, name, email, phone, public page slug, registration instant |
 | `wallapop_search_listings` | yes | Works: free text, price range, search centre, `closest` or relevance order, paging; each ad with price, city, region, reserved, shipping, url and distance; no seller id, postal code or coordinates |
 | `wallapop_get_listing` | yes | Works: one ad in full (price, city, region, shipping, characteristics, url); no seller id, postal code or coordinates |
+| `wallapop_list_favorites` | yes | Works: your saved ads, newest first, first page: id, title, price, seller id and name, first photo, shipping, url (captured 2026-11-19) |
+| `wallapop_add_favorite` | **no** | Works: saves one ad by id (`PUT /api/v3/items/{id}/favorite`, `{"favorited":true}`, 204); registers only with `--allow-writes` |
+| `wallapop_remove_favorite` | **no** | Works: removes one ad by id (same call, `{"favorited":false}`); registers only with `--allow-writes` |
 
-The two listing tools return other people's ads, so they declare third-party
+The listing tools, favourites included, return other people's ads, so they declare third-party
 data and are left unregistered until the operator opts in, like any connector
 tool that carries data about other people.
 

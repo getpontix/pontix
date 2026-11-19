@@ -19,7 +19,7 @@ export interface HttpClientOptions {
   readonly auth?: AuthSession<unknown>;
 }
 
-type HttpMethod = "GET" | "POST" | "DELETE";
+type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 export interface RequestOptions {
   readonly method?: HttpMethod;
@@ -46,6 +46,9 @@ export interface RequestOptions {
  * A fallback value would answer for it silently, and a wrong `true` duplicates
  * a write.
  *
+ * `PUT` is `false` too: whether a repeat is harmless depends on the endpoint, so a
+ * caller that knows its PUT sets a state and nothing else says so with `safeToRepeat`.
+ *
  * `DELETE` is `false`, and not because a second delete would destroy anything
  * more: it cannot. The harm is to the report. If the first send landed and its
  * answer was lost, the repeat meets an upstream that says the thing is already
@@ -57,6 +60,7 @@ export interface RequestOptions {
 const SAFE_TO_REPEAT_BY_METHOD: Record<HttpMethod, boolean> = {
   GET: true,
   POST: false,
+  PUT: false,
   DELETE: false,
 };
 

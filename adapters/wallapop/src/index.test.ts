@@ -44,3 +44,18 @@ describe("the Wallapop manifest", () => {
     expect(declared).toContain(adapter.oauth?.refreshTokenField);
   });
 });
+
+describe("the favourites tools", () => {
+  const byName = (name: string) => adapter.tools.find((tool) => tool.name === name);
+
+  it("registers the list as a read and the add and remove as writes", () => {
+    expect(byName("list_favorites")?.readOnly).toBe(true);
+    expect(byName("add_favorite")?.readOnly).toBe(false);
+    expect(byName("remove_favorite")?.readOnly).toBe(false);
+  });
+
+  it("leaves the other tools read-only", () => {
+    const writes = adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name).sort();
+    expect(writes).toEqual(["add_favorite", "remove_favorite"]);
+  });
+});

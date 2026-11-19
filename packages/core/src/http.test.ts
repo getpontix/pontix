@@ -88,6 +88,16 @@ describe("HttpClient without an auth session", () => {
     expect(headersOf(fetchMock, 1)["content-type"]).toBeUndefined();
   });
 
+  it("sends a PUT with a JSON body and accepts an empty 204", async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+    const response = await client().request("/items/1/favorite", { method: "PUT", body: { favorited: true } });
+
+    expect(response.status).toBe(204);
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].method).toBe("PUT");
+    expect(bodyOf(fetchMock, 0)).toBe(`{"favorited":true}`);
+  });
+
   it("encodes an object body as JSON", async () => {
     const fetchMock = stubFetch(ok());
 

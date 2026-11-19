@@ -52,6 +52,25 @@
       "modifiedAtMs": { "from": ["modified_at"], "as": "number" }
     }
   },
+  "favoriteResults": {
+    "kind": "page",
+    "describe": "The favourites response, wrapped as { data } by the tool",
+    "rows": { "from": ["data"], "of": "favoriteItem", "into": "items" }
+  },
+  "favoriteItem": {
+    "kind": "object",
+    "describe": "One favourited ad, from GET /api/v3/user/items/favorited",
+    "$comment": "Captured 2026-11-19 on a signed-in account. The first image and the shipping flags are read by the tool (arrays and booleans cannot pass through a mapper). Deliberately absent: the description, category, seller avatar and score.",
+    "fields": {
+      "id": { "from": ["id"], "as": "text", "required": true },
+      "title": { "from": ["title"], "as": "text", "required": true },
+      "price": { "from": ["amount"], "as": "number", "in": [["price"]] },
+      "currency": { "from": ["currency"], "as": "text", "in": [["price"]] },
+      "webSlug": { "from": ["slug"], "as": "text", "required": true },
+      "sellerId": { "from": ["id"], "as": "text", "in": [["user"]] },
+      "sellerName": { "from": ["user_name"], "as": "text", "in": [["user"]] }
+    }
+  },
   "listingDetail": {
     "kind": "object",
     "describe": "The item detail response",

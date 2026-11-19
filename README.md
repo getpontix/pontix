@@ -52,7 +52,7 @@ adapters/_template     Starting point for a new connector
 adapters/_parked       Connectors kept but blocked upstream (see its README)
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
-adapters/wallapop      Profile, search and listing detail (private API)
+adapters/wallapop      Profile, search, listing detail and favourites (private API)
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
 ```
 

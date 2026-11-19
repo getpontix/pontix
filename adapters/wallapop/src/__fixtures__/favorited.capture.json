@@ -1,0 +1,95 @@
+{
+  "data": [
+    {
+      "id": "fav111aaa222",
+      "title": "Consola de ejemplo con juegos",
+      "description": "Descripcion sintetica del anuncio de ejemplo.",
+      "user_id": "usr111ccc222",
+      "category_id": "24200",
+      "slug": "anuncio-ejemplo-favorito-1-1000000001",
+      "images": [
+        {
+          "id": "img1aaa111bbb",
+          "average_color": "13C1AC",
+          "urls": {
+            "small": "https://cdn.example/fav111aaa222-1.jpg?w=320",
+            "medium": "https://cdn.example/fav111aaa222-1.jpg?w=640",
+            "big": "https://cdn.example/fav111aaa222-1.jpg?w=800"
+          }
+        }
+      ],
+      "price": {
+        "amount": 700.0,
+        "currency": "EUR"
+      },
+      "shipping": {
+        "item_is_shippable": true,
+        "user_allows_shipping": true
+      },
+      "has_warranty": false,
+      "is_top_profile": false,
+      "is_refurbished": {
+        "flag": false
+      },
+      "user": {
+        "id": "usr111ccc222",
+        "user_name": "Vendedor E.",
+        "image": {
+          "urls": {
+            "small": "https://cdn.example/user-1.jpg?w=320"
+          }
+        },
+        "slug": "vendedor-ejemplo-1-200000001",
+        "average_score": 4.9,
+        "total_reviews": 32
+      }
+    },
+    {
+      "id": "fav333bbb444",
+      "title": "Bicicleta de ejemplo talla M",
+      "description": "Descripcion sintetica del anuncio de ejemplo.",
+      "user_id": "usr333ddd444",
+      "category_id": "24200",
+      "slug": "anuncio-ejemplo-favorito-2-1000000002",
+      "images": [
+        {
+          "id": "img2aaa111bbb",
+          "average_color": "13C1AC",
+          "urls": {
+            "small": "https://cdn.example/fav333bbb444-1.jpg?w=320",
+            "medium": "https://cdn.example/fav333bbb444-1.jpg?w=640",
+            "big": "https://cdn.example/fav333bbb444-1.jpg?w=800"
+          }
+        }
+      ],
+      "price": {
+        "amount": 620.0,
+        "currency": "EUR"
+      },
+      "shipping": {
+        "item_is_shippable": true,
+        "user_allows_shipping": false
+      },
+      "has_warranty": false,
+      "is_top_profile": false,
+      "is_refurbished": {
+        "flag": false
+      },
+      "user": {
+        "id": "usr333ddd444",
+        "user_name": "Vendedora F.",
+        "image": {
+          "urls": {
+            "small": "https://cdn.example/user-2.jpg?w=320"
+          }
+        },
+        "slug": "vendedor-ejemplo-2-200000002",
+        "average_score": 5.0,
+        "total_reviews": 44
+      }
+    }
+  ],
+  "meta": {
+    "search_enabled": true
+  }
+}

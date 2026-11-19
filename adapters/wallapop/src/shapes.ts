@@ -52,6 +52,34 @@ export const listingSearch = z.object({
   listings: z.array(listing),
 });
 
+/** One ad the account has saved to its favourites. */
+export const favorite = z.object({
+  id: z.string(),
+  title: z.string(),
+  price: z.number().nullable(),
+  currency: z.string().nullable(),
+  sellerId: z.string().nullable(),
+  sellerName: z.string().nullable(),
+  /** The medium-size photo, or null for an ad without one. */
+  imageUrl: z.string().nullable(),
+  /** True only when the item can be shipped and the seller allows shipping. */
+  shippingAllowed: z.boolean().nullable(),
+  url: z.string().url(),
+});
+
+/** The account's favourites, first page, newest first. */
+export const favoriteList = z.object({
+  returned: z.number().int(),
+  favorites: z.array(favorite),
+});
+
+/** The outcome of adding or removing a favourite. */
+export const favoriteChange = z.object({
+  itemId: z.string(),
+  /** The state the ad is in now: true after an add, false after a remove. */
+  favorited: z.boolean(),
+});
+
 /** One ad in full. */
 export const listingDetail = z.object({
   id: z.string(),
@@ -89,5 +117,8 @@ export const profile = z.object({
 
 export type Listing = z.infer<typeof listing>;
 export type ListingSearch = z.infer<typeof listingSearch>;
+export type Favorite = z.infer<typeof favorite>;
+export type FavoriteList = z.infer<typeof favoriteList>;
+export type FavoriteChange = z.infer<typeof favoriteChange>;
 export type ListingDetail = z.infer<typeof listingDetail>;
 export type Profile = z.infer<typeof profile>;

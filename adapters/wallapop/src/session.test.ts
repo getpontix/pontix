@@ -50,3 +50,28 @@ describe("the healthcheck", () => {
     );
   });
 });
+
+describe("a PUT through the signed-in client", () => {
+  it("carries the bearer and a JSON body, and accepts an empty 204", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      String(url).startsWith("https://accounts.wallapop.com/") ? json(TOKEN) : new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+    const response = await session.http.request("/api/v3/items/abc123def456/favorite", {
+      method: "PUT",
+      body: { favorited: true },
+    });
+
+    expect(response.status).toBe(204);
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wallapop.com/api/v3/items/abc123def456/favorite");
+    expect(init.method).toBe("PUT");
+    expect(init.body).toBe('{"favorited":true}');
+    expect(init.headers as Record<string, string>).toMatchObject({
+      authorization: "Bearer access-1",
+      "content-type": "application/json",
+    });
+  });
+});
