@@ -111,7 +111,7 @@ process, so the page's policy stays `connect-src 'self'`.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; from npm, `npm install @pontix/adapter-<id>@<version>`;
-  in a container (detected from `/.dockerenv`), rebuild the image. In every case
+  in a container (detected from `/.dockerenv` or `/run/.containerenv`), rebuild the image. In every case
   the new version applies once your MCP client restarts `pontix serve`.
 
 ## The catalogue

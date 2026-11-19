@@ -94,6 +94,13 @@ uninstalled connectors, so an operator never learns a fix exists.
   clean, `inspect` reports `install: "checkout"` for every module here;
   parent spot check: panel 247 passed.
 
+- 2026-11-19: T1-T2 committed as `fce838b`; RDD (base `8410fae`, 834 lines,
+  high): 4 lenses, granted, approved and acknowledged. Fixed inline: README
+  named only `/.dockerenv`. Open advisories: `/api/updates` fails as a whole
+  when `inspect` fails; `npm` install kind untested against a real install
+  (T4); duplicated semver regex; env-off path untested; refresh race when the
+  list redraws while updates load.
+
 ## Next step
 
 T3 Update button for npm installs.
