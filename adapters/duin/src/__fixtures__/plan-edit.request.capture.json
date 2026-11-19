@@ -27,7 +27,7 @@
         {
           "setType": "REP_BASED",
           "numberOfReps": 12,
-          "weight": null,
+          "weight": 0,
           "duration": 32,
           "distance": null,
           "heartRate": null,
@@ -40,7 +40,7 @@
         {
           "setType": "REP_BASED",
           "numberOfReps": 12,
-          "weight": null,
+          "weight": 0,
           "duration": 33,
           "distance": null,
           "heartRate": null,

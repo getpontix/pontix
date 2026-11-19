@@ -33,11 +33,28 @@ describe("the body built from the upstream plan", () => {
     expect(bodyFromRow(findPlanRow(plansFixture, OWN))).toEqual(requestFixture);
   });
 
-  it("passes set objects through with every field, nulls included", () => {
+  it("passes set objects through with every field, nulls included, except a strength set's null weight", () => {
     const row = findPlanRow(plansFixture, OWN);
-    const original = (row["plannedExercises"] as { sets: unknown[] }[]).map((exercise) => exercise.sets);
+    // The service refuses `weight: null` on a REP_BASED set (400 weight-empty)
+    // and the app sends 0 there; nothing else is changed.
+    const expected = (row["plannedExercises"] as { sets: Record<string, unknown>[] }[]).map((exercise) =>
+      exercise.sets.map((set) => (set["setType"] === "REP_BASED" && set["weight"] === null ? { ...set, weight: 0 } : set)),
+    );
 
-    expect(bodyFromRow(row).exercises.map((exercise) => exercise.sets)).toEqual(original);
+    expect(bodyFromRow(row).exercises.map((exercise) => exercise.sets)).toEqual(expected);
+  });
+
+  it("sends 0 for a strength set read with a null weight, and keeps a timed set's null weight", () => {
+    const sets = bodyFromRow(findPlanRow(plansFixture, OWN)).exercises.flatMap(
+      (exercise) => exercise.sets as Record<string, unknown>[],
+    );
+    const strength = sets.filter((set) => set["setType"] === "REP_BASED");
+    const timed = sets.filter((set) => set["setType"] === "TIME_BASED");
+
+    expect(strength.length).toBeGreaterThan(0);
+    expect(timed.length).toBeGreaterThan(0);
+    for (const set of strength) expect(set["weight"]).not.toBeNull();
+    for (const set of timed) expect(set["weight"]).toBeNull();
   });
 });
 

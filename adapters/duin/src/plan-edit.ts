@@ -72,6 +72,20 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * A set as the service accepts it back.
+ *
+ * The service reads a strength set without a weight as `weight: null` but
+ * refuses to take `null` back (400 `weight-empty`, seen live 2026-11-19); the
+ * app sends `0` there, and the service reads that back as `null` again. Every
+ * other field goes back as read.
+ */
+function writableSet(raw: unknown): unknown {
+  const set = record(raw);
+  if (set?.["setType"] === "REP_BASED" && set["weight"] === null) return { ...set, weight: 0 };
+  return raw;
+}
+
+/**
  * The body that would leave this plan exactly as it is.
  *
  * Built from the raw upstream row, not from the tool's summary, because the
@@ -79,9 +93,9 @@ function record(value: unknown): Record<string, unknown> | undefined {
  * it back would silently erase them. Each exercise is reduced to the three keys
  * the app sent (`id`, `activityId`, `sets`): the rest of a planned exercise is
  * the catalogue activity, notes and equipment, which the service owns. The sets
- * are passed through untouched, null fields included, so what was read is what
- * is written; nothing is zeroed and no field this adapter does not understand
- * is dropped.
+ * are passed through, null fields included, so what was read is what is
+ * written, with one exception the service forces (see `writableSet`); no field
+ * this adapter does not understand is dropped.
  */
 export function bodyFromRow(row: Record<string, unknown>): PlanBody {
   const name = row["name"];
@@ -102,7 +116,7 @@ export function bodyFromRow(row: Record<string, unknown>): PlanBody {
     ) {
       throw upstreamChanged(ADAPTER_ID, "A planned exercise", raw);
     }
-    return { id, activityId, sets };
+    return { id, activityId, sets: sets.map(writableSet) };
   });
   return { name, exercises };
 }
