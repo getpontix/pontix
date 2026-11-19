@@ -10,14 +10,14 @@
     "mercadona",
     "supermarket"
   ],
-  "homepage": "https://github.com/angeltonio/pontix/tree/main/adapters/mercadona#readme",
+  "homepage": "https://github.com/pontix/pontix/tree/main/adapters/mercadona#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/angeltonio/pontix.git",
+    "url": "git+https://github.com/pontix/pontix.git",
     "directory": "adapters/mercadona"
   },
   "bugs": {
-    "url": "https://github.com/angeltonio/pontix/issues"
+    "url": "https://github.com/pontix/pontix/issues"
   },
   "license": "AGPL-3.0-only",
   "engines": {

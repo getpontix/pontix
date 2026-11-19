@@ -1,6 +1,6 @@
 # @pontix/mcp-runtime
 
-Serves [Pontix](https://github.com/angeltonio/pontix) adapters as MCP tools.
+Serves [Pontix](https://github.com/pontix/pontix) adapters as MCP tools.
 Hand it any number of adapters and it builds one MCP server from them: tools
 namespaced by module (`gcal_list_events`), writes left unregistered unless the
 operator allows them, one session, rate limiter and cache per module, and a
@@ -39,8 +39,8 @@ without connecting it, and `serveHttp` serves the same adapters over HTTP.
 
 ## More
 
-- [Architecture](https://github.com/angeltonio/pontix/blob/main/docs/architecture.md)
-- [Project README](https://github.com/angeltonio/pontix#readme)
+- [Architecture](https://github.com/pontix/pontix/blob/main/docs/architecture.md)
+- [Project README](https://github.com/pontix/pontix#readme)
 
 ## Licence
 

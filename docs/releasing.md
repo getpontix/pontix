@@ -46,7 +46,7 @@ The workflow skips every package whose version is already on npm and publishes
 in dependency order (core, runtime, adapters, cli).
 
 **One-time setup, per package.** On npmjs.com, open the package → Settings →
-Trusted Publisher → GitHub Actions, and enter owner `angeltonio`, repository
+Trusted Publisher → GitHub Actions, and enter owner `pontix`, repository
 `pontix`, workflow `release.yml` (no environment). A new package must exist on
 npm before it can trust the workflow, so its very first version is published
 locally (below). Provenance attestations are generated only while the
