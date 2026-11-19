@@ -42,7 +42,7 @@ supported at all; no capture of the plan-edit endpoints exists yet.
 - [x] T1 `duin_get_plan`: one plan by id with its exercises (name, activity id,
   category, main muscles) and sets (type, reps or duration, weight).
   Route: delegated direct (writer trigger: tool, mappers, shapes, tests, docs).
-- [ ] T2 Capture plan editing in My DUIN iOS (owner edits a plan while
+- [x] T2 Capture plan editing in My DUIN iOS (owner edits a plan while
   Proxyman records): add an exercise, change its sets/reps, remove it.
 - [ ] T3 Write tools from the T2 capture, gated to editable plans.
 - [ ] T4 Live verification on the owner's plan, then restore it.
@@ -71,7 +71,21 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   empty plannedExercise id and silent empty exercises/sets in `get-plan.ts`.
   T2 postponed by the owner to 2026-11-19; Proxyman recording stopped.
 
+- 2026-11-19: T2 captured. Editing is one full-replace call:
+  `POST /mwa/api/workouts/v1.0/personal-plans/{planId}?measurementSystem=METRIC`
+  with the eGym bearer and body `{ name, exercises[] }`, answered `200` with an
+  empty body. Each exercise is `{ id, activityId, sets[] }`; existing ones keep
+  their `plannedExercise` id, a new one carries a client-made id (the app used a
+  millisecond timestamp). Sets: `REP_BASED` `{ setType, numberOfReps, weight,
+  sideMode, ... }` or `TIME_BASED` `{ setType, duration }` in seconds; unused
+  fields are sent as null. Removing an exercise means sending the list without
+  it; no PUT, PATCH or DELETE was seen. The app sent `weight: 0` for existing
+  sets. The owner's save added "Curl de bíceps predicador en máquina"
+  (activity 2530, 2×15 at 50 kg) to "Día B"; a live re-read shows the 9
+  exercises with the earlier sets unchanged.
+
 ## Next step
 
-T2: owner sets the iPhone Wi-Fi proxy to 192.168.1.166:9090, starts Proxyman
-recording, and in My DUIN adds, adjusts and removes an exercise on "Día B".
+T3: `duin_update_plan` (or add/remove/set tools) built on the full-replace POST:
+read the plan, apply the change, send the whole list back; refuse plans with
+`editable: false`.
