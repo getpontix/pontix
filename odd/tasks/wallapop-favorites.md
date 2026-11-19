@@ -45,7 +45,7 @@ listing to favourites is the natural next step after a search.
 
 - [x] T1 Session PUT + the three tools, tests, fixture, README/description.
   Route: delegated direct (writer trigger: session + 3 tools + tests).
-- [ ] T2 Live check through the built tools (add, list shows it, remove).
+- [x] T2 Live check through the built tools (add, list shows it, remove).
 - [ ] T3 Bump `@pontix/adapter-wallapop` to 0.2.0; release via the workflow.
 - [ ] T4 Panel update end to end: npm-installed scratch setup with wallapop
   0.1.0, the panel flags 0.2.0 and Update upgrades it (closes panel-updates T4).
@@ -70,3 +70,18 @@ listing to favourites is the natural next step after a search.
   `pnpm -r test` all green (core 223), `pnpm -r typecheck` clean, build ok.
   Consequence: adapter 0.2.0 needs core with `PUT`, so T3 releases
   `@pontix/core` 0.1.1 too (additive, inside `^0.1.0`).
+
+- 2026-11-19: RDD on `5d7ac5a..4f2d07e` (medium, `slice_budget_reached`):
+  granted, one lens (reliability), approved and acknowledged. Advisories (not
+  blocking): no core test drives a lost answer on PUT with/without
+  `safeToRepeat`; `toFavoriteList` joins mapped and raw items by index; the
+  idempotency claim for remove is untested.
+
+- 2026-11-19: T2 live through the built tools on the real account: before 3
+  favourites without the item; add → 4 with it; remove → 3 without it.
+
+- 2026-11-19: T3 versions bumped in `f9ef237` (core 0.1.1, adapter-wallapop
+  0.2.0; packed peer range `^0.1.1`; lockfile unchanged). Note: at runtime the
+  adapter also works on core 0.1.0 (an unknown method falls back to not
+  repeating, and the tools pass `safeToRepeat`). Pending: merge, push and the
+  release workflow (needs Trusted Publishing on npm).
