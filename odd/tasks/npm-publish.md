@@ -59,7 +59,7 @@ the GitHub repo stays private. A later feature (live npm catalog with
   and `devDependencies` so one core instance is shared with the cli and
   `instanceof PontixError` holds across packages; the adapter dependency and
   publish contracts enforce it.
-- [ ] T6 First publish of the six packages (owner authorized 2026-11-18),
+- [x] T6 First publish of the six packages (owner authorized 2026-11-18),
   after merging this branch into `main`.
 
 ## Acceptance
@@ -115,7 +115,16 @@ the GitHub repo stays private. A later feature (live npm catalog with
   passed. RDD assess (base `dc99f84`): medium, `review_due` false
   (`under_budget`, 255 lines).
 
+- 2026-11-19: T6 done. `main` fast-forwarded to `66f0861` (DUIN plan edit
+  included); `pnpm -r build/typecheck/test` green; dry-run listed the six.
+  Publishing needs 2FA (owner enabled a security key) and an interactive
+  terminal; npm's staged publishing first created `0.0.0-stage` placeholders,
+  then the owner's run published `0.1.0` of core, mcp-runtime, cli,
+  adapter-duin, adapter-gcal and adapter-wallapop (`latest` = 0.1.0). Proof:
+  clean install from npm in an empty directory, `npm ls @pontix/core` shows one
+  deduped core, `pontix inspect` lists duin, gcal, wallapop.
+
 ## Next step
 
-Owner merges this branch, then runs the first publish: `npm login`, then
-`pnpm -r publish --access public --publish-branch main` from a clean main.
+Optional: deprecate the `0.0.0-stage` placeholders; release pipeline (GitHub
+Actions + npm Trusted Publishing) so later releases need no local 2FA prompt.
