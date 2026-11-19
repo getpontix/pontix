@@ -98,6 +98,13 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   cli tests 176 passed; parent spot check: adapter tests 166 passed. Risk for
   T4: if the live POST answers 400, drop the passed-through `distance` first.
 
+- 2026-11-19: T3 committed as `30e0ba3`; RDD (base `388267e`, 616 lines,
+  `slice_budget_reached`): medium, 1 lens, granted, approved and acknowledged.
+  Advisories: round-trip test compares against its own fixture; a failed
+  re-read after a successful POST surfaces as an error although the write
+  landed; `editable: null` refusal untested; removing the last exercise is
+  allowed.
+
 ## Next step
 
 T4: with the owner's go-ahead, run the three tools live on "Día B" (set the
