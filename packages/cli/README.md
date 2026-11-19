@@ -1,6 +1,6 @@
 # @pontix/cli
 
-The `pontix` command. [Pontix](https://github.com/pontix/pontix) is a
+The `pontix` command. [Pontix](https://github.com/getpontix/pontix) is a
 community catalog of MCP connectors for your own accounts, mostly on services
 that never shipped an official API. You bring your own credentials, the
 connectors run on your machine, and your assistant gets tools such as
@@ -76,9 +76,9 @@ A connector that declares no custom-scheme sign-in says so and exits.
 
 ## More
 
-- [Project README](https://github.com/pontix/pontix#readme)
-- [Connector inventory](https://github.com/pontix/pontix/blob/main/docs/connectors.md)
-- [Writing an adapter](https://github.com/pontix/pontix/blob/main/docs/adapter-guide.md)
+- [Project README](https://github.com/getpontix/pontix#readme)
+- [Connector inventory](https://github.com/getpontix/pontix/blob/main/docs/connectors.md)
+- [Writing an adapter](https://github.com/getpontix/pontix/blob/main/docs/adapter-guide.md)
 
 ## Licence
 

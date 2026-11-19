@@ -1,6 +1,6 @@
 # @pontix/core
 
-The contract every [Pontix](https://github.com/pontix/pontix) connector is
+The contract every [Pontix](https://github.com/getpontix/pontix) connector is
 written against, and the helpers it runs on: the adapter manifest, the
 authentication lifecycle, an HTTP client, rate limiting, a cache, mappers that
 read fields from data, and `zod`.
@@ -38,9 +38,9 @@ and never imports the MCP SDK. The runtime turns that declaration into a server.
 
 ## More
 
-- [Writing an adapter](https://github.com/pontix/pontix/blob/main/docs/adapter-guide.md)
-- [Architecture](https://github.com/pontix/pontix/blob/main/docs/architecture.md)
-- [Project README](https://github.com/pontix/pontix#readme)
+- [Writing an adapter](https://github.com/getpontix/pontix/blob/main/docs/adapter-guide.md)
+- [Architecture](https://github.com/getpontix/pontix/blob/main/docs/architecture.md)
+- [Project README](https://github.com/getpontix/pontix#readme)
 
 ## Licence
 

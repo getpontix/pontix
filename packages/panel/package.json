@@ -9,14 +9,14 @@
     "panel",
     "control-panel"
   ],
-  "homepage": "https://github.com/pontix/pontix/tree/main/packages/panel#readme",
+  "homepage": "https://github.com/getpontix/pontix/tree/main/packages/panel#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pontix/pontix.git",
+    "url": "git+https://github.com/getpontix/pontix.git",
     "directory": "packages/panel"
   },
   "bugs": {
-    "url": "https://github.com/pontix/pontix/issues"
+    "url": "https://github.com/getpontix/pontix/issues"
   },
   "license": "AGPL-3.0-only",
   "engines": {

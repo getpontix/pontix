@@ -9,14 +9,14 @@
     "pontix-adapter",
     "template"
   ],
-  "homepage": "https://github.com/pontix/pontix/tree/main/adapters/_template#readme",
+  "homepage": "https://github.com/getpontix/pontix/tree/main/adapters/_template#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pontix/pontix.git",
+    "url": "git+https://github.com/getpontix/pontix.git",
     "directory": "adapters/_template"
   },
   "bugs": {
-    "url": "https://github.com/pontix/pontix/issues"
+    "url": "https://github.com/getpontix/pontix/issues"
   },
   "license": "AGPL-3.0-only",
   "engines": {
