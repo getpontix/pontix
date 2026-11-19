@@ -82,7 +82,7 @@ supported at all; no capture of the plan-edit endpoints exists yet.
   it; no PUT, PATCH or DELETE was seen. The app sent `weight: 0` for existing
   sets. The owner's save added "Curl de bíceps predicador en máquina"
   (activity 2530, 2×15 at 50 kg) to "Día B"; a live re-read shows the 9
-  exercises with the earlier sets unchanged.
+  exercises with the earlier reps unchanged (weights not re-checked).
 
 ## Next step
 
