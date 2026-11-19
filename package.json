@@ -13,7 +13,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "lint": "pnpm -r lint"
+    "lint": "pnpm -r lint",
+    "release:trust": "scripts/npm-trust.sh"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

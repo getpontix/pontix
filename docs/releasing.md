@@ -43,14 +43,42 @@ stored anywhere and no local two-factor prompt is needed.
    would ship. Run it again with `dry_run` off to publish.
 
 The workflow skips every package whose version is already on npm and publishes
-in dependency order (core, runtime, adapters, cli).
+in dependency order (core, runtime, adapters, cli). Adapters are discovered:
+every `adapters/*` that is not `private` and not a `_` folder ships, so a new
+adapter needs no workflow edit.
 
-**One-time setup, per package.** On npmjs.com, open the package → Settings →
-Trusted Publisher → GitHub Actions, and enter owner `getpontix`, repository
-`pontix`, workflow `release.yml` (no environment). A new package must exist on
-npm before it can trust the workflow, so its very first version is published
-locally (below). Provenance attestations are generated only while the
-repository is public.
+### Trusting the workflow (once per package)
+
+npm keeps the trusted publisher on each package; there is no scope-wide
+setting. Two npm rules shape how it is set up:
+
+- A package must already exist on npm before it can trust a workflow.
+- A new trust configuration expires if it has not published within 2 days.
+
+`pnpm release:trust` (`scripts/npm-trust.sh`) handles both. Run it from an
+interactive terminal, logged in to npm, right before the release workflow. For
+every publishable package whose version is not on npm yet it:
+
+1. publishes a placeholder `0.0.0-bootstrap.0` (dist-tag `bootstrap`) when the
+   package does not exist on npm at all;
+2. adds the trusted publisher (GitHub Actions, `getpontix/pontix`,
+   `release.yml`, publish allowed). A package that already has one is
+   reported by npm and skipped.
+
+Packages with nothing new to publish are left alone, so no configuration is
+created that could expire unused. `DRY_RUN=1 pnpm release:trust` prints the
+plan; directories can be passed to narrow it
+(`pnpm release:trust adapters/foo`). npm asks for the second factor on the
+first call and offers to skip it for the next 5 minutes.
+
+After the workflow's first publish of a package, set its npmjs.com Settings →
+Publishing access to **Require two-factor authentication and disallow tokens**.
+Trusted publishing keeps working (it does not use tokens); any leaked or
+forgotten token can no longer publish it. Provenance attestations are generated
+only while the repository is public.
+
+Adding an adapter, end to end: create it, bump nothing else, commit and push,
+`pnpm release:trust`, run the workflow, harden Publishing access.
 
 ## Release from a terminal
 

@@ -61,7 +61,14 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/tarballs"
           mkdir -p "$out"
-          for dir in packages/core packages/mcp-runtime adapters/gcal adapters/duin adapters/wallapop packages/cli; do
+          # Every adapter that is not private and not a `_` folder ships, so a
+          # new adapter needs no edit here.
+          adapters=$(for m in adapters/*/package.json; do
+            d="${m%/package.json}"
+            case "$(basename "$d")" in _*) continue ;; esac
+            [ "$(node -p "require('./$d/package.json').private === true")" = "true" ] || echo "$d"
+          done)
+          for dir in packages/core packages/mcp-runtime $adapters packages/cli; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
