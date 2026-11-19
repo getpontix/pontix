@@ -78,13 +78,17 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
     continue
   fi
 
-  if [ "$(on_npm "$name@$version")" = "yes" ]; then
+  # Assigned, not tested inline: `set -e` stops the script on a failed
+  # assignment, but not on a failed substitution inside a test.
+  version_state="$(on_npm "$name@$version")"
+  if [ "$version_state" = "yes" ]; then
     echo "skip $name: $version is already on npm, nothing to release"
     continue
   fi
 
   bootstrapped=false
-  if [ "$(on_npm "$name")" = "no" ]; then
+  package_state="$(on_npm "$name")"
+  if [ "$package_state" = "no" ]; then
     echo "$name is not on npm yet: placeholder 0.0.0-bootstrap.0 so it can trust the workflow"
     if dry_run; then
       echo "  would publish the placeholder"

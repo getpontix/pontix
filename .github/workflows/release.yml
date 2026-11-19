@@ -68,9 +68,10 @@ jobs:
             case "$(basename "$d")" in _*) continue ;; esac
             [ "$(node -p "require('./$d/package.json').private === true")" = "true" ] || echo "$d"
           done)
-          echo "packages considered: packages/core packages/mcp-runtime" $adapters "packages/cli"
+          dirs="packages/core packages/mcp-runtime $(echo $adapters) packages/cli"
+          echo "packages considered: $dirs"
           failed=""
-          for dir in packages/core packages/mcp-runtime $adapters packages/cli; do
+          for dir in $dirs; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if npm view "$name@$version" version >/dev/null 2>&1; then
@@ -84,10 +85,11 @@ jobs:
             elif npm publish "$tarball" --access public; then
               echo "published $name@$version"
             else
-              # An adapter that cannot publish (usually: never trusted with
-              # `pnpm release:trust`) must not hold back the others or the cli;
-              # core and the runtime stop the run, everything depends on them.
-              case "$dir" in adapters/*) failed="$failed $name@$version" ;; *) exit 1 ;; esac
+              # Core and the runtime stop the run: everything depends on them.
+              # An adapter (usually one never trusted with `pnpm release:trust`)
+              # or the cli does not hold back the rest; the cli depends only on
+              # core and the runtime, never on an adapter. All are named below.
+              case "$dir" in packages/core|packages/mcp-runtime) exit 1 ;; *) failed="$failed $name@$version" ;; esac
             fi
           done
           if [ -n "$failed" ]; then
