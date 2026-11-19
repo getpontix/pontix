@@ -45,7 +45,9 @@ stored anywhere and no local two-factor prompt is needed.
 The workflow skips every package whose version is already on npm and publishes
 in dependency order (core, runtime, adapters, cli). Adapters are discovered:
 every `adapters/*` that is not `private` and not a `_` folder ships, so a new
-adapter needs no workflow edit.
+adapter needs no workflow edit. An adapter that fails to publish (typically one
+never trusted) does not hold back the others or the cli; the run still fails
+at the end and names it. A failure in core or the runtime stops the run.
 
 ### Trusting the workflow (once per package)
 

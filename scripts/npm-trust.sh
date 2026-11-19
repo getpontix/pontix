@@ -1,47 +1,66 @@
 #!/usr/bin/env bash
 # Lets the release workflow publish every package that is about to ship.
 #
-# For each publishable package (not `private`) whose version is not on npm yet:
+# For each publishable package whose version is not on npm yet:
 #   - a package that does not exist on npm gets a placeholder version
 #     (`0.0.0-bootstrap.0`, dist-tag `bootstrap`), because npm only lets an
 #     existing package trust a workflow;
-#   - a package with no trusted publisher gets one: GitHub Actions,
-#     getpontix/pontix, release.yml, publish allowed.
-# Packages already trusted, or with nothing new to publish, are left alone.
+#   - the package gets a trusted publisher: GitHub Actions, getpontix/pontix,
+#     release.yml, publish allowed. npm refuses a second one, so a package that
+#     is already trusted is reported and left as it is.
+# Packages with nothing new to publish are not touched.
 #
 # npm expires a trusted publisher configuration that has not published within
 # 2 days, which is why only packages about to ship are touched. Run the
 # release workflow right after this script.
 #
+# Publishable means the same as in .github/workflows/release.yml: core,
+# mcp-runtime and cli, plus every adapter that is not private and not a `_`
+# folder.
+#
 # Usage (interactive terminal, logged in to npm with 2FA):
 #   scripts/npm-trust.sh               # every package that would ship
 #   scripts/npm-trust.sh adapters/foo  # only these directories
-#   DRY_RUN=1 scripts/npm-trust.sh     # print what would be done
+#   DRY_RUN=1 scripts/npm-trust.sh     # print the plan, change nothing
 set -euo pipefail
 
 REPO="getpontix/pontix"
 WORKFLOW="release.yml"
-NPM11_SPEC="npm@^11.15.0" # `npm trust` needs 11.15.0 or later
+NPM11="npm@11.15.0" # `npm trust` needs 11.15.0 or later; exact, as it runs with publish rights
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
-npm11() { pnpm dlx "$NPM11_SPEC" "$@"; }
-run() {
-  if [ "${DRY_RUN:-}" = "1" ]; then
-    echo "  would run: $*"
+dry_run() { [ "${DRY_RUN:-}" = "1" ]; }
+npm11() { pnpm dlx "$NPM11" "$@"; }
+field() { node -p "require('./$1/package.json').$2 ?? ''"; }
+
+# Whether npm has this spec: "yes", "no" (a 404), or the script stops. Any
+# other failure (network, rate limit, auth) must never read as "absent": that
+# would publish a placeholder onto a package that exists, and npm never lets a
+# version number be reused.
+on_npm() {
+  local out
+  if out="$(npm view "$1" version 2>&1)"; then
+    echo yes
   else
-    "$@"
+    case "$out" in
+      *E404*) echo no; return ;;
+    esac
+    printf 'Could not ask npm about %s:\n%s\n' "$1" "$out" >&2
+    exit 1
   fi
 }
 
-field() { node -p "require('./$1/package.json').$2 ?? ''"; }
+tmp=""
+trap '[ -n "$tmp" ] && rm -rf "$tmp"' EXIT
 
+dirs=()
 if [ "$#" -gt 0 ]; then
   dirs=("$@")
 else
-  dirs=()
-  for manifest in packages/*/package.json adapters/*/package.json; do
+  dirs=(packages/core packages/mcp-runtime packages/cli)
+  for manifest in adapters/*/package.json; do
     dir="${manifest%/package.json}"
     case "$(basename "$dir")" in _*) continue ;; esac
     [ "$(field "$dir" private)" = "true" ] && continue
@@ -49,8 +68,9 @@ else
   done
 fi
 
-touched=0
-for dir in "${dirs[@]}"; do
+trusted=()
+failed=()
+for dir in ${dirs[@]+"${dirs[@]}"}; do
   name="$(field "$dir" name)"
   version="$(field "$dir" version)"
   if [ "$(field "$dir" private)" = "true" ]; then
@@ -58,46 +78,69 @@ for dir in "${dirs[@]}"; do
     continue
   fi
 
-  if npm view "$name@$version" version >/dev/null 2>&1; then
+  if [ "$(on_npm "$name@$version")" = "yes" ]; then
     echo "skip $name: $version is already on npm, nothing to release"
     continue
   fi
 
-  if ! npm view "$name" name >/dev/null 2>&1; then
-    echo "$name is not on npm yet: publishing a placeholder so it can trust the workflow"
-    tmp="$(mktemp -d)"
-    node -e '
-      const [name, out] = process.argv.slice(1);
-      const src = require("./" + process.argv[3] + "/package.json");
-      const placeholder = {
-        name,
-        version: "0.0.0-bootstrap.0",
-        description: "Placeholder so the release workflow can publish this package. Install a real version.",
-        license: src.license,
-        repository: src.repository,
-        publishConfig: { access: "public" },
-      };
-      require("node:fs").writeFileSync(out + "/package.json", JSON.stringify(placeholder, null, 2) + "\n");
-    ' "$name" "$tmp" "$dir"
-    (cd "$tmp" && run npm publish --access public --tag bootstrap)
-    rm -rf "$tmp"
+  bootstrapped=false
+  if [ "$(on_npm "$name")" = "no" ]; then
+    echo "$name is not on npm yet: placeholder 0.0.0-bootstrap.0 so it can trust the workflow"
+    if dry_run; then
+      echo "  would publish the placeholder"
+    else
+      tmp="$(mktemp -d)"
+      node -e '
+        const [name, out, dir] = process.argv.slice(1);
+        const src = require("./" + dir + "/package.json");
+        const placeholder = {
+          name,
+          version: "0.0.0-bootstrap.0",
+          description: "Placeholder so the release workflow can publish this package. Install a real version.",
+          license: src.license,
+          repository: src.repository,
+          publishConfig: { access: "public" },
+        };
+        require("node:fs").writeFileSync(out + "/package.json", JSON.stringify(placeholder, null, 2) + "\n");
+      ' "$name" "$tmp" "$dir"
+      (cd "$tmp" && npm publish --access public --tag bootstrap)
+      rm -rf "$tmp"
+      tmp=""
+      bootstrapped=true
+    fi
   fi
 
-  # Not checked beforehand: listing needs a second factor of its own. npm
-  # refuses a second configuration, so an already trusted package just fails
-  # here with npm's own message and the loop moves on.
   echo "trust $name -> $REPO/.github/workflows/$WORKFLOW"
-  if run npm11 trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes; then
-    touched=$((touched + 1))
-  else
-    echo "  npm did not add it (see above): already trusted, or not allowed. Check with: pnpm dlx $NPM11_SPEC trust list $name"
+  if dry_run; then
+    echo "  would run: npm trust github $name --repo $REPO --file $WORKFLOW --allow-publish --yes"
+    continue
   fi
+  # A package published seconds ago may not be visible to the trust endpoint
+  # yet, so a fresh one gets a few tries.
+  attempts=1
+  $bootstrapped && attempts=4
+  ok=false
+  for try in $(seq 1 "$attempts"); do
+    if npm11 trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes; then
+      ok=true
+      break
+    fi
+    [ "$try" -lt "$attempts" ] && sleep 10
+  done
+  if $ok; then trusted+=("$name"); else failed+=("$name"); fi
   sleep 2 # npm asks for a pause between calls to avoid rate limiting
 done
 
-if [ "$touched" -gt 0 ]; then
-  echo
+echo
+if [ "${#trusted[@]}" -gt 0 ]; then
+  echo "Trusted: ${trusted[*]}"
   echo "Run the release workflow (dry_run off) within 2 days, or npm expires these configurations."
   echo "After it publishes, on npmjs.com set each package's Settings > Publishing access to"
   echo "\"Require two-factor authentication and disallow tokens\": the workflow keeps working, tokens stop."
+fi
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "npm did not add a trusted publisher for: ${failed[*]} (see npm's message above)."
+  echo "If it says one already exists, that package is fine. Otherwise the release workflow"
+  echo "cannot publish it. Check with: pnpm dlx $NPM11 trust list <package>"
+  exit 1
 fi

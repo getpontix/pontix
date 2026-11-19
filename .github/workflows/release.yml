@@ -68,6 +68,8 @@ jobs:
             case "$(basename "$d")" in _*) continue ;; esac
             [ "$(node -p "require('./$d/package.json').private === true")" = "true" ] || echo "$d"
           done)
+          echo "packages considered: packages/core packages/mcp-runtime" $adapters "packages/cli"
+          failed=""
           for dir in packages/core packages/mcp-runtime $adapters packages/cli; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
@@ -79,8 +81,16 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then
               echo "would publish $name@$version from $tarball"
               tar -tzf "$tarball"
-            else
-              npm publish "$tarball" --access public
+            elif npm publish "$tarball" --access public; then
               echo "published $name@$version"
+            else
+              # An adapter that cannot publish (usually: never trusted with
+              # `pnpm release:trust`) must not hold back the others or the cli;
+              # core and the runtime stop the run, everything depends on them.
+              case "$dir" in adapters/*) failed="$failed $name@$version" ;; *) exit 1 ;; esac
             fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::not published:$failed. Run pnpm release:trust for them (see docs/releasing.md), then this workflow again."
+            exit 1
+          fi
