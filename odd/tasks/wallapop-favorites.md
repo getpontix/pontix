@@ -1,0 +1,72 @@
+# Wallapop: favourites
+
+## Objective
+
+List, add and remove the signed-in account's Wallapop favourites through MCP,
+and ship it as `@pontix/adapter-wallapop@0.2.0` (the first adapter update, used
+to prove the panel's Update button end to end).
+
+## Problem and why
+
+The connector can search and read listings but cannot act on them; saving a
+listing to favourites is the natural next step after a search.
+
+## Evidence (Proxyman capture 2026-11-19, es.wallapop.com, Brave)
+
+- Add: `PUT https://api.wallapop.com/api/v3/items/{itemId}/favorite`, JSON body
+  `{"favorited":true}` → 204, no body.
+- Remove: same URL and method, body `{"favorited":false}` → 204.
+- List: `GET https://api.wallapop.com/api/v3/user/items/favorited?query=&order_by=newest`
+  → 200 `{"data":[item…], "meta":{"search_enabled":true}}`; items carry id,
+  title, description, user_id, category_id, slug, images, price
+  `{amount,currency}`, shipping, has_warranty, is_top_profile, is_refurbished,
+  user `{id,user_name,image,slug,average_score,total_reviews}`. No pagination
+  marker seen with 3 favourites.
+- Same bearer `authorization` the existing session sends; no extra headers
+  beyond what the session already adds.
+
+## Scope
+
+- In: `wallapop_list_favorites` (read), `wallapop_add_favorite` and
+  `wallapop_remove_favorite` (writes, `readOnly: false`, only with
+  `--allow-writes`), session PUT support, scrubbed fixture, docs, version bump
+  to 0.2.0.
+- Out: favourite lists (`/api/v3/favorite-lists`), saved searches, pagination
+  beyond the first page.
+
+## Constraints
+
+- Adapter contract: only `@pontix/core/adapter`; no new dependencies.
+- Fixtures scrubbed of personal data (user names, ids of real people).
+- TDD: off. Runner: `pnpm --filter @pontix/adapter-wallapop test`.
+- Delivery: `ask-on-risk`; forecast ~350 authored lines.
+
+## Tasks
+
+- [x] T1 Session PUT + the three tools, tests, fixture, README/description.
+  Route: delegated direct (writer trigger: session + 3 tools + tests).
+- [ ] T2 Live check through the built tools (add, list shows it, remove).
+- [ ] T3 Bump `@pontix/adapter-wallapop` to 0.2.0; release via the workflow.
+- [ ] T4 Panel update end to end: npm-installed scratch setup with wallapop
+  0.1.0, the panel flags 0.2.0 and Update upgrades it (closes panel-updates T4).
+
+## Acceptance
+
+- The two write tools register only with `--allow-writes[=wallapop]`.
+- Live: add then list shows the item; remove then list does not.
+- Adapter tests, typecheck and build pass.
+
+## Progress
+
+- 2026-11-19: endpoints captured; branch `feat/wallapop-favorites` from `main`
+  (`5d7ac5a`).
+
+- 2026-11-19: T1 done as `321faae` (route: delegated direct, writer trigger:
+  3 tools + helper + tests). Session needed no change; core `HttpClient` gained
+  `PUT` (not repeated by default; the favourite tools pass `safeToRepeat`
+  because the flag is idempotent). `itemId` must match `^[a-z0-9]{6,24}$`.
+  Fixture scrubbed (2 items, fake ids/names/text/images). 19 files, +477/-7
+  (over the ~350 forecast: tests, fixture, docs). Evidence: wallapop 113 tests,
+  `pnpm -r test` all green (core 223), `pnpm -r typecheck` clean, build ok.
+  Consequence: adapter 0.2.0 needs core with `PUT`, so T3 releases
+  `@pontix/core` 0.1.1 too (additive, inside `^0.1.0`).
