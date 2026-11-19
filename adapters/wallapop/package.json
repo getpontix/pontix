@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-wallapop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for Wallapop: signs in with a refresh token obtained by `pontix login wallapop`, reads the account profile, searches public listings, reads one in detail and lists, adds and removes favourites (private API).",
   "keywords": [
     "pontix",
