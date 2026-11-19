@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { ID, type PanelConfig } from "./config.js";
 import { OFFICIAL_PACKAGE } from "./updates.js";
@@ -43,6 +44,11 @@ export interface PanelModule {
    * here: absent means "do not claim either".
    */
   readonly install?: "npm" | "checkout";
+  /**
+   * The directory whose `node_modules` holds this package, for an npm install.
+   * Where an update runs; derived by the CLI from the package's real path.
+   */
+  readonly installRoot?: string;
   /**
    * ISO 3166-1 alpha-2, when the connector declares one.
    *
@@ -106,6 +112,7 @@ interface InspectOutput {
     package?: unknown;
     version?: unknown;
     install?: unknown;
+    installRoot?: unknown;
     country?: string;
     verifiedAt?: string;
     oauth?: PanelOAuth;
@@ -182,6 +189,9 @@ export async function listModules(
           : {}),
         ...(module.install === "npm" || module.install === "checkout"
           ? { install: module.install }
+          : {}),
+        ...(typeof module.installRoot === "string" && isAbsolute(module.installRoot) && !module.installRoot.includes("\0")
+          ? { installRoot: module.installRoot }
           : {}),
         ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),

@@ -10,6 +10,7 @@ import {
   signOut,
   startSignIn,
   switchModule,
+  updateModule,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
 import { checkVerdict } from "./format.js";
@@ -69,6 +70,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-login]")) {
     button.addEventListener("click", () => {
       void login(button.getAttribute("data-login") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-update-run]")) {
+    button.addEventListener("click", () => {
+      void update(button.getAttribute("data-update-run") ?? "", button);
     });
   }
   // Touched, not merely present: which boxes travel is decided by whether
@@ -328,6 +334,75 @@ async function login(id: string, button: HTMLButtonElement): Promise<void> {
     fresh.className = "verdict ok";
     fresh.textContent = t.loginDone;
   }
+}
+
+/**
+ * Updates an npm-installed connector after the operator confirms the command.
+ *
+ * The result is written into the row after the redraw: a refresh replaces the
+ * row's markup, and a note left in the old one would vanish with it.
+ */
+async function update(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const module = state.modules.find((candidate) => candidate.id === id);
+  const known = state.updates[id];
+  if (module === undefined || known?.latest == null || known.command === undefined) return;
+  if (!window.confirm(fmt(t.updateConfirm, { a: module.displayName, b: module.version ?? "", c: known.latest, d: known.command }))) {
+    return;
+  }
+
+  const note = document.querySelector<HTMLElement>(`[data-update-note="${id}"]`);
+  button.disabled = true;
+  button.textContent = t.updateRunning;
+  if (note !== null) {
+    note.className = "verdict";
+    note.textContent = "";
+  }
+
+  let result;
+  try {
+    result = await updateModule(id, state.token);
+  } catch {
+    result = { ok: false as const, message: t.updateFailed };
+  }
+
+  if (!result.ok) {
+    button.disabled = false;
+    button.textContent = t.updateButton;
+    if (note !== null) {
+      note.className = "verdict bad";
+      note.textContent = `${t.updateFailed} ${result.message}`;
+      if (result.output !== undefined) {
+        const output = document.createElement("pre");
+        output.textContent = result.output;
+        note.append(output);
+      }
+    }
+    return;
+  }
+
+  const open = new Set(
+    [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
+  );
+  state.modules = result.modules;
+  // The new version is installed, so the old verdict no longer applies; the
+  // refresh below asks again and the badge goes with it.
+  state.updates = { ...state.updates, [id]: { latest: known.latest, updateAvailable: false } };
+  redraw();
+  for (const row of document.querySelectorAll<HTMLElement>(".row")) {
+    if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
+  }
+  const done = `${fmt(t.updateDone, { a: result.version ?? known.latest })} ${t.updateRestartNow}`;
+  // In the row as well as a toast: the restart is what the operator must not miss.
+  const body = document.querySelector<HTMLElement>(`.row[data-id="${id}"] .body`);
+  if (body !== null) {
+    const line = document.createElement("p");
+    line.className = "verdict ok";
+    line.textContent = done;
+    body.prepend(line);
+  }
+  toast(done);
+  void refreshUpdates();
 }
 
 async function toggle(id: string, enabled: boolean): Promise<void> {

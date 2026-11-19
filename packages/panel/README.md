@@ -110,9 +110,32 @@ process, so the page's policy stays `connect-src 'self'`.
 - Set `PONTIX_PANEL_UPDATE_CHECK=off` to make no request at all.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
-  install && pnpm -r build`; from npm, `npm install @pontix/adapter-<id>@<version>`;
-  in a container (detected from `/.dockerenv` or `/run/.containerenv`), rebuild the image. In every case
-  the new version applies once your MCP client restarts `pontix serve`.
+  install && pnpm -r build`; in a container (detected from `/.dockerenv` or
+  `/run/.containerenv`), rebuild the image; from npm, an **Update** button. In
+  every case the new version applies once your MCP client restarts `pontix serve`.
+
+### The Update button
+
+For an npm install the row shows an **Update** button next to the exact command
+it will run, and asks for confirmation first. The browser sends only the module
+id (`POST /api/modules/<id>/update`, same session and CSRF rules as every other
+write): the package, the target version (the registry's `latest`, checked as a
+release newer than the installed one) and the directory all come from the server.
+The command runs without a shell, with a three-minute timeout, one at a time per
+connector, in the directory whose `node_modules` holds the package (`installRoot`
+in `pontix inspect`):
+
+| Where the connector is installed | Command |
+| --- | --- |
+| A project with `pnpm-lock.yaml` | `pnpm add @pontix/adapter-<id>@<version>` in that project |
+| A project with `yarn.lock` | Not run. The panel shows `yarn add @pontix/adapter-<id>@<version>` for you to run |
+| Any other project | `npm install --no-audit --no-fund @pontix/adapter-<id>@<version>` in that project |
+| npm's global prefix | `npm install --global --no-audit --no-fund @pontix/adapter-<id>@<version>` |
+
+A checkout, or a panel inside a container, gets instructions and no button. If
+the install fails, the last lines of its error output are shown in the row. A
+running `pontix serve` keeps the old code in memory, so after a successful
+update **restart your MCP client**; the panel says so.
 
 ## The catalogue
 

@@ -234,3 +234,40 @@ export async function startSignIn(id: string, token: string | null): Promise<{ r
   }
   return { url: body.url };
 }
+
+/** What `POST /api/modules/:id/update` answered. */
+export type UpdateResult =
+  | { readonly ok: true; readonly version: string | null; readonly modules: readonly PanelModule[] }
+  | { readonly ok: false; readonly message: string; readonly output?: string };
+
+/**
+ * Asks the panel to update one npm-installed connector. Only the id travels:
+ * the server derives the package, the version and the command.
+ *
+ * A refusal or a failed install is an answer, not an exception, because the
+ * page has to show what the package manager said.
+ */
+export async function updateModule(id: string, token: string | null): Promise<UpdateResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/update`, {
+    method: "POST",
+    headers: header(token),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    version?: unknown;
+    modules?: readonly PanelModule[];
+    message?: unknown;
+    output?: unknown;
+  };
+  if (response.ok) {
+    return {
+      ok: true,
+      version: typeof body.version === "string" ? body.version : null,
+      modules: body.modules ?? [],
+    };
+  }
+  return {
+    ok: false,
+    message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+    ...(typeof body.output === "string" && body.output !== "" ? { output: body.output } : {}),
+  };
+}

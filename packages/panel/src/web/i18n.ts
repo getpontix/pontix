@@ -108,6 +108,12 @@ export interface Strings {
   readonly updateContainer: string;
   readonly updateNpm: string;
   readonly updateRestart: string;
+  readonly updateButton: string;
+  readonly updateRunning: string;
+  readonly updateConfirm: string;
+  readonly updateDone: string;
+  readonly updateRestartNow: string;
+  readonly updateFailed: string;
   readonly othersData: string;
   readonly othersDataWhy: string;
   readonly enableAria: string;
@@ -256,8 +262,14 @@ export const STRINGS: Record<Locale, Strings> = {
     updateAvailable: "Update available: v{a} → v{b}",
     updateCheckout: "Update from the repository:",
     updateContainer: "This panel runs in a container. Rebuild the image and recreate the container to update.",
-    updateNpm: "Installed from npm. An Update button is coming; until then run:",
+    updateNpm: "Installed from npm. Pontix will run:",
     updateRestart: "The new version applies once your MCP client restarts the pontix server.",
+    updateButton: "Update",
+    updateRunning: "Updating…",
+    updateConfirm: "Update {a} from v{b} to v{c}? Pontix will run {d}. Restart your MCP client afterwards.",
+    updateDone: "Updated to v{a}.",
+    updateRestartNow: "Restart your MCP client to use it.",
+    updateFailed: "The update failed:",
     othersData: "other people's data",
     othersDataWhy:
       "{a} is left out unless pontix is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
@@ -395,8 +407,14 @@ export const STRINGS: Record<Locale, Strings> = {
     updateAvailable: "Actualización disponible: v{a} → v{b}",
     updateCheckout: "Actualiza desde el repositorio:",
     updateContainer: "Este panel corre en un contenedor. Reconstruye la imagen y recrea el contenedor para actualizar.",
-    updateNpm: "Instalado desde npm. Pronto habrá un botón Actualizar; mientras tanto ejecuta:",
+    updateNpm: "Instalado desde npm. Pontix ejecutará:",
     updateRestart: "La nueva versión se aplica cuando tu cliente MCP reinicie el servidor pontix.",
+    updateButton: "Actualizar",
+    updateRunning: "Actualizando…",
+    updateConfirm: "¿Actualizar {a} de v{b} a v{c}? Pontix ejecutará {d}. Reinicia tu cliente MCP después.",
+    updateDone: "Actualizado a v{a}.",
+    updateRestartNow: "Reinicia tu cliente MCP para usarlo.",
+    updateFailed: "La actualización falló:",
     othersData: "datos de otras personas",
     othersDataWhy:
       "{a} se excluye salvo que pontix arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",

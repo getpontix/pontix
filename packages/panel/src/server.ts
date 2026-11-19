@@ -5,7 +5,8 @@ import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { checkModule, listModules, loginModule, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
-import { UpdateChecker, checkUpdates, type UpdatesAnswer } from "./updates.js";
+import { Updater, type CommandRunner } from "./updater.js";
+import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
 import { existsSync } from "node:fs";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
@@ -79,6 +80,8 @@ export interface PanelOptions {
   readonly updates?: UpdateChecker | null;
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
+  /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
+  readonly runner?: CommandRunner;
 }
 
 const COOKIE = "pontix_panel";
@@ -110,9 +113,14 @@ export function createPanel(options: PanelOptions): {
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
   const container = options.container ?? inContainer();
+  const updater = new Updater({
+    checker: updates,
+    container,
+    ...(options.runner === undefined ? {} : { run: options.runner }),
+  });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -151,7 +159,7 @@ async function handle(
   options: PanelOptions,
   flow: OAuthFlow,
   loginsInFlight: Set<string>,
-  registry: { readonly updates: UpdateChecker | null; readonly container: boolean },
+  registry: { readonly updates: UpdateChecker | null; readonly container: boolean; readonly updater: Updater },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
   const cookie = readCookie(request.headers.cookie, COOKIE);
@@ -305,10 +313,27 @@ async function handle(
   if (request.method === "GET" && url.pathname === "/api/updates") {
     const config = readConfig(options.configPath);
     const modules = await listModules(config, options.sources, options.secrets);
+    const found = registry.updates === null ? {} : await checkUpdates(modules, registry.updates);
+    // What the Update button will run, so the page can say so before it is
+    // pressed. Planned here because only the server knows the package manager.
+    const updates: Record<string, ModuleUpdate> = {};
+    for (const [id, update] of Object.entries(found)) {
+      const module = modules.find((candidate) => candidate.id === id);
+      if (!update.updateAvailable || module?.install !== "npm") {
+        updates[id] = update;
+        continue;
+      }
+      const planned = await registry.updater.plan(module);
+      updates[id] = planned.ok
+        ? { ...update, command: planned.plan.display }
+        : planned.error === "yarn_unsupported"
+          ? { ...update, manual: planned.message }
+          : update;
+    }
     const answer: UpdatesAnswer = {
       enabled: registry.updates !== null,
       container: registry.container,
-      updates: registry.updates === null ? {} : await checkUpdates(modules, registry.updates),
+      updates,
     };
     send(response, 200, answer);
     return;
@@ -509,6 +534,56 @@ async function handle(
     } finally {
       loginsInFlight.delete(id);
     }
+    return;
+  }
+
+  const updating = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/update$/.exec(url.pathname);
+  if (request.method === "POST" && updating !== null) {
+    // Runs a package manager on this host, so a cross-site post must not reach it.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    // Only the id is read from the request: package, version and directory are
+    // all derived here.
+    const id = updating[1] as string;
+    const find = async () =>
+      (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+        (candidate) => candidate.id === id,
+      );
+    const module = await find();
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    const planned = await registry.updater.plan(module);
+    if (!planned.ok) {
+      send(response, 409, { error: planned.error, message: planned.message });
+      return;
+    }
+    const outcome = await registry.updater.apply(id, planned);
+    if (!outcome.ok) {
+      if (outcome.status === 502) console.error(`pontix-panel: update ${id} ${planned.from} -> ${planned.to}: failed`);
+      send(response, outcome.status, {
+        error: outcome.error,
+        message: outcome.message,
+        ...(outcome.output === undefined ? {} : { output: outcome.output }),
+      });
+      return;
+    }
+    console.error(`pontix-panel: update ${id} ${outcome.from} -> ${outcome.to}: ok`);
+    if (module.package !== undefined) registry.updater.forget(module.package);
+    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+    send(response, 200, {
+      ok: true,
+      id,
+      from: outcome.from,
+      to: outcome.to,
+      version: refreshed.find((candidate) => candidate.id === id)?.version ?? null,
+      // `pontix serve` imported the old code at start; only a restart loads the new.
+      restartRequired: true,
+      modules: refreshed,
+    });
     return;
   }
 

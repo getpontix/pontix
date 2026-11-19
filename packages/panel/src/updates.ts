@@ -31,6 +31,10 @@ export interface ModuleUpdate {
   /** The registry's `latest` release, or null when it could not be learned. */
   readonly latest: string | null;
   readonly updateAvailable: boolean;
+  /** For an npm install with an update: the command the Update button would run. */
+  readonly command?: string;
+  /** For an npm install the panel will not update itself (yarn): what to do instead. */
+  readonly manual?: string;
 }
 
 /** `GET /api/updates`. */
@@ -138,6 +142,11 @@ export class UpdateChecker {
     } finally {
       this.#inFlight.delete(packageName);
     }
+  }
+
+  /** Drops what is remembered about a package, e.g. after it was updated. */
+  forget(packageName: string): void {
+    this.#remembered.delete(packageName);
   }
 
   async #ask(packageName: string): Promise<string | null> {

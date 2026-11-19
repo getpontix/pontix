@@ -1,4 +1,4 @@
-import type { PanelModule } from "../contract.js";
+import type { ModuleUpdate, PanelModule } from "../contract.js";
 import { describes, esc, mark, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
@@ -111,15 +111,35 @@ function updateNotice(module: PanelModule, latest: string, state: AppState, t: S
   const how = state.container
     ? `<p>${esc(t.updateContainer)}</p>`
     : module.install === "npm"
-      ? // T3 puts the Update button in this slot; until then the command is the way.
-        `<p>${esc(t.updateNpm)}</p>` +
-        `<p><code>npm install ${esc(module.package ?? "")}@${esc(latest)}</code></p>` +
-        `<span data-update-action="${esc(module.id)}"></span>`
+      ? npmUpdate(module, state.updates[module.id], latest, t)
       : `<p>${esc(t.updateCheckout)}</p><p><code>git pull &amp;&amp; pnpm install &amp;&amp; pnpm -r build</code></p>`;
   return (
     `<div class="update" data-update="${esc(module.id)}" data-install="${esc(module.install ?? "checkout")}">` +
     how +
     `<p class="sub">${esc(t.updateRestart)}</p></div>`
+  );
+}
+
+/**
+ * An npm install: a button when the server says what it would run, the manual
+ * instruction when it will not run it itself (yarn), and the plain command
+ * while the server's plan has not arrived.
+ */
+function npmUpdate(
+  module: PanelModule,
+  update: ModuleUpdate | undefined,
+  latest: string,
+  t: Strings,
+): string {
+  if (update?.manual !== undefined) return `<p><code>${esc(update.manual)}</code></p>`;
+  if (update?.command === undefined) {
+    return `<p>${esc(t.updateNpm)}</p><p><code>npm install ${esc(module.package ?? "")}@${esc(latest)}</code></p>`;
+  }
+  return (
+    `<p>${esc(t.updateNpm)}</p><p><code>${esc(update.command)}</code></p>` +
+    `<span data-update-action="${esc(module.id)}">` +
+    `<button class="primary narrow" data-update-run="${esc(module.id)}">${esc(t.updateButton)}</button>` +
+    `<span class="verdict" data-update-note="${esc(module.id)}"></span></span>`
   );
 }
 

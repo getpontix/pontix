@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adapterMappersPath,
   describeInstall,
+  installRootOf,
   discoverAdapterIds,
   loadAdapter,
   resolveAdapterEntry,
@@ -336,6 +337,7 @@ describe("describing an install", () => {
       package: "@pontix/adapter-checkout-only",
       version: "1.2.3",
       install: "checkout",
+      installRoot: null,
     });
   });
 
@@ -355,6 +357,28 @@ describe("describing an install", () => {
   it("calls a node_modules symlink into a workspace a checkout", () => {
     // Inside this repository the installed copy of every connector is such a link.
     expect(describeInstall("mercadona").install).toBe("checkout");
+  });
+
+  it("finds the project that holds an npm install", () => {
+    expect(installRootOf("/p/app/node_modules/@pontix/adapter-gcal", "gcal")).toBe("/p/app");
+    // A global npm install: the root is the prefix's lib directory.
+    expect(installRootOf("/usr/local/lib/node_modules/@pontix/adapter-gcal", "gcal")).toBe("/usr/local/lib");
+    // A nested copy belongs to the nearest node_modules above it.
+    expect(installRootOf("/p/app/node_modules/x/node_modules/@pontix/adapter-gcal", "gcal")).toBe(
+      "/p/app/node_modules/x",
+    );
+  });
+
+  it("finds the project root above pnpm's store, not the store's inner node_modules", () => {
+    expect(
+      installRootOf("/p/app/node_modules/.pnpm/@pontix+adapter-gcal@1.0.0/node_modules/@pontix/adapter-gcal", "gcal"),
+    ).toBe("/p/app");
+  });
+
+  it("gives no root for a path that is not a package manager layout", () => {
+    expect(installRootOf("/p/app/adapters/gcal", "gcal")).toBeNull();
+    expect(installRootOf("/node_modules/@pontix/adapter-gcal", "gcal")).toBeNull();
+    expect(installRootOf("/p/app/node_modules/@pontix/adapter-other", "gcal")).toBeNull();
   });
 
   it("reports a null version rather than failing when the manifest has none", () => {

@@ -35,7 +35,7 @@ describe("pontix inspect", () => {
   it("reports package, version and install kind for every module", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const modules = (
-      JSON.parse(stdout) as { modules: { id: string; package: string; version: string | null; install: string }[] }
+      JSON.parse(stdout) as { modules: { id: string; package: string; version: string | null; install: string; installRoot: string | null }[] }
     ).modules;
 
     for (const module of modules) {
@@ -44,6 +44,7 @@ describe("pontix inspect", () => {
       // This test runs inside the monorepo, where every connector is a workspace
       // directory even when reached through a node_modules symlink.
       expect(module.install).toBe("checkout");
+      expect(module.installRoot, `${module.id}.installRoot`).toBeNull();
     }
   });
 

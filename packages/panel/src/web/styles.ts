@@ -147,6 +147,7 @@ export const STYLES = `
   .verdict{margin-left:.6rem;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft)}
   .verdict.ok{color:var(--live)}
   .verdict.bad{color:var(--bad)}
+  .verdict pre{white-space:pre-wrap;word-break:break-word;margin:.4rem 0 0;max-height:14rem;overflow:auto}
   .ver{font-family:var(--mono);font-size:.7rem;color:var(--ink-faint);margin-left:.4rem}
   .upd{font-family:var(--mono);font-size:.68rem;color:var(--accent-bright);background:var(--accent-soft);padding:.08rem .4rem;border-radius:2px;margin-right:.5rem}
   .update{margin:.6rem 0 0;font-size:.8rem}

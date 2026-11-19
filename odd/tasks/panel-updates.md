@@ -62,7 +62,7 @@ uninstalled connectors, so an operator never learns a fix exists.
 - [x] T2 Panel: server-side registry check (`dist-tags.latest`, cached ~1 h,
   short timeout), `GET` exposure, "update available vX → vY" badge, and the
   per-kind instructions. Route: delegated direct.
-- [ ] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
+- [x] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
   of the exact latest version in the install root, global installs handled),
   result + restart notice in the UI. Route: delegated direct.
 - [ ] T4 Live check: badge against the real registry from the checkout; an
@@ -101,6 +101,17 @@ uninstalled connectors, so an operator never learns a fix exists.
   (T4); duplicated semver regex; env-off path untested; refresh race when the
   list redraws while updates load.
 
+- 2026-11-19: T3 done (route: delegated direct). `POST /api/modules/:id/update`
+  (session + CSRF, id only, no body): refuses container, checkout, yarn, no
+  update, in-flight (409); runs via `execFile` argv, 180 s: pnpm root →
+  `pnpm add`, global npm → `npm install --global`, else `npm install` in the
+  install root (CLI `installRoot` from the package real path); 502 with the
+  last 20 stderr lines; 200 refreshes modules and clears the registry cache.
+  UI: Update button with confirm (shows the command), busy state, result and
+  "restart your MCP client". Evidence: cli 184 and panel 264 tests passed,
+  builds ok, `pnpm -r typecheck` clean; parent spot check: panel 264 passed.
+  Not handled: `npm.cmd` on Windows.
+
 ## Next step
 
-T3 Update button for npm installs.
+T4 live checks.

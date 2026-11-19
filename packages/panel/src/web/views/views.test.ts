@@ -487,12 +487,35 @@ describe("update notices", () => {
     expect(html).toContain("restarts the pontix server");
   });
 
-  it("gives the npm command and leaves a hook for the Update button on an npm install", () => {
-    const html = modulesView(state({ modules: [withVersion("npm")], updates: newer }));
+  it("offers the Update button, with the command it will run, only for an npm install", () => {
+    const planned = { mercadona: { ...newer["mercadona"], command: "pnpm add @pontix/adapter-mercadona@0.2.0" } };
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: planned }));
     expect(html).toContain('data-install="npm"');
+    expect(html).toContain("pnpm add @pontix/adapter-mercadona@0.2.0");
+    expect(html).toContain('data-update-run="mercadona"');
+    expect(html).toContain(">Update</button>");
+
+    const checkout = modulesView(state({ modules: [withVersion("checkout")], updates: planned }));
+    expect(checkout).not.toContain("data-update-run");
+  });
+
+  it("shows no button before the server's plan arrives, only the plain command", () => {
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: newer }));
     expect(html).toContain("npm install @pontix/adapter-mercadona@0.2.0");
-    expect(html).toContain('data-update-action="mercadona"');
-    expect(html).not.toContain("<button class=\"primary narrow\" data-update");
+    expect(html).not.toContain("data-update-run");
+  });
+
+  it("shows the manual instruction instead of a button when the panel will not update (yarn)", () => {
+    const manual = { mercadona: { ...newer["mercadona"], manual: "Update with yarn: yarn add @pontix/adapter-mercadona@0.2.0" } };
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: manual }));
+    expect(html).toContain("Update with yarn: yarn add");
+    expect(html).not.toContain("data-update-run");
+  });
+
+  it("has no button in a container", () => {
+    const planned = { mercadona: { ...newer["mercadona"], command: "npm install x" } };
+    const html = modulesView(state({ modules: [withVersion("npm")], updates: planned, container: true }));
+    expect(html).not.toContain("data-update-run");
   });
 
   it("says to rebuild the image in a container, whatever the install kind", () => {

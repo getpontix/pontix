@@ -115,6 +115,32 @@ export interface AdapterInstall {
    * pulling and rebuilding, never by installing a package over it.
    */
   readonly install: "npm" | "checkout";
+  /**
+   * The directory whose `node_modules` holds the package: where a package
+   * manager has to run to replace it. `null` for a checkout, or when the path
+   * does not have the shape of a package manager's layout.
+   */
+  readonly installRoot: string | null;
+}
+
+/**
+ * The project directory above the `node_modules` that holds a package.
+ *
+ * pnpm stores a package at `<root>/node_modules/.pnpm/<name>@<v>/node_modules/
+ * @pontix/adapter-x`; the project root is the part before the first
+ * `node_modules/.pnpm`, since the store's inner `node_modules` is not a project.
+ * Everywhere else (npm, yarn, a global prefix) it is the part before the
+ * `node_modules/@pontix/adapter-<id>` the path ends with.
+ */
+export function installRootOf(packageRoot: string, id: string): string | null {
+  const store = `${sep}node_modules${sep}.pnpm${sep}`;
+  const storeAt = packageRoot.indexOf(store);
+  if (storeAt > 0) return packageRoot.slice(0, storeAt);
+
+  const tail = `${sep}node_modules${sep}${PACKAGE_PREFIX.replace("/", sep)}${id}`;
+  return packageRoot.endsWith(tail) && packageRoot.length > tail.length
+    ? packageRoot.slice(0, packageRoot.length - tail.length)
+    : null;
 }
 
 /**
@@ -147,10 +173,12 @@ export function describeInstall(
   }
 
   const underNodeModules = root.split(sep).includes("node_modules");
+  const install = entry.source === "installed" && underNodeModules ? "npm" : "checkout";
   return {
     package: `${PACKAGE_PREFIX}${id}`,
     version,
-    install: entry.source === "installed" && underNodeModules ? "npm" : "checkout",
+    install,
+    installRoot: install === "npm" ? installRootOf(root, id) : null,
   };
 }
 
