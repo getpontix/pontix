@@ -1,4 +1,5 @@
 import {
+  PontixError,
   RateLimiter,
   TtlCache,
   createLogger,
@@ -178,7 +179,9 @@ export class ModuleRuntime {
    *
    * @returns whether the session was replaced.
    */
-  async reload(store: CredentialSource | undefined): Promise<{ swapped: boolean; problem?: string }> {
+  async reload(
+    store: CredentialSource | undefined,
+  ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
     let next: { session: AdapterSession; context: AdapterContext };
     try {
       next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account);
@@ -189,7 +192,7 @@ export class ModuleRuntime {
         ...(this.#account === undefined ? {} : { account: this.#account }),
         problem,
       });
-      return { swapped: false, problem };
+      return { swapped: false, problem, retryable: isTransient(error) };
     }
 
     const previous = this.#live.session;
@@ -241,5 +244,29 @@ export class ModuleRuntime {
     const open = [this.#live.session, ...this.#retiring.keys()];
     this.#retiring.clear();
     await Promise.allSettled(open.map((session) => session.close()));
+  }
+}
+
+/**
+ * Whether a failed login is worth trying again with the same credentials.
+ *
+ * A refusal (wrong password, missing field, a 4xx other than a timeout or a
+ * rate limit) will be refused again, and every try is a login upstream, so
+ * only a failure that can pass by itself is transient: the network, a timeout,
+ * a 5xx, a rate limit. An error that is not a `PontixError` came from below the
+ * adapter's own taxonomy (a socket, a DNS lookup), so it counts as transient.
+ */
+export function isTransient(error: unknown): boolean {
+  if (!(error instanceof PontixError)) return true;
+  switch (error.code) {
+    case "rate_limited":
+    case "outcome_unknown":
+      return true;
+    case "upstream_unavailable": {
+      const status = error.upstreamStatus;
+      return status === undefined || status >= 500 || status === 408 || status === 429;
+    }
+    default:
+      return false;
   }
 }

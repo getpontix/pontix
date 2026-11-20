@@ -50,6 +50,12 @@ export class ModuleAccounts {
   readonly #problems = new Map<string, string>();
   /** What each running account was last opened or reloaded with, as a digest of its stored fields. */
   readonly #digests = new Map<string, string>();
+  /**
+   * Accounts whose last reload was refused for a reason that retrying cannot
+   * fix, with the digest that was refused: nothing logs in again with those
+   * credentials, however many other files change, until the fields change.
+   */
+  readonly #refused = new Map<string, string>();
   #primary = "default";
   /** What the primary was called when the server started; write grants are bound to it. */
   #boundPrimary: string | undefined;
@@ -99,6 +105,7 @@ export class ModuleAccounts {
       const gone = this.#runtimes.get(slot);
       this.#runtimes.delete(slot);
       this.#digests.delete(slot);
+      this.#refused.delete(slot);
       await gone?.retire().catch(() => undefined);
     }
     for (const slot of [...this.#problems.keys()]) if (!wanted.has(slot)) this.#problems.delete(slot);
@@ -112,16 +119,23 @@ export class ModuleAccounts {
           // rename of the primary, or another account's new password, must
           // not cost this one a login (and a login is a call upstream).
           const digest = this.#digest(store, slot === PRIMARY ? undefined : name);
-          if (reload && digest !== this.#digests.get(slot)) {
+          if (reload && digest !== this.#digests.get(slot) && digest !== this.#refused.get(slot)) {
             const result = await running.reload(store);
+            this.#refused.delete(slot);
             // Remembered only once the reload went through, so a transient
             // failure after a rotation is tried again on the next tick.
             if (result.problem === undefined) this.#digests.set(slot, digest);
             // The working session was kept; the status says why the new
             // credentials were not taken up.
             if (result.problem !== undefined) {
-              this.#problems.set(slot, result.problem);
-              retry = true;
+              if (result.retryable === false) {
+                // A refusal is not tried again until the fields change.
+                this.#refused.set(slot, digest);
+                this.#problems.set(slot, `${result.problem} (not retried until this account's credentials change)`);
+              } else {
+                this.#problems.set(slot, result.problem);
+                retry = true;
+              }
             } else this.#problems.delete(slot);
           }
           return;

@@ -127,7 +127,7 @@ export async function saveCredentials(
 
 /** What an account change answered: the refreshed modules, or why it was refused. */
 export type AccountAnswer =
-  | { readonly ok: true; readonly modules?: readonly PanelModule[]; readonly canStore?: boolean }
+  | { readonly ok: true; readonly modules?: readonly PanelModule[]; readonly canStore?: boolean; readonly message?: string }
   | { readonly ok: false; readonly error: string; readonly message?: string };
 
 async function manage(path: string, body: unknown, token: string | null): Promise<AccountAnswer> {
@@ -153,6 +153,7 @@ async function manage(path: string, body: unknown, token: string | null): Promis
     ok: true,
     ...(answer.modules === undefined ? {} : { modules: answer.modules }),
     ...(answer.canStore === undefined ? {} : { canStore: answer.canStore }),
+    ...(typeof answer.message === "string" ? { message: answer.message } : {}),
   };
 }
 

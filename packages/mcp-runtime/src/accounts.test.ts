@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
+  PontixError,
   SecretStore,
   defineAdapter,
   defineTool,
@@ -15,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
 import { buildServer } from "./server.js";
+import { isTransient } from "./runtime.js";
 import { unmatchedWriteGrants } from "./tools.js";
 
 /**
@@ -558,4 +560,61 @@ describe("what a change in the store reconnects", () => {
     await until(async () => body(await call(client, "probe_whoami", { account: "work" }))["password"] === "wk2");
     expect(refused).toBe(1);
   }, 40_000);
+
+  it("does not retry a refused password until the account's credentials change", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    const accountsPath = join(dir, "accounts.json");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk", "work");
+
+    const base = probe();
+    const attempts: string[] = [];
+    const adapter = {
+      ...base,
+      async createSession(context: Parameters<typeof base.createSession>[0]) {
+        const password = context.credentials["password"] as string;
+        attempts.push(password);
+        if (password === "bad") throw new PontixError("auth_failed", "wrong password");
+        return base.createSession(context);
+      },
+    } as Adapter<AdapterSession>;
+    const client = await connect(adapter, { env: {}, secretsPath, secretKey: KEY, accountsPath });
+
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "bad", "work");
+    type Rows = { modules: Array<{ accounts: Array<{ name: string; problem?: string }> }> };
+    await until(async () => {
+      const status = body(await call(client, "pontix_status")) as Rows;
+      return status.modules[0]?.accounts.find((row) => row.name === "work")?.problem !== undefined;
+    });
+    expect(attempts.filter((password) => password === "bad")).toHaveLength(1);
+
+    // Longer than the first retry gap (4s) and an unrelated file change: still one try.
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "mar", "maria");
+    await until(async () => body(await call(client, "probe_whoami", { account: "maria" }))["password"] === "mar");
+    await new Promise((done) => setTimeout(done, 6_000));
+    expect(attempts.filter((password) => password === "bad")).toHaveLength(1);
+    const status = body(await call(client, "pontix_status")) as Rows;
+    expect(status.modules[0]?.accounts.find((row) => row.name === "work")?.problem).toMatch(/not retried/);
+    // The working session was kept.
+    expect(body(await call(client, "probe_whoami", { account: "work" }))["password"]).toBe("wk");
+
+    // A changed password is tried at once.
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "good", "work");
+    await until(async () => body(await call(client, "probe_whoami", { account: "work" }))["password"] === "good");
+  }, 60_000);
+});
+
+describe("which failed logins are worth retrying", () => {
+  it("retries what can pass by itself and not what is refused", () => {
+    expect(isTransient(new Error("socket hang up"))).toBe(true);
+    expect(isTransient(new PontixError("upstream_unavailable", "down", { upstreamStatus: 503 }))).toBe(true);
+    expect(isTransient(new PontixError("upstream_unavailable", "down"))).toBe(true);
+    expect(isTransient(new PontixError("upstream_unavailable", "timeout", { upstreamStatus: 408 }))).toBe(true);
+    expect(isTransient(new PontixError("rate_limited", "slow down"))).toBe(true);
+    expect(isTransient(new PontixError("auth_failed", "wrong password"))).toBe(false);
+    expect(isTransient(new PontixError("auth_required", "missing"))).toBe(false);
+    expect(isTransient(new PontixError("upstream_unavailable", "forbidden", { upstreamStatus: 403 }))).toBe(false);
+    expect(isTransient(new PontixError("upstream_changed", "shape"))).toBe(false);
+  });
 });

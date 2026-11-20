@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
@@ -467,7 +467,30 @@ async function handle(
         send(response, 400, { error: "cannot_remove_primary" });
         return;
       }
+      // Only the store is the panel's to change. Fields that come from suffixed
+      // variables in the environment file are the operator's: refusing says
+      // which ones to delete there instead of claiming a removal that did
+      // nothing.
+      const inEnv = known.credentials.filter((field) => field.set && field.storedHere !== true);
+      const inStore = known.credentials.some((field) => field.storedHere === true);
+      const names = inEnv.map((field) => accountEnvName(field.env, name)).join(", ");
+      if (inEnv.length > 0 && !inStore) {
+        send(response, 409, {
+          error: "account_in_environment",
+          message: `Account "${name}" comes from the environment file, which the panel does not edit. Delete ${names} there and restart the server.`,
+        });
+        return;
+      }
       options.secrets.forget(id, undefined, name);
+      if (inEnv.length > 0) {
+        send(response, 200, {
+          ok: true,
+          message: `Stored credentials of "${name}" forgotten. ${names} still come from the environment file; delete them there to remove the account.`,
+          modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
+          canStore: true,
+        });
+        return;
+      }
     } else {
       if (options.sources.accountsFile === undefined) {
         send(response, 501, { error: "no_accounts_file" });

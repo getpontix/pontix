@@ -424,6 +424,30 @@ describe("adding, removing and naming accounts", () => {
     expect(((await response.json()) as { modules: Listed[] }).modules.find((m) => m.id === "mercadona")?.accounts).toHaveLength(1);
   });
 
+  it("refuses to remove an account that exists only in the environment file, naming the variables", async () => {
+    writeFileSync(join(dir, "pontix.env"), "PONTIX_MERCADONA_EMAIL__LUCIA=l@x.test\nPONTIX_MERCADONA_PASSWORD__LUCIA=pw\n");
+    const response = await post("/api/modules/mercadona/accounts/remove", { account: "lucia" });
+
+    expect(response.status).toBe(409);
+    const answer = (await response.json()) as { error: string; message: string };
+    expect(answer.error).toBe("account_in_environment");
+    expect(answer.message).toContain("PONTIX_MERCADONA_EMAIL__LUCIA");
+    expect(answer.message).toContain("PONTIX_MERCADONA_PASSWORD__LUCIA");
+    expect(answer.message).not.toContain("pw");
+    expect(store.get("mercadona", "password", "maria")).toBe("mar");
+  });
+
+  it("forgets the stored part of an account that also has environment fields, and says the rest remains", async () => {
+    writeFileSync(join(dir, "pontix.env"), "PONTIX_MERCADONA_EMAIL__MARIA=m@x.test\n");
+    store.forget("mercadona", "email", "maria");
+    const response = await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
+
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as { ok: boolean; message?: string };
+    expect(answer.message).toContain("PONTIX_MERCADONA_EMAIL__MARIA");
+    expect(store.fieldsFor("mercadona", "maria")).toEqual([]);
+  });
+
   it("will not remove the primary, nor an account that does not exist", async () => {
     expect((await post("/api/modules/mercadona/accounts/remove", { account: "default" })).status).toBe(400);
     expect((await post("/api/modules/mercadona/accounts/remove", { account: "ghost" })).status).toBe(404);

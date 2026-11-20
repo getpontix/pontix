@@ -8,6 +8,12 @@ import { primaryNameFor, type ModuleAccounts } from "./module-accounts.js";
 const POLL_MS = 2_000;
 /** The longest gap between tries of a reload that keeps failing. */
 const MAX_RETRY_MS = 5 * 60_000;
+/**
+ * How many times in a row a failing reload is tried without a file changing.
+ * With the gaps above that is about ten minutes of trying; past it the account
+ * keeps its working session and its status says why, until a file changes.
+ */
+const MAX_RETRIES = 8;
 
 /**
  * Watching the credential store, so a password changed in the panel is picked
@@ -72,7 +78,7 @@ export function watchCredentials(
       running = false;
       if (outcomes.some((outcome) => outcome.status === "fulfilled" && outcome.value)) {
         retries += 1;
-        retryAt = Date.now() + Math.min(POLL_MS * 2 ** retries, MAX_RETRY_MS);
+        if (retries <= MAX_RETRIES) retryAt = Date.now() + Math.min(POLL_MS * 2 ** retries, MAX_RETRY_MS);
       }
       changed();
     });

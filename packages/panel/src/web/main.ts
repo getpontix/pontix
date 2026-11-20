@@ -265,12 +265,12 @@ async function remove(id: string, account: string): Promise<void> {
   try {
     const answer = await removeAccount(id, account, state.token);
     if (!answer.ok) {
-      toast(accountProblem(answer.error));
+      toast(answer.message ?? accountProblem(answer.error));
       return;
     }
     if (answer.modules !== undefined) state.modules = answer.modules;
     redrawKeepingOpen(id);
-    toast(fmt(t.accountRemoved, { a: account }));
+    toast(answer.message ?? fmt(t.accountRemoved, { a: account }));
   } catch {
     toast(t.accountFailed);
   }
