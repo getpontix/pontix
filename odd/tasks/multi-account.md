@@ -74,7 +74,7 @@ secondary account.
   injected and stripped `account` argument, per-account cache, call-time write
   gating for `module:account`, extra env captured and scrubbed, reload picks up
   new accounts, status per account. Tests.
-- [ ] T3 cli: `--allow-writes` accepts `module:account` (usage and errors),
+- [x] T3 cli: `--allow-writes` accepts `module:account` (usage and errors),
   `--account` on `login`, `check`, `capture`. Tests.
 - [ ] T4 panel: accounts per module in the API and UI, add account, name the
   primary account,
@@ -161,6 +161,46 @@ secondary account.
   accounts. Tool descriptions list accounts as of registration (not refreshed
   per connected client). RDD review: not run (assessment left to the parent).
 
+- 2026-11-20: T3 done. Route: delegated direct, one writer (writer trigger:
+  runtime follow-ups plus several cli files). Commits: `758ca16`
+  (`fix(mcp-runtime): close a removed account after its calls return, reconnect
+  only changed accounts, share the env account rule with core`, +187/-27) and
+  `82bdd72` (`feat(cli): pick an account with --account and limit writes with
+  module:account`, +432/-27, about 280 of them tests).
+  T2 review findings fixed in `758ca16`: a removed account's runtime is
+  `retire()`d (closed only when its last lease returns; new calls get "Unknown
+  account" at once), with a test holding a call in flight during removal; the
+  hot add/remove/rename test polls for the expected state until a deadline
+  instead of fixed sleeps; core exports `ACCOUNT_ENV_SEPARATOR` and
+  `accountEnvSuffix`, used by discovery (narrowed to upper-case valid names) and
+  by the runtime's capture and scrub (any suffix, so scrubbing is at least as
+  broad as capture); `StartedModules.modules` is now a function (live view),
+  callers and tests updated; a watcher tick re-logins only accounts whose own
+  stored fields changed (per-account sha256 of declared field values, never
+  logged), so renaming the primary or adding another account reconnects nothing
+  else (test counts `createSession` per account).
+  CLI: `serve` passes `accountsPath` (`--accounts-file`, then
+  `PONTIX_ACCOUNTS_FILE`, then `defaultAccountsPath(home)`; there was no
+  config-dir override before). `--allow-writes` validates each name with the
+  runtime's now-exported `parseWriteGrant`. `--account` on `login`, `check`,
+  `capture` resolves with `accountSlot(name, primaryAccount(...))`; a name equal
+  to the primary is the primary, so its output is identical to today; other
+  accounts add `account` to the check/capture report and to login's message.
+  New `pontix accounts list <module>` and `pontix accounts primary <module>
+  <name>` (trivial, so done here rather than in T4). Usage and
+  `packages/cli/README.md` updated.
+  Evidence: `pnpm --filter @pontix/mcp-runtime test` 98 passed, `pnpm --filter
+  @pontix/cli test` 194 passed (new `e2e-accounts.test.ts` spawns the built CLI:
+  two accounts served with their own data, check/login/accounts), `pnpm -r
+  typecheck`, `pnpm -r build` clean, `pnpm -r test` all green (core 287,
+  mercadona 32, gcal 133, duin 167, wallapop 122, mcp-runtime 98, panel 265,
+  cli 194, template 1).
+  Design calls: every declared field is per account (base URL and client id
+  too), with no fallback to the primary's value, so a second account of a
+  connector with a non-secret base URL field needs its own. A watcher reload
+  that fails keeps the working session and is not retried until that account's
+  fields change again. RDD review: not run (assessment left to the parent).
+
 ## Next step
 
-T3 (cli).
+T4 (panel).
