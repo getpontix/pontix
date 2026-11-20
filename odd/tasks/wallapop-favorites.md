@@ -119,3 +119,5 @@ Done. Pending outside this feature: set npm Publishing access to "Require
 two-factor authentication and disallow tokens" on core, cli and
 adapter-wallapop; enable `--allow-writes=wallapop` in the MCP config if the
 favourite write tools are wanted there; review advisories above stay as debt.
+
+- 2026-11-20: the review advisories (PUT lost-answer tests, index join in `toFavoriteList`, first-page signal) are handled in `odd/tasks/wallapop-favorites-debt.md`.
