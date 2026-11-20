@@ -67,7 +67,7 @@ secondary account.
 
 ## Tasks
 
-- [ ] T1 core: account names, primary-account name file (`accounts.json`), store keyed by `module@account` with its AAD,
+- [x] T1 core: account names, primary-account name file (`accounts.json`), store keyed by `module@account` with its AAD,
   `resolveCredentials(..., account)` with the `__ACCOUNT` env suffix, account
   discovery helper, OAuth pending state carrying the account. Tests.
 - [ ] T2 mcp-runtime: one runtime per (module, account), shared limiter,
@@ -109,6 +109,22 @@ secondary account.
   maria`), including today's one -> primary account with a chosen name.
   Delivery: feature branch, merged once at the end.
 
+- 2026-11-20: T1 done in `f0dfe8b` (`feat(core): named accounts in the credential
+  store and resolution`). Route: delegated direct, one writer (writer trigger:
+  several non-trivial core files). 13 files in `packages/core`, +612/-29 lines
+  (about 285 of them tests, 19 README). New `accounts.ts`; `secrets.ts`,
+  `credentials.ts`, `oauth.ts`, `auth.ts` extended; `index.ts` exports accounts.
+  Nothing added to `@pontix/core/adapter` (two new host-only names pinned in
+  its test). Evidence: `pnpm --filter @pontix/core test` 279 passed;
+  `pnpm -r typecheck`, `pnpm -r build` clean; `pnpm -r test` all packages green
+  (core 279, mercadona 32, gcal 133, duin 167, wallapop 122, mcp-runtime 76,
+  panel 265, cli 184). Old-format store file read back by a hand-built fixture.
+  Design calls: `SecretStore.forget(module, field?, account?)` without an
+  account forgets the primary only; `modules()` returns base module names, not
+  `module@account` keys; `AuthSession` takes `options.account` (message only);
+  RDD review: not run (no consent handled by this writer; assessment left to
+  the parent).
+
 ## Next step
 
-T1.
+T2.
