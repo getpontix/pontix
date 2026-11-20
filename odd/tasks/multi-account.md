@@ -70,7 +70,7 @@ secondary account.
 - [x] T1 core: account names, primary-account name file (`accounts.json`), store keyed by `module@account` with its AAD,
   `resolveCredentials(..., account)` with the `__ACCOUNT` env suffix, account
   discovery helper, OAuth pending state carrying the account. Tests.
-- [ ] T2 mcp-runtime: one runtime per (module, account), shared limiter,
+- [x] T2 mcp-runtime: one runtime per (module, account), shared limiter,
   injected and stripped `account` argument, per-account cache, call-time write
   gating for `module:account`, extra env captured and scrubbed, reload picks up
   new accounts, status per account. Tests.
@@ -125,6 +125,42 @@ secondary account.
   RDD review: not run (no consent handled by this writer; assessment left to
   the parent).
 
+- 2026-11-20: T2 done. Route: delegated direct, one writer (writer trigger:
+  runtime files plus core follow-ups). Commits: `a0cf7dc` and `90e6797`
+  (`fix(core)`, T1 review findings, +96/-10 together) and `2799cf7`
+  (`feat(mcp-runtime): serve several accounts of one module through an optional
+  account argument`, +879/-106, about 350 of them tests; over the ~400
+  heuristic because the runtime rewrite and its end-to-end tests are one
+  behaviour: new `module-accounts.ts` ~190, `tools.ts` routing, options,
+  startup, reload, README).
+  T1 review findings fixed: `setPrimaryAccount(path, module, primary, others)`
+  refuses a name another account already holds; account names are asserted on
+  the read paths (`resolveCredentials`, `SecretStore.get/fieldsFor/forget`);
+  `parseAccounts` builds a null-prototype object; second review: new
+  `readAccountsStrict` (missing file is `{}`, unreadable or unparsable is an
+  error) used by the writer so a rename cannot wipe other modules' names.
+  Evidence: `pnpm --filter @pontix/core test` 287 passed;
+  `pnpm --filter @pontix/mcp-runtime test` 96 passed (20 new in
+  `accounts.test.ts`, existing 76 unchanged); `pnpm -r typecheck`, `pnpm -r
+  build` clean; `pnpm -r test` all green (core 287, mercadona 32, gcal 133,
+  duin 167, wallapop 122, mcp-runtime 96, panel 265, cli 184, template 1).
+  Design calls: `ServeOptions.accountsPath` (omitted: every primary is
+  `default`, nothing read from home; the CLI passes `defaultAccountsPath(home)`
+  in T3). Runtimes keyed by slot, so renaming the primary re-labels without a
+  new session. Every tool gets optional `account`; a tool whose input is not a
+  plain object, or already has its own `account`, is registered unchanged, runs
+  on the primary and says so in its description. Caches are per runtime, created
+  on first use. Event `account` is omitted for the primary (old output
+  identical). Grants `module:account` and `module_tool:account`, matched by
+  account name at call time; registration needs any matching grant; refusal is
+  `not_supported`. `unmatchedWriteGrants` flags unknown targets and invalid
+  account parts, not nonexistent accounts (they can appear later). A module is
+  `ready` when any account serves; a failed account is `unavailable` in
+  `ModuleStatus.accounts` (additive) and calls to it error. Watcher polls the
+  store and `accounts.json`; sync reloads, starts new and closes removed
+  accounts. Tool descriptions list accounts as of registration (not refreshed
+  per connected client). RDD review: not run (assessment left to the parent).
+
 ## Next step
 
-T2.
+T3 (cli).
