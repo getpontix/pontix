@@ -79,7 +79,7 @@ secondary account.
 - [x] T4 panel: accounts per module in the API and UI, add account, name the
   primary account,
   per-account credentials/check/sign-in/OAuth callback, i18n (en, es). Tests.
-- [ ] T5 docs (READMEs, adapter guide, architecture) and live check: two
+- [x] T5 docs (READMEs, adapter guide, architecture) and live check: two
   Wallapop accounts served at once, each answering with its own profile.
   Docs done (`63d3b10`); the live check is pending, run by the parent with the
   user.
@@ -300,7 +300,27 @@ secondary account.
   one line), a real browser, and no live service. RDD review: not run
   (assessment left to the parent).
 
+- 2026-11-20: T5 live check (parent, inline; the owner has no second account,
+  so the owner's DUIN login was copied as a second account `prueba` in an
+  isolated sandbox: copied store, own accounts/panel/status files, panel on
+  127.0.0.1:7803 with passphrase; the real store and config were not touched).
+  Panel API: rename primary -> `personal` 200 (accounts.json written); add
+  `prueba` 200; save its email/password 200, both listed as stored; duplicate
+  name 409 `account_exists`; `Maria-1` 400 `bad_account_name`; rename primary
+  onto `prueba` 409; check `personal` ok, check `prueba` ok; remove `prueba`
+  200, only `personal` left. MCP over stdio (`pontix serve duin
+  --allow-writes=duin:prueba`): 8 tools, `account` described with "personal,
+  prueba"; `duin_list_workouts` with no account, `personal` and `prueba` each
+  returned 20 workouts; `maria` -> `invalid_input` naming the known accounts;
+  write as `personal` refused `not_supported` naming the grant; write as
+  `prueba` passed the gate and reached DUIN (bogus plan id, refused with
+  nothing written); `pontix_status` shows both accounts ready; activity events
+  carry `account: prueba` for the secondary. Not proven live: two different
+  people seeing different data (covered by the T3 e2e test with distinct
+  data); to confirm when a second real account exists.
+
 ## Next step
 
-T5 live check with two Wallapop accounts (parent, with the user); then the one
-merge of `feat/multi-account` to `main`.
+Merge `feat/multi-account` into `main` (user decision). Then: confirm with a
+second real account when available; X adapter (private web API, secondary
+account) is the next feature.
