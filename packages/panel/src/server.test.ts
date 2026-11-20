@@ -1158,7 +1158,7 @@ describe("signing in from the browser", () => {
       const response = await callback({ code: "the-code", state: url.searchParams.get("state") ?? "" });
 
       expect(response.status).toBe(200);
-      expect(set.mock.calls).toEqual([["gcal", "refreshToken", "refresh-from-google"]]);
+      expect(set.mock.calls).toEqual([["gcal", "refreshToken", "refresh-from-google", undefined]]);
       expect(store.get("gcal", "refreshToken")).toBe("refresh-from-google");
       expect(store.modules()).toEqual(["gcal"]);
     });

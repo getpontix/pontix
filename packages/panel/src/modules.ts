@@ -1,7 +1,16 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { homedir } from "node:os";
 import { promisify } from "node:util";
+import {
+  accountEnvName,
+  accountSlot,
+  defaultAccountsPath,
+  discoverAccounts,
+  primaryAccount,
+  readAccounts,
+} from "@pontix/core";
 import { ID, type PanelConfig } from "./config.js";
 import { OFFICIAL_PACKAGE } from "./updates.js";
 
@@ -25,6 +34,24 @@ export interface PanelOAuth {
   readonly clientSecretField?: string;
   readonly refreshTokenField: string;
   readonly extraAuthorizationParams?: Readonly<Record<string, string>>;
+}
+
+/** One declared credential field of one account: whether it is set, never its value. */
+export interface PanelCredential {
+  readonly env: string;
+  readonly name: string;
+  readonly required: boolean;
+  readonly secret: boolean;
+  readonly set: boolean;
+  /** True when the value lives in the panel's store rather than the environment. */
+  readonly storedHere?: boolean;
+}
+
+/** One account of a module. The primary one is stored and configured as it always was. */
+export interface PanelAccount {
+  readonly name: string;
+  readonly primary: boolean;
+  readonly credentials: readonly PanelCredential[];
 }
 
 /** What the panel shows for one module. Never a credential value. */
@@ -69,15 +96,10 @@ export interface PanelModule {
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
-  readonly credentials: readonly {
-    env: string;
-    name: string;
-    required: boolean;
-    secret: boolean;
-    set: boolean;
-    /** True when the value lives in the panel's store rather than the environment. */
-    storedHere?: boolean;
-  }[];
+  /** The primary account's fields, as they were before accounts existed. */
+  readonly credentials: readonly PanelCredential[];
+  /** Every account, the primary one first. Always has at least the primary. */
+  readonly accounts: readonly PanelAccount[];
   readonly tools: readonly {
     name: string;
     readOnly: boolean;
@@ -141,6 +163,39 @@ export interface Sources {
   readonly statusFile: string;
   /** Connector artwork, supplied by whoever runs the panel. */
   readonly iconDir: string;
+  /**
+   * Where the primary account of each module is named (`accounts.json`). Absent:
+   * every primary is `default` and nothing can be renamed.
+   */
+  readonly accountsFile?: string;
+}
+
+/** What the panel needs of the store to list accounts. */
+export interface AccountStore {
+  fieldsFor(module: string, account?: string): string[];
+  accountsFor?(module: string): string[];
+}
+
+/** The primary account's name for a module, `default` until one is chosen. */
+export function primaryNameOf(sources: Pick<Sources, "accountsFile">, id: string): string {
+  return primaryAccount(sources.accountsFile === undefined ? {} : readAccounts(sources.accountsFile), id);
+}
+
+/**
+ * The flags that make a spawned CLI act for one account.
+ *
+ * The primary gets no `--account`, so its command is exactly the one it always
+ * was; a name that is the primary's is the primary. The accounts file travels
+ * only when the panel uses a path the CLI would not pick itself.
+ */
+export function accountArgs(sources: Sources, id: string, account: string | undefined): string[] {
+  const args: string[] = [];
+  if (sources.accountsFile !== undefined && sources.accountsFile !== (process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()))) {
+    args.push("--accounts-file", sources.accountsFile);
+  }
+  const slot = account === undefined ? undefined : accountSlot(account, primaryNameOf(sources, id));
+  if (slot !== undefined) args.push("--account", slot);
+  return args;
 }
 
 /**
@@ -155,24 +210,41 @@ export async function listModules(
   config: PanelConfig,
   sources: Sources,
   /** Consulted before the environment file, matching what the server does. */
-  store?: { fieldsFor(module: string): string[] },
+  store?: AccountStore,
 ): Promise<PanelModule[]> {
   const { stdout } = await run(sources.cli, ["inspect"], { timeout: 15_000 });
   const parsed = JSON.parse(stdout) as InspectOutput;
   const present = readPresentKeys(sources.envFile);
   const enabled = new Set(config.enabled);
+  // Discovery reads values, and the panel only knows which variables are set.
+  const presentEnv = Object.fromEntries([...present].map((key) => [key, "set"]));
 
   return parsed.modules
     .filter((module) => ID.test(module.id))
     .map((module) => {
-      const stored = new Set(store?.fieldsFor(module.id) ?? []);
-      const credentials = module.credentials.map((field) => ({
-        ...field,
-        // Either source counts as set, and which one is worth saying: a value
-        // in the store is changed here, one in the environment is not.
-        set: stored.has(field.name) || present.has(field.env),
-        ...(stored.has(field.name) ? { storedHere: true } : {}),
-      }));
+      const primary = primaryNameOf(sources, module.id);
+      const accountList = discoverAccounts(
+        module.id,
+        { fields: module.credentials.map((field) => ({ ...field, description: "" })) },
+        presentEnv,
+        store?.accountsFor === undefined ? undefined : { accountsFor: (id) => store.accountsFor?.(id) ?? [] },
+        primary,
+      ).map((name): PanelAccount => {
+        const isPrimary = name === primary;
+        const stored = new Set(store?.fieldsFor(module.id, isPrimary ? undefined : name) ?? []);
+        return {
+          name,
+          primary: isPrimary,
+          credentials: module.credentials.map((field) => ({
+            ...field,
+            // Either source counts as set, and which one is worth saying: a value
+            // in the store is changed here, one in the environment is not.
+            set: stored.has(field.name) || present.has(isPrimary ? field.env : accountEnvName(field.env, name)),
+            ...(stored.has(field.name) ? { storedHere: true } : {}),
+          })),
+        };
+      });
+      const credentials = accountList[0]?.credentials ?? [];
       return {
         id: module.id,
         displayName: module.displayName,
@@ -199,6 +271,7 @@ export async function listModules(
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),
         credentials,
+        accounts: accountList,
         tools: module.tools,
       };
     });
@@ -236,8 +309,8 @@ function readPresentKeys(envFile: string): Set<string> {
  * `PONTIX_SECRET_KEY_FILE` — so the check runs against exactly the credentials
  * `pontix serve` would resolve, not a different set.
  */
-export async function checkModule(id: string, sources: Sources): Promise<CheckResult> {
-  const args = ["check", id, "--env-file", sources.envFile];
+export async function checkModule(id: string, sources: Sources, account?: string): Promise<CheckResult> {
+  const args = ["check", id, "--env-file", sources.envFile, ...accountArgs(sources, id, account)];
   try {
     const { stdout } = await run(sources.cli, args, { timeout: 30_000 });
     return parseCheck(stdout, id);
@@ -269,9 +342,9 @@ export type LoginResult = { ok: true } | { ok: false; message: string };
  * inherits this process's environment, which carries `PONTIX_SECRET_KEY_FILE`,
  * exactly like `checkModule`.
  */
-export async function loginModule(id: string, sources: Sources): Promise<LoginResult> {
+export async function loginModule(id: string, sources: Sources, account?: string): Promise<LoginResult> {
   try {
-    await run(sources.cli, ["login", id], { timeout: 300_000 });
+    await run(sources.cli, ["login", id, ...accountArgs(sources, id, account)], { timeout: 300_000 });
     return { ok: true };
   } catch (error: unknown) {
     // The CLI prints its failure line last on stdout, and exits non-zero. An

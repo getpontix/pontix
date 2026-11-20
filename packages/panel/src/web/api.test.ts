@@ -1,5 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SIGNED_OUT, SignInError, loadAll, loginModule, saveCredentials, signIn, startSignIn, switchModule } from "./api.js";
+import {
+  SIGNED_OUT,
+  SignInError,
+  addAccount,
+  checkModule,
+  loadAll,
+  loginModule,
+  removeAccount,
+  renamePrimary,
+  saveCredentials,
+  signIn,
+  startSignIn,
+  switchModule,
+} from "./api.js";
 
 /**
  * The page's requests, against a stub.
@@ -211,5 +224,63 @@ describe("logging in through the panel host", () => {
     serve({ "/api/modules/gcal/login": { status: 404, body: { error: "use_http_oauth" } } });
 
     return expect(loginModule("gcal", "tok")).rejects.toThrow("404");
+  });
+});
+
+describe("requests for an account", () => {
+  /** The last request, with its body, as the page sent it. */
+  function record(answer: Answer = {}): { last: () => { path: string; init: RequestInit } } {
+    let seen: { path: string; init: RequestInit } | undefined;
+    vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+      seen = { path, init };
+      const status = answer.status ?? 200;
+      return Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(answer.body ?? {}) });
+    });
+    return { last: () => seen as { path: string; init: RequestInit } };
+  }
+  const body = (init: RequestInit) => JSON.parse(String(init.body));
+
+  it("sends the account with the credentials, and nothing extra for the primary", async () => {
+    const sent = record({ body: { modules: [] } });
+
+    await saveCredentials("mercadona", { password: "x" }, "t", "maria");
+    expect(body(sent.last().init)).toEqual({ values: { password: "x" }, account: "maria" });
+
+    await saveCredentials("mercadona", { password: "x" }, "t");
+    expect(body(sent.last().init)).toEqual({ values: { password: "x" } });
+  });
+
+  it("puts the account in a JSON body for check, login and sign-in, and sends no body for the primary", async () => {
+    const sent = record({ body: { ok: true, url: "https://accounts.example/authorize" } });
+
+    await checkModule("mercadona", "t", "maria");
+    expect(body(sent.last().init)).toEqual({ account: "maria" });
+    expect((sent.last().init.headers as Record<string, string>)["x-pontix-token"]).toBe("t");
+
+    await loginModule("duin", "t", "maria");
+    expect(body(sent.last().init)).toEqual({ account: "maria" });
+
+    await startSignIn("gcal", "t", "maria");
+    expect(body(sent.last().init)).toEqual({ account: "maria" });
+
+    await checkModule("mercadona", "t");
+    expect(sent.last().init.body).toBeUndefined();
+  });
+
+  it("asks to add, remove and rename, and says why a change was refused", async () => {
+    const sent = record();
+    await addAccount("mercadona", "maria", "t");
+    expect(sent.last().path).toBe("/api/modules/mercadona/accounts");
+    expect(body(sent.last().init)).toEqual({ name: "maria" });
+
+    await removeAccount("mercadona", "maria", "t");
+    expect(sent.last().path).toBe("/api/modules/mercadona/accounts/remove");
+    expect(body(sent.last().init)).toEqual({ account: "maria" });
+
+    await renamePrimary("mercadona", "personal", "t");
+    expect(sent.last().path).toBe("/api/modules/mercadona/accounts/primary");
+
+    record({ status: 409, body: { error: "account_exists", message: "taken" } });
+    expect(await addAccount("mercadona", "maria", "t")).toEqual({ ok: false, error: "account_exists", message: "taken" });
   });
 });

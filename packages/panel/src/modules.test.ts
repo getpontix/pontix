@@ -1,8 +1,8 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loginModule, type Sources } from "./modules.js";
+import { accountArgs, checkModule, loginModule, type Sources } from "./modules.js";
 
 let dir: string;
 
@@ -53,5 +53,52 @@ describe("loginModule", () => {
       ok: false,
       message: "The sign-in did not complete.",
     });
+  });
+});
+
+describe("what the CLI is asked for an account", () => {
+  const base = (over: Partial<Sources> = {}): Sources => ({ ...sources("exit 0"), ...over });
+
+  it("adds --account for a named account and nothing for the primary", () => {
+    expect(accountArgs(base(), "wallapop", "maria")).toEqual(["--account", "maria"]);
+    expect(accountArgs(base(), "wallapop", undefined)).toEqual([]);
+    // The primary's name is the primary, whatever it is called.
+    expect(accountArgs(base(), "wallapop", "default")).toEqual([]);
+  });
+
+  it("recognises the primary by the name accounts.json gives it", () => {
+    const accountsFile = join(dir, "accounts.json");
+    writeFileSync(accountsFile, JSON.stringify({ wallapop: { primary: "personal" } }));
+
+    expect(accountArgs(base({ accountsFile }), "wallapop", "personal")).toContain("--accounts-file");
+    expect(accountArgs(base({ accountsFile }), "wallapop", "personal")).not.toContain("--account");
+    expect(accountArgs(base({ accountsFile }), "wallapop", "default")).toEqual(["--accounts-file", accountsFile, "--account", "default"]);
+  });
+
+  it("passes the accounts file only when it is not where the CLI looks by itself", () => {
+    const previous = process.env["PONTIX_ACCOUNTS_FILE"];
+    process.env["PONTIX_ACCOUNTS_FILE"] = join(dir, "same.json");
+    try {
+      expect(accountArgs(base({ accountsFile: join(dir, "same.json") }), "w", "maria")).toEqual(["--account", "maria"]);
+      expect(accountArgs(base({ accountsFile: join(dir, "other.json") }), "w", "maria")).toEqual([
+        "--accounts-file",
+        join(dir, "other.json"),
+        "--account",
+        "maria",
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env["PONTIX_ACCOUNTS_FILE"];
+      else process.env["PONTIX_ACCOUNTS_FILE"] = previous;
+    }
+  });
+
+  it("reaches the spawned command line for check and login", async () => {
+    const seen = join(dir, "argv");
+    const cli = sources(`echo "$*" > "${seen}"\necho '{"module":"w","ok":true}'`);
+
+    await checkModule("w", cli, "maria");
+    expect(readFileSync(seen, "utf8").trim()).toBe(`check w --env-file ${cli.envFile} --account maria`);
+    await loginModule("w", cli, "maria");
+    expect(readFileSync(seen, "utf8").trim()).toBe("login w --account maria");
   });
 });

@@ -44,6 +44,24 @@ export interface Strings {
   readonly stateEnabled: string;
   readonly notConfigured: string;
   readonly saveCredentials: string;
+  /** Accounts of one connector. `{a}` is the account name where present. */
+  readonly account: string;
+  readonly primaryAccount: string;
+  readonly newAccountName: string;
+  readonly addAccount: string;
+  readonly accountNameHint: string;
+  readonly draftHint: string;
+  readonly renameAccount: string;
+  readonly renamePrompt: string;
+  readonly removeAccount: string;
+  readonly removeConfirm: string;
+  readonly accountReady: string;
+  readonly accountRenamed: string;
+  readonly accountRemoved: string;
+  readonly accountBadName: string;
+  readonly accountExists: string;
+  readonly accountIsPrimary: string;
+  readonly accountFailed: string;
   readonly checkNow: string;
   readonly checking: string;
   readonly checkOk: string;
@@ -209,6 +227,24 @@ export const STRINGS: Record<Locale, Strings> = {
     stateEnabled: "enabled",
     notConfigured: "Enabled but not configured. Set {a} in the environment file.",
     saveCredentials: "Save",
+    account: "Account",
+    primaryAccount: "primary",
+    newAccountName: "new account name",
+    addAccount: "Add account",
+    accountNameHint:
+      "Name it after whose it is: lowercase letters and digits, starting with a letter (for example maria).",
+    draftHint: "The account exists once you save a credential for it.",
+    renameAccount: "Rename",
+    renamePrompt: "Name for the primary account (lowercase letters and digits):",
+    removeAccount: "Remove",
+    removeConfirm: "Remove account {a} and forget every credential stored for it?",
+    accountReady: "Account {a} is ready: save a credential for it to create it.",
+    accountRenamed: "The primary account is now called {a}.",
+    accountRemoved: "Account {a} removed.",
+    accountBadName: "Not a valid name: use lowercase letters and digits, starting with a letter.",
+    accountExists: "There is already an account with that name.",
+    accountIsPrimary: "That is the name of the primary account.",
+    accountFailed: "Could not change the account.",
     checkNow: "Test the connection",
     checking: "signing in…",
     checkOk: "signed in — this connector will start",
@@ -353,6 +389,24 @@ export const STRINGS: Record<Locale, Strings> = {
     stateEnabled: "activo",
     notConfigured: "Activo pero sin configurar. Define {a} en el archivo de entorno.",
     saveCredentials: "Guardar",
+    account: "Cuenta",
+    primaryAccount: "principal",
+    newAccountName: "nombre de la cuenta nueva",
+    addAccount: "Añadir cuenta",
+    accountNameHint:
+      "Ponle el nombre de su dueño: letras minúsculas y dígitos, empezando por una letra (por ejemplo maria).",
+    draftHint: "La cuenta existe cuando guardes una credencial para ella.",
+    renameAccount: "Renombrar",
+    renamePrompt: "Nombre de la cuenta principal (letras minúsculas y dígitos):",
+    removeAccount: "Quitar",
+    removeConfirm: "¿Quitar la cuenta {a} y olvidar todas sus credenciales guardadas?",
+    accountReady: "La cuenta {a} está lista: guarda una credencial para crearla.",
+    accountRenamed: "La cuenta principal ahora se llama {a}.",
+    accountRemoved: "Cuenta {a} quitada.",
+    accountBadName: "Nombre no válido: usa letras minúsculas y dígitos, empezando por una letra.",
+    accountExists: "Ya existe una cuenta con ese nombre.",
+    accountIsPrimary: "Ese es el nombre de la cuenta principal.",
+    accountFailed: "No se pudo cambiar la cuenta.",
     checkNow: "Probar la conexión",
     checking: "entrando…",
     checkOk: "sesión iniciada — este conector va a arrancar",

@@ -1,9 +1,12 @@
 import {
   SIGNED_OUT,
+  addAccount,
   checkModule,
   loadAll,
   loadUpdates,
   loginModule,
+  removeAccount,
+  renamePrimary,
   saveCredentials,
   signIn,
   SignInError,
@@ -54,22 +57,37 @@ function renderView(): void {
 
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-save]")) {
     button.addEventListener("click", () => {
-      void save(button.getAttribute("data-save") ?? "", button);
+      void save(button.getAttribute("data-save") ?? "", accountOf(button), button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-check]")) {
     button.addEventListener("click", () => {
-      void check(button.getAttribute("data-check") ?? "", button);
+      void check(button.getAttribute("data-check") ?? "", accountOf(button), button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-signin]")) {
     button.addEventListener("click", () => {
-      void connect(button.getAttribute("data-signin") ?? "", button);
+      void connect(button.getAttribute("data-signin") ?? "", accountOf(button), button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-login]")) {
     button.addEventListener("click", () => {
-      void login(button.getAttribute("data-login") ?? "", button);
+      void login(button.getAttribute("data-login") ?? "", accountOf(button), button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-add-account]")) {
+    button.addEventListener("click", () => {
+      void addNamed(button.getAttribute("data-add-account") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rename]")) {
+    button.addEventListener("click", () => {
+      void rename(button.getAttribute("data-rename") ?? "");
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-remove]")) {
+    button.addEventListener("click", () => {
+      void remove(button.getAttribute("data-remove") ?? "", accountOf(button));
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-update-run]")) {
@@ -127,6 +145,137 @@ function setLocale(next: string): void {
   redraw();
 }
 
+/** The account a button or box belongs to, as the page drew it. */
+function accountOf(element: HTMLElement): string {
+  return element.getAttribute("data-account") ?? "";
+}
+
+/**
+ * What goes over the wire for an account: nothing for the primary, so its
+ * requests are the ones they were before accounts existed.
+ */
+function wireAccount(id: string, account: string): string | undefined {
+  const primary = state.modules.find((module) => module.id === id)?.accounts.find((entry) => entry.primary);
+  return account === "" || account === primary?.name ? undefined : account;
+}
+
+/** Redraws and keeps the connectors that were open open: a refresh must not close what is being worked in. */
+function redrawKeepingOpen(extra?: string): void {
+  const open = new Set(
+    [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
+  );
+  if (extra !== undefined) open.add(extra);
+  redraw();
+  for (const row of document.querySelectorAll<HTMLElement>(".row")) {
+    if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
+  }
+}
+
+/** A draft account that now has something stored is an account like any other. */
+function dropFulfilledDrafts(): void {
+  const drafts: Record<string, readonly string[]> = {};
+  for (const [id, names] of Object.entries(state.drafts)) {
+    const known = state.modules.find((module) => module.id === id)?.accounts.map((account) => account.name) ?? [];
+    const left = names.filter((name) => !known.includes(name));
+    if (left.length > 0) drafts[id] = left;
+  }
+  state.drafts = drafts;
+}
+
+/** Why an account change was refused, in the reader's language. */
+function accountProblem(error: string): string {
+  const t = stringsFor(state);
+  return error === "bad_account_name"
+    ? t.accountBadName
+    : error === "account_exists"
+      ? t.accountExists
+      : error === "account_is_primary"
+        ? t.accountIsPrimary
+        : t.accountFailed;
+}
+
+/**
+ * Names a new account. The server only says whether the name is free: the
+ * account exists once a credential is stored for it, so until then the page
+ * keeps it as a form.
+ */
+async function addNamed(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const box = document.querySelector<HTMLInputElement>(`.newname[data-new-account="${id}"]`);
+  const note = document.querySelector<HTMLElement>(`[data-add-note="${id}"]`);
+  const name = box?.value.trim() ?? "";
+  if (name === "") return;
+
+  button.disabled = true;
+  try {
+    const answer = await addAccount(id, name, state.token);
+    if (!answer.ok) {
+      if (note !== null) {
+        note.className = "verdict bad";
+        note.textContent = accountProblem(answer.error);
+      }
+      return;
+    }
+    state.drafts = { ...state.drafts, [id]: [...(state.drafts[id] ?? []).filter((draft) => draft !== name), name] };
+    redrawKeepingOpen(id);
+    toast(fmt(t.accountReady, { a: name }));
+  } catch {
+    if (note !== null) {
+      note.className = "verdict bad";
+      note.textContent = t.accountFailed;
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Names the primary account. The one control that changes a label and no secret. */
+async function rename(id: string): Promise<void> {
+  const t = stringsFor(state);
+  const current = state.modules.find((module) => module.id === id)?.accounts.find((account) => account.primary)?.name ?? "";
+  const asked = window.prompt(t.renamePrompt, current);
+  const name = asked?.trim() ?? "";
+  if (name === "" || name === current) return;
+
+  try {
+    const answer = await renamePrimary(id, name, state.token);
+    if (!answer.ok) {
+      toast(answer.message ?? accountProblem(answer.error));
+      return;
+    }
+    if (answer.modules !== undefined) state.modules = answer.modules;
+    redrawKeepingOpen(id);
+    toast(fmt(t.accountRenamed, { a: name }));
+  } catch {
+    toast(t.accountFailed);
+  }
+}
+
+/** Forgets an account's stored credentials, or drops a draft that never had any. */
+async function remove(id: string, account: string): Promise<void> {
+  const t = stringsFor(state);
+  const stored = state.modules.find((module) => module.id === id)?.accounts.some((entry) => entry.name === account) === true;
+  if (!stored) {
+    state.drafts = { ...state.drafts, [id]: (state.drafts[id] ?? []).filter((draft) => draft !== account) };
+    redrawKeepingOpen(id);
+    return;
+  }
+  if (!window.confirm(fmt(t.removeConfirm, { a: account }))) return;
+
+  try {
+    const answer = await removeAccount(id, account, state.token);
+    if (!answer.ok) {
+      toast(accountProblem(answer.error));
+      return;
+    }
+    if (answer.modules !== undefined) state.modules = answer.modules;
+    redrawKeepingOpen(id);
+    toast(fmt(t.accountRemoved, { a: account }));
+  } catch {
+    toast(t.accountFailed);
+  }
+}
+
 /**
  * Sends what was typed, and only that.
  *
@@ -135,10 +284,10 @@ function setLocale(next: string): void {
  * saving an empty one deliberately — which is why a box is sent when it has
  * been touched and skipped when it has not.
  */
-async function save(id: string, button: HTMLButtonElement): Promise<void> {
+async function save(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const values: Record<string, string> = {};
-  for (const box of document.querySelectorAll<HTMLInputElement>(`.cred[data-module="${id}"]`)) {
+  for (const box of document.querySelectorAll<HTMLInputElement>(`.cred[data-module="${id}"][data-account="${account}"]`)) {
     if (box.dataset["touched"] === "1") values[box.getAttribute("data-field") ?? ""] = box.value;
   }
   if (Object.keys(values).length === 0) return;
@@ -146,10 +295,11 @@ async function save(id: string, button: HTMLButtonElement): Promise<void> {
   button.disabled = true;
   button.textContent = t.saving;
   try {
-    const answer = await saveCredentials(id, values, state.token);
+    const answer = await saveCredentials(id, values, state.token, wireAccount(id, account));
     state.modules = answer.modules;
     if (answer.canStore !== undefined) state.canStore = answer.canStore;
-    redraw();
+    dropFulfilledDrafts();
+    redrawKeepingOpen();
     toast(t.saved);
   } catch {
     button.disabled = false;
@@ -165,9 +315,9 @@ async function save(id: string, button: HTMLButtonElement): Promise<void> {
  * service having a bad afternoon and a login whose shape changed all look the
  * same from a restart, and each needs a different thing done about it.
  */
-async function check(id: string, button: HTMLButtonElement): Promise<void> {
+async function check(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
-  const verdict = document.querySelector<HTMLElement>(`[data-verdict="${id}"]`);
+  const verdict = document.querySelector<HTMLElement>(`[data-verdict="${id}"][data-account="${account}"]`);
   button.disabled = true;
   button.textContent = t.checking;
   if (verdict !== null) {
@@ -176,7 +326,7 @@ async function check(id: string, button: HTMLButtonElement): Promise<void> {
   }
 
   try {
-    const result = await checkModule(id, state.token);
+    const result = await checkModule(id, state.token, wireAccount(id, account));
     if (verdict !== null) {
       verdict.className = `verdict ${result.ok ? "ok" : "bad"}`;
       verdict.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${checkVerdict(result, t)}`;
@@ -234,10 +384,10 @@ function reloadOnReturn(id: string): void {
  *
  * Named apart from `signIn`, which is the panel's own passphrase gate.
  */
-async function connect(id: string, button: HTMLButtonElement): Promise<void> {
+async function connect(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
-  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
   if (module === undefined || note === null) return;
 
   button.disabled = true;
@@ -246,7 +396,7 @@ async function connect(id: string, button: HTMLButtonElement): Promise<void> {
   note.textContent = "";
 
   try {
-    const { url } = await startSignIn(id, state.token);
+    const { url } = await startSignIn(id, state.token, wireAccount(id, account));
     if (openTab(url)) {
       // Armed only once a tab actually opened, and nothing is missed by
       // waiting: `openTab` is synchronous, so no event can reach this page
@@ -289,10 +439,10 @@ async function connect(id: string, button: HTMLButtonElement): Promise<void> {
  * The request blocks for as long as the person takes in the browser, so the
  * button stays disabled and the note says where to look.
  */
-async function login(id: string, button: HTMLButtonElement): Promise<void> {
+async function login(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
-  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
   if (module === undefined || note === null) return;
 
   button.disabled = true;
@@ -302,7 +452,7 @@ async function login(id: string, button: HTMLButtonElement): Promise<void> {
 
   let stored = false;
   try {
-    const result = await loginModule(id, state.token);
+    const result = await loginModule(id, state.token, wireAccount(id, account));
     if (result.ok) {
       stored = true;
     } else {
@@ -329,7 +479,7 @@ async function login(id: string, button: HTMLButtonElement): Promise<void> {
   for (const row of document.querySelectorAll<HTMLElement>(".row")) {
     if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
   }
-  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"]`);
+  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
   if (fresh !== null) {
     fresh.className = "verdict ok";
     fresh.textContent = t.loginDone;

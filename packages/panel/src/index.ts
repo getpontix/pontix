@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultSecretsPath, resolveSecretKey } from "@pontix/core";
+import { SecretStore, defaultAccountsPath, defaultSecretsPath, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
@@ -61,6 +61,8 @@ async function main(): Promise<void> {
         process.env["PONTIX_STATUS_FILE"] ?? join(homedir(), ".config", "pontix", "status.json"),
       iconDir:
         process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
+      // The same file `pontix serve` reads for each primary account's name.
+      accountsFile: process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()),
     },
     // `off` skips every registry request. Anything else leaves the check on.
     ...(process.env["PONTIX_PANEL_UPDATE_CHECK"]?.trim().toLowerCase() === "off"

@@ -115,8 +115,60 @@ export async function saveCredentials(
   id: string,
   values: Readonly<Record<string, string>>,
   token: string | null,
+  /** Another account of the connector; omitted for the primary one. */
+  account?: string,
 ): Promise<ModulesAnswer> {
-  return change(`/api/modules/${encodeURIComponent(id)}/credentials`, { values }, token);
+  return change(
+    `/api/modules/${encodeURIComponent(id)}/credentials`,
+    account === undefined ? { values } : { values, account },
+    token,
+  );
+}
+
+/** What an account change answered: the refreshed modules, or why it was refused. */
+export type AccountAnswer =
+  | { readonly ok: true; readonly modules?: readonly PanelModule[]; readonly canStore?: boolean }
+  | { readonly ok: false; readonly error: string; readonly message?: string };
+
+async function manage(path: string, body: unknown, token: string | null): Promise<AccountAnswer> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: JSON.stringify(body),
+  });
+  const answer = (await response.json().catch(() => ({}))) as {
+    modules?: readonly PanelModule[];
+    canStore?: boolean;
+    error?: unknown;
+    message?: unknown;
+  };
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: typeof answer.error === "string" ? answer.error : `http_${response.status}`,
+      ...(typeof answer.message === "string" ? { message: answer.message } : {}),
+    };
+  }
+  return {
+    ok: true,
+    ...(answer.modules === undefined ? {} : { modules: answer.modules }),
+    ...(answer.canStore === undefined ? {} : { canStore: answer.canStore }),
+  };
+}
+
+/** Whether a name is free to become an account. Nothing is stored until a credential is. */
+export async function addAccount(id: string, name: string, token: string | null): Promise<AccountAnswer> {
+  return manage(`/api/modules/${encodeURIComponent(id)}/accounts`, { name }, token);
+}
+
+/** Forgets every credential stored for a non-primary account. */
+export async function removeAccount(id: string, account: string, token: string | null): Promise<AccountAnswer> {
+  return manage(`/api/modules/${encodeURIComponent(id)}/accounts/remove`, { account }, token);
+}
+
+/** Names the primary account. Changes no secret. */
+export async function renamePrimary(id: string, name: string, token: string | null): Promise<AccountAnswer> {
+  return manage(`/api/modules/${encodeURIComponent(id)}/accounts/primary`, { name }, token);
 }
 
 export async function switchModule(
@@ -142,6 +194,20 @@ function header(token: string | null): Record<string, string> {
   return { "x-pontix-token": token ?? "" };
 }
 
+/**
+ * A POST for one account. The primary account sends no body at all, so its
+ * request is the one it always was.
+ */
+function accountPost(token: string | null, account: string | undefined): RequestInit {
+  return account === undefined
+    ? { method: "POST", headers: header(token) }
+    : {
+        method: "POST",
+        headers: { "content-type": "application/json", ...header(token) },
+        body: JSON.stringify({ account }),
+      };
+}
+
 /** What one connection test answered. */
 export interface CheckResult {
   readonly ok: boolean;
@@ -156,11 +222,8 @@ export interface CheckResult {
  * The question somebody has the moment they finish typing a password, and the
  * one that used to need a restart of the whole MCP client to answer.
  */
-export async function checkModule(id: string, token: string | null): Promise<CheckResult> {
-  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/check`, {
-    method: "POST",
-    headers: header(token),
-  });
+export async function checkModule(id: string, token: string | null, account?: string): Promise<CheckResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/check`, accountPost(token, account));
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as CheckResult;
 }
@@ -175,11 +238,8 @@ export interface LoginResult {
  * Asks the panel host to run the CLI browser login for a custom-scheme
  * connector. The request stays open until the login ends, which can be minutes.
  */
-export async function loginModule(id: string, token: string | null): Promise<LoginResult> {
-  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/login`, {
-    method: "POST",
-    headers: header(token),
-  });
+export async function loginModule(id: string, token: string | null, account?: string): Promise<LoginResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/login`, accountPost(token, account));
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as LoginResult;
 }
@@ -209,11 +269,12 @@ export class SignInError extends Error {
  * matching state and verifier, so the page has nothing to remember but that a
  * sign-in is under way.
  */
-export async function startSignIn(id: string, token: string | null): Promise<{ readonly url: string }> {
-  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/oauth/start`, {
-    method: "POST",
-    headers: header(token),
-  });
+export async function startSignIn(
+  id: string,
+  token: string | null,
+  account?: string,
+): Promise<{ readonly url: string }> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/oauth/start`, accountPost(token, account));
   const body = (await response.json().catch(() => ({}))) as {
     url?: unknown;
     error?: unknown;

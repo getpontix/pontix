@@ -144,6 +144,15 @@ export const STYLES = `
   .primary.narrow:disabled{opacity:.5;cursor:default}
   .quiet.narrow{margin-left:.5rem;font-size:.82rem;padding:.4rem .9rem}
   .quiet.narrow:disabled{opacity:.5;cursor:default}
+  .account{border-top:1px solid var(--hairline);margin-top:1.2rem}
+  .caption.acct{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .caption.acct .quiet.narrow{margin:0 0 0 auto;padding:.15rem .6rem}
+  .acctname{font-size:.82rem;letter-spacing:0;text-transform:none;color:var(--ink)}
+  .addaccount{margin-top:1.4rem;border-top:1px solid var(--hairline);padding-top:.9rem}
+  .newname{font-family:var(--mono);font-size:.78rem;padding:.35rem .5rem;width:12rem;
+           background:var(--ground);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  .addaccount .quiet.narrow{margin-left:.5rem}
+  .addaccount .hint{margin-top:.5rem}
   .verdict{margin-left:.6rem;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft)}
   .verdict.ok{color:var(--live)}
   .verdict.bad{color:var(--bad)}

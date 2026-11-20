@@ -16,7 +16,12 @@ import { navMarkup } from "./nav.js";
  * what changed is that a view is now a function of its argument, so there is
  * nothing to stub and nothing to wait for.
  */
-const MERCADONA: PanelModule = {
+/** A connector with one account, the primary one, holding the module's own credentials. */
+function single(module: Omit<PanelModule, "accounts">): PanelModule {
+  return { ...module, accounts: [{ name: "default", primary: true, credentials: module.credentials }] };
+}
+
+const MERCADONA: PanelModule = single({
   id: "mercadona",
   displayName: "Mercadona",
   homepage: "https://tienda.mercadona.es",
@@ -44,9 +49,9 @@ const MERCADONA: PanelModule = {
       thirdPartyData: ["names", "addresses"],
     },
   ],
-};
+});
 
-const PLAYTOMIC: PanelModule = {
+const PLAYTOMIC: PanelModule = single({
   id: "playtomic",
   displayName: "Playtomic",
   homepage: "https://playtomic.io",
@@ -59,11 +64,11 @@ const PLAYTOMIC: PanelModule = {
     { name: "email", env: "PONTIX_PLAYTOMIC_EMAIL", required: true, secret: false, set: true },
   ],
   tools: [{ name: "playtomic_find_matches", readOnly: true, description: "Find matches." }],
-};
+});
 
 // Named for nothing real on purpose: what is asserted below is that the panel
 // words the button from the module's own name and never from a provider's.
-const NOTEBOOK: PanelModule = {
+const NOTEBOOK: PanelModule = single({
   id: "notebook",
   displayName: "Notebook",
   homepage: "https://notebook.example",
@@ -83,7 +88,7 @@ const NOTEBOOK: PanelModule = {
     { name: "refresh_token", env: "PONTIX_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false },
   ],
   tools: [{ name: "notebook_list", readOnly: true, description: "List notes." }],
-};
+});
 
 const CATALOG: readonly CatalogEntry[] = [
   { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", brand: { tint: "#0b3b8c", mark: "l" } },
@@ -239,6 +244,118 @@ describe("signing in through the browser", () => {
     const html = modulesView(state({ canStore: true, modules: [hostile] }));
 
     expect(html).not.toContain("<img");
+  });
+});
+
+describe("accounts of one connector", () => {
+  const field = (name: string, set: boolean, storedHere = false) => ({
+    name,
+    env: `PONTIX_MERCADONA_${name.toUpperCase()}`,
+    required: true,
+    secret: name === "password",
+    set,
+    ...(storedHere ? { storedHere: true } : {}),
+  });
+  const TWO: PanelModule = {
+    ...MERCADONA,
+    accounts: [
+      { name: "personal", primary: true, credentials: MERCADONA.credentials },
+      { name: "maria", primary: false, credentials: [field("email", true, true), field("password", false)] },
+    ],
+  };
+
+  it("shows each account with its name, the primary marked", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO] }));
+
+    expect(html.match(/data-account-section="/g)).toHaveLength(2);
+    expect(html).toContain('data-account-section="personal"');
+    expect(html).toContain('data-account-section="maria"');
+    expect(html.match(/class="badge">primary</g)).toHaveLength(1);
+    expect(html.indexOf('data-account-section="personal"')).toBeLessThan(html.indexOf('data-account-section="maria"'));
+  });
+
+  it("scopes every box and button to its account through data-account", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO] }));
+    const maria = html.slice(html.indexOf('data-account-section="maria"'), html.indexOf('class="caption">Tools'));
+
+    for (const attribute of ["data-save", "data-check", "data-verdict", "data-remove"]) {
+      expect(maria, attribute).toMatch(new RegExp(`${attribute}="mercadona" data-account="maria"`));
+    }
+    expect(maria.match(/class="cred" data-module="mercadona" data-account="maria"/g)).toHaveLength(2);
+    // Another account's boxes never carry this account's name.
+    expect(html.match(/data-account="personal"/g)?.length).toBeGreaterThan(0);
+  });
+
+  it("offers Rename on the primary, Remove on the others, and never Remove on the primary", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO] }));
+
+    expect(html).toContain('data-rename="mercadona" data-account="personal"');
+    expect(html).toContain('data-remove="mercadona" data-account="maria"');
+    expect(html).not.toContain('data-remove="mercadona" data-account="personal"');
+    expect(html).not.toContain('data-rename="mercadona" data-account="maria"');
+  });
+
+  it("scopes the sign-in button and its note to the account", () => {
+    const two: PanelModule = {
+      ...NOTEBOOK,
+      accounts: [
+        { name: "default", primary: true, credentials: NOTEBOOK.credentials },
+        { name: "work", primary: false, credentials: NOTEBOOK.credentials },
+      ],
+    };
+    const html = modulesView(state({ canStore: true, modules: [two] }));
+
+    expect(html).toContain('data-signin="notebook" data-account="work"');
+    expect(html).toContain('data-signin-note="notebook" data-account="work"');
+  });
+
+  it("keeps the single-account display to one primary section with the same rows", () => {
+    const html = modulesView(state({ canStore: true }));
+
+    expect(html.match(/data-account-section="/g)).toHaveLength(1);
+    expect(html).toContain('data-account-section="default"');
+    expect(html).toContain("PONTIX_MERCADONA_EMAIL");
+    expect(html).not.toContain("data-remove");
+  });
+
+  it("offers a name box and an Add account button, in either language, only where credentials can be stored", () => {
+    const en = modulesView(state({ canStore: true }));
+    const es = modulesView(state({ canStore: true, locale: "es" }));
+
+    expect(en).toContain('data-new-account="mercadona"');
+    expect(en).toContain('data-add-account="mercadona"');
+    expect(en).toContain("Add account");
+    expect(es).toContain("Añadir cuenta");
+    expect(modulesView(state({ canStore: false }))).not.toContain("data-add-account");
+    expect(modulesView(state({ canStore: false, modules: [TWO] }))).not.toContain("data-rename");
+  });
+
+  it("draws an account that was named but has nothing stored as an empty form", () => {
+    const html = modulesView(state({ canStore: true, drafts: { mercadona: ["work"] } }));
+
+    expect(html).toContain('data-account-section="work"');
+    expect(html).toContain("The account exists once you save a credential");
+    expect(html).toContain('data-save="mercadona" data-account="work"');
+    // Its rows are empty: nothing of the primary's state leaks into it.
+    const work = html.slice(html.indexOf('data-account-section="work"'));
+    expect(work).not.toContain('class="set"');
+  });
+
+  it("does not draw a draft twice once the account exists", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO], drafts: { mercadona: ["maria"] } }));
+
+    expect(html.match(/data-account-section="maria"/g)).toHaveLength(1);
+  });
+
+  it("never pre-fills a box and escapes an account name", () => {
+    const hostile: PanelModule = {
+      ...TWO,
+      accounts: [...TWO.accounts, { name: '"><img src=x>', primary: false, credentials: [] }],
+    };
+    const html = modulesView(state({ canStore: true, modules: [hostile] }));
+
+    expect(html).not.toContain("<img");
+    expect(html).not.toMatch(/<input[^>]*value=/);
   });
 });
 

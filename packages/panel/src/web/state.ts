@@ -27,6 +27,12 @@ export interface AppState {
   updates: Readonly<Record<string, ModuleUpdate>>;
   /** Whether the panel runs in a container, where an update means a rebuild. */
   container: boolean;
+  /**
+   * Accounts named in the page but with nothing stored yet, by module id. An
+   * account exists once one credential is stored for it; until then it is a
+   * form here and nothing on the server.
+   */
+  drafts: Readonly<Record<string, readonly string[]>>;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -42,6 +48,7 @@ export function emptyState(locale: Locale): AppState {
     canStore: false,
     updates: {},
     container: false,
+    drafts: {},
   };
 }
 

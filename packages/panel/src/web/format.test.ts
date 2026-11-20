@@ -24,6 +24,7 @@ const MODULE: PanelModule = {
   enabled: true,
   configured: true,
   credentials: [],
+  accounts: [{ name: "default", primary: true, credentials: [] }],
   tools: [],
 };
 

@@ -1,9 +1,9 @@
 import { createReadStream } from "node:fs";
-import type { SecretStore } from "@pontix/core";
+import { accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { checkModule, listModules, loginModule, type Sources } from "./modules.js";
+import { checkModule, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { Updater, type CommandRunner } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
@@ -377,6 +377,14 @@ async function handle(
       send(response, 400, { error: "no_values" });
       return;
     }
+    // Which account the values are for; omitted means the primary one. Storing
+    // for a name that has nothing yet is how an account comes to exist.
+    const asked = askedAccount(body);
+    if (asked === null) {
+      send(response, 400, { error: "bad_account" });
+      return;
+    }
+    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
 
     // Only fields this module declared. A caller must not be able to write a
     // key the connector never asked for, nor one belonging to another.
@@ -391,14 +399,94 @@ async function handle(
       if (!declared.has(field)) continue;
       if (typeof value !== "string") continue;
       // An empty box means forget it, not store an empty password.
-      if (value === "") options.secrets.forget(id, field);
-      else options.secrets.set(id, field, value);
+      if (value === "") options.secrets.forget(id, field, slot);
+      else options.secrets.set(id, field, value, slot);
       written.push(field);
     }
 
     // Field names, never values, and never an echo of what was just saved.
     send(response, 200, {
       saved: written.sort(),
+      modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
+      canStore: true,
+    });
+    return;
+  }
+
+  const accounting = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/accounts(?:\/(remove|primary))?$/.exec(url.pathname);
+  if (request.method === "POST" && accounting !== null) {
+    // Writing accounts has the same front door as writing credentials: it needs
+    // the store (a new or removed account is secrets), and renaming the
+    // primary, which only touches accounts.json, is held to the same rule so
+    // there is one rule to remember rather than two.
+    if (options.secrets === undefined) {
+      send(response, 501, { error: "no_credential_store" });
+      return;
+    }
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = accounting[1] as string;
+    const action = accounting[2];
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    const body = await readJson(request);
+    const raw = body?.[action === "remove" ? "account" : "name"];
+    const name = typeof raw === "string" ? raw : "";
+    if (!isAccountName(name)) {
+      send(response, 400, {
+        error: "bad_account_name",
+        message: "An account name is lowercase letters and digits, starting with a letter, up to 24.",
+      });
+      return;
+    }
+    const known = module.accounts.find((account) => account.name === name);
+
+    if (action === undefined) {
+      // Only checked here: the account exists once a credential is stored for it.
+      if (known !== undefined) {
+        send(response, 409, { error: known.primary ? "account_is_primary" : "account_exists" });
+        return;
+      }
+      send(response, 200, { ok: true, name });
+      return;
+    }
+
+    if (action === "remove") {
+      if (known === undefined) {
+        send(response, 404, { error: "unknown_account" });
+        return;
+      }
+      if (known.primary) {
+        send(response, 400, { error: "cannot_remove_primary" });
+        return;
+      }
+      options.secrets.forget(id, undefined, name);
+    } else {
+      if (options.sources.accountsFile === undefined) {
+        send(response, 501, { error: "no_accounts_file" });
+        return;
+      }
+      const others = module.accounts.filter((account) => !account.primary).map((account) => account.name);
+      if (others.includes(name)) {
+        send(response, 409, { error: "account_exists", message: `"${name}" is already another account of ${id}.` });
+        return;
+      }
+      try {
+        setPrimaryAccount(options.sources.accountsFile, id, name, others);
+      } catch (error) {
+        send(response, 409, { error: "rename_refused", message: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+    }
+    send(response, 200, {
+      ok: true,
       modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
       canStore: true,
     });
@@ -424,6 +512,12 @@ async function handle(
     }
 
     const id = signingIn[1] as string;
+    const asked = askedAccount(await readJson(request));
+    if (asked === null) {
+      send(response, 400, { error: "bad_account" });
+      return;
+    }
+    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
       (candidate) => candidate.id === id,
     );
@@ -460,13 +554,15 @@ async function handle(
     // the environment is read for presence and never value.
     // Narrowed here, so a closure sees the store and not `undefined`.
     const secrets = options.secrets;
-    const clientId = resolveClientId(module.oauth, (field) => secrets.get(id, field));
+    const clientId = resolveClientId(module.oauth, (field) => secrets.get(id, field, slot));
     if (clientId === undefined || clientId === "") {
       send(response, 400, { error: "client_id_missing", field: module.oauth.clientIdField });
       return;
     }
 
-    const { state, challenge } = flow.pending.begin(id);
+    // The slot, not the name: the token lands where this sign-in began even if
+    // the primary is renamed while the provider's page is open.
+    const { state, challenge } = flow.pending.begin(id, slot);
     send(response, 200, {
       url: authorizationUrl(module.oauth, {
         clientId,
@@ -491,7 +587,22 @@ async function handle(
       send(response, 403, { error: "csrf_check_failed" });
       return;
     }
-    send(response, 200, await checkModule(checking[1] as string, options.sources));
+    const id = checking[1] as string;
+    const asked = askedAccount(await readJson(request));
+    if (asked === null) {
+      send(response, 400, { error: "bad_account" });
+      return;
+    }
+    if (accountSlot(asked, primaryNameOf(options.sources, id)) !== undefined) {
+      const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+        (candidate) => candidate.id === id,
+      );
+      if (module !== undefined && !module.accounts.some((account) => account.name === asked)) {
+        send(response, 404, { error: "unknown_account" });
+        return;
+      }
+    }
+    send(response, 200, await checkModule(id, options.sources, asked));
     return;
   }
 
@@ -508,6 +619,12 @@ async function handle(
       return;
     }
     const id = loggingIn[1] as string;
+    const asked = askedAccount(await readJson(request));
+    if (asked === null) {
+      send(response, 400, { error: "bad_account" });
+      return;
+    }
+    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
       (candidate) => candidate.id === id,
     );
@@ -524,15 +641,18 @@ async function handle(
       send(response, 404, { error: "use_http_oauth" });
       return;
     }
-    if (loginsInFlight.has(id)) {
+    // One per module and account: two accounts may sign in side by side, each
+    // opens its own browser, but one account never gets a second.
+    const key = `${id}@${slot ?? ""}`;
+    if (loginsInFlight.has(key)) {
       send(response, 409, { error: "login_in_progress" });
       return;
     }
-    loginsInFlight.add(id);
+    loginsInFlight.add(key);
     try {
-      send(response, 200, await loginModule(id, options.sources));
+      send(response, 200, await loginModule(id, options.sources, asked));
     } finally {
-      loginsInFlight.delete(id);
+      loginsInFlight.delete(key);
     }
     return;
   }
@@ -677,7 +797,8 @@ async function finishSignIn(
     }
 
     const secrets = options.secrets;
-    const clientId = resolveClientId(spec, (field) => secrets.get(module.id, field));
+    const account = redeemed.account;
+    const clientId = resolveClientId(spec, (field) => secrets.get(module.id, field, account));
     if (clientId === undefined || clientId === "") {
       sendPage(
         response,
@@ -688,7 +809,7 @@ async function finishSignIn(
       return;
     }
     const secret =
-      spec.clientSecretField === undefined ? undefined : options.secrets.get(module.id, spec.clientSecretField);
+      spec.clientSecretField === undefined ? undefined : options.secrets.get(module.id, spec.clientSecretField, account);
 
     const { refreshToken } = await exchangeCode(spec, {
       clientId,
@@ -697,7 +818,7 @@ async function finishSignIn(
       verifier: redeemed.verifier,
       redirectUri: redirectUriFor(flow.bound),
     });
-    options.secrets.set(module.id, spec.refreshTokenField, refreshToken);
+    options.secrets.set(module.id, spec.refreshTokenField, refreshToken, account);
     sendPage(
       response,
       200,
@@ -761,6 +882,16 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The account a request names: undefined when it names none (the primary one),
+ * null when what it names is not an account name.
+ */
+function askedAccount(body: Record<string, unknown> | undefined): string | undefined | null {
+  const asked = body?.["account"];
+  if (asked === undefined) return undefined;
+  return typeof asked === "string" && isAccountName(asked) ? asked : null;
 }
 
 /** Docker and Podman each leave a marker file at the root of the container. */

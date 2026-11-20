@@ -1,4 +1,4 @@
-import type { ModuleUpdate, PanelModule } from "../contract.js";
+import type { ModuleUpdate, PanelAccount, PanelModule } from "../contract.js";
 import { describes, esc, mark, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
@@ -84,7 +84,7 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
     ) +
     `</p>` +
     (update === undefined ? "" : updateNotice(module, update.latest, state, t)) +
-    credentials(module, state, t) +
+    accounts(module, state, t) +
     tools(module, state, t) +
     `</div></article>`
   );
@@ -143,8 +143,52 @@ function npmUpdate(
   );
 }
 
-function credentials(module: PanelModule, state: AppState, t: Strings): string {
-  const rows = module.credentials
+/**
+ * Every account of a module, then the control that adds another.
+ *
+ * Accounts the operator has named but not stored anything for yet are drafts
+ * kept by the page: an account exists once one credential is stored for it, so
+ * until then it is only a form.
+ */
+function accounts(module: PanelModule, state: AppState, t: Strings): string {
+  const drafts = (state.drafts[module.id] ?? []).filter(
+    (name) => !module.accounts.some((account) => account.name === name),
+  );
+  const shown: PanelAccount[] = [
+    ...module.accounts,
+    ...drafts.map((name) => ({
+      name,
+      primary: false,
+      credentials: module.credentials.map((field) => ({
+        env: field.env,
+        name: field.name,
+        required: field.required,
+        secret: field.secret,
+        set: false,
+      })),
+    })),
+  ];
+  const add = state.canStore
+    ? `<div class="addaccount">` +
+      `<input class="newname" data-new-account="${esc(module.id)}" maxlength="24" autocomplete="off"` +
+      ` placeholder="${esc(t.newAccountName)}" aria-label="${esc(t.newAccountName)}">` +
+      `<button class="quiet narrow" data-add-account="${esc(module.id)}">${esc(t.addAccount)}</button>` +
+      `<span class="verdict" data-add-note="${esc(module.id)}"></span>` +
+      `<p class="hint">${esc(t.accountNameHint)}</p></div>`
+    : "";
+  return shown.map((account) => accountSection(module, account, drafts.includes(account.name), state, t)).join("") + add;
+}
+
+function accountSection(
+  module: PanelModule,
+  account: PanelAccount,
+  draft: boolean,
+  state: AppState,
+  t: Strings,
+): string {
+  const id = esc(module.id);
+  const name = esc(account.name);
+  const rows = account.credentials
     .map((field) => {
       const where = field.storedHere
         ? ` · ${esc(t.storedHere)}`
@@ -156,7 +200,7 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
       // anybody does with one of those is press Save — which sends nothing,
       // because an untouched box is skipped on purpose.
       const box = state.canStore
-        ? `<td><input class="cred" data-module="${esc(module.id)}" data-field="${esc(field.name)}"` +
+        ? `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
           ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
           ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`
         : "";
@@ -170,18 +214,28 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
     })
     .join("");
 
+  // Rename belongs to the primary and Remove to every other account; both only
+  // where credentials can be written, which is where either would work.
+  const manage = !state.canStore
+    ? ""
+    : account.primary
+      ? `<button class="quiet narrow" data-rename="${id}" data-account="${name}">${esc(t.renameAccount)}</button>`
+      : `<button class="quiet narrow" data-remove="${id}" data-account="${name}">${esc(t.removeAccount)}</button>`;
+
   return (
-    `<p class="caption">${esc(t.environment)}</p>` +
+    `<section class="account" data-account-section="${name}">` +
+    `<p class="caption acct">${esc(t.account)} <span class="acctname">${name}</span>` +
+    `${account.primary ? ` <span class="badge">${esc(t.primaryAccount)}</span>` : ""}${manage}</p>` +
     `<table><thead><tr><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th>` +
     `<th>${esc(t.colState)}</th>${state.canStore ? "<th></th>" : ""}</tr></thead>` +
     `<tbody>${rows}</tbody></table>` +
     (state.canStore
-      ? `<p class="hint">${esc(t.clearToForget)}</p>` +
-        `<button class="primary narrow" data-save="${esc(module.id)}">${esc(t.saveCredentials)}</button>` +
+      ? `<p class="hint">${esc(draft ? t.draftHint : t.clearToForget)}</p>` +
+        `<button class="primary narrow" data-save="${id}" data-account="${name}">${esc(t.saveCredentials)}</button>` +
         // Offered beside Save rather than instead of it: what this does is log
         // in to somebody's real account, so it is pressed on purpose.
-        `<button class="quiet narrow" data-check="${esc(module.id)}">${esc(t.checkNow)}</button>` +
-        `<span class="verdict" data-verdict="${esc(module.id)}"></span>` +
+        `<button class="quiet narrow" data-check="${id}" data-account="${name}">${esc(t.checkNow)}</button>` +
+        `<span class="verdict" data-verdict="${id}" data-account="${name}"></span>` +
         // Decided by the declaration alone. Shown before a client id is stored
         // on purpose: pressing it then says which field is missing, where a
         // button that appeared later would say nothing.
@@ -189,11 +243,12 @@ function credentials(module: PanelModule, state: AppState, t: Strings): string {
           ? ""
           : // A custom-scheme redirect cannot come back to this page, so the
             // panel host runs the CLI login; an HTTP redirect is this page's.
-            `<button class="quiet narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${esc(module.id)}">` +
+            `<button class="quiet narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${id}" data-account="${name}">` +
             `${esc(fmt(t.signInWith, { a: module.displayName }))}</button>` +
-            `<span class="verdict" data-signin-note="${esc(module.id)}"></span>` +
+            `<span class="verdict" data-signin-note="${id}" data-account="${name}"></span>` +
             (module.oauth.redirectUri === undefined ? "" : `<p class="hint">${esc(t.loginHint)}</p>`))
-      : `<p class="hint">${esc(t.noStore)}</p>`)
+      : `<p class="hint">${esc(t.noStore)}</p>`) +
+    `</section>`
   );
 }
 
