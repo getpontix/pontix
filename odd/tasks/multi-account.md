@@ -76,7 +76,7 @@ secondary account.
   new accounts, status per account. Tests.
 - [x] T3 cli: `--allow-writes` accepts `module:account` (usage and errors),
   `--account` on `login`, `check`, `capture`. Tests.
-- [ ] T4 panel: accounts per module in the API and UI, add account, name the
+- [x] T4 panel: accounts per module in the API and UI, add account, name the
   primary account,
   per-account credentials/check/sign-in/OAuth callback, i18n (en, es). Tests.
 - [ ] T5 docs (READMEs, adapter guide, architecture) and live check: two
@@ -201,6 +201,65 @@ secondary account.
   that fails keeps the working session and is not retried until that account's
   fields change again. RDD review: not run (assessment left to the parent).
 
+- 2026-11-20: T4 done. Route: delegated direct, one writer (writer trigger:
+  runtime follow-ups plus many panel files). Commits: `8c7617b`
+  (`fix(mcp-runtime): retry a failed credential reload, bind write grants to
+  account slots, surface primary-name clashes and report a module with no
+  serving account as unavailable`, +297/-21 incl. tests) and the
+  `feat(panel): manage several accounts per connector, ...` commit (+1353/-95,
+  about 750 of them tests; over the ~400 heuristic because the API, the UI and
+  their tests are one behaviour: `accounts.test.ts` 26 tests, views, api and
+  modules tests, plus `server.ts` routes, `main.ts` handlers, `i18n.ts`).
+  T3 review and branch-review findings fixed in `8c7617b`: the per-account
+  digest is recorded only after a successful reload, and the watcher retries a
+  failed reload with growing gaps (4s doubling, capped at 5 min, reset when a
+  file changes) without waiting for the files to change, so a transient failure
+  after a rotation is not lost (`ModuleAccounts.sync` returns whether a retry is
+  due); `parseWriteGrant` is the single rule (an empty target `:work` is now
+  refused there, the CLI no longer re-checks colons); `pontix accounts` compares
+  with the primary's name instead of `index === 0` (contract also documented on
+  `discoverAccounts`); `capture --account` test added; write grants are bound to
+  the slot the name meant at server start (`boundPrimary`), so renaming the
+  primary live never moves a grant to a different session; core
+  `accountConflicts` and a logged warning plus `ModuleStatus.conflicts` surface
+  a store or env account carrying the primary's name (it is still not served);
+  the live status getter derives `ready`/`unavailable` from whether any account
+  serves.
+  API shape: `GET /api/modules` modules carry `accounts: [{name, primary,
+  credentials[...]}]` (primary first; top-level `credentials` stays the
+  primary's). The account travels as an optional JSON body field `account` on
+  `POST .../credentials`, `/check`, `/login` and `/oauth/start` (a body-less
+  request or the primary's own name means the primary). New routes:
+  `POST .../accounts {name}` (validates: 400 `bad_account_name`, 409
+  `account_exists` or `account_is_primary`; stores nothing),
+  `POST .../accounts/remove {account}` (forgets every field; 400 for the
+  primary, 404 unknown), `POST .../accounts/primary {name}` (calls
+  `setPrimaryAccount`, 409 with its message when taken). `loginsInFlight` is
+  keyed `module@slot`; OAuth pending carries the slot, so the callback stores
+  the refresh token under the account the sign-in began for even if the primary
+  is renamed meanwhile, and reads the client id and secret from that account.
+  Spawned CLI: no `--account` for the primary, `--account <name>` otherwise,
+  `--accounts-file` when `sources.accountsFile` differs from
+  `PONTIX_ACCOUNTS_FILE` or `defaultAccountsPath(home)`.
+  UI: each module shows one section per account (name, primary badge, its rows,
+  Save / Test / Sign in scoped by `data-account`), Rename on the primary, Remove
+  on the others, and an Add account box. An added name is a client-side draft
+  form until a credential is stored (an account exists once one is), then it is
+  an ordinary account. Single-account display is one primary section.
+  Design calls: renaming the primary only writes `accounts.json`, but it needs
+  the credential store and the same front door as every credential write
+  (501 `no_credential_store` otherwise), so there is one rule; the panel reads
+  accounts the way the CLI discovers them (store plus declared env names present
+  in the env file); every declared field is per account, including the OAuth
+  client id.
+  Evidence: `pnpm --filter @pontix/panel test` 307 passed, `@pontix/cli` 196,
+  `@pontix/mcp-runtime` 104, `@pontix/core` 289; `pnpm -r typecheck` and
+  `pnpm -r build` clean; `pnpm -r test` all green (core 289, mercadona 32,
+  gcal 133, duin 167, wallapop 122, mcp-runtime 104, panel 307, cli 196,
+  template 1). Not exercised: a real browser (the DOM handlers in `main.ts`
+  have no test harness; views and API are tested), and no live service (T5).
+  RDD review: not run (assessment left to the parent).
+
 ## Next step
 
-T4 (panel).
+T5 (docs and live check with two Wallapop accounts).
