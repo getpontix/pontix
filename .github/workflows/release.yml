@@ -68,6 +68,9 @@ jobs:
             case "$(basename "$d")" in _*) continue ;; esac
             [ "$(node -p "require('./$d/package.json').private === true")" = "true" ] || echo "$d"
           done)
+          # `$(echo $adapters)` is deliberate: unquoted, it word-splits the
+          # newline-separated list and echo joins it back on one line with
+          # single spaces, so `dirs` stays a one-line, space-separated list.
           dirs="packages/core packages/mcp-runtime $(echo $adapters) packages/cli"
           echo "packages considered: $dirs"
           failed=""
