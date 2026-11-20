@@ -121,6 +121,11 @@ describe("saying where a missing credential can be set", () => {
 });
 
 describe("resolveCredentials for a named account", () => {
+  it("refuses an account name that is not one", () => {
+    expect(() => resolveCredentials(SPEC, {}, undefined, undefined, "Work")).toThrow(/not an account name/);
+    expect(() => resolveCredentials(SPEC, {}, "x", { get: () => "v" }, "a@b")).toThrow(/not an account name/);
+  });
+
   it("reads FIELD__ACCOUNT from the environment and not the unsuffixed name", () => {
     const resolved = resolveCredentials(
       SPEC,

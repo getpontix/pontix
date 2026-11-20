@@ -391,6 +391,13 @@ describe("named accounts", () => {
     expect(() => open().set("wallapop", "token", "x", "a@b")).toThrow(/not an account name/);
   });
 
+  it("refuses an invalid account name on the read paths too", () => {
+    const store = open();
+    expect(() => store.get("wallapop", "token", "a@b")).toThrow(/not an account name/);
+    expect(() => store.fieldsFor("wallapop", "Work")).toThrow(/not an account name/);
+    expect(() => store.forget("wallapop", undefined, "my-work")).toThrow(/not an account name/);
+  });
+
   it("detects a wrong key when only another account is stored", () => {
     open().set("wallapop", "token", "x", "work");
     expect(open(OTHER).readable()).toBe(false);

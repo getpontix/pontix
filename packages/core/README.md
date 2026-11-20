@@ -52,7 +52,10 @@ store, with the account bound into the encryption, and reads `FIELD__ACCOUNT`
 from the environment (`PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`). Existing store
 files and environments need no migration.
 
-`discoverAccounts` lists a module's accounts, primary first. None of this is on
+`discoverAccounts` lists a module's accounts, primary first. Naming the primary
+account (`setPrimaryAccount`) takes the module's other accounts and refuses a
+name one of them already has. Names are checked on every read as well as every
+write. None of this is on
 `@pontix/core/adapter`: a connector never sees which account it is serving.
 
 ## More

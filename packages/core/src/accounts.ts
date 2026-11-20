@@ -69,7 +69,9 @@ export function parseAccounts(text: string): PrimaryAccounts {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
 
-  const accounts: Record<string, { primary: string }> = {};
+  // No prototype, so a hand-edited key such as `__proto__` is just a key and
+  // cannot reach `Object.prototype`.
+  const accounts: Record<string, { primary: string }> = Object.create(null) as Record<string, { primary: string }>;
   for (const [module, entry] of Object.entries(parsed)) {
     const primary = (entry as { primary?: unknown } | null)?.primary;
     if (typeof primary === "string" && isAccountName(primary)) accounts[module] = { primary };
@@ -105,9 +107,20 @@ export function writeAccounts(path: string, accounts: PrimaryAccounts): void {
   chmodSync(path, 0o600);
 }
 
-/** Chooses the name of one module's primary account. */
-export function setPrimaryAccount(path: string, module: string, primary: string): void {
+/**
+ * Chooses the name of one module's primary account.
+ *
+ * @param others the module's non-primary accounts, as `discoverAccounts` lists
+ *   them after the first entry. A name already among them is refused: two
+ *   accounts with one name would make a call naming it ambiguous.
+ */
+export function setPrimaryAccount(path: string, module: string, primary: string, others: readonly string[]): void {
   assertAccountName(primary);
+  if (others.includes(primary)) {
+    throw new Error(
+      `"${primary}" is already another account of ${module}. Remove it, or choose a different name for the primary account.`,
+    );
+  }
   writeAccounts(path, { ...readAccounts(path), [module]: { primary } });
 }
 

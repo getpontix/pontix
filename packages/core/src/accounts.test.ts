@@ -88,8 +88,8 @@ describe("the primary account file", () => {
   });
 
   it("writes 0600 and reads back what was written", () => {
-    setPrimaryAccount(path, "duin", "personal");
-    setPrimaryAccount(path, "wallapop", "maria");
+    setPrimaryAccount(path, "duin", "personal", []);
+    setPrimaryAccount(path, "wallapop", "maria", []);
 
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readAccounts(path)).toEqual({ duin: { primary: "personal" }, wallapop: { primary: "maria" } });
@@ -97,7 +97,23 @@ describe("the primary account file", () => {
   });
 
   it("refuses to write a name that is not an account name", () => {
-    expect(() => setPrimaryAccount(path, "duin", "My Account")).toThrow(/not an account name/);
+    expect(() => setPrimaryAccount(path, "duin", "My Account", [])).toThrow(/not an account name/);
+  });
+
+  it("refuses a name that is already another account of the module", () => {
+    expect(() => setPrimaryAccount(path, "duin", "maria", ["maria", "work"])).toThrow(/already another account of duin/);
+    expect(readAccounts(path)).toEqual({});
+    setPrimaryAccount(path, "duin", "personal", ["maria"]);
+    expect(primaryAccount(readAccounts(path), "duin")).toBe("personal");
+  });
+
+  it("keeps a hand-edited __proto__ key off the prototype", () => {
+    const parsed = parseAccounts('{"__proto__":{"primary":"evil"},"constructor":{"primary":"x"},"duin":{"primary":"a"}}');
+    expect(({} as Record<string, unknown>)["primary"]).toBeUndefined();
+    expect(Object.getPrototypeOf(parsed)).toBeNull();
+    expect(primaryAccount(parsed, "duin")).toBe("a");
+    expect(primaryAccount(parsed, "other")).toBe("default");
+    expect(primaryAccount(parsed, "toString")).toBe("default");
   });
 
   it("replaces the file as a whole", () => {

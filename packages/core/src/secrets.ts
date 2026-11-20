@@ -242,6 +242,9 @@ export class SecretStore {
 
 /** The key a module's values live under: the bare name for the primary account. */
 function slot(module: string, account: string | undefined): string {
+  // Every path that builds a key checks the name, reads included: an unchecked
+  // `a@b` would otherwise be read as the module `a`'s account `b`.
+  if (account !== undefined) assertAccountName(account);
   return account === undefined ? module : `${module}@${account}`;
 }
 

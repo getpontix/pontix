@@ -1,4 +1,4 @@
-import { accountEnvName } from "./accounts.js";
+import { accountEnvName, assertAccountName } from "./accounts.js";
 import { PontixError } from "./errors.js";
 
 export interface CredentialField {
@@ -54,6 +54,7 @@ export function resolveCredentials(
    */
   account?: string,
 ): ResolvedCredentials {
+  if (account !== undefined) assertAccountName(account);
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
