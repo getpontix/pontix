@@ -36,6 +36,38 @@ describe("toFavoriteList", () => {
     expect(toFavoriteList({ data: [] })).toEqual({ returned: 0, favorites: [] });
   });
 
+  it.each([
+    ["an object", { data: { id: "x" } }],
+    ["null", { data: null }],
+    ["a string", { data: "oops" }],
+    ["a missing key", {}],
+    ["a bare array", [{ id: "x" }]],
+  ])("fails with upstream_changed when `data` is %s", (_label, payload) => {
+    expect(() => toFavoriteList(payload)).toThrowError(
+      expect.objectContaining({ code: "upstream_changed", adapterId: "wallapop" }),
+    );
+  });
+
+  it("keeps each row's own photo, shipping and url when the rows differ", () => {
+    const [a, b] = favorited.data as Record<string, unknown>[];
+    const { images: _drop, ...noPhoto } = a as Record<string, unknown>;
+    const { favorites } = toFavoriteList({ data: [noPhoto, b] });
+
+    // The first row lost its photo; the second must keep its own, not inherit by position.
+    expect(favorites[0]).toMatchObject({ id: "fav111aaa222", imageUrl: null, shippingAllowed: true });
+    expect(favorites[1]).toMatchObject({
+      id: "fav333bbb444",
+      imageUrl: expect.stringContaining("fav333bbb444"),
+      shippingAllowed: false,
+      url: expect.stringContaining("anuncio-ejemplo-favorito-2"),
+    });
+  });
+
+  it("keeps the order Wallapop sent", () => {
+    const rows = [...favorited.data].reverse();
+    expect(toFavoriteList({ data: rows }).favorites.map((f) => f.id)).toEqual(["fav333bbb444", "fav111aaa222"]);
+  });
+
   it("fails loudly when a row lost its id", () => {
     expect(() => toFavoriteList({ data: [{ title: "x", slug: "y" }] })).toThrowError(/upstream|shape/i);
   });

@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, z } from "@pontix/core/adapter";
+import { applyMapper, defineTool, PontixError, z } from "@pontix/core/adapter";
 import { listingUrl, readKey, readShippingAllowed } from "../listings.js";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import { favoriteList, type FavoriteList } from "../shapes.js";
@@ -9,25 +9,27 @@ const FAVORITES_PATH = "/api/v3/user/items/favorited";
 export const listFavoritesInput = z.object({});
 
 /**
- * The envelope is `{ data: [item…], meta }`. The mapper reads rows from the top
- * level of what it is handed, so the array is passed wrapped as `{ data }`.
- * One unreadable row fails the whole call: a silently shorter list reads as
- * "that is all you saved".
+ * The envelope is `{ data: [item…], meta }`. Each row is mapped on its own and
+ * the fields the mapper cannot carry (first image, shipping flags) are read
+ * from that same row, so nothing is paired by position. One unreadable row
+ * fails the whole call: a silently shorter list reads as "that is all you saved".
  */
 export function toFavoriteList(payload: unknown): FavoriteList {
   const rows = readKey(payload, "data");
-  const { items } = applyMapper(MAPPERS, "favoriteResults", { data: rows }, ADAPTER_ID) as {
-    items: Record<string, unknown>[];
-  };
-  const raw = rows as unknown[];
+  if (!Array.isArray(rows)) {
+    throw new PontixError("upstream_changed", "The favourites response did not carry a list in `data`.", {
+      adapterId: ADAPTER_ID,
+    });
+  }
 
-  const favorites = items.map(({ webSlug, ...mapped }, index) => {
-    const images = readKey(raw[index], "images");
+  const favorites = rows.map((row: unknown) => {
+    const { webSlug, ...mapped } = applyMapper(MAPPERS, "favoriteItem", row, ADAPTER_ID) as Record<string, unknown>;
+    const images = readKey(row, "images");
     const first = Array.isArray(images) ? readKey(readKey(images[0], "urls"), "medium") : undefined;
     return {
       ...mapped,
       imageUrl: typeof first === "string" ? first : null,
-      shippingAllowed: readShippingAllowed(readKey(raw[index], "shipping")),
+      shippingAllowed: readShippingAllowed(readKey(row, "shipping")),
       url: listingUrl(webSlug as string),
     };
   });
