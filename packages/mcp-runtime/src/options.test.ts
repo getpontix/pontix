@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refusal, registrable, type ServeOptions } from "./options.js";
+import { parseWriteGrant, refusal, registrable, type ServeOptions } from "./options.js";
 
 /**
  * What `--allow-writes` opens, decided one tool at a time.
@@ -106,5 +106,18 @@ describe("refusal", () => {
       gate: "third_party_data",
       returns: ["names", "email addresses"],
     });
+  });
+});
+
+describe("parseWriteGrant", () => {
+  it("reads a target alone and a target with an account", () => {
+    expect(parseWriteGrant("wallapop")).toEqual({ target: "wallapop" });
+    expect(parseWriteGrant("wallapop:work")).toEqual({ target: "wallapop", account: "work" });
+  });
+
+  it("refuses a leading or trailing colon, a bad account name and extra colons", () => {
+    for (const bad of [":work", "wallapop:", ":", "wallapop:Work", "wallapop:my-work", "a:b:c"]) {
+      expect(parseWriteGrant(bad), bad).toBeUndefined();
+    }
   });
 });

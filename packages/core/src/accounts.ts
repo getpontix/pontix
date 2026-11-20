@@ -172,7 +172,9 @@ export interface AccountLister {
 
 /**
  * Every account a module can be served as: the primary one first, then the
- * rest alphabetically.
+ * rest alphabetically. Callers that need to tell them apart should compare
+ * with the primary's name rather than rely on position (the `primary`
+ * argument is that name, and it always appears exactly once).
  *
  * Found in the store (`module@name`) and in the environment, where an account
  * is a suffix on a declared name (`FIELD__NAME`). A suffix that is not a valid
@@ -185,6 +187,34 @@ export function discoverAccounts(
   store: AccountLister | undefined,
   primary: string = DEFAULT_ACCOUNT,
 ): string[] {
+  const found = findAccounts(module, spec, env, store);
+  found.delete(primary);
+  return [primary, ...[...found].sort()];
+}
+
+/**
+ * Store or environment accounts that `discoverAccounts` leaves out because they
+ * carry the primary account's name: a clash made after the fact, by naming the
+ * primary the same as a stored account or by a hand edit. Empty when there is
+ * none. Surfaced rather than dropped silently, since an account with
+ * credentials that is not served is exactly what somebody would go looking for.
+ */
+export function accountConflicts(
+  module: string,
+  spec: CredentialSpec,
+  env: NodeJS.ProcessEnv,
+  store: AccountLister | undefined,
+  primary: string = DEFAULT_ACCOUNT,
+): string[] {
+  return findAccounts(module, spec, env, store).has(primary) ? [primary] : [];
+}
+
+function findAccounts(
+  module: string,
+  spec: CredentialSpec,
+  env: NodeJS.ProcessEnv,
+  store: AccountLister | undefined,
+): Set<string> {
   const found = new Set<string>(store?.accountsFor(module) ?? []);
   for (const field of spec.fields) {
     for (const [name, value] of Object.entries(env)) {
@@ -197,6 +227,5 @@ export function discoverAccounts(
       if (isAccountName(account)) found.add(account);
     }
   }
-  found.delete(primary);
-  return [primary, ...[...found].sort()];
+  return found;
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   PontixError,
+  accountConflicts,
   accountSlot,
   discoverAccounts,
   primaryAccount,
@@ -50,6 +51,9 @@ export class ModuleAccounts {
   /** What each running account was last opened or reloaded with, as a digest of its stored fields. */
   readonly #digests = new Map<string, string>();
   #primary = "default";
+  /** What the primary was called when the server started; write grants are bound to it. */
+  #boundPrimary: string | undefined;
+  #conflicts: string[] = [];
   #names: string[] = ["default"];
 
   constructor(
@@ -71,9 +75,20 @@ export class ModuleAccounts {
    * started, and accounts that are gone are closed. A failure belongs to its
    * account: one with a typo in its password is reported as unavailable and
    * the others carry on.
+   *
+   * @returns whether an account's reload failed and is worth trying again: its
+   *   new credentials were not remembered as taken up, so the next call retries.
    */
-  async sync(store: CredentialSource | undefined, primary: string, reload: boolean): Promise<void> {
+  async sync(store: CredentialSource | undefined, primary: string, reload: boolean): Promise<boolean> {
     this.#primary = primary;
+    this.#boundPrimary ??= primary;
+    this.#conflicts = accountConflicts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
+    for (const name of this.#conflicts) {
+      this.#logger.warn("an account has the primary account's name, so it is not served; rename the primary or the account", {
+        adapter: this.#adapter.id,
+        account: name,
+      });
+    }
     this.#names = discoverAccounts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
 
     const wanted = new Map<string, string>([[PRIMARY, primary]]);
@@ -88,6 +103,7 @@ export class ModuleAccounts {
     }
     for (const slot of [...this.#problems.keys()]) if (!wanted.has(slot)) this.#problems.delete(slot);
 
+    let retry = false;
     await Promise.allSettled(
       [...wanted].map(async ([slot, name]) => {
         const running = this.#runtimes.get(slot);
@@ -97,12 +113,16 @@ export class ModuleAccounts {
           // not cost this one a login (and a login is a call upstream).
           const digest = this.#digest(store, slot === PRIMARY ? undefined : name);
           if (reload && digest !== this.#digests.get(slot)) {
-            this.#digests.set(slot, digest);
             const result = await running.reload(store);
+            // Remembered only once the reload went through, so a transient
+            // failure after a rotation is tried again on the next tick.
+            if (result.problem === undefined) this.#digests.set(slot, digest);
             // The working session was kept; the status says why the new
             // credentials were not taken up.
-            if (result.problem !== undefined) this.#problems.set(slot, result.problem);
-            else this.#problems.delete(slot);
+            if (result.problem !== undefined) {
+              this.#problems.set(slot, result.problem);
+              retry = true;
+            } else this.#problems.delete(slot);
           }
           return;
         }
@@ -130,6 +150,7 @@ export class ModuleAccounts {
         }
       }),
     );
+    return retry;
   }
 
   /**
@@ -147,6 +168,20 @@ export class ModuleAccounts {
   /** Whether any account is serving. */
   serving(): boolean {
     return this.#runtimes.size > 0;
+  }
+
+  /** The account names that clash with the primary's and so are not served. */
+  conflicts(): readonly string[] {
+    return this.#conflicts;
+  }
+
+  /**
+   * What the primary was called when the server started. A write grant naming
+   * an account is bound to the slot that name meant then, so renaming the
+   * primary later does not move the grant to a different session.
+   */
+  boundPrimary(): string {
+    return this.#boundPrimary ?? this.#primary;
   }
 
   /** The primary account's name now. */

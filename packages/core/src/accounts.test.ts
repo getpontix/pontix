@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_ACCOUNT,
+  accountConflicts,
   accountEnvName,
   accountSlot,
   assertAccountName,
@@ -167,5 +168,19 @@ describe("discoverAccounts", () => {
       PONTIX_X_TOKEN_: "t",
     };
     expect(discoverAccounts("y", SPEC, env, undefined)).toEqual(["default"]);
+  });
+});
+
+describe("accountConflicts", () => {
+  const store = { accountsFor: (module: string) => (module === "x" ? ["work", "alt"] : []) };
+
+  it("names a stored or environment account that carries the primary's name", () => {
+    expect(accountConflicts("x", SPEC, {}, store, "work")).toEqual(["work"]);
+    expect(accountConflicts("x", SPEC, { PONTIX_X_TOKEN__MARIA: "t" }, store, "maria")).toEqual(["maria"]);
+  });
+
+  it("is empty when nothing clashes", () => {
+    expect(accountConflicts("x", SPEC, {}, store, "personal")).toEqual([]);
+    expect(accountConflicts("x", SPEC, {}, undefined)).toEqual([]);
   });
 });

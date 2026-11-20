@@ -312,13 +312,13 @@ async function runAccounts(named: readonly string[], flags: readonly string[]): 
 
   if (action === "list") {
     process.stdout.write(
-      `${JSON.stringify({ module: adapter.id, accounts: found.map((account, index) => ({ name: account, primary: index === 0 })) }, null, 2)}\n`,
+      `${JSON.stringify({ module: adapter.id, accounts: found.map((account) => ({ name: account, primary: account === primary })) }, null, 2)}\n`,
     );
     return;
   }
 
   if (name === undefined) throw new Error("Name the primary account: pontix accounts primary <module> <name>");
-  setPrimaryAccount(path, adapter.id, name, found.slice(1));
+  setPrimaryAccount(path, adapter.id, name, found.filter((account) => account !== primary));
   process.stdout.write(`The primary account of ${adapter.id} is now "${name}".\n`);
 }
 

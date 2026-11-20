@@ -6,6 +6,8 @@ import { primaryNameFor, type ModuleAccounts } from "./module-accounts.js";
 
 /** Often enough to feel immediate, rare enough to be free. */
 const POLL_MS = 2_000;
+/** The longest gap between tries of a reload that keeps failing. */
+const MAX_RETRY_MS = 5 * 60_000;
 
 /**
  * Watching the credential store, so a password changed in the panel is picked
@@ -35,11 +37,20 @@ export function watchCredentials(
   const stamps = () => paths.map(stamp).join("|");
   let seen = stamps();
   let running = false;
+  // A reload that failed is tried again without waiting for the files to
+  // change, with growing gaps so a password that is simply wrong is not a login
+  // every two seconds. A change in either file starts over.
+  let retries = 0;
+  let retryAt: number | undefined;
 
   const timer = setInterval(() => {
     const now = stamps();
-    if (now === seen || running) return;
+    const changedFiles = now !== seen;
+    const retryDue = retryAt !== undefined && Date.now() >= retryAt;
+    if ((!changedFiles && !retryDue) || running) return;
     seen = now;
+    if (changedFiles) retries = 0;
+    retryAt = undefined;
     running = true;
 
     // Re-opened rather than reused: a `SecretStore` reads its file when it is
@@ -57,8 +68,12 @@ export function watchCredentials(
     // not need a restart any more than changing a password does.
     void Promise.allSettled(
       [...modules].map(([id, accounts]) => accounts.sync(store.source, primaryNameFor(id, options), true)),
-    ).finally(() => {
+    ).then((outcomes) => {
       running = false;
+      if (outcomes.some((outcome) => outcome.status === "fulfilled" && outcome.value)) {
+        retries += 1;
+        retryAt = Date.now() + Math.min(POLL_MS * 2 ** retries, MAX_RETRY_MS);
+      }
       changed();
     });
   }, POLL_MS);

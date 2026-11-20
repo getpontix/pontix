@@ -390,6 +390,52 @@ describe("where a capture run gets its credentials", () => {
   });
 });
 
+describe("capturing another account", () => {
+  const STORE = {
+    get: (_module: string, field: string, account?: string) =>
+      field === "password" ? (account === undefined ? "primary-pw" : `${account}-pw`) : undefined,
+  };
+
+  function adapterNeedingPassword(seen: { value?: string | undefined }): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: {
+        fields: [{ name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true }],
+      },
+      tools: [],
+      async createSession(context) {
+        seen.value = context.credentials["password"];
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+  }
+
+  it("resolves that account's credentials and names it in the report header and JSON", async () => {
+    const seen: { value?: string | undefined } = {};
+
+    const report = await capture(adapterNeedingPassword(seen), {}, "error", STORE, "work");
+
+    expect(seen.value).toBe("work-pw");
+    expect(report.account).toBe("work");
+    expect(formatReport(report).split("\n")[0]).toBe("probe (account work)");
+    expect(JSON.parse(JSON.stringify(report))).toMatchObject({ module: "probe", account: "work" });
+  });
+
+  it("leaves the primary's report exactly as it was", async () => {
+    const seen: { value?: string | undefined } = {};
+
+    const report = await capture(adapterNeedingPassword(seen), {}, "error", STORE);
+
+    expect(seen.value).toBe("primary-pw");
+    expect(report).not.toHaveProperty("account");
+    expect(formatReport(report).split("\n")[0]).toBe("probe");
+  });
+});
+
 describe("writing collapsed definitions", () => {
   let dir: string;
   let path: string;

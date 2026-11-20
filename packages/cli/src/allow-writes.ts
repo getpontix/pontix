@@ -33,8 +33,9 @@ export function readAllowWrites(flags: readonly string[]): boolean | string[] {
       const trimmed = name.trim();
       if (trimmed === "") continue;
       // The runtime's own parser, so what is accepted here is exactly what it
-      // will match: a typo in the account part would otherwise open nothing.
-      if (parseWriteGrant(trimmed) === undefined || trimmed.startsWith(":") || trimmed.endsWith(":")) {
+      // will match (leading and trailing colons included): a typo would
+      // otherwise open nothing.
+      if (parseWriteGrant(trimmed) === undefined) {
         throw new Error(
           `${FLAG}=${trimmed} is not a grant. Use <module>, <module_tool>, or either followed by :<account>, ` +
             `for example ${FLAG}=gcal:work,wallapop_send_message:maria. An account name is lowercase letters and digits, ` +

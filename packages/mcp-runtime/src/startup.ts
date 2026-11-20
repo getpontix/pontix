@@ -61,6 +61,7 @@ export async function start(
     tools,
     credentials: declared,
     accounts: accounts.rows(),
+    ...(accounts.conflicts().length === 0 ? {} : { conflicts: accounts.conflicts() }),
     ...(problem === undefined ? {} : { problem }),
   });
 
@@ -93,7 +94,9 @@ export async function start(
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
     return {
       get status() {
-        return describe("ready", tools);
+        // Derived from what is serving now: the last account may have gone,
+        // or the only one that worked may have been removed.
+        return accounts.serving() ? describe("ready", tools) : describe("unavailable", [], accounts.problem() ?? "no account is serving");
       },
       register,
       accounts,

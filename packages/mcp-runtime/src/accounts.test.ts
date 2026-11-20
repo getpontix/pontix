@@ -357,6 +357,82 @@ describe("accounts that come and go while the server runs", () => {
   }, 20_000);
 });
 
+describe("write grants and a renamed primary", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+  type Status = { modules: Array<{ state: string; problem?: string; conflicts?: string[]; accounts: Array<{ name: string }> }> };
+
+  it("keeps a grant on the slot it named at start, however the primary is renamed", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    const accountsPath = join(dir, "accounts.json");
+    writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "personal" } }));
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "mar", "maria");
+
+    const client = await connect(probe(), {
+      env: {},
+      secretsPath,
+      secretKey: KEY,
+      accountsPath,
+      allowWrites: ["probe:maria"],
+    });
+    expect(body(await call(client, "probe_send", { account: "maria" }))["sentAs"]).toBe("mar");
+    expect((await call(client, "probe_send", { account: "personal" })).isError).toBe(true);
+
+    // The primary is now also called maria (a hand edit: the panel refuses it).
+    writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "maria" } }));
+    await until(async () => {
+      const status = body(await call(client, "pontix_status")) as Status;
+      return status.modules[0]?.accounts[0]?.name === "maria";
+    });
+    // The primary did not gain the right the other maria was given.
+    const refused = await call(client, "probe_send", { account: "maria" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toMatch(/Writes are not enabled for account "maria"/);
+
+    // Moved out of the way, the real maria slot still holds its grant and the primary still has none.
+    writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "sam" } }));
+    await until(async () => body(await call(client, "probe_send", { account: "maria" }))["sentAs"] === "mar");
+    expect((await call(client, "probe_send", { account: "sam" })).isError).toBe(true);
+  }, 40_000);
+
+  it("says so when an account carries the primary's name, instead of dropping it silently", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    const accountsPath = join(dir, "accounts.json");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "mar", "maria");
+    const client = await connect(probe(), { env: {}, secretsPath, secretKey: KEY, accountsPath });
+    const before = body(await call(client, "pontix_status")) as Status;
+    expect(before.modules[0]).not.toHaveProperty("conflicts");
+
+    writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "maria" } }));
+    await until(async () => {
+      const status = body(await call(client, "pontix_status")) as Status;
+      return status.modules[0]?.conflicts?.[0] === "maria";
+    });
+  }, 40_000);
+});
+
+describe("a module whose last serving account goes away", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+
+  it("is reported unavailable instead of ready", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    // The primary has no password; the only account that works is a secondary one.
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk", "work");
+    const client = await connect(probe(), { env: {}, secretsPath, secretKey: KEY, accountsPath: join(dir, "accounts.json") });
+    type Status = { modules: Array<{ state: string; problem?: string }> };
+    expect(((body(await call(client, "pontix_status")) as Status).modules[0] ?? {}).state).toBe("ready");
+
+    SecretStore.open(secretsPath, KEY).forget("probe", undefined, "work");
+    await until(async () => ((body(await call(client, "pontix_status")) as Status).modules[0] ?? {}).state === "unavailable");
+    const module = (body(await call(client, "pontix_status")) as Status).modules[0];
+    expect(module?.problem).toMatch(/Missing required credentials/);
+  }, 40_000);
+});
+
 describe("an account removed while a call is using it", () => {
   const KEY = "0123456789abcdef0123456789abcdef";
 
@@ -453,5 +529,33 @@ describe("what a change in the store reconnects", () => {
     SecretStore.open(secretsPath, KEY).set("probe", "password", "wk2", "work");
     await until(async () => body(await call(client, "probe_whoami", { account: "work" }))["password"] === "wk2");
     expect(opened.sort()).toEqual(["mar", "prim", "wk", "wk2"]);
+  }, 40_000);
+
+  it("tries a rotated credential again on the next tick when the first reload failed", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    const accountsPath = join(dir, "accounts.json");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk", "work");
+
+    const base = probe();
+    let refused = 0;
+    const adapter = {
+      ...base,
+      async createSession(context: Parameters<typeof base.createSession>[0]) {
+        // The rotated password is refused once, as a transient upstream failure.
+        if (context.credentials["password"] === "wk2" && refused === 0) {
+          refused += 1;
+          throw new Error("upstream had a bad moment");
+        }
+        return base.createSession(context);
+      },
+    } as Adapter<AdapterSession>;
+    const client = await connect(adapter, { env: {}, secretsPath, secretKey: KEY, accountsPath });
+
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk2", "work");
+    // Nothing else is touched afterwards: the retry has to come from the watcher alone.
+    await until(async () => body(await call(client, "probe_whoami", { account: "work" }))["password"] === "wk2");
+    expect(refused).toBe(1);
   }, 40_000);
 });

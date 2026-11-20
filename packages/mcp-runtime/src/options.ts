@@ -127,14 +127,16 @@ export function registrable(
 /**
  * One `--allow-writes` entry: what it opens, and for which account.
  *
- * `undefined` when the account part is not an account name, so a malformed
- * entry grants nothing rather than something wider than it says.
+ * `undefined` when the account part is not an account name or the target is
+ * empty (`:work`), so a malformed entry grants nothing rather than something
+ * wider than it says. A trailing colon (`wallapop:`) fails as an empty account.
  */
 export function parseWriteGrant(grant: string): { readonly target: string; readonly account?: string } | undefined {
   const colon = grant.indexOf(":");
   if (colon === -1) return { target: grant };
   const account = grant.slice(colon + 1);
-  return isAccountName(account) ? { target: grant.slice(0, colon), account } : undefined;
+  const target = grant.slice(0, colon);
+  return target !== "" && isAccountName(account) ? { target, account } : undefined;
 }
 
 function writeGranted(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites"]): boolean {
@@ -149,11 +151,19 @@ function writeGranted(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites
  */
 export function writeGrantedFor(
   origin: ToolOrigin,
-  account: string,
+  /** The account slot the call runs on: the empty string is the primary account. */
+  slot: string,
   allowWrites: ServeOptions["allowWrites"],
+  /** What the primary was called when the server started, which is what a grant's name meant. */
+  boundPrimary: string,
 ): boolean {
   const matched = matchingGrants(origin, allowWrites);
-  return matched === "all" || (matched !== "none" && matched.includes(account));
+  if (matched === "all") return true;
+  if (matched === "none") return false;
+  // Grants are bound to slots, not to names: `wallapop:maria` meant the slot
+  // that was called maria when the server started. Naming the primary `maria`
+  // later makes the primary a different thing called maria, not that slot.
+  return matched.some((name) => (name === boundPrimary ? "" : name) === slot);
 }
 
 /** `all` for every account, otherwise the accounts the matching grants name. */
@@ -194,6 +204,11 @@ export interface ModuleStatus {
    * it is the only one.
    */
   readonly accounts: readonly AccountStatus[];
+  /**
+   * Stored or environment accounts not served because they carry the
+   * primary account's name. Absent when there is none.
+   */
+  readonly conflicts?: readonly string[];
 }
 
 export interface AccountStatus {

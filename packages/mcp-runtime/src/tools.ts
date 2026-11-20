@@ -119,7 +119,7 @@ export function registerTools(
 
         // Registration let this tool in because some grant matches it; whether
         // this account is covered can only be asked now.
-        if (!tool.readOnly && !writeGrantedFor(origin, target.name, options.allowWrites)) {
+        if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary())) {
           return fail(
             new PontixError(
               "not_supported",
