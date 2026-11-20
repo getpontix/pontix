@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import {
   parseAccounts,
   primaryAccount,
   readAccounts,
+  readAccountsStrict,
   setPrimaryAccount,
   writeAccounts,
 } from "./accounts.js";
@@ -114,6 +115,16 @@ describe("the primary account file", () => {
     expect(primaryAccount(parsed, "duin")).toBe("a");
     expect(primaryAccount(parsed, "other")).toBe("default");
     expect(primaryAccount(parsed, "toString")).toBe("default");
+  });
+
+  it.each(["{", "[]", "null"])("refuses to rewrite a file it cannot read as accounts (%j)", (text) => {
+    writeFileSync(path, text, "utf8");
+    expect(() => setPrimaryAccount(path, "duin", "personal", [])).toThrow(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    expect(readFileSync(path, "utf8")).toBe(text);
+  });
+
+  it("starts from nothing when the file is absent", () => {
+    expect(readAccountsStrict(path)).toEqual({});
   });
 
   it("replaces the file as a whole", () => {

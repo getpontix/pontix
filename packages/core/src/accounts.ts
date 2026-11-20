@@ -98,6 +98,33 @@ export function readAccounts(path: string): PrimaryAccounts {
   }
 }
 
+/**
+ * Like `readAccounts`, but a file that exists and cannot be read or parsed is an
+ * error rather than "nothing chosen". A missing file is still an empty base.
+ *
+ * What a writer must use: starting from `{}` because the file was merely
+ * unreadable would rewrite it without every other module's primary name.
+ */
+export function readAccountsStrict(path: string): PrimaryAccounts {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`Cannot read ${path}; not rewriting it. Fix or remove the file and try again.`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`${path} is not valid JSON; not rewriting it. Fix or remove the file and try again.`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${path} is not a JSON object; not rewriting it. Fix or remove the file and try again.`);
+  }
+  return parseAccounts(text);
+}
+
 /** Written aside and renamed, 0600, like the store: a reader never sees half a file. */
 export function writeAccounts(path: string, accounts: PrimaryAccounts): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -121,7 +148,7 @@ export function setPrimaryAccount(path: string, module: string, primary: string,
       `"${primary}" is already another account of ${module}. Remove it, or choose a different name for the primary account.`,
     );
   }
-  writeAccounts(path, { ...readAccounts(path), [module]: { primary } });
+  writeAccounts(path, { ...readAccountsStrict(path), [module]: { primary } });
 }
 
 /** What discovery needs from a store: the non-primary accounts it holds. */
