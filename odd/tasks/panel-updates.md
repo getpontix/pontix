@@ -65,7 +65,7 @@ uninstalled connectors, so an operator never learns a fix exists.
 - [x] T3 Panel: `POST /api/modules/:id/update` for `npm` installs (npm install
   of the exact latest version in the install root, global installs handled),
   result + restart notice in the UI. Route: delegated direct.
-- [~] T4 Live check: badge against the real registry from the checkout; an
+- [x] T4 Live check: badge against the real registry from the checkout; an
   out-of-repo npm install of an older version updated through the panel.
 
 ## Acceptance
@@ -132,8 +132,12 @@ uninstalled connectors, so an operator never learns a fix exists.
   predates these inspect fields, so npm users get the feature with the next
   cli release.
 
+- 2026-11-20: T4 done. Real update through the panel against the npm
+  registry: scratch install of `@pontix/adapter-wallapop@0.1.0` with
+  `@pontix/cli@0.2.0`, badge 0.1.0 -> 0.2.0, Update ran `npm install
+  --no-audit --no-fund @pontix/adapter-wallapop@0.2.0` and left 0.2.0
+  installed (see wallapop-favorites).
+
 ## Next step
 
-Merge to main; release cli/panel changes (cli minor bump) through the release
-workflow once Trusted Publishing is set; run a real update with the first
-adapter patch release.
+Done.

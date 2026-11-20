@@ -46,8 +46,8 @@ listing to favourites is the natural next step after a search.
 - [x] T1 Session PUT + the three tools, tests, fixture, README/description.
   Route: delegated direct (writer trigger: session + 3 tools + tests).
 - [x] T2 Live check through the built tools (add, list shows it, remove).
-- [ ] T3 Bump `@pontix/adapter-wallapop` to 0.2.0; release via the workflow.
-- [ ] T4 Panel update end to end: npm-installed scratch setup with wallapop
+- [x] T3 Bump `@pontix/adapter-wallapop` to 0.2.0; release via the workflow.
+- [x] T4 Panel update end to end: npm-installed scratch setup with wallapop
   0.1.0, the panel flags 0.2.0 and Update upgrades it (closes panel-updates T4).
 
 ## Acceptance
@@ -101,3 +101,21 @@ listing to favourites is the natural next step after a search.
   fix warnings the reviews raised (placeholder on a network error, `exit`
   swallowed inside `$(...)`). Evidence: dry runs plan core, cli, wallapop
   only; a simulated ECONNRESET stops with exit 1; macOS bash 3.2 ok.
+
+- 2026-11-20: T3 released by the workflow through Trusted Publishing (no
+  token): `@pontix/core` 0.1.1, `@pontix/cli` 0.2.0,
+  `@pontix/adapter-wallapop` 0.2.0, all `latest` on npm.
+
+- 2026-11-20: T4 end to end. Scratch npm project with
+  `@pontix/adapter-wallapop@0.1.0` and `@pontix/cli@0.2.0` from npm; panel
+  from the checkout pointed at it with `PONTIX_CLI`. `/api/updates` flagged
+  wallapop 0.1.0 -> 0.2.0; the user pressed Update in Modules. Panel log:
+  `update wallapop 0.1.0 -> 0.2.0: ok`; `npm ls` shows 0.2.0 and package.json
+  `^0.2.0`. Closes panel-updates T4.
+
+## Next step
+
+Done. Pending outside this feature: set npm Publishing access to "Require
+two-factor authentication and disallow tokens" on core, cli and
+adapter-wallapop; enable `--allow-writes=wallapop` in the MCP config if the
+favourite write tools are wanted there; review advisories above stay as debt.
