@@ -81,8 +81,8 @@ secondary account.
   per-account credentials/check/sign-in/OAuth callback, i18n (en, es). Tests.
 - [x] T5 docs (READMEs, adapter guide, architecture) and live check: two
   Wallapop accounts served at once, each answering with its own profile.
-  Docs done (`63d3b10`); the live check is pending, run by the parent with the
-  user.
+  Docs done (`63d3b10`); live check done with the owner's DUIN login copied
+  as a second account (see Progress); two different people still to confirm.
 
 ## Acceptance
 
