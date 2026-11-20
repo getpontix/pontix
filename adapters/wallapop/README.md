@@ -40,7 +40,7 @@ There is no client id or secret to set: the client id is the app's public `ios`.
 | `wallapop_get_profile` | yes | Works: id, name, email, phone, public page slug, registration instant |
 | `wallapop_search_listings` | yes | Works: free text, price range, search centre, `closest` or relevance order, paging; each ad with price, city, region, reserved, shipping, url and distance; no seller id, postal code or coordinates |
 | `wallapop_get_listing` | yes | Works: one ad in full (price, city, region, shipping, characteristics, url); no seller id, postal code or coordinates |
-| `wallapop_list_favorites` | yes | Works: your saved ads, newest first, first page: id, title, price, seller id and name, first photo, shipping, url (captured 2026-11-19) |
+| `wallapop_list_favorites` | yes | Works: your saved ads, newest first, **first page only** (the response carries no next-page marker, so a long list may be cut off): id, title, price, seller id and name, first photo, shipping, url (captured 2026-11-19) |
 | `wallapop_add_favorite` | **no** | Works: saves one ad by id (`PUT /api/v3/items/{id}/favorite`, `{"favorited":true}`, 204); registers only with `--allow-writes` |
 | `wallapop_remove_favorite` | **no** | Works: removes one ad by id (same call, `{"favorited":false}`); registers only with `--allow-writes` |
 

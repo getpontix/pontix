@@ -88,3 +88,15 @@ describe("list_favorites", () => {
     expect(listFavorites.thirdPartyData).toEqual(["ad text written by sellers"]);
   });
 });
+
+describe("list_favorites pagination", () => {
+  it("has no next-page signal to expose: the captured meta carries only a search flag", () => {
+    expect(favorited.meta).toEqual({ search_enabled: true });
+    expect(toFavoriteList(favorited)).not.toHaveProperty("hasMore");
+  });
+
+  it("tells the model, in both languages, that only the first page is returned", () => {
+    expect(listFavorites.description).toMatch(/only the first page/i);
+    expect(listFavorites.descriptions?.es).toMatch(/solo devuelve la primera página/i);
+  });
+});
