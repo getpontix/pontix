@@ -36,6 +36,25 @@ import it. The CLI's contract test fails when one does.
 A connector declares what it can do (tools, inputs, credentials, source kind)
 and never imports the MCP SDK. The runtime turns that declaration into a server.
 
+## Credentials and accounts (hosts)
+
+`SecretStore` keeps credentials in one encrypted file. `resolveCredentials`
+reads the store first and the environment second.
+
+A connector can serve several accounts of one service. Account names are
+lowercase letters and digits, starting with a letter, up to 24 (`personal`,
+`maria`). The **primary** account is stored and configured exactly as before
+accounts existed: `secrets[module][field]` in the store and the declared
+environment names. Its name is chosen by the user and kept in `accounts.json`
+(`{ "duin": { "primary": "personal" } }`), `default` until then; renaming it
+changes no secret. Every other account lives under `module@account` in the
+store, with the account bound into the encryption, and reads `FIELD__ACCOUNT`
+from the environment (`PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`). Existing store
+files and environments need no migration.
+
+`discoverAccounts` lists a module's accounts, primary first. None of this is on
+`@pontix/core/adapter`: a connector never sees which account it is serving.
+
 ## More
 
 - [Writing an adapter](https://github.com/getpontix/pontix/blob/main/docs/adapter-guide.md)

@@ -124,6 +124,19 @@ describe("AuthSession — reactive flow (no published expiry, no renewal)", () =
     await expect(session.headers()).rejects.toMatchObject({ message: failure?.message });
   });
 
+  it("names the account in the generic wording when one is given", async () => {
+    const login = vi.fn(async () => {
+      throw rejected();
+    });
+    const session = new AuthSession<string>({ login, authorize: bearer }, context(), "mercadona", {
+      account: "work",
+    });
+
+    await expect(session.headers()).rejects.toMatchObject({
+      message: expect.stringContaining('"mercadona" (account "work")'),
+    });
+  });
+
   it("does not latch when login fails for a transient reason", async () => {
     const login = vi
       .fn<() => Promise<{ token: string }>>()

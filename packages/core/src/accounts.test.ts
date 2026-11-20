@@ -1,0 +1,144 @@
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DEFAULT_ACCOUNT,
+  accountEnvName,
+  accountSlot,
+  assertAccountName,
+  defaultAccountsPath,
+  discoverAccounts,
+  isAccountName,
+  parseAccounts,
+  primaryAccount,
+  readAccounts,
+  setPrimaryAccount,
+  writeAccounts,
+} from "./accounts.js";
+import type { CredentialSpec } from "./credentials.js";
+
+const SPEC: CredentialSpec = {
+  fields: [
+    { name: "token", env: "PONTIX_X_TOKEN", description: "", secret: true, required: true },
+    { name: "region", env: "PONTIX_X_REGION", description: "", secret: false, required: false },
+  ],
+};
+
+describe("account names", () => {
+  it.each(["personal", "maria", "a", "work2", "a".repeat(24)])("accepts %s", (name) => {
+    expect(isAccountName(name)).toBe(true);
+  });
+
+  it.each(["", "Work", "2fast", "my-work", "my_work", "a".repeat(25), "a@b", "a b"])("rejects %j", (name) => {
+    expect(isAccountName(name)).toBe(false);
+    expect(() => assertAccountName(name)).toThrow(/not an account name/);
+  });
+
+  it("names the implicit primary account default", () => {
+    expect(DEFAULT_ACCOUNT).toBe("default");
+    expect(isAccountName(DEFAULT_ACCOUNT)).toBe(true);
+  });
+
+  it("suffixes a declared environment name in upper case", () => {
+    expect(accountEnvName("PONTIX_X_TOKEN", "work")).toBe("PONTIX_X_TOKEN__WORK");
+  });
+
+  it("spells the primary account as no account", () => {
+    expect(accountSlot(undefined, "personal")).toBeUndefined();
+    expect(accountSlot("personal", "personal")).toBeUndefined();
+    expect(accountSlot("work", "personal")).toBe("work");
+  });
+});
+
+describe("the primary account file", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "pontix-accounts-"));
+    path = join(dir, "accounts.json");
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("sits beside the panel configuration", () => {
+    expect(defaultAccountsPath("/home/me")).toBe("/home/me/.config/pontix/accounts.json");
+  });
+
+  it("keeps default for a module that chose nothing, and for a missing file", () => {
+    expect(primaryAccount(readAccounts(path), "duin")).toBe("default");
+  });
+
+  it("ignores invalid entries and keeps the valid ones", () => {
+    const parsed = parseAccounts(
+      JSON.stringify({
+        duin: { primary: "personal" },
+        bad: { primary: "Not Valid" },
+        wrongType: { primary: 3 },
+        nothing: null,
+        plain: "personal",
+      }),
+    );
+    expect(parsed).toEqual({ duin: { primary: "personal" } });
+  });
+
+  it.each(["not json", "[]", "null", "42"])("reads %j as nothing chosen", (text) => {
+    expect(parseAccounts(text)).toEqual({});
+  });
+
+  it("writes 0600 and reads back what was written", () => {
+    setPrimaryAccount(path, "duin", "personal");
+    setPrimaryAccount(path, "wallapop", "maria");
+
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readAccounts(path)).toEqual({ duin: { primary: "personal" }, wallapop: { primary: "maria" } });
+    expect(primaryAccount(readAccounts(path), "duin")).toBe("personal");
+  });
+
+  it("refuses to write a name that is not an account name", () => {
+    expect(() => setPrimaryAccount(path, "duin", "My Account")).toThrow(/not an account name/);
+  });
+
+  it("replaces the file as a whole", () => {
+    writeAccounts(path, { duin: { primary: "a" } });
+    writeAccounts(path, { duin: { primary: "b" } });
+    expect(readAccounts(path)).toEqual({ duin: { primary: "b" } });
+  });
+
+  it("reads a file somebody left unreadable as nothing chosen", () => {
+    writeFileSync(path, "{", "utf8");
+    expect(readAccounts(path)).toEqual({});
+  });
+});
+
+describe("discoverAccounts", () => {
+  const store = { accountsFor: (module: string) => (module === "x" ? ["work", "alt"] : []) };
+
+  it("lists only the primary account when nothing else exists", () => {
+    expect(discoverAccounts("x", SPEC, {}, undefined)).toEqual(["default"]);
+    expect(discoverAccounts("y", SPEC, {}, store, "personal")).toEqual(["personal"]);
+  });
+
+  it("puts the primary first and sorts the rest, from the store and the environment", () => {
+    const env = { PONTIX_X_TOKEN__MARIA: "t", PONTIX_X_REGION__ZED: "eu", PONTIX_X_TOKEN: "primary" };
+    expect(discoverAccounts("x", SPEC, env, store, "personal")).toEqual(["personal", "alt", "maria", "work", "zed"]);
+  });
+
+  it("does not list a name twice, or the primary again", () => {
+    const env = { PONTIX_X_TOKEN__WORK: "t", PONTIX_X_TOKEN__PERSONAL: "t" };
+    expect(discoverAccounts("x", SPEC, env, store, "personal")).toEqual(["personal", "alt", "work"]);
+  });
+
+  it("ignores suffixes that are not account names, empty values, other connectors and lower case", () => {
+    const env = {
+      "PONTIX_X_TOKEN__MY_WORK": "t",
+      PONTIX_X_TOKEN__2FAST: "t",
+      PONTIX_X_TOKEN__EMPTY: "",
+      PONTIX_X_TOKEN__lower: "t",
+      PONTIX_OTHER_TOKEN__WORK: "t",
+      PONTIX_X_TOKEN_: "t",
+    };
+    expect(discoverAccounts("y", SPEC, env, undefined)).toEqual(["default"]);
+  });
+});

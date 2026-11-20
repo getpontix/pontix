@@ -29,6 +29,7 @@ const MAX_PENDING = 32;
 interface Pending {
   readonly moduleId: string;
   readonly verifier: string;
+  readonly account: string | undefined;
   readonly expiresAt: number;
 }
 
@@ -66,7 +67,7 @@ export class PendingAuthorizations {
   }
 
   /** Mints the secrets for one sign-in. The verifier never leaves this object except through `redeem`. */
-  begin(moduleId: string): { state: string; verifier: string; challenge: string } {
+  begin(moduleId: string, account?: string): { state: string; verifier: string; challenge: string } {
     this.#sweep();
     // Oldest first: a `Map` iterates in insertion order. Dropping the oldest
     // costs an abandoned sign-in its link, which is the cheapest thing to lose.
@@ -80,7 +81,7 @@ export class PendingAuthorizations {
     // 32 bytes is 43 characters, inside the 43-128 RFC 7636 allows.
     const verifier = randomBytes(32).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
-    this.#entries.set(state, { moduleId, verifier, expiresAt: this.#now() + this.#ttlMs });
+    this.#entries.set(state, { moduleId, verifier, account, expiresAt: this.#now() + this.#ttlMs });
     return { state, verifier, challenge };
   }
 
@@ -92,12 +93,14 @@ export class PendingAuthorizations {
    * a link that can be tried again. A `Map` lookup compares nothing byte by
    * byte, so there is no comparison whose timing could be measured.
    */
-  redeem(state: string): { moduleId: string; verifier: string } | undefined {
+  redeem(state: string): { moduleId: string; verifier: string; account?: string } | undefined {
     this.#sweep();
     const found = this.#entries.get(state);
     this.#entries.delete(state);
     if (found === undefined) return undefined;
-    return { moduleId: found.moduleId, verifier: found.verifier };
+    return found.account === undefined
+      ? { moduleId: found.moduleId, verifier: found.verifier }
+      : { moduleId: found.moduleId, verifier: found.verifier, account: found.account };
   }
 
   #sweep(): void {

@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { assertAccountName, isAccountName } from "./accounts.js";
 
 /**
  * Credentials kept in one encrypted file instead of one environment variable
@@ -100,7 +101,24 @@ export class SecretStore {
 
   /** The connectors that have anything stored, for reporting. */
   modules(): string[] {
-    return Object.keys(this.#file.secrets).sort();
+    return [...new Set(Object.keys(this.#file.secrets).map((key) => split(key).module))].sort();
+  }
+
+  /**
+   * The non-primary accounts a connector has anything stored for.
+   *
+   * The primary account is not listed: the store does not know which name is
+   * the primary, only that it is the one stored without an account.
+   */
+  accountsFor(module: string): string[] {
+    const accounts: string[] = [];
+    for (const key of Object.keys(this.#file.secrets)) {
+      const parts = split(key);
+      if (parts.module === module && parts.account !== undefined && isAccountName(parts.account)) {
+        accounts.push(parts.account);
+      }
+    }
+    return accounts.sort();
   }
 
   /**
@@ -109,8 +127,8 @@ export class SecretStore {
    * The same rule the panel already follows for the environment file: whether
    * a password is set is useful, and the password is not.
    */
-  fieldsFor(module: string): string[] {
-    return Object.keys(this.#file.secrets[module] ?? {}).sort();
+  fieldsFor(module: string, account?: string): string[] {
+    return Object.keys(this.#file.secrets[slot(module, account)] ?? {}).sort();
   }
 
   /**
@@ -120,36 +138,45 @@ export class SecretStore {
    * store written under a different key must leave a module unavailable with
    * its own diagnostic, not take the whole server down on the first read.
    */
-  get(module: string, field: string): string | undefined {
-    const sealed = this.#file.secrets[module]?.[field];
+  get(module: string, field: string, account?: string): string | undefined {
+    const key = slot(module, account);
+    const sealed = this.#file.secrets[key]?.[field];
     if (sealed === undefined) return undefined;
     try {
-      return this.#open(sealed, module, field);
+      return this.#open(sealed, key, field);
     } catch {
       return undefined;
     }
   }
 
   /** Writes one value, replacing what was there. */
-  set(module: string, field: string, value: string): void {
+  set(module: string, field: string, value: string, account?: string): void {
     if (!NAME.test(module)) throw new Error(`"${module}" is not a module name.`);
     if (!FIELD.test(field)) throw new Error(`"${field}" is not a field name.`);
+    if (account !== undefined) assertAccountName(account);
 
-    const forModule = { ...(this.#file.secrets[module] ?? {}), [field]: this.#seal(value, module, field) };
-    this.#file = { ...this.#file, secrets: { ...this.#file.secrets, [module]: forModule } };
+    const key = slot(module, account);
+    const forModule = { ...(this.#file.secrets[key] ?? {}), [field]: this.#seal(value, key, field) };
+    this.#file = { ...this.#file, secrets: { ...this.#file.secrets, [key]: forModule } };
     this.#write();
   }
 
-  /** Forgets one value, or every value for a module when no field is named. */
-  forget(module: string, field?: string): void {
+  /**
+   * Forgets one value, or every value of one account when no field is named.
+   *
+   * Without an account it is the primary account that is forgotten; the
+   * others are untouched.
+   */
+  forget(module: string, field?: string, account?: string): void {
+    const key = slot(module, account);
     const secrets = { ...this.#file.secrets };
     if (field === undefined) {
-      delete secrets[module];
+      delete secrets[key];
     } else {
-      const forModule = { ...(secrets[module] ?? {}) };
+      const forModule = { ...(secrets[key] ?? {}) };
       delete forModule[field];
-      if (Object.keys(forModule).length === 0) delete secrets[module];
-      else secrets[module] = forModule;
+      if (Object.keys(forModule).length === 0) delete secrets[key];
+      else secrets[key] = forModule;
     }
     this.#file = { ...this.#file, secrets };
     this.#write();
@@ -163,9 +190,14 @@ export class SecretStore {
    * which is correct: there is nothing a wrong key could fail to read.
    */
   readable(): boolean {
-    for (const module of this.modules()) {
-      for (const field of this.fieldsFor(module)) {
-        return this.get(module, field) !== undefined;
+    for (const [key, fields] of Object.entries(this.#file.secrets)) {
+      const [field, sealed] = Object.entries(fields)[0] ?? [];
+      if (field === undefined || sealed === undefined) continue;
+      try {
+        this.#open(sealed, key, field);
+        return true;
+      } catch {
+        return false;
       }
     }
     return true;
@@ -177,7 +209,8 @@ export class SecretStore {
    * That last part matters more than it looks: without it, somebody who can
    * write this file could move the ciphertext of one connector's password into
    * another's slot and have it decrypt cleanly. Binding each value to where it
-   * lives makes that fail instead.
+   * lives makes that fail instead. Another account of the same connector is a
+   * different location, so its AAD carries the account too (`module@account`).
    */
   #seal(value: string, module: string, field: string): string {
     const iv = randomBytes(IV_BYTES);
@@ -205,6 +238,16 @@ export class SecretStore {
     renameSync(staging, this.#path);
     chmodSync(this.#path, 0o600);
   }
+}
+
+/** The key a module's values live under: the bare name for the primary account. */
+function slot(module: string, account: string | undefined): string {
+  return account === undefined ? module : `${module}@${account}`;
+}
+
+function split(key: string): { module: string; account: string | undefined } {
+  const at = key.indexOf("@");
+  return at === -1 ? { module: key, account: undefined } : { module: key.slice(0, at), account: key.slice(at + 1) };
 }
 
 function read(path: string): StoredFile {

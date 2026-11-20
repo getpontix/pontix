@@ -1,3 +1,4 @@
+import { accountEnvName } from "./accounts.js";
 import { PontixError } from "./errors.js";
 
 export interface CredentialField {
@@ -30,7 +31,8 @@ export type ResolvedCredentials = Readonly<Record<string, string>>;
  * on how a store is implemented — and so a test can hand it a plain object.
  */
 export interface CredentialSource {
-  get(module: string, field: string): string | undefined;
+  /** `account` is absent for the primary account. */
+  get(module: string, field: string, account?: string): string | undefined;
 }
 
 export function resolveCredentials(
@@ -45,15 +47,27 @@ export function resolveCredentials(
    * migration, and no day where both exist and nobody knows which applies.
    */
   store?: CredentialSource,
+  /**
+   * Another account of the same connector, or absent for the primary one. The
+   * primary account reads exactly what it always did; a named one reads its own
+   * store slot and `FIELD__NAME` in the environment.
+   */
+  account?: string,
 ): ResolvedCredentials {
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
   for (const field of spec.fields) {
-    const stored = adapterId === undefined ? undefined : store?.get(adapterId, field.name);
-    const value = stored ?? env[field.env];
+    const envName = account === undefined ? field.env : accountEnvName(field.env, account);
+    const stored =
+      adapterId === undefined
+        ? undefined
+        : account === undefined
+          ? store?.get(adapterId, field.name)
+          : store?.get(adapterId, field.name, account);
+    const value = stored ?? env[envName];
     if (value === undefined || value === "") {
-      if (field.required) missing.push(field.env);
+      if (field.required) missing.push(envName);
       continue;
     }
     resolved[field.name] = value;
@@ -71,7 +85,7 @@ export function resolveCredentials(
         : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
     throw new PontixError(
       "auth_required",
-      `Missing required credentials: ${missing.join(", ")}. ${where}`,
+      `Missing required credentials${account === undefined ? "" : ` for account "${account}"`}: ${missing.join(", ")}. ${where}`,
       adapterId === undefined ? {} : { adapterId },
     );
   }

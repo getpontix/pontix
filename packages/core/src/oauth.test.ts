@@ -452,3 +452,19 @@ describe("resolving the client id", () => {
     expect(resolveClientId(rest, lookup)).toBeUndefined();
   });
 });
+
+describe("PendingAuthorizations with an account", () => {
+  it("carries the account from begin to redeem", () => {
+    const pending = new PendingAuthorizations();
+    const { state, verifier } = pending.begin("gcal", "work");
+
+    expect(pending.redeem(state)).toEqual({ moduleId: "gcal", verifier, account: "work" });
+  });
+
+  it("leaves the account out when none was given", () => {
+    const pending = new PendingAuthorizations();
+    const { state } = pending.begin("gcal");
+
+    expect(Object.keys(pending.redeem(state) ?? {})).toEqual(["moduleId", "verifier"]);
+  });
+});

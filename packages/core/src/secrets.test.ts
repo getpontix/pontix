@@ -1,3 +1,4 @@
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -303,5 +304,107 @@ describe("finding the key when more than one process needs it", () => {
     expect(() => resolveSecretKey({ keyFile: join(dir, "absent") })).toThrow(/Cannot read the key file/);
     writeFileSync(keyFile, "   \n");
     expect(() => resolveSecretKey({ keyFile })).toThrow(/is empty/);
+  });
+});
+
+describe("named accounts", () => {
+  it("keeps the primary account where it always was and another under module@account", () => {
+    const store = open();
+    store.set("wallapop", "token", "primary-value");
+    store.set("wallapop", "token", "work-value", "work");
+
+    expect(store.get("wallapop", "token")).toBe("primary-value");
+    expect(store.get("wallapop", "token", "work")).toBe("work-value");
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { version: number; secrets: Record<string, unknown> };
+    expect(raw.version).toBe(1);
+    expect(Object.keys(raw.secrets).sort()).toEqual(["wallapop", "wallapop@work"]);
+  });
+
+  it("reads a file written before accounts existed, unchanged", () => {
+    // Built by hand the way the old code sealed a value: AAD is "module:field".
+    const salt = randomBytes(16);
+    const key = scryptSync(KEY, salt, 32, { N: 1 << 15, maxmem: 64 * 1024 * 1024 });
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(Buffer.from("mercadona:password", "utf8"));
+    const body = Buffer.concat([cipher.update("hunter2", "utf8"), cipher.final()]);
+    const sealed = [iv, cipher.getAuthTag(), body].map((b) => b.toString("base64")).join(".");
+    writeFileSync(
+      path,
+      JSON.stringify({ version: 1, salt: salt.toString("base64"), secrets: { mercadona: { password: sealed } } }),
+    );
+
+    const store = open();
+    expect(store.get("mercadona", "password")).toBe("hunter2");
+    expect(store.accountsFor("mercadona")).toEqual([]);
+    expect(store.readable()).toBe(true);
+    expect(store.modules()).toEqual(["mercadona"]);
+  });
+
+  it("binds ciphertext to its account, so it cannot be moved between accounts", () => {
+    open().set("wallapop", "token", "work-value", "work");
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { secrets: Record<string, Record<string, string>> };
+    const sealed = raw.secrets["wallapop@work"]?.["token"] as string;
+    const moved = { ...raw, secrets: { ...raw.secrets, "wallapop@home": { token: sealed }, wallapop: { token: sealed } } };
+    writeFileSync(path, JSON.stringify(moved));
+
+    const store = open();
+    expect(store.get("wallapop", "token", "home")).toBeUndefined();
+    expect(store.get("wallapop", "token")).toBeUndefined();
+    expect(store.get("wallapop", "token", "work")).toBe("work-value");
+  });
+
+  it("lists the non-primary accounts of a module, sorted, and only its own", () => {
+    const store = open();
+    store.set("wallapop", "token", "a");
+    store.set("wallapop", "token", "b", "work");
+    store.set("wallapop", "token", "c", "alt");
+    store.set("duin", "token", "d", "other");
+
+    expect(store.accountsFor("wallapop")).toEqual(["alt", "work"]);
+    expect(store.modules()).toEqual(["duin", "wallapop"]);
+  });
+
+  it("lists field names per account, names only", () => {
+    const store = open();
+    store.set("wallapop", "token", "a");
+    store.set("wallapop", "email", "b", "work");
+
+    expect(store.fieldsFor("wallapop")).toEqual(["token"]);
+    expect(store.fieldsFor("wallapop", "work")).toEqual(["email"]);
+  });
+
+  it("forgets one account without touching the others", () => {
+    const store = open();
+    store.set("wallapop", "token", "a");
+    store.set("wallapop", "token", "b", "work");
+
+    store.forget("wallapop", undefined, "work");
+
+    expect(store.get("wallapop", "token", "work")).toBeUndefined();
+    expect(store.accountsFor("wallapop")).toEqual([]);
+    expect(store.get("wallapop", "token")).toBe("a");
+  });
+
+  it("refuses an account name that is not one", () => {
+    expect(() => open().set("wallapop", "token", "x", "Work")).toThrow(/not an account name/);
+    expect(() => open().set("wallapop", "token", "x", "a@b")).toThrow(/not an account name/);
+  });
+
+  it("detects a wrong key when only another account is stored", () => {
+    open().set("wallapop", "token", "x", "work");
+    expect(open(OTHER).readable()).toBe(false);
+  });
+
+  it("feeds resolveCredentials a named account from the store", () => {
+    const store = open();
+    store.set("x", "token", "primary");
+    store.set("x", "token", "work-token", "work");
+    const spec = {
+      fields: [{ name: "token", env: "PONTIX_X_TOKEN", description: "", secret: true, required: true }],
+    };
+
+    expect(resolveCredentials(spec, {}, "x", store)).toEqual({ token: "primary" });
+    expect(resolveCredentials(spec, {}, "x", store, "work")).toEqual({ token: "work-token" });
   });
 });

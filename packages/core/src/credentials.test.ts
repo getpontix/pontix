@@ -119,3 +119,73 @@ describe("saying where a missing credential can be set", () => {
     expect(() => resolveCredentials(spec, {}, "x", empty)).toThrow(/PONTIX_X_PASSWORD/);
   });
 });
+
+describe("resolveCredentials for a named account", () => {
+  it("reads FIELD__ACCOUNT from the environment and not the unsuffixed name", () => {
+    const resolved = resolveCredentials(
+      SPEC,
+      {
+        PONTIX_X_EMAIL: "primary@example.test",
+        PONTIX_X_PASSWORD: "primary",
+        PONTIX_X_EMAIL__WORK: "work@example.test",
+        PONTIX_X_PASSWORD__WORK: "work-pass",
+      },
+      undefined,
+      undefined,
+      "work",
+    );
+
+    expect(resolved).toEqual({ email: "work@example.test", password: "work-pass" });
+  });
+
+  it("does not fall back to the primary account's variables", () => {
+    expect(() =>
+      resolveCredentials(SPEC, { PONTIX_X_EMAIL: "a", PONTIX_X_PASSWORD: "b" }, undefined, undefined, "work"),
+    ).toThrow(/for account "work": PONTIX_X_EMAIL__WORK, PONTIX_X_PASSWORD__WORK/);
+  });
+
+  it("asks the store for that account, before the environment", () => {
+    const calls: unknown[][] = [];
+    const store = {
+      get: (...args: unknown[]) => {
+        calls.push(args);
+        return args[1] === "email" ? "stored@example.test" : undefined;
+      },
+    };
+
+    const resolved = resolveCredentials(
+      SPEC,
+      { PONTIX_X_EMAIL__WORK: "env@example.test", PONTIX_X_PASSWORD__WORK: "p" },
+      "x",
+      store,
+      "work",
+    );
+
+    expect(resolved).toEqual({ email: "stored@example.test", password: "p" });
+    expect(calls[0]).toEqual(["x", "email", "work"]);
+  });
+
+  it("asks the store the same two-argument question as before for the primary account", () => {
+    const calls: unknown[][] = [];
+    const store = {
+      get: (...args: unknown[]) => {
+        calls.push(args);
+        return "v";
+      },
+    };
+
+    resolveCredentials(SPEC, {}, "x", store);
+
+    expect(calls[0]).toEqual(["x", "email"]);
+  });
+
+  it("names the account in the error even though the error carries no secret", () => {
+    try {
+      resolveCredentials(SPEC, {}, "x", { get: () => undefined }, "work");
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(PontixError);
+      expect((error as PontixError).message).toContain('account "work"');
+    }
+  });
+});

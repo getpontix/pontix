@@ -20,6 +20,8 @@ describe("@pontix/core/adapter", () => {
     "defaultSecretsPath",
     "sameSecret",
     "resolveCredentials",
+    "discoverAccounts",
+    "setPrimaryAccount",
   ] as const;
 
   it.each(HOST_ONLY)("does not carry %s", (name) => {

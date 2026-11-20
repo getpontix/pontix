@@ -1,3 +1,4 @@
+export * from "./accounts.js";
 export * from "./adapter.js";
 export * from "./auth.js";
 export * from "./cache.js";

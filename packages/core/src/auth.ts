@@ -44,6 +44,8 @@ export interface AuthResult<TToken> {
 export interface AuthSessionOptions {
   /** How long before a known expiry to renew anyway. Covers clock skew and flight time. */
   readonly renewSkewMs?: number;
+  /** Named in operator messages, so two accounts of one adapter can be told apart. */
+  readonly account?: string;
 }
 
 interface Entry<TToken> {
@@ -77,6 +79,7 @@ export class AuthSession<TToken> {
   readonly #context: AdapterContext;
   readonly #adapterId: string;
   readonly #renewSkewMs: number;
+  readonly #account: string | undefined;
 
   #entry: Entry<TToken> | undefined;
   #inFlight: Promise<TToken> | undefined;
@@ -92,6 +95,7 @@ export class AuthSession<TToken> {
     this.#context = context;
     this.#adapterId = adapterId;
     this.#renewSkewMs = options.renewSkewMs ?? 30_000;
+    this.#account = options.account;
   }
 
   /** Auth headers for the next request, authenticating or renewing if needed. */
@@ -172,7 +176,9 @@ export class AuthSession<TToken> {
       this.#operatorAction =
         error instanceof PontixError && error.code === "auth_required"
           ? error.message
-          : `The service rejected the credentials for "${this.#adapterId}". Correct them in the ` +
+          : `The service rejected the credentials for "${this.#adapterId}"${
+              this.#account === undefined ? "" : ` (account "${this.#account}")`
+            }. Correct them in the ` +
             `control panel or the environment file; a running server picks up the change on its own.`;
       throw new PontixError("auth_required", this.#operatorAction, {
         adapterId: this.#adapterId,

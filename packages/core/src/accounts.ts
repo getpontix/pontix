@@ -1,0 +1,149 @@
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { CredentialSpec } from "./credentials.js";
+
+/**
+ * Several accounts of one service.
+ *
+ * An account name is lowercase letters and digits only, so it can ride in a
+ * store key (`module@name`) and in an environment suffix (`__NAME`) without
+ * either being ambiguous: `-` and `_` are both already used as separators.
+ */
+const ACCOUNT_NAME = /^[a-z][a-z0-9]{0,23}$/;
+
+/** The name of the primary account until somebody chooses another. */
+export const DEFAULT_ACCOUNT = "default";
+
+/** Separates a declared environment name from an account suffix. */
+const ENV_SEPARATOR = "__";
+
+export function isAccountName(name: string): boolean {
+  return ACCOUNT_NAME.test(name);
+}
+
+/** @throws when the name could not be told apart in a store key or an environment suffix. */
+export function assertAccountName(name: string): void {
+  if (!isAccountName(name)) {
+    throw new Error(
+      `"${name}" is not an account name. Use lowercase letters and digits, starting with a letter, up to 24.`,
+    );
+  }
+}
+
+/** `PONTIX_WALLAPOP_REFRESH_TOKEN` and `work` give `PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`. */
+export function accountEnvName(envName: string, account: string): string {
+  return `${envName}${ENV_SEPARATOR}${account.toUpperCase()}`;
+}
+
+/**
+ * Which account a caller means, as the store and resolution want it.
+ *
+ * The primary account is stored and configured exactly as before accounts
+ * existed, so it is spelled `undefined` below this line. Only here does a name
+ * become "the primary one".
+ */
+export function accountSlot(account: string | undefined, primary: string): string | undefined {
+  return account === undefined || account === primary ? undefined : account;
+}
+
+/** Which account is primary for each module that chose one. */
+export type PrimaryAccounts = Readonly<Record<string, { readonly primary: string }>>;
+
+/** The primary account of one module, `default` until one is chosen. */
+export function primaryAccount(accounts: PrimaryAccounts, module: string): string {
+  return accounts[module]?.primary ?? DEFAULT_ACCOUNT;
+}
+
+/**
+ * Reads `accounts.json` text, keeping only entries that are well formed.
+ *
+ * Lenient on purpose: a hand-edited file with one bad entry must leave the
+ * other modules naming their accounts, not take the server down.
+ */
+export function parseAccounts(text: string): PrimaryAccounts {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+
+  const accounts: Record<string, { primary: string }> = {};
+  for (const [module, entry] of Object.entries(parsed)) {
+    const primary = (entry as { primary?: unknown } | null)?.primary;
+    if (typeof primary === "string" && isAccountName(primary)) accounts[module] = { primary };
+  }
+  return accounts;
+}
+
+export function serializeAccounts(accounts: PrimaryAccounts): string {
+  const sorted = Object.fromEntries(Object.entries(accounts).sort(([a], [b]) => a.localeCompare(b)));
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+/** Where the primary account names live, beside the panel configuration. */
+export function defaultAccountsPath(home: string): string {
+  return join(home, ".config", "pontix", "accounts.json");
+}
+
+/** An absent or unreadable file means every module keeps `default`. */
+export function readAccounts(path: string): PrimaryAccounts {
+  try {
+    return parseAccounts(readFileSync(path, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** Written aside and renamed, 0600, like the store: a reader never sees half a file. */
+export function writeAccounts(path: string, accounts: PrimaryAccounts): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const staging = join(dirname(path), `.${process.pid}.accounts.tmp`);
+  writeFileSync(staging, serializeAccounts(accounts), { mode: 0o600 });
+  renameSync(staging, path);
+  chmodSync(path, 0o600);
+}
+
+/** Chooses the name of one module's primary account. */
+export function setPrimaryAccount(path: string, module: string, primary: string): void {
+  assertAccountName(primary);
+  writeAccounts(path, { ...readAccounts(path), [module]: { primary } });
+}
+
+/** What discovery needs from a store: the non-primary accounts it holds. */
+export interface AccountLister {
+  accountsFor(module: string): string[];
+}
+
+/**
+ * Every account a module can be served as: the primary one first, then the
+ * rest alphabetically.
+ *
+ * Found in the store (`module@name`) and in the environment, where an account
+ * is a suffix on a declared name (`FIELD__NAME`). A suffix that is not a valid
+ * account name is not an account, so a stray variable cannot invent one.
+ */
+export function discoverAccounts(
+  module: string,
+  spec: CredentialSpec,
+  env: NodeJS.ProcessEnv,
+  store: AccountLister | undefined,
+  primary: string = DEFAULT_ACCOUNT,
+): string[] {
+  const found = new Set<string>(store?.accountsFor(module) ?? []);
+  for (const field of spec.fields) {
+    const prefix = `${field.env}${ENV_SEPARATOR}`;
+    for (const [name, value] of Object.entries(env)) {
+      if (!name.startsWith(prefix) || value === undefined || value === "") continue;
+      const suffix = name.slice(prefix.length);
+      // Resolution reads the upper-case spelling only, so anything else would
+      // be listed here and then never found.
+      if (suffix !== suffix.toUpperCase()) continue;
+      const account = suffix.toLowerCase();
+      if (isAccountName(account)) found.add(account);
+    }
+  }
+  found.delete(primary);
+  return [primary, ...[...found].sort()];
+}
