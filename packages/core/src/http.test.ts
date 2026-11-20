@@ -486,6 +486,82 @@ describe("HttpClient deciding whether to repeat a request", () => {
     expect((failure as PontixError).upstreamStatus).toBeUndefined();
   });
 
+  describe("a PUT whose answer was lost", () => {
+    const put = { method: "PUT", body: { favorited: true } } as const;
+
+    /** Like `settle`, but long enough for the client's 15s timeout to fire on every attempt. */
+    async function settleAfterTimeouts(pending: Promise<unknown>): Promise<unknown> {
+      const outcome = pending.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      return await outcome;
+    }
+
+    /** A fetch that never answers and rejects when the client's timeout aborts it. */
+    function hangUntilAborted(): ReturnType<typeof vi.fn> {
+      const fetchMock = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    }
+
+    it("is not retried after a network error by default, and reports outcome_unknown", async () => {
+      vi.useFakeTimers();
+      const fetchMock = vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const failure = await settle(client({ maxRetries: 2 }).request("/items/1/favorite", put));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(failure).toMatchObject({ code: "outcome_unknown" });
+    });
+
+    it("is not retried after a timeout by default, and reports outcome_unknown", async () => {
+      vi.useFakeTimers();
+      const fetchMock = hangUntilAborted();
+
+      const failure = await settleAfterTimeouts(client({ maxRetries: 2 }).request("/items/1/favorite", put));
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(failure).toMatchObject({ code: "outcome_unknown" });
+    });
+
+    it("is retried after a network error when the call passes safeToRepeat: true", async () => {
+      vi.useFakeTimers();
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("fetch failed"))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const pending = client({ maxRetries: 2 }).request("/items/1/favorite", { ...put, safeToRepeat: true });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      await expect(pending).resolves.toMatchObject({ status: 204 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("is retried after a timeout when the call passes safeToRepeat: true, and gives up as upstream_unavailable", async () => {
+      vi.useFakeTimers();
+      const fetchMock = hangUntilAborted();
+
+      const failure = await settleAfterTimeouts(
+        client({ maxRetries: 2 }).request("/items/1/favorite", { ...put, safeToRepeat: true }),
+      );
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(failure).toMatchObject({ code: "upstream_unavailable" });
+    });
+  });
+
   it("retries a GET that throws", async () => {
     vi.useFakeTimers();
     const fetchMock = vi

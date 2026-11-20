@@ -15,7 +15,7 @@ Out of scope: multi-page fetching, npm publishing settings, release.
 
 ## Checklist
 
-- [ ] T1 core: tests for a lost answer on a PUT, not repeated by default and repeated with `safeToRepeat: true`
+- [x] T1 core: tests for a lost answer on a PUT, not repeated by default and repeated with `safeToRepeat: true`
 - [ ] T2 wallapop: validate `data` is an array; map each raw row on its own so nothing is joined by index
 - [ ] T3 wallapop: pagination signal. The capture's `meta` carries only `search_enabled`, no next-page field, so document "first page only" and test it
 - [ ] T4 release.yml: comment on why `$(echo $adapters)` is used
@@ -33,3 +33,4 @@ Delegated direct, one writer. TDD mode: not enabled (ordinary functional checks)
 ## Progress
 
 - 2026-11-20: branch `fix/wallapop-favorites-debt` created from main.
+- 2026-11-20: T1 done: 4 tests (network error and timeout, default vs `safeToRepeat: true`); core 227 tests green. `http.ts` behaved as documented, no change. Route: inline (one test file, already understood).
