@@ -116,10 +116,12 @@ export async function startModules(
   const modules = started.map((entry) => entry.status);
   // Only the modules that came up: one that never started has no session to
   // replace and no registered tools to run against a new one.
-  const runtimes = new Map(
-    started.flatMap((entry) => (entry.runtime === undefined ? [] : [[entry.status.id, entry.runtime] as const])),
+  const accounts = new Map(
+    started.flatMap((entry) => (entry.accounts === undefined ? [] : [[entry.status.id, entry.accounts] as const])),
   );
   const ready = started.filter((entry) => entry.register !== undefined);
+  // Read again whenever asked: an account added while the server runs changes it.
+  const currentModules = (): ModuleStatus[] => started.map((entry) => entry.status);
   reporter?.modules(modules);
   if (ready.length === 0) {
     // Nothing to serve is a startup failure, not a degraded server: an MCP
@@ -136,14 +138,16 @@ export async function startModules(
   // A password changed in the panel reaches a server that is already running,
   // so editing one is not a reason to restart an MCP client. The module stays
   // registered and its tools do not change; only the session behind them does.
-  const stopWatching = watchCredentials(runtimes, options, createLogger(options.logLevel ?? "info", "pontix"));
+  const stopWatching = watchCredentials(accounts, options, createLogger(options.logLevel ?? "info", "pontix"), () =>
+    reporter?.modules(currentModules()),
+  );
 
   return {
     modules,
     build: () => {
       const server = new McpServer({ name: "pontix", version: "0.0.0" });
       for (const entry of ready) entry.register?.(server);
-      registerStatusTool(server, modules);
+      registerStatusTool(server, currentModules);
       return server;
     },
     close: async () => {

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RateLimiter, createLogger } from "@pontix/core";
-import { ModuleRuntime } from "./runtime.js";
+import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
 import type { Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { StatusReporter } from "./report.js";
@@ -23,16 +23,18 @@ import { describeError, qualifiedToolName, registerTools } from "./tools.js";
  * already-started modules.
  */
 export interface StartedModule {
+  /** Read fresh each time: accounts can be added or removed while the server runs. */
   readonly status: ModuleStatus;
   /** Absent when the module could not start. */
   readonly register?: (server: McpServer) => void;
   /**
-   * The live session, when there is one.
+   * The module's accounts, when any is serving.
    *
-   * Held so credentials can be reloaded without a restart: the module stays
-   * registered and its tools do not change, only the session behind them.
+   * Held so credentials can be reloaded without a restart, and so an account
+   * added later starts answering: the module stays registered and its tools do
+   * not change, only the sessions behind them.
    */
-  readonly runtime?: ModuleRuntime;
+  readonly accounts?: ModuleAccounts;
 }
 
 export async function start(
@@ -45,6 +47,12 @@ export async function start(
   const { adapter } = entry;
   const logger = createLogger(options.logLevel ?? "info", adapter.id);
   const declared = adapter.credentials.fields.map((field) => field.env);
+
+  // One limiter for the module, shared by all its accounts: politeness is owed
+  // per upstream, and one busy module must not spend another module's budget.
+  // It outlives every session a runtime opens, so a reload cannot reset it.
+  const accounts = new ModuleAccounts(adapter, entry.env, new RateLimiter(requestsPerMinute), logger);
+
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
     id: adapter.id,
     displayName: adapter.displayName,
@@ -52,24 +60,24 @@ export async function start(
     state,
     tools,
     credentials: declared,
+    accounts: accounts.rows(),
     ...(problem === undefined ? {} : { problem }),
   });
 
   try {
-    // Resolved here rather than reused from `entry`, so the failure of a module
-    // whose credentials were missing still reads the same. `entry.error` is
-    // what that resolution threw at startup.
-    if (entry.credentials === undefined) throw entry.error;
-
-    // A limiter each, not one shared: politeness is owed per upstream, and one
-    // busy module must not spend another module's budget. It outlives every
-    // session the runtime opens, so a reload cannot reset the budget.
-    const limiter = new RateLimiter(requestsPerMinute);
-    const runtime = await ModuleRuntime.open(adapter, entry.env, entry.store, limiter, logger);
-    closers.push(() => runtime.close());
+    // Every account resolves and opens inside its own failure boundary, so a
+    // module whose primary credentials are missing still reads the same: the
+    // message is what resolution threw for that account.
+    await accounts.sync(entry.store, primaryNameFor(adapter.id, options), false);
+    if (!accounts.serving()) {
+      const problem = accounts.problem() ?? "unknown";
+      logger.warn("module unavailable", { adapter: adapter.id, problem });
+      return { status: describe("unavailable", [], problem) };
+    }
+    closers.push(() => accounts.close());
 
     const register = (target: McpServer): void => {
-      registerTools(adapter, runtime, target, logger, options, reporter);
+      registerTools(adapter, accounts, target, logger, options, reporter);
     };
 
     // Which tools will be served, decided without a server to register on.
@@ -83,7 +91,13 @@ export async function start(
       .map(({ qualifiedName }) => qualifiedName);
 
     logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
-    return { status: describe("ready", tools), register, runtime };
+    return {
+      get status() {
+        return describe("ready", tools);
+      },
+      register,
+      accounts,
+    };
   } catch (error) {
     // Reported, not fatal. The message is the mapped one, so a wrong password
     // never reaches the client as an upstream payload.

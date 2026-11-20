@@ -9,6 +9,9 @@ import {
 } from "@pontix/core";
 import type { ServeOptions } from "./options.js";
 
+/** Declared names never contain it, so a prefix match cannot reach another field. */
+const ACCOUNT_SEPARATOR = "__";
+
 /**
  * Getting every module's credentials, then making sure nothing else can.
  *
@@ -45,6 +48,11 @@ export function resolve(
   for (const field of adapter.credentials.fields) {
     const value = env[field.env];
     if (value !== undefined) mine[field.env] = value;
+    // Other accounts of this module (`FIELD__WORK`) are this module's too, and
+    // are just as gone after the scrub.
+    for (const [name, other] of Object.entries(env)) {
+      if (other !== undefined && name.startsWith(`${field.env}${ACCOUNT_SEPARATOR}`)) mine[name] = other;
+    }
   }
   const kept = { env: mine, ...(store === undefined ? {} : { store }) };
 
@@ -86,13 +94,18 @@ export function openStore(options: ServeOptions): { source?: CredentialSource; p
   }
 }
 
-/** Removes every declared credential variable, so only the resolved copies remain. */
+/** Removes every declared credential variable, and every account's, so only the resolved copies remain. */
 export function scrubDeclaredCredentials(
   adapters: readonly Adapter<AdapterSession>[],
   env: NodeJS.ProcessEnv,
 ): void {
   for (const adapter of adapters) {
-    for (const field of adapter.credentials.fields) delete env[field.env];
+    for (const field of adapter.credentials.fields) {
+      delete env[field.env];
+      for (const name of Object.keys(env)) {
+        if (name.startsWith(`${field.env}${ACCOUNT_SEPARATOR}`)) delete env[name];
+      }
+    }
   }
 }
 

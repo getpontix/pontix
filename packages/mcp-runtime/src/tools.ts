@@ -1,15 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  PontixError,
-  TtlCache,
-  type Adapter,
-  type AdapterContext,
-  type AdapterSession,
-  type createLogger,
-} from "@pontix/core";
+import { PontixError, type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
 import { z } from "zod";
-import { refusal, type ModuleStatus, type ServeOptions } from "./options.js";
-import type { ModuleRuntime } from "./runtime.js";
+import type { ModuleAccounts } from "./module-accounts.js";
+import { describeError } from "./describe-error.js";
+import { parseWriteGrant, refusal, writeGrantedFor, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { StatusReporter } from "./report.js";
 
 /**
@@ -25,26 +19,22 @@ export function registerTools(
    *
    * That indirection is the whole of hot credential reloading: a handler that
    * captured a session would keep using the password it logged in with, and
-   * the only way to pick up a new one would be to restart the MCP client.
+   * the only way to pick up a new one would be to restart the MCP client. It is
+   * also what lets an account added while the server runs answer without one.
    */
-  runtime: ModuleRuntime,
+  accounts: ModuleAccounts,
   server: McpServer,
   logger: ReturnType<typeof createLogger>,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
 ): string[] {
   const registered: string[] = [];
-  // Owned by the module, not by this registration. Over HTTP a module's tools
-  // are registered once per connected client, and a cache created here would
-  // give every client its own — so two clients asking the same question would
-  // both hit the upstream. The cache exists to be polite to a service, which
-  // is a property of the module.
-  const caches = runtime.caches();
 
   for (const tool of adapter.tools) {
     const name = qualifiedToolName(adapter.id, tool.name);
+    const origin = { moduleId: adapter.id, qualifiedName: name };
 
-    const refused = refusal(tool, { moduleId: adapter.id, qualifiedName: name }, options);
+    const refused = refusal(tool, origin, options);
     if (refused?.gate === "writes") {
       logger.warn(
         refused.granted === "nothing"
@@ -65,10 +55,12 @@ export function registerTools(
       continue;
     }
 
-    // Never replaced: registering a second client must not discard what the
-    // first one already warmed.
-    if (tool.cacheTtlMs !== undefined && !caches.has(tool.name)) {
-      caches.set(tool.name, new TtlCache<unknown>(tool.cacheTtlMs));
+    const known = accounts.names();
+    const routed = withAccount(tool.input, known, accounts.primary());
+    if (routed === undefined) {
+      logger.warn("tool input cannot carry an account argument; it always runs against the primary account", {
+        tool: name,
+      });
     }
 
     // `registerTool` (not the deprecated `tool`) is what accepts a full Zod
@@ -77,42 +69,82 @@ export function registerTools(
     // which took down the whole server at startup. Covered by server.test.ts.
     server.registerTool(
       name,
-      { description: tool.description, inputSchema: tool.input },
-      async (input: unknown) => {
-        const lease = runtime.borrow();
-        const run = async (): Promise<unknown> =>
-          tool.execute(lease.session, input, lease.context);
-        const cache = caches.get(tool.name);
-        const key = JSON.stringify(input);
-        // Asked before the call so a served-from-cache answer is reported as
-        // such: a panel showing "12 calls" is misleading if 11 never left.
-        const wasCached = cache !== undefined && cache.get(key) !== undefined;
+      {
+        description:
+          routed === undefined && known.length > 1
+            ? `${tool.description} Always runs against the primary account.`
+            : tool.description,
+        inputSchema: routed ?? tool.input,
+      },
+      async (raw: unknown) => {
+        // The adapter never sees `account`: it is routing, not input.
+        let input = raw;
+        let asked: string | undefined;
+        if (routed !== undefined && typeof raw === "object" && raw !== null) {
+          const { account: requested, ...rest } = raw as Record<string, unknown>;
+          input = rest;
+          asked = typeof requested === "string" ? requested : undefined;
+        }
         const startedAt = Date.now();
-
-        try {
-          const result = cache ? await cache.wrap(key, run) : await run();
+        let account: string | undefined;
+        const record = (outcome: "ok" | "error" | "cached", error?: unknown): void => {
+          const described = error === undefined ? undefined : describeError(error);
           reporter?.record({
             at: startedAt,
             module: adapter.id,
             tool: name,
-            outcome: wasCached ? "cached" : "ok",
-            durationMs: Date.now() - startedAt,
-          });
-          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
-        } catch (error) {
-          const described = describeError(error);
-          reporter?.record({
-            at: startedAt,
-            module: adapter.id,
-            tool: name,
-            outcome: "error",
+            // Absent means the primary account, so a single-account setup
+            // writes exactly what it always did.
+            ...(account === undefined ? {} : { account }),
+            outcome,
             durationMs: Date.now() - startedAt,
             ...(error instanceof PontixError ? { code: error.code } : {}),
             // The mapped message, which for a drifted upstream names the keys
             // the service actually sent. That is the whole point of recording it.
-            detail: described,
+            ...(described === undefined ? {} : { detail: described }),
           });
-          return { isError: true, content: [{ type: "text" as const, text: described }] };
+        };
+        const fail = (error: unknown) => {
+          record("error", error);
+          return { isError: true, content: [{ type: "text" as const, text: describeError(error) }] };
+        };
+
+        let target: ReturnType<ModuleAccounts["resolve"]>;
+        try {
+          target = accounts.resolve(asked);
+        } catch (error) {
+          return fail(error);
+        }
+        if (!target.primary) account = target.name;
+
+        // Registration let this tool in because some grant matches it; whether
+        // this account is covered can only be asked now.
+        if (!tool.readOnly && !writeGrantedFor(origin, target.name, options.allowWrites)) {
+          return fail(
+            new PontixError(
+              "not_supported",
+              `Writes are not enabled for account "${target.name}" of ${adapter.id}. ` +
+                `Grant it with --allow-writes=${adapter.id}:${target.name}, or ${adapter.id} for every account.`,
+            ),
+          );
+        }
+
+        const { runtime } = target;
+        const lease = runtime.borrow();
+        const run = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
+        // Per account: an answer fetched as one account is never served to another.
+        const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
+        const key = JSON.stringify(input);
+        // Asked before the call so a served-from-cache answer is reported as
+        // such: a panel showing "12 calls" is misleading if 11 never left.
+        const wasCached = cache !== undefined && cache.get(key) !== undefined;
+
+        try {
+          const result = cache ? await cache.wrap(key, run) : await run();
+          record(wasCached ? "cached" : "ok");
+          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        } catch (error) {
+          return fail(error);
         } finally {
           // Given back whatever happened: a session swapped out while this call
           // was running is closed only once the last call using it returns.
@@ -124,6 +156,36 @@ export function registerTools(
   }
 
   return registered;
+}
+
+/**
+ * The tool's input with an optional `account` added, or undefined when that is
+ * not safe to do.
+ *
+ * Not safe when the input is not a plain object schema (nothing to extend) or
+ * already has an `account` of its own, which belongs to the adapter and must
+ * reach it untouched. Such a tool still works; it just always runs against the
+ * primary account.
+ */
+function withAccount(
+  input: z.ZodTypeAny,
+  known: readonly string[],
+  primary: string,
+): z.ZodTypeAny | undefined {
+  // Checked by shape rather than `instanceof`, so a schema built with another
+  // copy of Zod is still recognised.
+  const object = input as Partial<z.ZodObject<z.ZodRawShape>> & { _def?: { typeName?: string } };
+  if (object._def?.typeName !== "ZodObject" || typeof object.extend !== "function") return undefined;
+  if (object.shape !== undefined && "account" in object.shape) return undefined;
+
+  return object.extend({
+    account: z
+      .string()
+      .optional()
+      .describe(
+        `Which account to use. Omit it for the primary account (${primary}). Accounts: ${known.join(", ")}.`,
+      ),
+  });
 }
 
 /**
@@ -146,7 +208,12 @@ export function unmatchedWriteGrants(
     known.add(adapter.id);
     for (const tool of adapter.tools) known.add(qualifiedToolName(adapter.id, tool.name));
   }
-  return allowWrites.filter((name) => !known.has(name));
+  // `module:account` is understood: the account is only checked for being a
+  // name, not for existing, because accounts can be added while the server runs.
+  return allowWrites.filter((grant) => {
+    const parsed = parseWriteGrant(grant);
+    return parsed === undefined || !known.has(parsed.target);
+  });
 }
 
 /**
@@ -156,7 +223,11 @@ export function unmatchedWriteGrants(
  * Tolerant startup makes this necessary rather than nice: without it, a module
  * whose password is missing simply has no tools, and nothing anywhere says so.
  */
-export function registerStatusTool(server: McpServer, modules: readonly ModuleStatus[]): void {
+export function registerStatusTool(
+  server: McpServer,
+  /** A function when the answer can change while the server runs, as accounts do. */
+  modules: readonly ModuleStatus[] | (() => readonly ModuleStatus[]),
+): void {
   server.registerTool(
     qualifiedToolName("pontix", "status"),
     {
@@ -165,7 +236,7 @@ export function registerStatusTool(server: McpServer, modules: readonly ModuleSt
       inputSchema: z.object({}),
     },
     async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify({ modules }, null, 2) }],
+      content: [{ type: "text" as const, text: JSON.stringify({ modules: typeof modules === "function" ? modules() : modules }, null, 2) }],
     }),
   );
 }
@@ -182,13 +253,4 @@ export function qualifiedToolName(adapterId: string, toolName: string): string {
   return `${adapterId}_${toolName}`;
 }
 
-/**
- * Errors are surfaced to the model as text, so they must be actionable and
- * must never leak credentials or raw upstream payloads.
- */
-export function describeError(error: unknown): string {
-  if (error instanceof PontixError) {
-    return `[${error.code}] ${error.message}`;
-  }
-  return "[internal_error] The adapter failed unexpectedly. Check the server logs.";
-}
+export { describeError };

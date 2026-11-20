@@ -1,4 +1,4 @@
-import { PontixError, type LogLevel } from "@pontix/core";
+import { PontixError, isAccountName, type LogLevel } from "@pontix/core";
 
 /**
  * What the operator asked the server to do, and what follows from it.
@@ -25,6 +25,11 @@ export interface ServeOptions {
    * putting something in a basket and paying for it are the same module and
    * very different decisions. The two namespaces cannot collide — a module id
    * never contains an underscore and a qualified name always does.
+   *
+   * Either form may end in `:account` (`wallapop:work`, `wallapop_send:work`)
+   * to open it for that account only. Without a suffix a grant covers every
+   * account. The tool is registered when any grant matches it; which account
+   * may use it is enforced when the call is made.
    */
   readonly allowWrites?: boolean | readonly string[] | undefined;
   /**
@@ -57,6 +62,14 @@ export interface ServeOptions {
    */
   readonly secretsPath?: string | undefined;
   readonly secretKey?: string | undefined;
+  /**
+   * `accounts.json`, which names each module's primary account.
+   *
+   * Omit it and every module's primary account is called `default`, which is
+   * what keeps a bare library call hermetic: nothing is read from the user's
+   * home. The CLI passes `defaultAccountsPath(home)`.
+   */
+  readonly accountsPath?: string | undefined;
 }
 
 /** Where a tool lives, which is what a write grant is matched against. */
@@ -111,13 +124,55 @@ export function registrable(
   return refusal(tool, origin, options) === undefined;
 }
 
+/**
+ * One `--allow-writes` entry: what it opens, and for which account.
+ *
+ * `undefined` when the account part is not an account name, so a malformed
+ * entry grants nothing rather than something wider than it says.
+ */
+export function parseWriteGrant(grant: string): { readonly target: string; readonly account?: string } | undefined {
+  const colon = grant.indexOf(":");
+  if (colon === -1) return { target: grant };
+  const account = grant.slice(colon + 1);
+  return isAccountName(account) ? { target: grant.slice(0, colon), account } : undefined;
+}
+
 function writeGranted(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites"]): boolean {
-  if (allowWrites === true) return true;
-  if (allowWrites === undefined || allowWrites === false) return false;
-  // Exact match on either name. A prefix would let `mercadona_add` open
-  // whatever tool happens to start with it, and that is how a grant ends up
-  // wider than what was typed.
-  return allowWrites.includes(origin.moduleId) || allowWrites.includes(origin.qualifiedName);
+  return matchingGrants(origin, allowWrites) !== "none";
+}
+
+/**
+ * Whether this account may use a write tool the registration already let in.
+ *
+ * Registration asks only whether any grant matches the tool; this asks about
+ * the account the call is for, which is only known at call time.
+ */
+export function writeGrantedFor(
+  origin: ToolOrigin,
+  account: string,
+  allowWrites: ServeOptions["allowWrites"],
+): boolean {
+  const matched = matchingGrants(origin, allowWrites);
+  return matched === "all" || (matched !== "none" && matched.includes(account));
+}
+
+/** `all` for every account, otherwise the accounts the matching grants name. */
+function matchingGrants(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites"]): "all" | "none" | string[] {
+  if (allowWrites === true) return "all";
+  if (allowWrites === undefined || allowWrites === false) return "none";
+  const accounts: string[] = [];
+  let any = false;
+  for (const grant of allowWrites) {
+    const parsed = parseWriteGrant(grant);
+    // Exact match on either name. A prefix would let `mercadona_add` open
+    // whatever tool happens to start with it, and that is how a grant ends up
+    // wider than what was typed.
+    if (parsed === undefined || (parsed.target !== origin.moduleId && parsed.target !== origin.qualifiedName)) continue;
+    if (parsed.account === undefined) return "all";
+    any = true;
+    accounts.push(parsed.account);
+  }
+  return any ? accounts : "none";
 }
 
 /** What became of one module at startup. Reported by the `pontix_status` tool. */
@@ -131,6 +186,22 @@ export interface ModuleStatus {
   readonly problem?: string;
   /** The environment variables this module reads, so a fix is actionable. */
   readonly credentials: readonly string[];
+  /**
+   * Every account of this module, the primary one first, as it is now.
+   *
+   * Additive: the fields above keep describing the module as a whole (`ready`
+   * when any account is serving) and `problem` is the primary account's when
+   * it is the only one.
+   */
+  readonly accounts: readonly AccountStatus[];
+}
+
+export interface AccountStatus {
+  readonly name: string;
+  readonly primary: boolean;
+  readonly state: "ready" | "unavailable";
+  /** Present when this account could not start. Never carries a credential. */
+  readonly problem?: string;
 }
 
 const DEFAULT_REQUESTS_PER_MINUTE = 20;

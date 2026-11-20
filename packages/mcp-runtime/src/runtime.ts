@@ -43,6 +43,11 @@ export class ModuleRuntime {
    * password in the panel would silently break a module configured by variable.
    */
   readonly #env: NodeJS.ProcessEnv;
+  /**
+   * Which account this runtime serves, as resolution wants it: absent for the
+   * primary account, which reads exactly what it did before accounts existed.
+   */
+  readonly #account: string | undefined;
   readonly #caches = new Map<string, TtlCache<unknown>>();
 
   #live: { session: AdapterSession; context: AdapterContext };
@@ -56,7 +61,9 @@ export class ModuleRuntime {
     limiter: RateLimiter,
     env: NodeJS.ProcessEnv,
     live: { session: AdapterSession; context: AdapterContext },
+    account: string | undefined,
   ) {
+    this.#account = account;
     this.#adapter = adapter;
     this.#logger = logger;
     this.#limiter = limiter;
@@ -77,9 +84,11 @@ export class ModuleRuntime {
     store: CredentialSource | undefined,
     limiter: RateLimiter,
     logger: ReturnType<typeof createLogger>,
+    /** Another account of the same connector; absent for the primary one. */
+    account?: string,
   ): Promise<ModuleRuntime> {
-    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger);
-    return new ModuleRuntime(adapter, logger, limiter, env, live);
+    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account);
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account);
   }
 
   static async #connect(
@@ -88,8 +97,9 @@ export class ModuleRuntime {
     store: CredentialSource | undefined,
     limiter: RateLimiter,
     logger: ReturnType<typeof createLogger>,
+    account: string | undefined,
   ): Promise<{ session: AdapterSession; context: AdapterContext }> {
-    const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
+    const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     // Which fields resolved, at --log-level debug, without printing a secret to
     // say so. This is the call site `redact` was written for.
     logger.debug("credentials resolved", redact(adapter.credentials, credentials));
@@ -135,9 +145,24 @@ export class ModuleRuntime {
     };
   }
 
-  /** The caches this module's tools share, which outlive a session but not a reload. */
+  /** The caches this account's tools share, which outlive a session but not a reload. */
   caches(): Map<string, TtlCache<unknown>> {
     return this.#caches;
+  }
+
+  /**
+   * The cache for one tool, created on first use and never replaced.
+   *
+   * Per runtime, so two accounts of one connector never share an answer: what
+   * one account was told is not what the other would be.
+   */
+  cacheFor(tool: string, ttlMs: number): TtlCache<unknown> {
+    let cache = this.#caches.get(tool);
+    if (cache === undefined) {
+      cache = new TtlCache<unknown>(ttlMs);
+      this.#caches.set(tool, cache);
+    }
+    return cache;
   }
 
   /**
@@ -152,11 +177,12 @@ export class ModuleRuntime {
   async reload(store: CredentialSource | undefined): Promise<{ swapped: boolean; problem?: string }> {
     let next: { session: AdapterSession; context: AdapterContext };
     try {
-      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger);
+      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account);
     } catch (error) {
       const problem = error instanceof Error ? error.message : String(error);
       this.#logger.warn("kept the working session; the new credentials did not check out", {
         adapter: this.#adapter.id,
+        ...(this.#account === undefined ? {} : { account: this.#account }),
         problem,
       });
       return { swapped: false, problem };
@@ -175,7 +201,10 @@ export class ModuleRuntime {
     if (outstanding === 0) await previous.close().catch(() => undefined);
     else this.#retiring.set(previous, outstanding);
 
-    this.#logger.info("credentials reloaded", { adapter: this.#adapter.id });
+    this.#logger.info("credentials reloaded", {
+      adapter: this.#adapter.id,
+      ...(this.#account === undefined ? {} : { account: this.#account }),
+    });
     return { swapped: true };
   }
 

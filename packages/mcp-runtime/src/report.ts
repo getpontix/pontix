@@ -14,6 +14,11 @@ export interface CallEvent {
   readonly at: number;
   readonly module: string;
   readonly tool: string;
+  /**
+   * Which account the call was for. Absent means the module's primary account,
+   * so a single-account setup writes exactly what it always did.
+   */
+  readonly account?: string;
   readonly outcome: "ok" | "error" | "cached";
   readonly durationMs: number;
   readonly code?: string;

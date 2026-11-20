@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import type { createLogger } from "@pontix/core";
 import { openStore } from "./credentials.js";
 import type { ServeOptions } from "./options.js";
-import type { ModuleRuntime } from "./runtime.js";
+import { primaryNameFor, type ModuleAccounts } from "./module-accounts.js";
 
 /** Often enough to feel immediate, rare enough to be free. */
 const POLL_MS = 2_000;
@@ -21,18 +21,23 @@ const POLL_MS = 2_000;
  * process nobody can get rid of.
  */
 export function watchCredentials(
-  runtimes: ReadonlyMap<string, ModuleRuntime>,
+  modules: ReadonlyMap<string, ModuleAccounts>,
   options: ServeOptions,
   logger: ReturnType<typeof createLogger>,
+  /** Told once a change has been applied, so published status can follow. */
+  changed: () => void = () => undefined,
 ): () => void {
-  const path = options.secretsPath;
-  if (path === undefined || runtimes.size === 0) return () => undefined;
+  // Two files matter: the store (credentials, and which accounts exist) and
+  // `accounts.json` (what the primary account is called).
+  const paths = [options.secretsPath, options.accountsPath].filter((path): path is string => path !== undefined);
+  if (paths.length === 0 || modules.size === 0) return () => undefined;
 
-  let seen = stamp(path);
+  const stamps = () => paths.map(stamp).join("|");
+  let seen = stamps();
   let running = false;
 
   const timer = setInterval(() => {
-    const now = stamp(path);
+    const now = stamps();
     if (now === seen || running) return;
     seen = now;
     running = true;
@@ -47,10 +52,14 @@ export function watchCredentials(
       return;
     }
 
+    // Every account is reloaded, the ones that appeared are started and the
+    // ones that disappeared are stopped: adding an account in the panel does
+    // not need a restart any more than changing a password does.
     void Promise.allSettled(
-      [...runtimes.values()].map((runtime) => runtime.reload(store.source)),
+      [...modules].map(([id, accounts]) => accounts.sync(store.source, primaryNameFor(id, options), true)),
     ).finally(() => {
       running = false;
+      changed();
     });
   }, POLL_MS);
   timer.unref();

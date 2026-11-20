@@ -1,0 +1,192 @@
+import {
+  PontixError,
+  accountSlot,
+  discoverAccounts,
+  primaryAccount,
+  readAccounts,
+  type AccountLister,
+  type Adapter,
+  type AdapterSession,
+  type CredentialSource,
+  type RateLimiter,
+  type createLogger,
+} from "@pontix/core";
+import type { AccountStatus, ServeOptions } from "./options.js";
+import { ModuleRuntime } from "./runtime.js";
+import { describeError } from "./describe-error.js";
+
+/** Where a module's primary account is named; `default` when nothing says. */
+export function primaryNameFor(moduleId: string, options: Pick<ServeOptions, "accountsPath">): string {
+  const accounts = options.accountsPath === undefined ? {} : readAccounts(options.accountsPath);
+  return primaryAccount(accounts, moduleId);
+}
+
+/** A store that can list accounts. A plain `{ get }` source simply has only the primary one. */
+function listerOf(store: CredentialSource | undefined): AccountLister | undefined {
+  const candidate = store as Partial<AccountLister> | undefined;
+  return typeof candidate?.accountsFor === "function" ? (candidate as AccountLister) : undefined;
+}
+
+/** The runtimes are keyed by slot; the primary account is the empty one. */
+const PRIMARY = "";
+
+/**
+ * Every account of one module, each with its own session.
+ *
+ * Keyed by slot rather than by name, so renaming the primary account changes
+ * what it is called and nothing else: same session, same credentials. The
+ * rate limiter is the one the module owns and is shared by all of them — the
+ * upstream is the same, and usually so is the address it sees.
+ */
+export class ModuleAccounts {
+  readonly #adapter: Adapter<AdapterSession>;
+  readonly #env: NodeJS.ProcessEnv;
+  readonly #limiter: RateLimiter;
+  readonly #logger: ReturnType<typeof createLogger>;
+  readonly #runtimes = new Map<string, ModuleRuntime>();
+  /** Why an account is not serving, as `describeError` words it. */
+  readonly #problems = new Map<string, string>();
+  #primary = "default";
+  #names: string[] = ["default"];
+
+  constructor(
+    adapter: Adapter<AdapterSession>,
+    env: NodeJS.ProcessEnv,
+    limiter: RateLimiter,
+    logger: ReturnType<typeof createLogger>,
+  ) {
+    this.#adapter = adapter;
+    this.#env = env;
+    this.#limiter = limiter;
+    this.#logger = logger;
+  }
+
+  /**
+   * Brings the running accounts in line with what exists now.
+   *
+   * Existing accounts are reloaded (when asked), accounts that appeared are
+   * started, and accounts that are gone are closed. A failure belongs to its
+   * account: one with a typo in its password is reported as unavailable and
+   * the others carry on.
+   */
+  async sync(store: CredentialSource | undefined, primary: string, reload: boolean): Promise<void> {
+    this.#primary = primary;
+    this.#names = discoverAccounts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
+
+    const wanted = new Map<string, string>([[PRIMARY, primary]]);
+    for (const name of this.#names.slice(1)) wanted.set(name, name);
+
+    for (const slot of [...this.#runtimes.keys()]) {
+      if (wanted.has(slot)) continue;
+      const gone = this.#runtimes.get(slot);
+      this.#runtimes.delete(slot);
+      await gone?.close().catch(() => undefined);
+    }
+    for (const slot of [...this.#problems.keys()]) if (!wanted.has(slot)) this.#problems.delete(slot);
+
+    await Promise.allSettled(
+      [...wanted].map(async ([slot, name]) => {
+        const running = this.#runtimes.get(slot);
+        if (running !== undefined) {
+          if (reload) {
+            const result = await running.reload(store);
+            // The working session was kept; the status says why the new
+            // credentials were not taken up.
+            if (result.problem !== undefined) this.#problems.set(slot, result.problem);
+            else this.#problems.delete(slot);
+          }
+          return;
+        }
+        try {
+          const runtime = await ModuleRuntime.open(
+            this.#adapter,
+            this.#env,
+            store,
+            this.#limiter,
+            this.#logger,
+            slot === PRIMARY ? undefined : name,
+          );
+          this.#runtimes.set(slot, runtime);
+          this.#problems.delete(slot);
+          if (slot !== PRIMARY) this.#logger.info("account ready", { adapter: this.#adapter.id, account: name });
+        } catch (error) {
+          this.#problems.set(slot, describeError(error));
+          this.#logger.warn("account unavailable", {
+            adapter: this.#adapter.id,
+            account: name,
+            problem: describeError(error),
+          });
+        }
+      }),
+    );
+  }
+
+  /** Whether any account is serving. */
+  serving(): boolean {
+    return this.#runtimes.size > 0;
+  }
+
+  /** The primary account's name now. */
+  primary(): string {
+    return this.#primary;
+  }
+
+  /** Every account, primary first. */
+  names(): readonly string[] {
+    return this.#names;
+  }
+
+  /**
+   * The runtime a call is for. Omitting the account means the primary one.
+   *
+   * @throws a `PontixError` naming the accounts that do exist, so a model that
+   *   guessed a name can correct itself.
+   */
+  resolve(account: string | undefined): { runtime: ModuleRuntime; name: string; primary: boolean } {
+    const name = account ?? this.#primary;
+    if (!this.#names.includes(name)) {
+      throw new PontixError(
+        "invalid_input",
+        `Unknown account "${name}" for ${this.#adapter.id}. Known accounts: ${this.#names.join(", ")}.`,
+      );
+    }
+    const slot = accountSlot(name, this.#primary) ?? PRIMARY;
+    const runtime = this.#runtimes.get(slot);
+    if (runtime === undefined) {
+      throw new PontixError(
+        "upstream_unavailable",
+        `Account "${name}" of ${this.#adapter.id} is not available: ${this.#problems.get(slot) ?? "it did not start"}`,
+      );
+    }
+    return { runtime, name, primary: slot === PRIMARY };
+  }
+
+  /** One row per account, primary first. */
+  rows(): AccountStatus[] {
+    return this.#names.map((name, index) => {
+      const slot = index === 0 ? PRIMARY : name;
+      const problem = this.#problems.get(slot);
+      const serving = this.#runtimes.has(slot);
+      return {
+        name,
+        primary: index === 0,
+        state: serving ? "ready" : "unavailable",
+        ...(problem === undefined ? {} : { problem }),
+      };
+    });
+  }
+
+  /** What went wrong for the module as a whole, when no account is serving. */
+  problem(): string | undefined {
+    const rows = this.rows().filter((row) => row.problem !== undefined);
+    if (rows.length === 0) return undefined;
+    if (rows.length === 1 && this.#names.length === 1) return rows[0]?.problem;
+    return rows.map((row) => `account "${row.name}": ${row.problem}`).join("; ");
+  }
+
+  async close(): Promise<void> {
+    const open = [...this.#runtimes.values()];
+    this.#runtimes.clear();
+    await Promise.allSettled(open.map((runtime) => runtime.close()));
+  }
+}
