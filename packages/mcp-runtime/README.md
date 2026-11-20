@@ -49,6 +49,13 @@ open writes for that account only. Accounts added or removed in the store
 while the server runs are started or stopped without a restart. Activity events
 carry `account` for every account but the primary one.
 
+A reload of an account that failed is kept as that account's `problem` in
+`ModuleStatus.accounts`, and the working session stays. It is retried (growing
+gaps, a bounded number of tries) only when the failure can pass by itself:
+network, timeout, 5xx, rate limit. A refusal such as a wrong password waits for
+the account's stored values to change. A stored or environment account that
+carries the primary's name is not served and appears in `ModuleStatus.conflicts`.
+
 ## More
 
 - [Architecture](https://github.com/getpontix/pontix/blob/main/docs/architecture.md)

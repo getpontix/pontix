@@ -64,6 +64,8 @@ business. `docs/legal.md` says the same about every connector here.
 | `PONTIX_GCAL_CLIENT_SECRET` | yes | Secret. Stays in your environment, never in the repo |
 | `PONTIX_GCAL_REFRESH_TOKEN` | yes | Secret. Obtained out of band; see below |
 
+A second calendar account (work, say) uses the `__NAME` suffix on all three, e.g. `PONTIX_GCAL_REFRESH_TOKEN__WORK`; the client id and secret are per account too, so they may be the same values or another project's. See the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service).
+
 Pontix cannot ship an OAuth client. The repository is public, so a client
 secret committed here would not be one — the same reason `gcloud` and `rclone`
 make you create your own.

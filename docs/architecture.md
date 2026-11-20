@@ -82,6 +82,45 @@ client needs a single entry however many connectors are installed. It owns:
 
 Adapter authors never edit this package.
 
+#### Several accounts of one module
+
+A module can serve several accounts of the same service, and no adapter knows
+about it. The runtime opens **one session per (module, account)**, each with its
+own result cache, and routes a call by an optional `account` argument it injects
+into every tool's input and strips before the adapter sees it (a tool whose input
+is not a plain object, or that declares its own `account`, is left alone and runs
+on the primary). The **rate limiter stays one per module**: the accounts reach
+the same upstream, usually from the same address, so they spend one budget.
+
+- **Names**: `^[a-z][a-z0-9]{0,23}$`. No `-` or `_`, so an environment name stays
+  unambiguous.
+- **Primary account**: the one stored and configured as before, with unsuffixed
+  store keys and variables. Only its name is chosen (`accounts.json`, `default`
+  until then). Sessions are keyed by slot, not by name, so renaming it relabels
+  the same session.
+- **Store layout**: the primary keeps `secrets[module][field]` with AAD
+  `module:field`, so existing files read unchanged. Another account lives under
+  `module@account` with AAD `module@account:field`, so ciphertext cannot be moved
+  from one account to another.
+- **Environment**: account `work` reads each declared name with `__WORK`
+  appended. Declared names never contain `__`.
+- **Discovery**: a module's accounts are the primary, every `module@account` in
+  the store, and every suffix found on its declared variable names. A stored or
+  suffixed account carrying the primary's name is not served and is reported in
+  `pontix_status` as a conflict.
+- **Writes**: a grant `module:account` is matched at call time, and a write tool
+  registers when any grant matches its module. Grants are bound to the slot a
+  name meant when the server started, so renaming the primary live never moves a
+  grant to another session.
+- **Live reload**: the watcher polls the store and `accounts.json`. Accounts that
+  appeared are started, ones that disappeared are retired (closed once their last
+  call returns), and an account whose own stored values changed logs in again
+  before its session is swapped. A reload that failed is retried only when the
+  failure can pass by itself (network, timeout, 5xx), with growing gaps and a
+  bounded number of tries. A refusal, such as a wrong password, waits for the
+  account's values to change. The working session is kept either way and
+  `pontix_status` carries the reason per account.
+
 #### Why one process is acceptable
 
 Serving every module from one process would normally trade away the isolation
@@ -186,7 +225,7 @@ regress quietly on the way to a release.
 | Startup tolerant per module, limiter per module | One process must not mean one shared fate or one shared budget |
 | Zod schemas on both input and upstream responses | An upstream shape change fails loudly instead of returning garbage |
 | Rate limiter lives in core, not in adapters | Politeness cannot be opted out of |
-| Credentials resolved from env only, per adapter | No shared secret store, no cross-adapter leakage |
+| Credentials resolved per adapter and account (store, then environment) | No shared secret store, no cross-adapter leakage |
 | `readOnly` enforced by the runtime, and a write can be granted per module or per tool | A wrong write against a real account is not undoable, and allowing one connector to write should not allow all of them |
 | Auth lifecycle in core, auth flow in the adapter | Every service authenticates differently, but they all expire, recover and give up the same way |
 | A rejected login latches instead of retrying | Retry-forever hides a wrong password and abuses an endpoint we do not own |
@@ -196,6 +235,9 @@ regress quietly on the way to a release.
 | Published dependencies and peers range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
 | Adapters declare `@pontix/core` as a peer, never a dependency | One shared core instance, so `instanceof PontixError` holds between the host and every connector |
 | Adapters import `@pontix/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
+| One session per account, one limiter per module | Accounts are separate logins, but they share an upstream and an address, so politeness is owed to the service |
+| Primary account keeps the old store key and variables; others are `module@account` and `FIELD__NAME` | Existing stores and env files read unchanged, and AAD ties ciphertext to its account |
+| A refused reload is not retried until the credentials change | A wrong password retried on a timer is a login upstream every few minutes, which is how an account gets locked |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

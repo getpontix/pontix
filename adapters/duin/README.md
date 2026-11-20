@@ -29,6 +29,8 @@ and were not part of that run.
 | `PONTIX_DUIN_BASE_URL` | no | NetPulse host override. Testing only — decides where your credentials are sent |
 | `PONTIX_DUIN_EGYM_BASE_URL` | no | eGym `mwa-api` host override. Testing only — decides where your access token is sent |
 
+Extra accounts use the `__NAME` suffix on every variable (`PONTIX_DUIN_EMAIL__MARIA`), or `pontix login duin --account maria`; see the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service). Each account needs its own values, overrides included.
+
 ## Tools
 
 The first four are read-only: three are about your own data, the catalogue

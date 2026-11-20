@@ -33,6 +33,8 @@ connector says so; run `pontix login wallapop` again.
 
 There is no client id or secret to set: the client id is the app's public `ios`.
 
+A second account uses the same name with a suffix, `PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`, or `pontix login wallapop --account work`; see the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service).
+
 ## Tools
 
 | Tool | Read-only | State |

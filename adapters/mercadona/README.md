@@ -21,6 +21,8 @@ value, so it is safe to point at your own account.
 | `PONTIX_MERCADONA_PASSWORD` | yes | Stays in your environment, never in the repo |
 | `PONTIX_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. Leave it unset unless you are pointing the connector at a stub you control. |
 
+Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_EMAIL__MARIA`); see the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service).
+
 ## Tools
 
 | Tool | Read-only | Cache |

@@ -141,14 +141,45 @@ Host and origin are checked by default, resolved from what is actually
 listening: without it, a page in a browser on the same network can be pointed
 at this hub as if it were the page's own origin.
 
+## Several accounts of one service
+
+One connector can serve several accounts of the same service (two Wallapop
+accounts, a personal and a work calendar) from the same server. Each account has
+a name: lowercase letters and digits, starting with a letter, up to 24
+(`personal`, `work`, `maria`).
+
+- **The primary account** is the one configured exactly as before, with the same
+  stored fields and the same variables, so an existing setup changes nothing. It
+  is called `default` until you name it (`pontix accounts primary wallapop
+  personal`, or Rename in the panel); that only changes a label in
+  `accounts.json`, no secret moves. A call that names no account uses it.
+- **Another account** is added in the panel (Add account) or with
+  `pontix login wallapop --account work`, or by suffixing the variables:
+  `PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`. Every declared field is per account,
+  base URLs and client ids included, with no fallback to the primary's value.
+- **Tools do not change.** Each one gains an optional `account` argument;
+  `wallapop_get_profile` with `{"account": "work"}` answers for that account. An
+  unknown name is an error that lists the known ones.
+- **Writes are granted per account**: `--allow-writes=wallapop` lets every
+  account write, `--allow-writes=wallapop:work` only that one, and
+  `--allow-writes=wallapop_add_favorite:work` one tool of one account.
+- Accounts share their connector's rate limiter, since they reach the same
+  service from the same machine.
+
+`pontix accounts list <module>` shows what `serve` will serve. Details:
+[CLI](packages/cli/README.md#several-accounts-of-one-service),
+[panel](packages/panel/README.md#several-accounts-of-one-service),
+[architecture](docs/architecture.md#several-accounts-of-one-module).
+
 ## Rules of the project
 
 1. **Read-only by default.** Write-capable tools stay unregistered unless the
    operator passes `--allow-writes`. One tool is behind it today,
    `gcal_create_event`. The flag takes three forms: bare, which allows every
    write tool; a module id, `--allow-writes=gcal`; or one tool,
-   `--allow-writes=gcal_create_event`. A grant naming a different module does
-   not register it.
+   `--allow-writes=gcal_create_event`. Either may end in `:account` to grant one
+   account only (`--allow-writes=gcal:work`). A grant naming a different module
+   does not register it.
 2. **Other people's data is declared, and off by default.** A tool that can
    return anything about anyone but you says so, names the kinds, and stays
    unregistered without `--allow-third-party-data`. What a tool returns goes to

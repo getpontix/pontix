@@ -221,6 +221,38 @@ Without `PONTIX_SECRET_KEY` the panel shows no boxes at all and says where
 credentials come from instead — offering a form that goes nowhere is how
 somebody believes a password is stored when it is not.
 
+## Several accounts of one service
+
+Each connector shows one section per account: its name, a *primary* badge on the
+first, its fields, and its own Save, Test the connection and Sign in buttons.
+Everything the panel does for an account is scoped to that section.
+
+- **Add account** takes a name (lowercase letters and digits, starting with a
+  letter, up to 24). The name is only a form until you save a credential for it:
+  an account exists once one value is stored, and Remove forgets every stored
+  value of it. The primary account cannot be removed, but **Rename** gives it a
+  name other than `default`; that writes `accounts.json` and moves no secret.
+- **It needs the credential store.** Adding, removing and renaming are credential
+  writes and take the same front door: without `PONTIX_SECRET_KEY` the panel
+  shows no boxes and no account controls, and the API answers 501.
+  `PONTIX_PANEL_NO_AUTH` cannot be combined with a store, so an open panel
+  manages no accounts either.
+- **Accounts that exist only in the environment file** (suffixed variables such
+  as `PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`) are listed, and their fields say
+  they come from the environment. The panel does not edit that file, so Remove
+  refuses them with a message naming the variables to delete there. If an account
+  has both stored and environment fields, Remove forgets the stored ones and says
+  which variables remain.
+- Every declared field is per account, an OAuth client id included. The primary
+  account's sign-in and another account's sign-in can be in flight at the same
+  time; two for the same account cannot. An OAuth callback stores its token under
+  the account the sign-in began for, even if the primary is renamed meanwhile.
+- The account travels as an optional `account` field in the JSON body of the
+  credentials, check, login and OAuth start requests; omitted, or the primary's
+  own name, means the primary. The account routes are
+  `POST /api/modules/:id/accounts`, `.../accounts/remove` and
+  `.../accounts/primary`.
+
 ## Changing a password does not need a restart
 
 A running `pontix serve` watches the credential store and picks up a change
@@ -233,6 +265,16 @@ What it does before swapping: logs in with the new credentials and runs the
 connector's healthcheck. **A failed reload changes nothing.** A typo must not
 take down a connector that was answering questions a second ago, so the working
 session stays and the reason is logged. Press *Test the connection* to see it.
+
+Each account is reloaded on its own, and only when its own stored values
+changed: a new password for one account, or naming the primary, logs nobody else
+in again. A reload that failed for a reason that can pass by itself (network, a
+timeout, a 5xx) is retried with growing gaps, from 4 seconds up to 5 minutes,
+for a bounded number of tries. A refusal (a wrong password) is not retried at
+all: it would only be another login upstream every few minutes. Either way the
+account's status carries the reason, and the next change to its credentials
+tries again. An account added or removed in the panel is started or stopped the
+same way.
 
 Two things go with the swap. Cached answers are emptied, because they were
 fetched as whoever was signed in before and changing a password is exactly when

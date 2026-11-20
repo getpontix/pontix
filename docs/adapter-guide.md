@@ -129,6 +129,22 @@ Mark anything sensitive `secret: true` so it is redacted.
 
 Never read `process.env` directly, never write a credential to disk, never log one.
 
+**Accounts need nothing from you.** Users can run several accounts of your
+connector, and the runtime creates one session per account with that account's
+own `context.credentials`. Write the adapter as if there were one. Two
+consequences:
+
+- **Every declared field is per account**, not only the secrets: a base URL or an
+  OAuth client id is read from the account's own value, with no fallback to the
+  primary's. Declare a field only if it can be different for another account, and
+  document defaults in the adapter, not by expecting the primary's value.
+- Keep state in the session, never in module scope: two accounts of your adapter
+  run side by side in one process, and a module-level token cache would hand one
+  account the other's token.
+
+Declared `env` names must not contain `__`, which is how the runtime tells
+`PONTIX_WALLAPOP_REFRESH_TOKEN__WORK` (account `work`) from a field name.
+
 ## 4. Declare how you authenticate
 
 If the service needs credentials, implement `AuthFlow` and hand the resulting
