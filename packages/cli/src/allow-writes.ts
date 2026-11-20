@@ -1,3 +1,5 @@
+import { parseWriteGrant } from "@pontix/mcp-runtime";
+
 const FLAG = "--allow-writes";
 
 /**
@@ -29,14 +31,24 @@ export function readAllowWrites(flags: readonly string[]): boolean | string[] {
     named = true;
     for (const name of flag.slice(FLAG.length + 1).split(",")) {
       const trimmed = name.trim();
-      if (trimmed !== "") names.add(trimmed);
+      if (trimmed === "") continue;
+      // The runtime's own parser, so what is accepted here is exactly what it
+      // will match: a typo in the account part would otherwise open nothing.
+      if (parseWriteGrant(trimmed) === undefined || trimmed.startsWith(":") || trimmed.endsWith(":")) {
+        throw new Error(
+          `${FLAG}=${trimmed} is not a grant. Use <module>, <module_tool>, or either followed by :<account>, ` +
+            `for example ${FLAG}=gcal:work,wallapop_send_message:maria. An account name is lowercase letters and digits, ` +
+            `starting with a letter.`,
+        );
+      }
+      names.add(trimmed);
     }
   }
 
   if (bare && named) {
     throw new Error(
       `${FLAG} takes either no value (every write tool) or a list of names, not both. ` +
-        `Pick one: ${FLAG}, or ${FLAG}=<module-or-tool>[,<module-or-tool>].`,
+        `Pick one: ${FLAG}, or ${FLAG}=<module-or-tool>[:<account>][,...].`,
     );
   }
   if (named && names.size === 0) {
@@ -46,7 +58,7 @@ export function readAllowWrites(flags: readonly string[]): boolean | string[] {
       // reported at startup, so an operator who copies one of these gets a
       // working grant rather than that report.
       `${FLAG}= expects at least one module id or qualified tool name, ` +
-        `for example ${FLAG}=gcal,gcal_create_event.`,
+        `optionally with :<account>, for example ${FLAG}=gcal,gcal_create_event:work.`,
     );
   }
 

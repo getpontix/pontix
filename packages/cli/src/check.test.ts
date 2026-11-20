@@ -169,3 +169,35 @@ describe("checking whether a connector's login works", () => {
     await expect(checkModule(brittle, {}, undefined, "error")).resolves.toMatchObject({ ok: true });
   });
 });
+
+describe("checking another account", () => {
+  it("reads that account's credentials and names it in the report", async () => {
+    const store = {
+      get: (_module: string, field: string, account?: string) =>
+        field === "password" ? (account === undefined ? "primary-pw" : `${account}-pw`) : undefined,
+    };
+    let seen: string | undefined;
+    const adapter = probe({ required: true });
+    const withCapture: Adapter<AdapterSession> = {
+      ...adapter,
+      async createSession(context) {
+        seen = context.credentials["password"];
+        return adapter.createSession(context);
+      },
+    };
+
+    const report = await checkModule(withCapture, {}, store, "error", "work");
+
+    expect(seen).toBe("work-pw");
+    expect(report).toEqual({ module: "probe", account: "work", ok: true });
+  });
+
+  it("names the account in a failure too, and reads FIELD__ACCOUNT from the environment", async () => {
+    const missing = await checkModule(probe({ required: true }), {}, undefined, "error", "work");
+    expect(missing).toMatchObject({ account: "work", ok: false, stage: "credentials" });
+    expect(missing.problem).toMatch(/for account "work"/);
+
+    const found = await checkModule(probe({ required: true }), { PONTIX_PROBE_PASSWORD__WORK: "x" }, undefined, "error", "work");
+    expect(found.ok).toBe(true);
+  });
+});

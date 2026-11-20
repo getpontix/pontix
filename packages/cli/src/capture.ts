@@ -41,6 +41,8 @@ export interface FieldReport {
 
 export interface CaptureReport {
   readonly module: string;
+  /** Present only for an account other than the primary one. */
+  readonly account?: string;
   /**
    * How the login went, reported rather than thrown.
    *
@@ -65,9 +67,11 @@ export async function capture(
    * store still reads the environment alone, as it always did.
    */
   store?: CredentialSource,
+  /** Another account of the connector; absent for the primary one. */
+  account?: string,
 ): Promise<CaptureReport> {
   const logger = createLogger(logLevel, adapter.id);
-  const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
+  const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
   const context: AdapterContext = {
     credentials,
     logger,
@@ -105,6 +109,7 @@ export async function capture(
       // top of a live account. The report says why it stopped.
       return {
         module: adapter.id,
+        ...(account === undefined ? {} : { account }),
         login: { ok: false, problem: describe(refused) },
         tools,
         fields: [...seen.values()],
@@ -153,7 +158,7 @@ export async function capture(
     await session.close();
   }
 
-  return { module: adapter.id, login: { ok: true }, tools, fields: [...seen.values()] };
+  return { module: adapter.id, ...(account === undefined ? {} : { account }), login: { ok: true }, tools, fields: [...seen.values()] };
 }
 
 /** Whatever was thrown, as something a person can read. */
@@ -247,7 +252,7 @@ export function writeCollapsed(
 
 /** Human-readable, because the output of this is read once and acted on. */
 export function formatReport(report: CaptureReport): string {
-  const lines = [report.module];
+  const lines = [report.account === undefined ? report.module : `${report.module} (account ${report.account})`];
 
   if (!report.login.ok) {
     lines.push(`  FAIL login  — ${report.login.problem ?? "unknown"}`);

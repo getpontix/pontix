@@ -26,6 +26,8 @@ export interface RunLoginDeps {
   /** Replaces the browser; tests inject one. */
   readonly capture?: (redirectUri: string) => Promise<LoginCapture>;
   readonly io?: LoginIo;
+  /** Another account of the connector; absent for the primary one. Already resolved by the caller. */
+  readonly account?: string;
 }
 
 const INSTALL_HINT =
@@ -60,6 +62,8 @@ export async function runLogin(
     return 1;
   }
 
+  const account = deps.account;
+  const forAccount = account === undefined ? "" : ` (account ${account})`;
   const spec = adapter.oauth;
   if (spec === undefined || spec.redirectUri === undefined) {
     io.err(`${id} has no browser login of this kind: it declares no custom-scheme redirect to capture.`);
@@ -75,10 +79,10 @@ export async function runLogin(
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const clientId = resolveClientId(spec, (field) => store?.get(id, field));
+  const clientId = resolveClientId(spec, (field) => store?.get(id, field, account));
   if (clientId === undefined || clientId === "") {
     io.err(
-      `No client id for ${id}. Set the credential field "${spec.clientIdField ?? "clientId"}" for ${id} before logging in.`,
+      `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}" for ${id}${forAccount} before logging in.`,
     );
     return 1;
   }
@@ -95,7 +99,7 @@ export async function runLogin(
     return 1;
   }
 
-  const clientSecret = spec.clientSecretField === undefined ? undefined : store.get(id, spec.clientSecretField);
+  const clientSecret = spec.clientSecretField === undefined ? undefined : store.get(id, spec.clientSecretField, account);
 
   try {
     const { refreshToken } = await performLogin({
@@ -105,13 +109,13 @@ export async function runLogin(
       redirectUri: spec.redirectUri,
       capture,
     });
-    store.set(id, spec.refreshTokenField, refreshToken);
+    store.set(id, spec.refreshTokenField, refreshToken, account);
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
   }
 
-  io.out(`Signed in. Stored ${spec.refreshTokenField} for ${id}.`);
+  io.out(`Signed in. Stored ${spec.refreshTokenField} for ${id}${forAccount}.`);
   return 0;
 }
 

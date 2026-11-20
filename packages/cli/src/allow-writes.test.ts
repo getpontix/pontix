@@ -64,3 +64,19 @@ describe("reading --allow-writes", () => {
     expect(readAllowWrites(["--allow-writes-everywhere"])).toBe(false);
   });
 });
+
+describe("--allow-writes with an account", () => {
+  it("reads module:account and tool:account, mixed with plain names", () => {
+    expect(readAllowWrites(["--allow-writes=wallapop:work,gcal_create_event:personal,duin"])).toEqual([
+      "wallapop:work",
+      "gcal_create_event:personal",
+      "duin",
+    ]);
+  });
+
+  it("refuses an account part that is not an account name, with an example", () => {
+    for (const bad of ["wallapop:", "wallapop:Work", "wallapop:my-work", ":work", "a:b:c"]) {
+      expect(() => readAllowWrites([`--allow-writes=${bad}`]), bad).toThrow(/is not a grant.*gcal:work/);
+    }
+  });
+});

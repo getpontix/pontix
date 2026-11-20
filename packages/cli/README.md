@@ -56,13 +56,41 @@ project — and runs it with your credentials.
 Credentials come from the environment or from the file you name with
 `--env-file`; no file is read implicitly. Tools that write stay off unless you
 pass `--allow-writes`. `pontix serve --http` serves over HTTP for clients that
-are not a local child process. The other commands are `pontix check <module>`
-and `pontix capture <module>`; run `pontix --help` for every flag.
+are not a local child process. The other commands are `pontix check <module>`,
+`pontix capture <module>` and `pontix accounts`; run `pontix --help` for every flag.
+
+## Several accounts of one service
+
+One module can serve several accounts, for example two Wallapop accounts or a
+personal and a work calendar. Name each account with lowercase letters and
+digits, starting with a letter (`personal`, `work`, `maria`).
+
+- The **primary** account is configured exactly as before (stored and
+  environment names unchanged). Its name is `default` until you choose one:
+  `pontix accounts primary <module> <name>`. That only renames a label in
+  `accounts.json` (override with `--accounts-file` or `PONTIX_ACCOUNTS_FILE`);
+  no secret moves.
+- Another account is stored with `--account <name>` and read from the
+  environment as `FIELD__NAME` (`PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`). Every
+  declared field is per account, base URL and client id included.
+- `pontix login`, `check` and `capture` take `--account <name>`. The report
+  names the account unless it is the primary, whose output is unchanged.
+- `pontix accounts list <module>` shows what `serve` would serve.
+- Every tool gains an optional `account` argument; omitted means the primary.
+- `--allow-writes=wallapop:work` lets only that account write;
+  `--allow-writes=wallapop_send_message:work` limits one tool; without
+  `:<account>` every account of the module may write.
+
+```bash
+pontix login wallapop --account work
+pontix check wallapop --account work
+pontix serve --allow-writes=wallapop:work
+```
 
 ## Sign in with a browser
 
 ```bash
-pontix login <module> [--env-file <path>] [--secrets-file <path>]
+pontix login <module> [--account <name>] [--env-file <path>] [--secrets-file <path>]
 ```
 
 For a connector whose sign-in cannot be done by pasting a token, such as

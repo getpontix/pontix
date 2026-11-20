@@ -27,6 +27,8 @@ import {
  */
 export interface CheckReport {
   readonly module: string;
+  /** Present only for an account other than the primary one, so the primary's report is what it always was. */
+  readonly account?: string;
   readonly ok: boolean;
   /** The error taxonomy's own code, which is the part worth acting on. */
   readonly code?: string;
@@ -49,13 +51,16 @@ export async function checkModule(
   env: NodeJS.ProcessEnv,
   store: CredentialSource | undefined,
   logLevel: LogLevel,
+  /** Another account of the connector; absent for the primary one. */
+  account?: string,
 ): Promise<CheckReport> {
+  const who = account === undefined ? {} : { account };
   const logger = createLogger(logLevel, adapter.id);
   let session: AdapterSession | undefined;
 
   let stage: "credentials" | "login" = "credentials";
   try {
-    const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store);
+    const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     stage = "login";
     const context: AdapterContext = {
       credentials,
@@ -68,12 +73,13 @@ export async function checkModule(
 
     session = await adapter.createSession(context);
     await session.healthcheck();
-    return { module: adapter.id, ok: true };
+    return { module: adapter.id, ...who, ok: true };
   } catch (error: unknown) {
     // The mapped message, never the upstream payload: a wrong password must not
     // come back as whatever the service said about it.
     return {
       module: adapter.id,
+      ...who,
       ok: false,
       stage,
       ...(error instanceof PontixError ? { code: error.code } : {}),

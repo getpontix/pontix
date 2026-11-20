@@ -235,3 +235,31 @@ describe("captureWithBrowser", () => {
     await expect(run((p) => p.emit("close"))).rejects.toThrow(/closed/);
   });
 });
+
+describe("pontix login --account", () => {
+  it("stores the refresh token under the account and says so", async () => {
+    const h = harness();
+    const writes: Array<[string, string, string, string | undefined]> = [];
+    const store = {
+      get: (_m: string, _f: string, account?: string) => (account === "work" ? "secret" : undefined),
+      set: (m: string, f: string, v: string, account?: string) => void writes.push([m, f, v, account]),
+    } as unknown as SecretStore;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ refresh_token: "rt" }), { status: 200 })),
+    );
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      account: "work",
+      loadAdapter: async () => adapterWith({ ...SPEC, clientSecretField: "clientSecret" }),
+      openStore: () => store,
+      capture: async () => async (url) => ({ code: "c", state: new URL(url).searchParams.get("state") as string }),
+    });
+
+    expect(h.err).toEqual([]);
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "refreshToken", "rt", "work"]]);
+    expect(h.out.join("\n")).toContain("for probe (account work)");
+  });
+});

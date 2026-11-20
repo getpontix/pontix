@@ -2,7 +2,14 @@
 import { qualifiedToolName, serveAdapters, serveHttp } from "@pontix/mcp-runtime";
 import {
   createLogger,
+  accountSlot,
+  defaultAccountsPath,
   defaultSecretsPath,
+  discoverAccounts,
+  isAccountName,
+  primaryAccount,
+  readAccounts,
+  setPrimaryAccount,
   SecretStore,
   resolveSecretKey,
   type Adapter,
@@ -22,24 +29,45 @@ import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } 
 const USAGE = `pontix — MCP connectors for services without an official API
 
 Usage:
-  pontix capture <module> [--write] [--mappers <path>] [--env-file <path>]
-                  [--secrets-file <path>] [--secret-key-file <path>]
+  pontix capture <module> [--account <name>] [--write] [--mappers <path>]
+                  [--env-file <path>] [--secrets-file <path>]
+                  [--secret-key-file <path>] [--accounts-file <path>]
   pontix serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
                 [--allow-third-party-data]
                 [--rpm <n>] [--log-level <level>] [--env-file <path>]
                 [--status-file <path>] [--secrets-file <path>]
-                [--secret-key-file <path>]
+                [--secret-key-file <path>] [--accounts-file <path>]
                 [--http] [--http-host <host>] [--http-port <n>]
-  pontix check <module> [--env-file <path>] [--secret-key-file <path>]
-  pontix login <module> [--env-file <path>] [--secrets-file <path>]
+  pontix check <module> [--account <name>] [--env-file <path>]
+                [--secrets-file <path>] [--secret-key-file <path>]
+                [--accounts-file <path>]
+  pontix login <module> [--account <name>] [--env-file <path>]
+                [--secrets-file <path>] [--secret-key-file <path>]
+                [--accounts-file <path>]
+  pontix accounts list <module> [--env-file <path>] [--secrets-file <path>]
+                [--secret-key-file <path>] [--accounts-file <path>]
+  pontix accounts primary <module> <name> [--accounts-file <path>]
+                [--env-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
   pontix inspect [<module>...]
 
 Write-capable tools are off unless allowed. --allow-writes alone allows every
 one; --allow-writes=<name>[,<name>...] allows only those named, where a name is
-a module id (gcal) or one tool (gcal_create_event), mixed freely. A name that
-matches nothing installed is reported at startup. The names go after an equals
-sign: --allow-writes gcal would be read as a module to serve.
+a module id (gcal) or one tool (gcal_create_event), mixed freely. Add :<account>
+to limit a name to one account: --allow-writes=wallapop:work or
+--allow-writes=gcal_create_event:personal. Without it, every account of that
+module may write. A name that matches nothing installed is reported at startup.
+The names go after an equals sign: --allow-writes gcal would be read as a module
+to serve.
+
+One module can serve several accounts of the same service. The primary account
+is configured as always; another is stored under --account <name> (pontix login
+gcal --account work) or read from FIELD__WORK style variables, and every tool
+then takes an optional account argument. --account on login, check and capture
+picks which one the command is about. Names: lowercase letters and digits,
+starting with a letter. pontix accounts primary <module> <name> names the
+primary account (default until chosen), kept in --accounts-file,
+PONTIX_ACCOUNTS_FILE, or ~/.config/pontix/accounts.json.
 
 With no module named, serve loads every module installed alongside pontix and
 exposes them all through one MCP entry. Name one or more to narrow it.
@@ -78,13 +106,21 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
 
+  if (command === "accounts") {
+    await runAccounts(named, flags);
+    return;
+  }
+
   if (command === "capture") {
     await runCapture(named, flags);
     return;
   }
 
   if (command === "login") {
-    const code = await runLogin(named, flags, { openStore: () => openCredentialStore(flags) });
+    const code = await runLogin(named, flags, {
+      openStore: () => openCredentialStore(flags),
+      ...(named.length === 1 ? accountDeps(flags, named[0] as string) : {}),
+    });
     if (code !== 0) process.exitCode = code;
     return;
   }
@@ -121,6 +157,8 @@ async function main(argv: readonly string[]): Promise<void> {
       readFlag(flags, "--status-file") ??
       process.env["PONTIX_STATUS_FILE"] ??
       join(homedir(), ".config", "pontix", "status.json"),
+    // Where the primary account of each module is named, read by the runtime.
+    accountsPath: resolveAccountsPath(flags),
     // One key for every connector, instead of one variable per field. Read
     // before the environment; with no key, the environment is the only source
     // and nothing changes.
@@ -187,7 +225,8 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
   const store = openCredentialStore(flags);
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
-  return checkModule(await loadAdapter(id), process.env, store, logLevel);
+  const adapter = await loadAdapter(id);
+  return checkModule(adapter, process.env, store, logLevel, resolveAccountFlag(flags, id).slot);
 }
 
 /**
@@ -220,6 +259,69 @@ function resolveSecretsPath(flags: readonly string[]): string {
   );
 }
 
+/** Where the primary account names live: --accounts-file, PONTIX_ACCOUNTS_FILE, then beside panel.json. */
+function resolveAccountsPath(flags: readonly string[]): string {
+  return (
+    readFlag(flags, "--accounts-file") ??
+    process.env["PONTIX_ACCOUNTS_FILE"] ??
+    defaultAccountsPath(homedir())
+  );
+}
+
+/**
+ * The account `--account` names, as resolution wants it.
+ *
+ * `slot` is undefined for the primary account (and when the flag is absent),
+ * which is how every command behaves exactly as it did before accounts
+ * existed. A name that cannot be an account is a usage error here, before any
+ * credential is read.
+ */
+function resolveAccountFlag(flags: readonly string[], module: string): { slot: string | undefined } {
+  const name = readFlag(flags, "--account");
+  if (name === undefined) return { slot: undefined };
+  if (!isAccountName(name)) {
+    throw new Error(
+      `--account "${name}" is not an account name. Use lowercase letters and digits, starting with a letter, up to 24 (for example work).`,
+    );
+  }
+  return { slot: accountSlot(name, primaryAccount(readAccounts(resolveAccountsPath(flags)), module)) };
+}
+
+function accountDeps(flags: readonly string[], module: string): { account?: string } {
+  const { slot } = resolveAccountFlag(flags, module);
+  return slot === undefined ? {} : { account: slot };
+}
+
+/**
+ * `pontix accounts list <module>` and `pontix accounts primary <module> <name>`.
+ *
+ * Listing reads the store and the environment the way `serve` discovers
+ * accounts, so what it prints is what would be served. Naming the primary
+ * account changes a label in `accounts.json` and no secret.
+ */
+async function runAccounts(named: readonly string[], flags: readonly string[]): Promise<void> {
+  const [action, id, name] = named;
+  if ((action !== "list" && action !== "primary") || id === undefined) {
+    throw new Error("Usage: pontix accounts list <module> | pontix accounts primary <module> <name>");
+  }
+  const adapter = await loadAdapter(id);
+  const path = resolveAccountsPath(flags);
+  const store = openCredentialStore(flags);
+  const primary = primaryAccount(readAccounts(path), id);
+  const found = discoverAccounts(adapter.id, adapter.credentials, process.env, store, primary);
+
+  if (action === "list") {
+    process.stdout.write(
+      `${JSON.stringify({ module: adapter.id, accounts: found.map((account, index) => ({ name: account, primary: index === 0 })) }, null, 2)}\n`,
+    );
+    return;
+  }
+
+  if (name === undefined) throw new Error("Name the primary account: pontix accounts primary <module> <name>");
+  setPrimaryAccount(path, adapter.id, name, found.slice(1));
+  process.stdout.write(`The primary account of ${adapter.id} is now "${name}".\n`);
+}
+
 async function runCapture(named: readonly string[], flags: readonly string[]): Promise<void> {
   if (named.length !== 1) {
     throw new Error("Name exactly one module: pontix capture mercadona [--write]");
@@ -228,7 +330,13 @@ async function runCapture(named: readonly string[], flags: readonly string[]): P
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "warn";
   const id = named[0] as string;
   const adapter = await loadAdapter(id);
-  const report = await capture(adapter, process.env, logLevel, openCredentialStore(flags));
+  const report = await capture(
+    adapter,
+    process.env,
+    logLevel,
+    openCredentialStore(flags),
+    resolveAccountFlag(flags, id).slot,
+  );
   process.stdout.write(`${formatReport(report)}\n`);
 
   if (!flags.includes("--write")) return;
@@ -432,6 +540,8 @@ const VALUE_FLAGS = new Set([
   "--status-file",
   "--secrets-file",
   "--secret-key-file",
+  "--accounts-file",
+  "--account",
   "--http-host",
   "--http-port",
 ]);
