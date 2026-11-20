@@ -81,6 +81,8 @@ secondary account.
   per-account credentials/check/sign-in/OAuth callback, i18n (en, es). Tests.
 - [ ] T5 docs (READMEs, adapter guide, architecture) and live check: two
   Wallapop accounts served at once, each answering with its own profile.
+  Docs done (`63d3b10`); the live check is pending, run by the parent with the
+  user.
 
 ## Acceptance
 
@@ -260,6 +262,45 @@ secondary account.
   have no test harness; views and API are tested), and no live service (T5).
   RDD review: not run (assessment left to the parent).
 
+- 2026-11-20: T5 docs part done. Route: delegated direct, one writer. Commits:
+  `af2a416` (`fix(panel,mcp-runtime): refuse removing an env-only account; stop
+  retrying refused credentials and cap automatic retries`) and `63d3b10`
+  (`docs: explain several accounts per connector for users and contributors`).
+  T4 review follow-ups in `af2a416`: (1) panel `accounts/remove` on an account
+  whose fields all come from suffixed env variables answers 409
+  `account_in_environment` with a message naming the variables to delete from the
+  env file (nothing forgotten); an account with both store and env fields forgets
+  the store part and answers 200 with a `message` saying which variables remain;
+  the UI toasts `message` when present (`AccountAnswer` carries it). An account
+  counts as env-sourced per field by `set && !storedHere`, so a field present in
+  both sources is reported as stored. (2) `ModuleRuntime.reload` returns
+  `retryable`, from `isTransient(error)`: non-`PontixError` (network/socket),
+  `rate_limited`, `outcome_unknown`, and `upstream_unavailable` without a 4xx
+  status (or 408/429) retry; `auth_required`, `auth_failed`, `invalid_input`,
+  `not_supported`, `upstream_changed` and other 4xx do not. A refused account's
+  digest is remembered (`#refused`), so no other file change logs it in again
+  until its own stored fields change, and its status problem ends with "not
+  retried until this account's credentials change". The watcher stops after 8
+  consecutive failed retry rounds (gaps 4s doubling to 5 min, about 13 min) and
+  waits for a file change; a warning is logged once. Docs: root README (new
+  section, write-grant rule), panel README (accounts section, retry notes),
+  architecture (section and three decisions), adapter guide (section 3: nothing
+  to do, every field per account, no module-level state, no `__` in env names),
+  mcp-runtime README (retry and conflicts); cli README already matched the code.
+  Adapter READMEs (wallapop, duin, mercadona, gcal): one line on the `__NAME`
+  suffix; tables unchanged.
+  Evidence: `pnpm --filter @pontix/panel test` 309 passed (2 new: env-only
+  refusal, mixed store+env); `@pontix/mcp-runtime` 106 passed (2 new: refused
+  password tried once while another account's file changes and 6s pass, then a
+  changed password is taken up at once; `isTransient` table); `@pontix/cli` 196,
+  `@pontix/core` 289; `pnpm -r typecheck`, `pnpm -r build` clean; `pnpm -r test`
+  all green (core 289, mercadona 32, gcal 133, duin 167, wallapop 122,
+  mcp-runtime 106, panel 309, cli 196, template 1). Not tested: the 8-try cap
+  itself (it takes about 13 real minutes of backoff; the constant and branch are
+  one line), a real browser, and no live service. RDD review: not run
+  (assessment left to the parent).
+
 ## Next step
 
-T5 (docs and live check with two Wallapop accounts).
+T5 live check with two Wallapop accounts (parent, with the user); then the one
+merge of `feat/multi-account` to `main`.
