@@ -15,7 +15,21 @@ const ACCOUNT_NAME = /^[a-z][a-z0-9]{0,23}$/;
 export const DEFAULT_ACCOUNT = "default";
 
 /** Separates a declared environment name from an account suffix. */
-const ENV_SEPARATOR = "__";
+export const ACCOUNT_ENV_SEPARATOR = "__";
+const ENV_SEPARATOR = ACCOUNT_ENV_SEPARATOR;
+
+/**
+ * The account suffix of an environment variable name, as written, when it is
+ * an account's variable for the declared name; `undefined` otherwise.
+ *
+ * The one place that says what "an account's variable" is. Capturing and
+ * scrubbing use it as is (any suffix, so nothing of an account is left in the
+ * process environment); discovery narrows it to names resolution will read.
+ */
+export function accountEnvSuffix(declared: string, name: string): string | undefined {
+  const prefix = `${declared}${ENV_SEPARATOR}`;
+  return name.startsWith(prefix) ? name.slice(prefix.length) : undefined;
+}
 
 export function isAccountName(name: string): boolean {
   return ACCOUNT_NAME.test(name);
@@ -173,10 +187,9 @@ export function discoverAccounts(
 ): string[] {
   const found = new Set<string>(store?.accountsFor(module) ?? []);
   for (const field of spec.fields) {
-    const prefix = `${field.env}${ENV_SEPARATOR}`;
     for (const [name, value] of Object.entries(env)) {
-      if (!name.startsWith(prefix) || value === undefined || value === "") continue;
-      const suffix = name.slice(prefix.length);
+      const suffix = accountEnvSuffix(field.env, name);
+      if (suffix === undefined || value === undefined || value === "") continue;
       // Resolution reads the upper-case spelling only, so anything else would
       // be listed here and then never found.
       if (suffix !== suffix.toUpperCase()) continue;

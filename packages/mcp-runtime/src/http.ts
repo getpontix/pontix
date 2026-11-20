@@ -101,7 +101,7 @@ export async function serveHttp(
     // is alive without holding a credential, and it reveals nothing.
     if (url.pathname === "/health") {
       response.writeHead(200, JSON_TYPE);
-      response.end(JSON.stringify({ ok: true, modules: started.modules.length }));
+      response.end(JSON.stringify({ ok: true, modules: started.modules().length }));
       return;
     }
 

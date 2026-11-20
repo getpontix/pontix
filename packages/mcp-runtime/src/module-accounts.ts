@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   PontixError,
   accountSlot,
@@ -46,6 +47,8 @@ export class ModuleAccounts {
   readonly #runtimes = new Map<string, ModuleRuntime>();
   /** Why an account is not serving, as `describeError` words it. */
   readonly #problems = new Map<string, string>();
+  /** What each running account was last opened or reloaded with, as a digest of its stored fields. */
+  readonly #digests = new Map<string, string>();
   #primary = "default";
   #names: string[] = ["default"];
 
@@ -80,7 +83,8 @@ export class ModuleAccounts {
       if (wanted.has(slot)) continue;
       const gone = this.#runtimes.get(slot);
       this.#runtimes.delete(slot);
-      await gone?.close().catch(() => undefined);
+      this.#digests.delete(slot);
+      await gone?.retire().catch(() => undefined);
     }
     for (const slot of [...this.#problems.keys()]) if (!wanted.has(slot)) this.#problems.delete(slot);
 
@@ -88,7 +92,12 @@ export class ModuleAccounts {
       [...wanted].map(async ([slot, name]) => {
         const running = this.#runtimes.get(slot);
         if (running !== undefined) {
-          if (reload) {
+          // Only an account whose stored fields changed logs in again: a
+          // rename of the primary, or another account's new password, must
+          // not cost this one a login (and a login is a call upstream).
+          const digest = this.#digest(store, slot === PRIMARY ? undefined : name);
+          if (reload && digest !== this.#digests.get(slot)) {
+            this.#digests.set(slot, digest);
             const result = await running.reload(store);
             // The working session was kept; the status says why the new
             // credentials were not taken up.
@@ -98,6 +107,7 @@ export class ModuleAccounts {
           return;
         }
         try {
+          const digest = this.#digest(store, slot === PRIMARY ? undefined : name);
           const runtime = await ModuleRuntime.open(
             this.#adapter,
             this.#env,
@@ -107,6 +117,7 @@ export class ModuleAccounts {
             slot === PRIMARY ? undefined : name,
           );
           this.#runtimes.set(slot, runtime);
+          this.#digests.set(slot, digest);
           this.#problems.delete(slot);
           if (slot !== PRIMARY) this.#logger.info("account ready", { adapter: this.#adapter.id, account: name });
         } catch (error) {
@@ -119,6 +130,18 @@ export class ModuleAccounts {
         }
       }),
     );
+  }
+
+  /**
+   * A digest of one account's stored credential values. Never logged or kept
+   * in the clear: it only says whether something changed.
+   */
+  #digest(store: CredentialSource | undefined, account: string | undefined): string {
+    const hash = createHash("sha256");
+    for (const field of this.#adapter.credentials.fields) {
+      hash.update(`${field.name}=${store?.get(this.#adapter.id, field.name, account) ?? ""}\0`);
+    }
+    return hash.digest("hex");
   }
 
   /** Whether any account is serving. */

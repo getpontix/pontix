@@ -54,7 +54,8 @@ export async function serveAdapters(
  * per client would be both slow and rude to the upstream.
  */
 export interface StartedModules {
-  readonly modules: readonly ModuleStatus[];
+  /** Status as it is now; read it again for every use, accounts come and go. */
+  readonly modules: () => readonly ModuleStatus[];
   readonly build: () => McpServer;
   readonly close: () => Promise<void>;
 }
@@ -113,7 +114,6 @@ export async function startModules(
     resolved.map((entry) => start(entry, closers, requestsPerMinute, options, reporter)),
   );
 
-  const modules = started.map((entry) => entry.status);
   // Only the modules that came up: one that never started has no session to
   // replace and no registered tools to run against a new one.
   const accounts = new Map(
@@ -122,7 +122,7 @@ export async function startModules(
   const ready = started.filter((entry) => entry.register !== undefined);
   // Read again whenever asked: an account added while the server runs changes it.
   const currentModules = (): ModuleStatus[] => started.map((entry) => entry.status);
-  reporter?.modules(modules);
+  reporter?.modules(currentModules());
   if (ready.length === 0) {
     // Nothing to serve is a startup failure, not a degraded server: an MCP
     // client would otherwise connect to a hub with no tools and no explanation.
@@ -131,7 +131,7 @@ export async function startModules(
     await Promise.allSettled(closers.map((closeOne) => closeOne()));
     throw new PontixError(
       "auth_required",
-      `No module could start. ${modules.map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
+      `No module could start. ${currentModules().map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
     );
   }
 
@@ -143,7 +143,7 @@ export async function startModules(
   );
 
   return {
-    modules,
+    modules: currentModules,
     build: () => {
       const server = new McpServer({ name: "pontix", version: "0.0.0" });
       for (const entry of ready) entry.register?.(server);
@@ -165,7 +165,7 @@ export async function startModules(
 export async function buildServer(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<{ server: McpServer; close: () => Promise<void>; modules: readonly ModuleStatus[] }> {
+): Promise<{ server: McpServer; close: () => Promise<void>; modules: () => readonly ModuleStatus[] }> {
   const started = await startModules(adapters, options);
   return { server: started.build(), modules: started.modules, close: started.close };
 }

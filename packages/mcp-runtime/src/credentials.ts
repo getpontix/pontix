@@ -1,5 +1,6 @@
 import {
   SecretStore,
+  accountEnvSuffix,
   createLogger,
   resolveCredentials,
   type Adapter,
@@ -8,9 +9,6 @@ import {
   type ResolvedCredentials,
 } from "@pontix/core";
 import type { ServeOptions } from "./options.js";
-
-/** Declared names never contain it, so a prefix match cannot reach another field. */
-const ACCOUNT_SEPARATOR = "__";
 
 /**
  * Getting every module's credentials, then making sure nothing else can.
@@ -51,7 +49,7 @@ export function resolve(
     // Other accounts of this module (`FIELD__WORK`) are this module's too, and
     // are just as gone after the scrub.
     for (const [name, other] of Object.entries(env)) {
-      if (other !== undefined && name.startsWith(`${field.env}${ACCOUNT_SEPARATOR}`)) mine[name] = other;
+      if (other !== undefined && accountEnvSuffix(field.env, name) !== undefined) mine[name] = other;
     }
   }
   const kept = { env: mine, ...(store === undefined ? {} : { store }) };
@@ -103,7 +101,7 @@ export function scrubDeclaredCredentials(
     for (const field of adapter.credentials.fields) {
       delete env[field.env];
       for (const name of Object.keys(env)) {
-        if (name.startsWith(`${field.env}${ACCOUNT_SEPARATOR}`)) delete env[name];
+        if (accountEnvSuffix(field.env, name) !== undefined) delete env[name];
       }
     }
   }

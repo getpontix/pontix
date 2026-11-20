@@ -166,7 +166,7 @@ describe("buildServer as a hub", () => {
       "other_search_items",
       "pontix_status",
     ]);
-    expect(modules.map((module) => module.state)).toEqual(["ready", "ready"]);
+    expect(modules().map((module) => module.state)).toEqual(["ready", "ready"]);
     await client.close();
     await close();
   });
@@ -185,7 +185,7 @@ describe("buildServer as a hub", () => {
 
     expect(tools.map((tool) => tool.name)).not.toContain("other_search_items");
     expect(tools.map((tool) => tool.name)).toContain("fake_search_items");
-    expect(modules.find((module) => module.id === "other")).toMatchObject({
+    expect(modules().find((module) => module.id === "other")).toMatchObject({
       state: "unavailable",
       tools: [],
       credentials: ["PONTIX_OTHER_TOKEN"],
@@ -229,9 +229,9 @@ describe("buildServer as a hub", () => {
       { env: { ...BOTH } },
     );
 
-    const broken = modules.find((module) => module.id === "other");
+    const broken = modules().find((module) => module.id === "other");
     expect(broken?.problem).toBe("[internal_error] The adapter failed unexpectedly. Check the server logs.");
-    expect(JSON.stringify(modules)).not.toContain("other-token");
+    expect(JSON.stringify(modules())).not.toContain("other-token");
   });
 
   it("takes the credentials out of the environment once they are resolved", async () => {
@@ -520,7 +520,7 @@ describe("naming what --allow-writes opens", () => {
       .map((tool) => tool.name)
       .filter((name) => name !== "pontix_status")
       .sort();
-    const reported = modules.flatMap((entry) => entry.tools).sort();
+    const reported = modules().flatMap((entry) => entry.tools).sort();
 
     expect(reported).toEqual(registered);
     expect(reported).toContain("other_erase_everything");

@@ -119,7 +119,15 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return (await client.callTool({ name, arguments: args })) as Result;
 }
 const body = (result: Result): Record<string, unknown> => JSON.parse(result.content[0]?.text ?? "{}");
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Polls until the check passes or the deadline does: the watcher is the mechanism, its timing is not. */
+async function until(check: () => Promise<boolean>, deadlineMs = 15_000): Promise<void> {
+  const end = Date.now() + deadlineMs;
+  while (Date.now() < end) {
+    if (await check().catch(() => false)) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error("the expected state did not arrive before the deadline");
+}
 
 const TWO = { PONTIX_PROBE_PASSWORD: "prim", PONTIX_PROBE_PASSWORD__WORK: "wk" };
 
@@ -331,8 +339,8 @@ describe("accounts that come and go while the server runs", () => {
     // What the panel does: add an account, and name the primary one.
     SecretStore.open(secretsPath, KEY).set("probe", "password", "mar", "maria");
     writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "personal" } }));
-    // The watcher polls; this waits because the watcher is the mechanism.
-    await wait(3_000);
+    await until(async () => body(await call(client, "probe_whoami", { account: "maria" }))["password"] === "mar");
+    await until(async () => body(await call(client, "probe_whoami", { account: "personal" }))["password"] === "prim");
 
     expect(body(await call(client, "probe_whoami", { account: "maria" }))["password"]).toBe("mar");
     expect(body(await call(client, "probe_whoami", { account: "personal" }))["password"]).toBe("prim");
@@ -340,11 +348,110 @@ describe("accounts that come and go while the server runs", () => {
     expect(status.modules[0]?.accounts.map((account) => account.name)).toEqual(["personal", "maria"]);
 
     SecretStore.open(secretsPath, KEY).forget("probe", undefined, "maria");
-    await wait(3_000);
+    await until(async () => (await call(client, "probe_whoami", { account: "maria" })).isError === true);
 
     const gone = await call(client, "probe_whoami", { account: "maria" });
     expect(gone.isError).toBe(true);
     expect(gone.content[0]?.text).toMatch(/Unknown account "maria".*Known accounts: personal\./);
     expect(body(await call(client, "probe_whoami"))["password"]).toBe("prim");
   }, 20_000);
+});
+
+describe("an account removed while a call is using it", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+
+  it("refuses new calls at once and closes the session only after the running call returns", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    SecretStore.open(secretsPath, KEY).set("gate", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("gate", "password", "wk", "work");
+
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    const closed: string[] = [];
+    const hold = defineTool<ProbeSession, typeof empty>({
+      name: "hold",
+      description: "Waits to be released.",
+      input: empty,
+      readOnly: true,
+      async execute(session) {
+        await held;
+        return { password: session.password, closedWhenDone: closed.includes(session.password) };
+      },
+    });
+    const adapter = defineAdapter<ProbeSession>({
+      id: "gate",
+      displayName: "Gate",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: {
+        fields: [{ name: "password", env: "PONTIX_GATE_PASSWORD", description: "", secret: true, required: true }],
+      },
+      tools: [hold] as never,
+      async createSession(context) {
+        const password = context.credentials["password"] as string;
+        return { password, calls: 0, async healthcheck() {}, async close() { closed.push(password); } };
+      },
+    }) as unknown as Adapter<AdapterSession>;
+
+    const client = await connect(adapter, { env: {}, secretsPath, secretKey: KEY });
+    const running = call(client, "gate_hold", { account: "work" });
+    // Let the call take its lease before the account goes away.
+    await new Promise((done) => setTimeout(done, 200));
+
+    SecretStore.open(secretsPath, KEY).forget("gate", undefined, "work");
+    // Polled through the status, not the tool: a call to the account that
+    // still exists would wait on the gate too.
+    await until(async () => {
+      const status = body(await call(client, "pontix_status")) as { modules: Array<{ accounts: Array<{ name: string }> }> };
+      return status.modules[0]?.accounts.length === 1;
+    });
+
+    const refused = await call(client, "gate_hold", { account: "work" });
+    expect(refused.content[0]?.text).toMatch(/Unknown account "work"/);
+    expect(closed).not.toContain("wk");
+
+    release();
+    expect(body(await running)["password"]).toBe("wk");
+    await until(async () => closed.includes("wk"));
+    expect(closed).not.toContain("prim");
+  }, 30_000);
+});
+
+describe("what a change in the store reconnects", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+
+  it("logs in again only for an account whose own credentials changed", async () => {
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    const accountsPath = join(dir, "accounts.json");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "prim");
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk", "work");
+
+    const opened: string[] = [];
+    const base = probe();
+    const adapter = {
+      ...base,
+      async createSession(context: Parameters<typeof base.createSession>[0]) {
+        opened.push(context.credentials["password"] as string);
+        return base.createSession(context);
+      },
+    } as Adapter<AdapterSession>;
+    const client = await connect(adapter, { env: {}, secretsPath, secretKey: KEY, accountsPath });
+    expect(opened.sort()).toEqual(["prim", "wk"]);
+
+    // Naming the primary account re-labels it; nobody logs in again.
+    writeFileSync(accountsPath, JSON.stringify({ probe: { primary: "personal" } }));
+    await until(async () => body(await call(client, "probe_whoami", { account: "personal" }))["password"] === "prim");
+    // A third account appears: only it connects.
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "mar", "maria");
+    await until(async () => body(await call(client, "probe_whoami", { account: "maria" }))["password"] === "mar");
+    expect(opened.sort()).toEqual(["mar", "prim", "wk"]);
+
+    // One account's password changes: that one reconnects, the others do not.
+    SecretStore.open(secretsPath, KEY).set("probe", "password", "wk2", "work");
+    await until(async () => body(await call(client, "probe_whoami", { account: "work" }))["password"] === "wk2");
+    expect(opened.sort()).toEqual(["mar", "prim", "wk", "wk2"]);
+  }, 40_000);
 });

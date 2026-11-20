@@ -54,6 +54,7 @@ export class ModuleRuntime {
   /** Sessions swapped out but still answering a call. Closed when they go idle. */
   readonly #retiring = new Map<AdapterSession, number>();
   #borrowed = 0;
+  #dismissed = false;
 
   private constructor(
     adapter: Adapter<AdapterSession>,
@@ -138,6 +139,9 @@ export class ModuleRuntime {
         given = true;
         if (taken === this.#live.session) {
           this.#borrowed -= 1;
+          // The last call of a runtime that was let go: nothing can borrow
+          // from it any more, so this is when the session is released.
+          if (this.#dismissed && this.#borrowed === 0) void this.#live.session.close().catch(() => undefined);
           return;
         }
         this.#releaseRetired(taken);
@@ -216,6 +220,21 @@ export class ModuleRuntime {
     }
     this.#retiring.delete(session);
     void session.close().catch(() => undefined);
+  }
+
+  /**
+   * Lets this runtime go without cutting off a call that is using it.
+   *
+   * Closed at once when nothing holds a lease; otherwise when the last lease
+   * comes back, the way a session swapped out by `reload` is. For an account
+   * that was removed: new calls are refused by whoever routes them, and the
+   * one already running still finishes against a live session.
+   */
+  async retire(): Promise<void> {
+    this.#dismissed = true;
+    // Only the live session: one a reload already swapped out closes on its
+    // own leases, and is not this call's to cut short.
+    if (this.#borrowed === 0) await this.#live.session.close().catch(() => undefined);
   }
 
   async close(): Promise<void> {
