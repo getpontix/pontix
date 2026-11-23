@@ -131,6 +131,14 @@ in place (`reload.ts`); the module set should too.
   Checks (foreground): mcp-runtime 118, cli 206, panel 313 tests pass;
   `pnpm -r typecheck`, `pnpm -r build`, `pnpm -r test` pass.
 
+- 2026-11-23: native review of `ba4d8b5..6adfc26` (review fixes and docs):
+  risk high, consent granted, four lenses, approved and acknowledged. One
+  non-blocking note left: a `runtime.close()` that throws after a retire is
+  recorded as an account problem (`module-accounts.ts:161-164`).
+- 2026-11-23: fast-forwarded to `main`; `81ea297` chore(release): mcp-runtime
+  0.3.0, cli 0.4.0. Release workflow dry run listed only those two; the real
+  run (45193606536) published both.
+
 ## Next step
 
-Native review of the fixes, merge to main, release.
+Done. Feature closed.
