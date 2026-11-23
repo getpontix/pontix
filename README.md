@@ -95,7 +95,7 @@ Then point your MCP client at Pontix — **one entry, every module**:
 
 `serve` with no module named loads the modules you enabled in the control panel,
 or every module installed if you have never used it. So adding a service is
-`pnpm add @pontix/adapter-<id>` and a switch — not another entry here. Tools
+`pnpm add @pontix/adapter-<id>` and a switch — not another entry here. Switching a module on or off in the panel applies to a running server within seconds, with no reconnect; installing or updating one still needs a restart. Tools
 stay namespaced by module: `mercadona_list_orders`, `gcal_list_events`.
 
 No `env` block, so credentials never enter a synced file — and the file must be

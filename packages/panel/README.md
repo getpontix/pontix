@@ -112,7 +112,8 @@ process, so the page's policy stays `connect-src 'self'`.
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; in a container (detected from `/.dockerenv` or
   `/run/.containerenv`), rebuild the image; from npm, an **Update** button. In
-  every case the new version applies once your MCP client restarts `pontix serve`.
+  every case the new version applies once your MCP client restarts `pontix serve`:
+  installing or updating an adapter package is never picked up by a running server.
 
 ### The Update button
 
@@ -253,7 +254,7 @@ Everything the panel does for an account is scoped to that section.
   `POST /api/modules/:id/accounts`, `.../accounts/remove` and
   `.../accounts/primary`.
 
-## Changing a password does not need a restart
+## Changing a password or a switch does not need a restart
 
 A running `pontix serve` watches the credential store and picks up a change
 within a couple of seconds. The module stays registered and its tools do not
@@ -282,9 +283,17 @@ that changes. The rate limiter is **not** replaced, because politeness is owed
 to the service rather than to a session — otherwise editing a password would be
 a way to spend the budget twice.
 
-**Adding or removing a connector still needs a restart.** That changes which
-tools exist, which a client learns when it connects; the panel says so where it
-matters.
+**Switching a connector on or off does not need one either.** A running
+`pontix serve` follows the panel's switches within a few seconds: enabling an
+installed connector starts it and its tools appear, disabling one removes them,
+and the client is told through `tools/list_changed` without reconnecting. A call
+already running when its connector is switched off finishes first. Switching
+every connector off leaves only `pontix_status` rather than refusing to start.
+
+**Installing, updating or removing an adapter package still needs a restart**,
+and so does changing `--allow-writes` or `--allow-third-party-data`. A server
+started with modules named (`pontix serve <module>`) serves exactly those and
+does not follow the panel.
 
 ## Tool descriptions are the adapter's own words
 

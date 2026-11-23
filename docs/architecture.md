@@ -133,8 +133,19 @@ boundary; one that fails is reported as unavailable and its tools stay
 unregistered. Each module also gets **its own rate limiter**, because politeness
 is owed per upstream and one busy connector must not spend another's budget.
 
-A hub with nothing to serve is still a startup failure rather than a silent
-empty server, and server-wide misconfiguration — a malformed rate limit, say —
+A hub whose chosen modules all fail to start is still a startup failure rather
+than a silent empty server. An empty *choice* is different: with every module
+switched off the server runs with `pontix_status` alone, so that switching one on
+is enough to bring it up.
+
+The set of modules is not fixed at startup. When no module is named, `pontix
+serve` follows the panel's switches: enabling an installed module starts it and
+registers its tools on every connected client, disabling one removes them and
+lets in-flight calls finish before its sessions close, and the client is told
+through `tools/list_changed`. Installing, updating or removing an adapter package
+still needs a restart, as do `--allow-writes` and `--allow-third-party-data`.
+
+Server-wide misconfiguration — a malformed rate limit, say —
 is read once, outside every module's boundary, so it fails loudly instead of
 looking like every connector being broken at once.
 

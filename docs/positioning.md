@@ -83,7 +83,7 @@ Written down so nobody has to discover it after choosing:
 | | Gateway | Pontix |
 | --- | --- | --- |
 | Proxy any MCP server that exists | ✅ | ❌ — only its own connectors |
-| Change configuration without a restart | ✅ | ❌ — **Pontix requires a restart** |
+| Change configuration without a restart | ✅ | ⚠️ — switching an installed connector on or off and changing a password apply live; installing or updating a connector, and flags such as `--allow-writes`, need a restart |
 | Semantic routing across hundreds of tools | ✅ | ❌ |
 | Multi-user, groups, per-server sharing | ✅ | ❌ — one operator |
 | Install a community server from a dashboard | ✅ | ❌ — `pnpm add` |
