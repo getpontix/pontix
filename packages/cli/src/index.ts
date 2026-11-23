@@ -24,7 +24,7 @@ import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { readEnabledIds, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
-import { watchEnabled } from "./watch-enabled.js";
+import { panelStamp, watchEnabled } from "./watch-enabled.js";
 import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -166,7 +166,7 @@ async function main(argv: readonly string[]): Promise<void> {
     secretsPath,
     ...(secretKey === undefined ? {} : { secretKey }),
   };
-  const { adapters, enabled, follow } = await resolveModules(named, logLevel);
+  const { adapters, enabled, follow, since } = await resolveModules(named, logLevel);
   const serveOptions = { ...shared, ...(enabled === undefined ? {} : { enabled }) };
   // Only when nothing was named: naming modules is the escape hatch from the
   // panel, so the panel does not get to change them afterwards either.
@@ -176,6 +176,7 @@ async function main(argv: readonly string[]): Promise<void> {
       : watchEnabled({
           installed: adapters.map((adapter) => adapter.id),
           applied: enabled,
+          ...(since === undefined ? {} : { since }),
           setEnabled,
           logger: createLogger(logLevel, "pontix"),
         });
@@ -400,6 +401,8 @@ async function resolveModules(
   enabled?: readonly string[];
   /** Present when the panel's choice should be followed while serving. */
   follow?: true;
+  /** The panel file's stamp from before it was read, so the watcher misses no change after it. */
+  since?: string;
 }> {
   if (named.length > 0) {
     return { adapters: await Promise.all(named.map((id) => loadAdapter(id))) };
@@ -423,6 +426,9 @@ async function resolveModules(
     }
   }
 
+  // Stamped before the read, and handed to the watcher: importing adapters and
+  // starting modules take long enough for a switch to land in between.
+  const since = panelStamp();
   // An empty choice is a choice: the server runs with `pontix_status` alone, so
   // that switching a module on in the panel is enough to bring it up.
   const enabled = selectEnabled(
@@ -434,7 +440,7 @@ async function resolveModules(
       installed: discovered.join(", "),
     });
   }
-  return { adapters, enabled, follow: true };
+  return { adapters, enabled, follow: true, since };
 }
 
 /**

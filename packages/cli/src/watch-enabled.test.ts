@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLogger } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { watchEnabled } from "./watch-enabled.js";
+import { panelStamp, watchEnabled } from "./watch-enabled.js";
 
 /**
  * Following the panel's file while the server runs. Polled quickly here; the
@@ -22,12 +22,13 @@ const write = (content: unknown) =>
 /** Differently sized each time, so a rewrite in the same millisecond still changes the stamp. */
 const choose = (enabled: string[]) => write({ enabled, note: "x".repeat(applied.length + enabled.join("").length) });
 
-function watch(initial: readonly string[]): void {
+function watch(initial: readonly string[], since?: string): void {
   stop = watchEnabled({
     installed: INSTALLED,
     applied: initial,
     path,
     pollMs: 10,
+    ...(since === undefined ? {} : { since }),
     logger: createLogger("error", "test"),
     setEnabled: async (ids) => {
       applied.push([...ids]);
@@ -47,6 +48,15 @@ afterEach(() => {
 });
 
 describe("following the panel's file", () => {
+  it("applies a change made after the startup read but before the watcher began", async () => {
+    const since = panelStamp(path);
+    choose(["alpha", "beta"]);
+
+    watch(["alpha"], since);
+
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+  });
+
   it("applies the modules the file now lists", async () => {
     watch(["alpha"]);
 

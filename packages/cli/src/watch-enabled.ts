@@ -27,9 +27,15 @@ export function watchEnabled(args: {
   readonly logger: ReturnType<typeof createLogger>;
   readonly path?: string;
   readonly pollMs?: number;
+  /**
+   * The file's `panelStamp` taken *before* the choice being served was read.
+   * Without it the baseline is taken here, which is after that read, and a
+   * switch made in between would never look like a change.
+   */
+  readonly since?: string;
 }): () => void {
   const path = args.path ?? defaultConfigPath();
-  let seen = stamp(path);
+  let seen = args.since ?? stamp(path);
   let current = key(args.applied);
   let running = false;
 
@@ -68,6 +74,9 @@ export function watchEnabled(args: {
 }
 
 const key = (ids: readonly string[]): string => [...ids].sort().join("\0");
+
+/** What `watchEnabled` compares to notice a change; take it before reading the file. */
+export const panelStamp = (path: string = defaultConfigPath()): string => stamp(path);
 
 /** Mtime and size together, because a rewrite can land in the same millisecond. */
 function stamp(path: string): string {
