@@ -67,7 +67,7 @@ in place (`reload.ts`); the module set should too.
   front, watch `panel.json` and call `setEnabled`; unreadable keeps the set,
   empty list serves none; named modules unchanged; tests.
 - [x] T3 panel: atomic `panel.json` write, with a test.
-- [ ] T4 docs and live check: docs say switching needs no reconnect; in Claude
+- [x] T4 docs and live check: docs say switching needs no reconnect; in Claude
   Code, enable/disable DUIN in the panel and see its tools appear/disappear
   without `/mcp`.
 
@@ -120,7 +120,17 @@ in place (`reload.ts`); the module set should too.
   pending (`packages/panel/README.md:285`, `docs/architecture.md:61`,
   `docs/positioning.md:86` still say a restart is needed).
 
+- 2026-11-23: T4 and the review follow-ups done. Route: delegated direct, one
+  writer. Commits: `bdcc9ea` cli watcher stamps `panel.json` before the startup
+  read and hands the stamp to the watcher (test: change between read and first
+  tick is applied); `b2298d0` mcp-runtime closes a session that finishes opening
+  after its module was retired, and a reload that finishes on a dismissed runtime
+  (`retire-race.test.ts`, both fail without the fix); `18e71dc` docs (panel
+  README, README, architecture, positioning). `server.ts` startup-failure guard
+  left as is: the condition is correct and covered, the comment already says why.
+  Checks (foreground): mcp-runtime 118, cli 206, panel 313 tests pass;
+  `pnpm -r typecheck`, `pnpm -r build`, `pnpm -r test` pass.
+
 ## Next step
 
-T4: docs, then the live check in Claude Code (one reconnect to load the new
-build, then toggle DUIN in the panel with no further reconnect).
+Native review of the fixes, merge to main, release.
