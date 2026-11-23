@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readEnabledIds, selectEnabled } from "./enabled.js";
+import { readEnabledIds, readPanelChoice, selectEnabled } from "./enabled.js";
 
 /**
  * The file the control panel writes and the server reads.
@@ -85,5 +85,18 @@ describe("narrowing what is installed to what was chosen", () => {
       "mercadona",
       "wallapop",
     ]);
+  });
+});
+
+describe("reading the choice while the server runs", () => {
+  it("tells a missing file, a choice and an unreadable file apart", () => {
+    expect(readPanelChoice(join(dir, "absent.json"))).toEqual({ state: "none" });
+    expect(readPanelChoice(write({ enabled: ["gcal"] }))).toEqual({ state: "chosen", ids: ["gcal"] });
+    expect(readPanelChoice(write({ enabled: [] }))).toEqual({ state: "chosen", ids: [] });
+    // Unlike at startup, where this means "nothing was decided": a running
+    // server has a current set to keep.
+    expect(readPanelChoice(write("{ half writ"))).toEqual({ state: "unreadable" });
+    expect(readPanelChoice(write({}))).toEqual({ state: "unreadable" });
+    expect(readPanelChoice(write("null"))).toEqual({ state: "unreadable" });
   });
 });

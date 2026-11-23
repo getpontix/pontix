@@ -22,8 +22,9 @@ import { join } from "node:path";
 import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
-import { defaultConfigPath, readEnabledIds, selectEnabled } from "./enabled.js";
+import { readEnabledIds, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
+import { watchEnabled } from "./watch-enabled.js";
 import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -165,10 +166,23 @@ async function main(argv: readonly string[]): Promise<void> {
     secretsPath,
     ...(secretKey === undefined ? {} : { secretKey }),
   };
-  const adapters = await resolveModules(named, logLevel);
+  const { adapters, enabled, follow } = await resolveModules(named, logLevel);
+  const serveOptions = { ...shared, ...(enabled === undefined ? {} : { enabled }) };
+  // Only when nothing was named: naming modules is the escape hatch from the
+  // panel, so the panel does not get to change them afterwards either.
+  const watch = (setEnabled: (ids: readonly string[]) => Promise<void>): (() => void) =>
+    follow === undefined || enabled === undefined
+      ? () => undefined
+      : watchEnabled({
+          installed: adapters.map((adapter) => adapter.id),
+          applied: enabled,
+          setEnabled,
+          logger: createLogger(logLevel, "pontix"),
+        });
 
   if (!flags.includes("--http")) {
-    await serveAdapters(adapters, shared);
+    const served = await serveAdapters(adapters, serveOptions);
+    watch(served.setEnabled);
     return;
   }
 
@@ -176,7 +190,7 @@ async function main(argv: readonly string[]): Promise<void> {
   // then stays up. Anything that is not loopback needs PONTIX_HTTP_TOKEN —
   // `serveHttp` refuses otherwise, and the refusal explains why.
   const hub = await serveHttp(adapters, {
-    ...shared,
+    ...serveOptions,
     host: readFlag(flags, "--http-host") ?? process.env["PONTIX_HTTP_HOST"] ?? "127.0.0.1",
     port: readNumberFlag(flags, "--http-port") ?? readPort(process.env["PONTIX_HTTP_PORT"]) ?? 7800,
     ...(process.env["PONTIX_HTTP_TOKEN"] === undefined
@@ -187,6 +201,7 @@ async function main(argv: readonly string[]): Promise<void> {
       : { allowedHosts: process.env["PONTIX_HTTP_ALLOWED_HOSTS"].split(",").map((h) => h.trim()) }),
   });
 
+  const stopWatching = watch(hub.setEnabled);
   const address = await hub.listen();
   process.stdout.write(
     `pontix serving MCP over HTTP on http://${address.host}:${address.port}\n` +
@@ -197,6 +212,7 @@ async function main(argv: readonly string[]): Promise<void> {
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
+      stopWatching();
       void hub.close().finally(() => process.exit(0));
     });
   }
@@ -362,12 +378,14 @@ function readPort(raw: string | undefined): number | undefined {
 }
 
 /**
- * Loads the modules to serve: the ones named, or the ones the operator chose.
+ * Loads the modules, and says which of them to serve.
  *
  * Naming modules on the command line always wins — it is the escape hatch when
- * the panel is unavailable or wrong. Otherwise the panel's choice decides, and
- * with no choice recorded everything installed runs, as it did before the panel
- * existed.
+ * the panel is unavailable or wrong — and fixes the set for the life of the
+ * process. Otherwise every installed module is loaded and the panel's choice
+ * picks the ones to serve, now and as it changes: with no choice recorded
+ * everything installed runs, as it did before the panel existed. Loading is not
+ * serving; a module that is switched off is imported and opens nothing.
  *
  * A module named explicitly and missing is a usage error. One that was merely
  * discovered and fails to import is a broken install, so it is reported and
@@ -376,9 +394,15 @@ function readPort(raw: string | undefined): number | undefined {
 async function resolveModules(
   named: readonly string[],
   logLevel: LogLevel,
-): Promise<Adapter<AdapterSession>[]> {
+): Promise<{
+  adapters: Adapter<AdapterSession>[];
+  /** Absent when every adapter loaded is to be served. */
+  enabled?: readonly string[];
+  /** Present when the panel's choice should be followed while serving. */
+  follow?: true;
+}> {
   if (named.length > 0) {
-    return await Promise.all(named.map((id) => loadAdapter(id)));
+    return { adapters: await Promise.all(named.map((id) => loadAdapter(id))) };
   }
 
   const discovered = discoverAdapterIds();
@@ -386,22 +410,9 @@ async function resolveModules(
     throw new Error("No modules installed. Try: pnpm add @pontix/adapter-duin");
   }
 
-  const enabled = readEnabledIds();
-  const chosen = selectEnabled(discovered, enabled);
-  if (chosen.length === 0) {
-    // Distinguished from "nothing installed" on purpose: the fix is different,
-    // and a server that starts with no modules and says nothing is how a panel
-    // switch quietly means nothing.
-    throw new Error(
-      `No module is enabled. Enable one in the control panel, name one on the command line, ` +
-        `or delete ${defaultConfigPath()} to run everything installed. ` +
-        `Installed: ${discovered.join(", ")}`,
-    );
-  }
-
   const logger = createLogger(logLevel, "pontix");
   const adapters: Adapter<AdapterSession>[] = [];
-  for (const id of chosen) {
+  for (const id of discovered) {
     try {
       adapters.push(await loadAdapter(id));
     } catch (error) {
@@ -411,7 +422,19 @@ async function resolveModules(
       });
     }
   }
-  return adapters;
+
+  // An empty choice is a choice: the server runs with `pontix_status` alone, so
+  // that switching a module on in the panel is enough to bring it up.
+  const enabled = selectEnabled(
+    adapters.map((adapter) => adapter.id),
+    readEnabledIds(),
+  );
+  if (enabled.length === 0) {
+    logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {
+      installed: discovered.join(", "),
+    });
+  }
+  return { adapters, enabled, follow: true };
 }
 
 /**

@@ -7,7 +7,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The point of the whole project, end to end: **one** MCP entry that serves
@@ -220,33 +221,60 @@ describe("the control panel's switch actually decides what runs", () => {
     expect(modules.map((module) => module.id)).toContain("gcal");
   });
 
-  it("refuses an empty choice with a message that says how to fix it", async () => {
-    // Asserted on the *message*, not just on failing: with this branch removed
-    // the server still fails, because zero modules start — but it fails saying
-    // "no module could start", which sends you looking at credentials instead
-    // of at the switch you just turned off.
-    const failure = await new Promise<string>((done) => {
-      execFile(
-        process.execPath,
-        [CLI, "serve"],
-        {
-          env: {
-            ...MERCADONA,
-            ...bases(),
-            PONTIX_PANEL_CONFIG: choose([]),
-            PONTIX_RATE_LIMIT_RPM: "600",
-          },
-          timeout: 15_000,
-        },
-        (_error, _stdout, stderr) => done(stderr),
-      );
+  it("serves no module, only the status tool, for an empty choice", async () => {
+    // An empty list used to stop the server from starting. It is a valid
+    // choice now: the server stays up so that switching a module on in the
+    // panel is enough, with nothing to reconnect.
+    const connected = await serveEverything({
+      ...MERCADONA,
+      ...bases(),
+      PONTIX_PANEL_CONFIG: choose([]),
     });
 
-    expect(failure).toContain("No module is enabled");
-    // And it must name what is installed, because that is the list you are
-    // choosing from.
-    expect(failure).toContain("mercadona");
+    const names = (await connected.listTools()).tools.map((tool) => tool.name);
+
+    expect(names).toEqual(["pontix_status"]);
   });
+
+  it("follows the panel's switch while it runs, without a reconnect", async () => {
+    const config = choose([]);
+    const connected = await serveEverything({ ...MERCADONA, ...bases(), PONTIX_PANEL_CONFIG: config });
+    let notified = 0;
+    connected.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+      notified += 1;
+    });
+    const names = async (): Promise<string[]> => (await connected.listTools()).tools.map((tool) => tool.name);
+
+    writeFileSync(config, JSON.stringify({ enabled: ["mercadona"] }, null, 2));
+    await vi.waitFor(async () => expect(await names()).toContain("mercadona_get_customer"), {
+      timeout: 10_000,
+      interval: 250,
+    });
+    expect(notified).toBeGreaterThan(0);
+    const customer = await connected.callTool({ name: "mercadona_get_customer", arguments: {} });
+    expect(customer.isError).toBeFalsy();
+
+    writeFileSync(config, JSON.stringify({ enabled: [] }, null, 2));
+    await vi.waitFor(async () => expect(await names()).toEqual(["pontix_status"]), {
+      timeout: 10_000,
+      interval: 250,
+    });
+  }, 30_000);
+
+  it("keeps a named module whatever the panel says afterwards", async () => {
+    const config = choose(["gcal"]);
+    const connected = await serveEverything(
+      { ...MERCADONA, ...bases(), PONTIX_PANEL_CONFIG: config },
+      ["mercadona"],
+    );
+
+    writeFileSync(config, JSON.stringify({ enabled: [] }, null, 2));
+    // Longer than a poll, so a watcher that was running would have acted.
+    await new Promise((done) => setTimeout(done, 5_000));
+
+    const names = (await connected.listTools()).tools.map((tool) => tool.name);
+    expect(names).toContain("mercadona_get_customer");
+  }, 15_000);
 
   it("lets a named module override the panel, as the escape hatch", async () => {
     // When the panel is wrong or unavailable, the command line still wins.

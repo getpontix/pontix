@@ -1,0 +1,80 @@
+import { statSync } from "node:fs";
+import type { createLogger } from "@pontix/core";
+import { defaultConfigPath, readPanelChoice, selectEnabled } from "./enabled.js";
+
+/** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
+const POLL_MS = 2_000;
+
+/**
+ * Following the panel's switches while the server runs.
+ *
+ * Polled, for the reason the credential store is: `fs.watch` misses an atomic
+ * rename on some platforms, and the panel writes by rename. A `stat` every two
+ * seconds is boring and always right. The timer is unreferenced so a stdio
+ * server still exits when its client does.
+ *
+ * What counts as the choice follows `readPanelChoice`: a deleted file means
+ * everything installed, as at startup; a list means those, possibly none; and a
+ * file that cannot be read means *nothing changes*, because serving everything
+ * because half a file was seen would undo the very switches being followed.
+ */
+export function watchEnabled(args: {
+  /** The modules that were loaded, which is all the file's ids can select from. */
+  readonly installed: readonly string[];
+  /** What is being served now, so a change that selects the same set is not applied. */
+  readonly applied: readonly string[];
+  readonly setEnabled: (ids: readonly string[]) => Promise<void>;
+  readonly logger: ReturnType<typeof createLogger>;
+  readonly path?: string;
+  readonly pollMs?: number;
+}): () => void {
+  const path = args.path ?? defaultConfigPath();
+  let seen = stamp(path);
+  let current = key(args.applied);
+  let running = false;
+
+  const timer = setInterval(() => {
+    const now = stamp(path);
+    if (now === seen || running) return;
+    seen = now;
+
+    const choice = readPanelChoice(path);
+    if (choice.state === "unreadable") {
+      args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
+      return;
+    }
+    const wanted = choice.state === "none" ? args.installed : selectEnabled(args.installed, choice.ids);
+    if (key(wanted) === current) return;
+
+    running = true;
+    void args
+      .setEnabled(wanted)
+      .then(() => {
+        current = key(wanted);
+        args.logger.info("modules changed", { enabled: wanted.join(",") });
+      })
+      .catch((error: unknown) => {
+        args.logger.warn("could not apply the panel's modules", {
+          problem: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => {
+        running = false;
+      });
+  }, args.pollMs ?? POLL_MS);
+  timer.unref();
+
+  return () => clearInterval(timer);
+}
+
+const key = (ids: readonly string[]): string => [...ids].sort().join("\0");
+
+/** Mtime and size together, because a rewrite can land in the same millisecond. */
+function stamp(path: string): string {
+  try {
+    const info = statSync(path);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch {
+    return "absent";
+  }
+}

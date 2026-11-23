@@ -29,6 +29,38 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
   }
 }
 
+/**
+ * What the file says right now, for a server that is already running.
+ *
+ * Three answers rather than `readEnabledIds`'s two, because a running server
+ * has something to lose that a starting one does not: a file that cannot be read
+ * must not be taken for "no choice recorded", which would serve everything
+ * installed in the middle of a session. The panel writes the file atomically,
+ * but a hand edit, a sync client or a full disk can still leave half of one.
+ *
+ * - `none`: the file is absent, so everything installed is served;
+ * - `chosen`: the ids it lists, which may be none;
+ * - `unreadable`: it exists and is not a usable choice, so nothing should change.
+ */
+export type PanelChoice =
+  | { readonly state: "none" }
+  | { readonly state: "chosen"; readonly ids: readonly string[] }
+  | { readonly state: "unreadable" };
+
+export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
+  if (!existsSync(path)) return { state: "none" };
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown } | null;
+    if (parsed === null || !Array.isArray(parsed.enabled)) return { state: "unreadable" };
+    return {
+      state: "chosen",
+      ids: parsed.enabled.filter((id): id is string => typeof id === "string" && id !== ""),
+    };
+  } catch {
+    return { state: "unreadable" };
+  }
+}
+
 export function defaultConfigPath(): string {
   return (
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json")
