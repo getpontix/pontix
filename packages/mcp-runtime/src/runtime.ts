@@ -195,6 +195,14 @@ export class ModuleRuntime {
       return { swapped: false, problem, retryable: isTransient(error) };
     }
 
+    // Let go while the new session was logging in: `retire` closed (or queued
+    // the close of) the one it knew of, so swapping this one in would leave it
+    // open with no one left to close it.
+    if (this.#dismissed) {
+      await next.session.close().catch(() => undefined);
+      return { swapped: false };
+    }
+
     const previous = this.#live.session;
     const outstanding = this.#borrowed;
     this.#live = next;

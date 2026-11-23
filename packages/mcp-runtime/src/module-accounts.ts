@@ -155,6 +155,13 @@ export class ModuleAccounts {
             this.#logger,
             slot === PRIMARY ? undefined : name,
           );
+          // Switched off while it was logging in: `retire` has already taken
+          // its snapshot of the running accounts, so this one is nobody's to
+          // close but ours. Kept, it would be a live session no one can reach.
+          if (this.#retired) {
+            await runtime.close();
+            return;
+          }
           this.#runtimes.set(slot, runtime);
           this.#digests.set(slot, digest);
           this.#problems.delete(slot);
