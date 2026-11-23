@@ -113,6 +113,13 @@ in place (`reload.ts`); the module set should too.
   account sync in `module-accounts.ts:91-93`; startup-failure guard in
   `server.ts:264-269`; plus readability suggestions.
 
+- 2026-11-23: live check in Claude Code passed. After one reconnect onto the new
+  build (serve pid started 15:03:46), DUIN switched on in the panel: its seven
+  tools were announced to the client and `duin_list_plans`, `duin_get_plan` and
+  `duin_list_workouts` answered, with no `/mcp` reconnect. Docs part of T4
+  pending (`packages/panel/README.md:285`, `docs/architecture.md:61`,
+  `docs/positioning.md:86` still say a restart is needed).
+
 ## Next step
 
 T4: docs, then the live check in Claude Code (one reconnect to load the new
