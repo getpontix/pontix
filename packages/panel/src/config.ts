@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 /**
  * Which modules the operator has switched on.
@@ -36,9 +36,22 @@ export function readConfig(path: string): PanelConfig {
 
 export function writeConfig(path: string, config: PanelConfig): void {
   mkdirSync(dirname(path), { recursive: true });
-  // 0600: the file says which services a person uses, which is worth as little
-  // as possible to anyone else on the machine.
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  // Written aside and renamed, never in place. `pontix serve` follows this file
+  // while it runs, and an in-place write is a moment when it is empty or half
+  // there; a reader that caught it would see a choice nobody made. A rename
+  // swaps the whole file at once, on the same directory so it stays one.
+  const staging = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  try {
+    // 0600: the file says which services a person uses, which is worth as little
+    // as possible to anyone else on the machine.
+    writeFileSync(staging, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    renameSync(staging, path);
+  } catch (error) {
+    // Nothing left behind to be mistaken for the config, and the old file, if
+    // there was one, is untouched.
+    rmSync(staging, { force: true });
+    throw error;
+  }
 }
 
 /** Module ids are package-name segments; nothing else is allowed near a shell. */
