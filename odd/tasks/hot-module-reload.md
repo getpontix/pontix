@@ -60,13 +60,13 @@ in place (`reload.ts`); the module set should too.
 
 ## Tasks
 
-- [ ] T1 runtime: dynamic module set in `@pontix/mcp-runtime` (`setEnabled`,
+- [x] T1 runtime: dynamic module set in `@pontix/mcp-runtime` (`setEnabled`,
   tool handles per live server, retire on disable, per-id rate limiter,
   status updates, HTTP sessions), with tests.
-- [ ] T2 cli: load all installed adapters as candidates, resolve credentials up
+- [x] T2 cli: load all installed adapters as candidates, resolve credentials up
   front, watch `panel.json` and call `setEnabled`; unreadable keeps the set,
   empty list serves none; named modules unchanged; tests.
-- [ ] T3 panel: atomic `panel.json` write, with a test.
+- [x] T3 panel: atomic `panel.json` write, with a test.
 - [ ] T4 docs and live check: docs say switching needs no reconnect; in Claude
   Code, enable/disable DUIN in the panel and see its tools appear/disappear
   without `/mcp`.
@@ -98,7 +98,22 @@ in place (`reload.ts`); the module set should too.
   and gating (delegated read-only map). Branch `feat/hot-module-reload` from
   `main` (`1a1331e`).
 
+- 2026-11-23: T1-T3 done. Route: delegated direct, one writer (writer trigger:
+  `server.ts`, `startup.ts`, `tools.ts`, `http.ts`, `module-accounts.ts`,
+  cli `index.ts`/`enabled.ts`/`watch-enabled.ts`, panel `config.ts`, plus tests).
+  Commits: `973e062` runtime dynamic set, `d8c4ec7` cli watch, `ba4d8b5` atomic
+  panel write. Checks (writer, foreground): mcp-runtime 116, cli 205, panel 313
+  tests pass; `pnpm -r typecheck`, `pnpm -r build`, `pnpm -r test` pass. Parent
+  spot check: mcp-runtime 116/116. Deviation: the e2e test expecting "No module
+  is enabled" now asserts an empty list serves only `pontix_status`.
+- 2026-11-23: native review of `main..ba4d8b5`: risk high, consent granted,
+  four lenses, approved and acknowledged (authority burned). Non-blocking
+  follow-ups worth doing: watcher baseline stamp taken after the startup read
+  can miss a change in between (`watch-enabled.ts:31-33`); a retire racing an
+  account sync in `module-accounts.ts:91-93`; startup-failure guard in
+  `server.ts:264-269`; plus readability suggestions.
+
 ## Next step
 
-T1, delegated direct, one writer (writer trigger: `server.ts`, `startup.ts`,
-`tools.ts`, `http.ts`, `module-accounts.ts` plus tests).
+T4: docs, then the live check in Claude Code (one reconnect to load the new
+build, then toggle DUIN in the panel with no further reconnect).
