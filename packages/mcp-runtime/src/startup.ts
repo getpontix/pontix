@@ -1,5 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { RateLimiter, createLogger } from "@pontix/core";
+import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { createLogger, type RateLimiter } from "@pontix/core";
 import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
 import type { Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";
@@ -25,8 +25,11 @@ import { describeError, qualifiedToolName, registerTools } from "./tools.js";
 export interface StartedModule {
   /** Read fresh each time: accounts can be added or removed while the server runs. */
   readonly status: ModuleStatus;
-  /** Absent when the module could not start. */
-  readonly register?: (server: McpServer) => void;
+  /**
+   * Absent when the module could not start. Returns the handles of the tools it
+   * registered, which is how they are taken back when the module is switched off.
+   */
+  readonly register?: (server: McpServer) => RegisteredTool[];
   /**
    * The module's accounts, when any is serving.
    *
@@ -39,8 +42,12 @@ export interface StartedModule {
 
 export async function start(
   entry: Resolved,
-  closers: Array<() => Promise<void>>,
-  requestsPerMinute: number,
+  /**
+   * The module's limiter, handed in rather than made here: a module switched off
+   * and on again is started again, and a limiter made per start would give it a
+   * fresh budget every time somebody flipped the switch.
+   */
+  limiter: RateLimiter,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
 ): Promise<StartedModule> {
@@ -50,8 +57,9 @@ export async function start(
 
   // One limiter for the module, shared by all its accounts: politeness is owed
   // per upstream, and one busy module must not spend another module's budget.
-  // It outlives every session a runtime opens, so a reload cannot reset it.
-  const accounts = new ModuleAccounts(adapter, entry.env, new RateLimiter(requestsPerMinute), logger);
+  // It outlives every session a runtime opens, so a reload cannot reset it, and
+  // it outlives the start itself, so neither can a switch.
+  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger);
 
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
     id: adapter.id,
@@ -75,11 +83,8 @@ export async function start(
       logger.warn("module unavailable", { adapter: adapter.id, problem });
       return { status: describe("unavailable", [], problem) };
     }
-    closers.push(() => accounts.close());
-
-    const register = (target: McpServer): void => {
+    const register = (target: McpServer): RegisteredTool[] =>
       registerTools(adapter, accounts, target, logger, options, reporter);
-    };
 
     // Which tools will be served, decided without a server to register on.
     // Same predicate `registerTools` applies — it is called, not copied, and a

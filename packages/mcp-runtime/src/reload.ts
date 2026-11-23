@@ -5,15 +5,15 @@ import type { ServeOptions } from "./options.js";
 import { primaryNameFor, type ModuleAccounts } from "./module-accounts.js";
 
 /** Often enough to feel immediate, rare enough to be free. */
-const POLL_MS = 2_000;
+export const POLL_MS = 2_000;
 /** The longest gap between tries of a reload that keeps failing. */
-const MAX_RETRY_MS = 5 * 60_000;
+export const MAX_RETRY_MS = 5 * 60_000;
 /**
  * How many times in a row a failing reload is tried without a file changing.
  * With the gaps above that is about ten minutes of trying; past it the account
  * keeps its working session and its status says why, until a file changes.
  */
-const MAX_RETRIES = 8;
+export const MAX_RETRIES = 8;
 
 /**
  * Watching the credential store, so a password changed in the panel is picked
@@ -29,6 +29,10 @@ const MAX_RETRIES = 8;
  * process nobody can get rid of.
  */
 export function watchCredentials(
+  /**
+   * Read at every tick rather than copied: modules are switched on and off while
+   * the server runs, and the ones to reload are the ones serving now.
+   */
   modules: ReadonlyMap<string, ModuleAccounts>,
   options: ServeOptions,
   logger: ReturnType<typeof createLogger>,
@@ -38,7 +42,7 @@ export function watchCredentials(
   // Two files matter: the store (credentials, and which accounts exist) and
   // `accounts.json` (what the primary account is called).
   const paths = [options.secretsPath, options.accountsPath].filter((path): path is string => path !== undefined);
-  if (paths.length === 0 || modules.size === 0) return () => undefined;
+  if (paths.length === 0) return () => undefined;
 
   const stamps = () => paths.map(stamp).join("|");
   let seen = stamps();

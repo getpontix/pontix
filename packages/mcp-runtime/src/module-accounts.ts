@@ -59,6 +59,8 @@ export class ModuleAccounts {
   #primary = "default";
   /** What the primary was called when the server started; write grants are bound to it. */
   #boundPrimary: string | undefined;
+  /** Set once the module is switched off; a retired module never opens another session. */
+  #retired = false;
   #conflicts: string[] = [];
   #names: string[] = ["default"];
 
@@ -86,6 +88,9 @@ export class ModuleAccounts {
    *   new credentials were not remembered as taken up, so the next call retries.
    */
   async sync(store: CredentialSource | undefined, primary: string, reload: boolean): Promise<boolean> {
+    // A reload tick that was already running when the module was switched off
+    // must not open a session nobody will ever close.
+    if (this.#retired) return false;
     this.#primary = primary;
     this.#boundPrimary ??= primary;
     this.#conflicts = accountConflicts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
@@ -254,6 +259,23 @@ export class ModuleAccounts {
     if (rows.length === 0) return undefined;
     if (rows.length === 1 && this.#names.length === 1) return rows[0]?.problem;
     return rows.map((row) => `account "${row.name}": ${row.problem}`).join("; ");
+  }
+
+  /**
+   * Lets every account go without cutting off a call that is using it.
+   *
+   * For a module switched off while the server runs: its tools are already
+   * gone from every server, so nothing new arrives, and a call that was already
+   * in flight still finishes against a live session, which closes when the last
+   * of them returns. `close` is the shutdown version, which does not wait.
+   */
+  async retire(): Promise<void> {
+    this.#retired = true;
+    const open = [...this.#runtimes.values()];
+    this.#runtimes.clear();
+    this.#digests.clear();
+    this.#refused.clear();
+    await Promise.allSettled(open.map((runtime) => runtime.retire()));
   }
 
   async close(): Promise<void> {

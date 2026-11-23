@@ -1,11 +1,12 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { PontixError, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
-import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem } from "./credentials.js";
+import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
+import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
+import type { ModuleAccounts } from "./module-accounts.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./options.js";
-import { watchCredentials } from "./reload.js";
+import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
-import { start } from "./startup.js";
+import { start, type StartedModule } from "./startup.js";
 import { registerStatusTool, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
@@ -28,8 +29,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<void> {
-  const { server, close } = await buildServer(adapters, options);
+): Promise<{ readonly setEnabled: StartedModules["setEnabled"] }> {
+  const { server, close, setEnabled } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -43,6 +44,7 @@ export async function serveAdapters(
   };
   process.once("SIGINT", () => void shutdown());
   process.once("SIGTERM", () => void shutdown());
+  return { setEnabled };
 }
 
 /**
@@ -54,10 +56,44 @@ export async function serveAdapters(
  * per client would be both slow and rude to the upstream.
  */
 export interface StartedModules {
-  /** Status as it is now; read it again for every use, accounts come and go. */
+  /** Status as it is now; read it again for every use, accounts and modules come and go. */
   readonly modules: () => readonly ModuleStatus[];
   readonly build: () => McpServer;
+  /**
+   * Makes exactly these modules the ones being served, by id.
+   *
+   * A module that is newly named is started and its tools appear on every
+   * server that is connected; one that is no longer named has its tools taken
+   * back and its sessions closed once the calls already running return. Ids
+   * that match no loaded module are ignored. Resolves when the change has been
+   * applied, and never rejects: a module that fails to start is reported as
+   * unavailable and tried again later.
+   */
+  readonly setEnabled: (ids: readonly string[]) => Promise<void>;
   readonly close: () => Promise<void>;
+}
+
+/**
+ * One module that was loaded, whether or not it is being served.
+ *
+ * Loading and serving are different things here. Every candidate has its
+ * credentials resolved up front (the environment is scrubbed once, so a module
+ * switched on later could not find them afterwards), but only an enabled one
+ * opens a session or calls anything upstream.
+ */
+interface Slot {
+  readonly resolved: Resolved;
+  /**
+   * Per module id, for the life of the process. Switching a module off and on
+   * must not hand it a fresh budget, or flipping the switch would be a way to
+   * spend the upstream's patience twice.
+   */
+  readonly limiter: RateLimiter;
+  enabled: boolean;
+  /** The last start, whether it came up or not. */
+  current?: StartedModule | undefined;
+  retries: number;
+  retryTimer?: NodeJS.Timeout | undefined;
 }
 
 export async function startModules(
@@ -104,31 +140,138 @@ export async function startModules(
     );
   }
 
-  const closers: Array<() => Promise<void>> = [];
+  const logger = createLogger(options.logLevel ?? "info", "pontix");
   const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile);
 
-  // Concurrently, deliberately: each module has its own limiter and its own
-  // upstream, and sequentially two unreachable services would push startup past
-  // the client's own initialize timeout before the transport was ever connected.
-  const started = await Promise.all(
-    resolved.map((entry) => start(entry, closers, requestsPerMinute, options, reporter)),
+  const slots = new Map<string, Slot>(
+    resolved.map((entry) => [
+      entry.adapter.id,
+      { resolved: entry, limiter: new RateLimiter(requestsPerMinute), enabled: false, retries: 0 },
+    ]),
   );
+  // The accounts of the modules serving now. Handed to the credential watcher
+  // as it is and changed in place, so it always reloads what is serving.
+  const accounts = new Map<string, ModuleAccounts>();
+  // Every server a client is connected to, with the tools each module put on
+  // it: the handles are how a module is taken back off a server that is
+  // already talking to somebody.
+  const connected = new Map<McpServer, Map<string, RegisteredTool[]>>();
 
-  // Only the modules that came up: one that never started has no session to
-  // replace and no registered tools to run against a new one.
-  const accounts = new Map(
-    started.flatMap((entry) => (entry.accounts === undefined ? [] : [[entry.status.id, entry.accounts] as const])),
-  );
-  const ready = started.filter((entry) => entry.register !== undefined);
-  // Read again whenever asked: an account added while the server runs changes it.
-  const currentModules = (): ModuleStatus[] => started.map((entry) => entry.status);
-  reporter?.modules(currentModules());
-  if (ready.length === 0) {
+  /** Only what is enabled: a module switched off has no business in the status. */
+  const currentModules = (): ModuleStatus[] =>
+    [...slots.values()].flatMap((slot) => (slot.enabled && slot.current !== undefined ? [slot.current.status] : []));
+
+  let closed = false;
+  // False while the first set is being brought up: a module that fails then is
+  // reported as it always was, and retrying is for modules switched on later.
+  let running = false;
+
+  // One change at a time. Two overlapping ones (the panel flips a switch while
+  // a retry is mid-login) would otherwise both start the same module.
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(job: () => Promise<T>): Promise<T> => {
+    const result = queue.then(job);
+    queue = result.catch(() => undefined);
+    return result;
+  };
+
+  const bringUp = async (slot: Slot): Promise<void> => {
+    // Reopened for a module switched on later: the store the server started
+    // with holds the passwords of that moment, and the panel may have changed
+    // one since. At startup it is the very store just opened.
+    let source = slot.resolved.store;
+    if (running) {
+      const reopened = openStore(options);
+      if (reopened.problem === undefined) source = reopened.source;
+      else reportStoreProblem(reopened.problem, options.logLevel);
+    }
+    const { store: _startup, ...bare } = slot.resolved;
+    const entry: Resolved = source === undefined ? bare : { ...bare, store: source };
+    const started = await start(entry, slot.limiter, options, reporter);
+
+    if (closed) {
+      await started.accounts?.close();
+      return;
+    }
+    slot.current = started;
+    if (started.register === undefined || started.accounts === undefined) return;
+
+    accounts.set(slot.resolved.adapter.id, started.accounts);
+    for (const [server, handles] of connected) {
+      handles.set(slot.resolved.adapter.id, started.register(server));
+    }
+  };
+
+  const takeDown = async (slot: Slot): Promise<void> => {
+    const id = slot.resolved.adapter.id;
+    const { current } = slot;
+    slot.enabled = false;
+    slot.current = undefined;
+    slot.retries = 0;
+    clearTimeout(slot.retryTimer);
+    accounts.delete(id);
+    // Removing a tool tells the client, which is the whole point: `remove`
+    // sends `tools/list_changed` on a server that is connected.
+    for (const handles of connected.values()) {
+      for (const handle of handles.get(id) ?? []) handle.remove();
+      handles.delete(id);
+    }
+    // After the tools are gone, so nothing new can start; a call already
+    // running still finishes against a live session.
+    await current?.accounts?.retire();
+  };
+
+  const scheduleRetry = (slot: Slot): void => {
+    if (closed || !running || !slot.enabled || slot.retries >= MAX_RETRIES) return;
+    slot.retries += 1;
+    const gap = Math.min(POLL_MS * 2 ** slot.retries, MAX_RETRY_MS);
+    slot.retryTimer = setTimeout(() => {
+      void enqueue(async () => {
+        if (closed || !slot.enabled || slot.current?.register !== undefined) return;
+        await bringUp(slot);
+        reporter?.modules(currentModules());
+        scheduleRetry(slot);
+      });
+    }, gap);
+    // Unreferenced, like the credential poll: a stdio server exits with its
+    // client, and a retry timer must not keep it from doing so.
+    slot.retryTimer.unref();
+  };
+
+  const apply = async (ids: readonly string[]): Promise<void> => {
+    const wanted = new Set(ids);
+    for (const slot of slots.values()) {
+      if (slot.enabled && !wanted.has(slot.resolved.adapter.id)) await takeDown(slot);
+    }
+    // Newly named, or named and still not up: asking again is how a module
+    // that was unavailable gets another chance without waiting for its retry.
+    const toStart = [...slots.values()].filter(
+      (slot) => wanted.has(slot.resolved.adapter.id) && (!slot.enabled || slot.current?.register === undefined),
+    );
+    for (const slot of toStart) {
+      clearTimeout(slot.retryTimer);
+      slot.retries = 0;
+      slot.enabled = true;
+    }
+    // Concurrently, deliberately: each module has its own limiter and its own
+    // upstream, and sequentially two unreachable services would push startup past
+    // the client's own initialize timeout before the transport was ever connected.
+    await Promise.all(toStart.map((slot) => bringUp(slot)));
+    reporter?.modules(currentModules());
+    for (const slot of toStart) if (slot.current?.register === undefined) scheduleRetry(slot);
+  };
+
+  const initial = options.enabled ?? [...slots.keys()];
+  await enqueue(() => apply(initial));
+  running = true;
+
+  const stillServing = [...slots.values()].filter((slot) => slot.current?.register !== undefined);
+  if (stillServing.length === 0 && initial.some((id) => slots.has(id))) {
     // Nothing to serve is a startup failure, not a degraded server: an MCP
     // client would otherwise connect to a hub with no tools and no explanation.
     // Settled, not all: a closer that rejects here must not replace the reason
     // nothing started with an unrelated cleanup failure.
-    await Promise.allSettled(closers.map((closeOne) => closeOne()));
+    await Promise.allSettled([...slots.values()].map((slot) => slot.current?.accounts?.close()));
     throw new PontixError(
       "auth_required",
       `No module could start. ${currentModules().map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
@@ -138,23 +281,36 @@ export async function startModules(
   // A password changed in the panel reaches a server that is already running,
   // so editing one is not a reason to restart an MCP client. The module stays
   // registered and its tools do not change; only the session behind them does.
-  const stopWatching = watchCredentials(accounts, options, createLogger(options.logLevel ?? "info", "pontix"), () =>
-    reporter?.modules(currentModules()),
-  );
+  const stopWatching = watchCredentials(accounts, options, logger, () => reporter?.modules(currentModules()));
 
   return {
     modules: currentModules,
+    setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
     build: () => {
       const server = new McpServer({ name: "pontix", version: "0.0.0" });
-      for (const entry of ready) entry.register?.(server);
+      const handles = new Map<string, RegisteredTool[]>();
+      for (const slot of slots.values()) {
+        if (slot.enabled && slot.current?.register !== undefined) {
+          handles.set(slot.resolved.adapter.id, slot.current.register(server));
+        }
+      }
       registerStatusTool(server, currentModules);
+      connected.set(server, handles);
+      // Forgotten when its client goes: a server nobody is connected to has no
+      // use for a tool added or removed, and keeping it would be a leak per
+      // HTTP session. Set before the caller connects, which wraps this.
+      server.server.onclose = () => {
+        connected.delete(server);
+      };
       return server;
     },
     close: async () => {
+      closed = true;
       stopWatching();
+      for (const slot of slots.values()) clearTimeout(slot.retryTimer);
       // Settled, so one module that refuses to close cannot keep the others
       // from closing — nor keep the process from exiting.
-      await Promise.allSettled(closers.map((closeOne) => closeOne()));
+      await Promise.allSettled([...slots.values()].map((slot) => slot.current?.accounts?.close()));
     },
   };
 }
@@ -165,7 +321,12 @@ export async function startModules(
 export async function buildServer(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<{ server: McpServer; close: () => Promise<void>; modules: () => readonly ModuleStatus[] }> {
+): Promise<{
+  server: McpServer;
+  close: () => Promise<void>;
+  modules: () => readonly ModuleStatus[];
+  setEnabled: StartedModules["setEnabled"];
+}> {
   const started = await startModules(adapters, options);
-  return { server: started.build(), modules: started.modules, close: started.close };
+  return { server: started.build(), modules: started.modules, close: started.close, setEnabled: started.setEnabled };
 }

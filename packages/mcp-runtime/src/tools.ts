@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PontixError, type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
 import { z } from "zod";
 import type { ModuleAccounts } from "./module-accounts.js";
@@ -27,8 +27,11 @@ export function registerTools(
   logger: ReturnType<typeof createLogger>,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
-): string[] {
-  const registered: string[] = [];
+): RegisteredTool[] {
+  // Handles, not names: a module switched off while the server runs has to take
+  // its tools back from a server that is already connected, and the handle is
+  // the only thing that can remove one.
+  const registered: RegisteredTool[] = [];
 
   for (const tool of adapter.tools) {
     const name = qualifiedToolName(adapter.id, tool.name);
@@ -67,7 +70,7 @@ export function registerTools(
     // object schema as `inputSchema`. The older signature wants a raw shape and
     // throws "expected a Zod schema or ToolAnnotations" on a `z.object(...)`,
     // which took down the whole server at startup. Covered by server.test.ts.
-    server.registerTool(
+    const handle = server.registerTool(
       name,
       {
         description:
@@ -152,7 +155,7 @@ export function registerTools(
         }
       },
     );
-    registered.push(name);
+    registered.push(handle);
   }
 
   return registered;
@@ -232,7 +235,7 @@ export function registerStatusTool(
     qualifiedToolName("pontix", "status"),
     {
       description:
-        "List the connector modules this server loaded, as measured at startup: which were ready, and for any that were not, what to fix and which environment variables it reads.",
+        "List the connector modules this server loaded, as it is now: which are ready, and for any that are not, what to fix and which environment variables it reads.",
       inputSchema: z.object({}),
     },
     async () => ({

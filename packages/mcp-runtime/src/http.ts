@@ -30,6 +30,8 @@ const MAX_BODY_BYTES = 1024 * 1024;
 export interface HttpHub {
   readonly server: Server;
   readonly listen: () => Promise<{ host: string; port: number }>;
+  /** See `StartedModules.setEnabled`: applies to sessions already open and to new ones. */
+  readonly setEnabled: (ids: readonly string[]) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -158,12 +160,19 @@ export async function serveHttp(
     });
     const server = started.build();
     await connect(server, transport);
+    // Chained, not replaced: connecting installed a handler that tells the
+    // server it is gone, and that is how it stops being offered tool changes.
+    const connected = transport.onclose;
     transport.onclose = () => {
+      connected?.();
       if (transport.sessionId !== undefined) streams.delete(transport.sessionId);
     };
 
     await transport.handleRequest(request, response, await body(request));
     if (transport.sessionId !== undefined) streams.set(transport.sessionId, { transport, server });
+    // A first request that never opened a session (a malformed initialize)
+    // leaves a server nobody can reach; closing it lets the runtime forget it.
+    else await server.close().catch(() => undefined);
   }
 
   /** The older transport, and the one Home Assistant's integration speaks. */
@@ -172,7 +181,9 @@ export async function serveHttp(
     const server = started.build();
     await connect(server, transport);
     events.set(transport.sessionId, { transport, server });
+    const connected = transport.onclose;
     transport.onclose = () => {
+      connected?.();
       events.delete(transport.sessionId);
     };
   }
@@ -194,6 +205,7 @@ export async function serveHttp(
 
   return {
     server: httpServer,
+    setEnabled: started.setEnabled,
     listen: () =>
       new Promise((ready) => {
         httpServer.listen(mode.port, mode.host, () => {

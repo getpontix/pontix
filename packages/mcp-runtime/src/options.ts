@@ -45,6 +45,16 @@ export interface ServeOptions {
    * Off by default, so the choice is made rather than defaulted into.
    */
   readonly allowThirdPartyData?: boolean | undefined;
+  /**
+   * The ids of the modules to serve, out of the adapters handed in. Omit it and
+   * every one of them is served.
+   *
+   * The rest are loaded but not started: their credentials are resolved (that
+   * has to happen before the environment is scrubbed), and they open no session
+   * and call nothing upstream until `setEnabled` names them. An empty list is a
+   * valid answer and serves no modules, only `pontix_status`.
+   */
+  readonly enabled?: readonly string[] | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
   /**
    * Where to publish what the server is doing. Omit and nothing is written.
