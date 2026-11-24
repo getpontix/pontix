@@ -160,8 +160,16 @@ on its own.
   `docs/adapter-guide.md` gains "When the service rotates a credential" and
   section 3 points to it.
 
+- 2026-11-24: native review of `a058507..f31d95f`: risk high, consent granted,
+  four lenses, approved and acknowledged. Non-blocking test gaps left: no
+  wallapop test that a later login reuses the rotated token after
+  `persistCredential` rejects (`inFlight` is cleared in `finally`,
+  `auth.ts:160`); no `capture` test for a failing store write (covered in the
+  runtime and `check`); the capture env-refusal test lacks a positive signal
+  that the call ran.
+
 ## Next step
 
-Review the `a058507..HEAD` slice, then the user decides on merging to `main`
+Feature complete. Then the user decides on merging to `main`
 and a release (core, mcp-runtime, cli, wallapop). Then step 2 of the Telegram
 plan: one live connection per session.
