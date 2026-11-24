@@ -126,6 +126,31 @@ installed from npm. The two listing tools need no sign-in and go through a clien
 with no token, so reading ads never spends the refresh token. See
 [../adapters/wallapop/README.md](../adapters/wallapop/README.md).
 
+### `telegram` — Telegram (your own account, read-only)
+
+| | |
+| --- | --- |
+| Source | `official_api` (MTProto user API, as you, not a bot) |
+| Category | `messaging` |
+| Country | none |
+| **Field names confirmed** | **not run against a live account yet; tested against a fake connection only** |
+| Base | MTProto through `@mtcute/node` (pinned `0.32.8`), no HTTP endpoint |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `get_me` | your id, name and username | — |
+| `list_chats` | your chats: id, title, type, unread count, pinned, preview of the last message | third-party data |
+| `read_messages` | one chat's messages, newest first, paged; long text cut and marked | third-party data |
+| `search_messages` | messages matching a text, in one chat or all | third-party data |
+
+Credentials: `PONTIX_TELEGRAM_API_ID`, `PONTIX_TELEGRAM_API_HASH` (your own, from
+my.telegram.org) and `PONTIX_TELEGRAM_SESSION`, obtained with `pontix login telegram` (a QR
+sign-in in the terminal). **Personal use only, at your own risk:** Telegram's API terms restrict
+how platform data may be used, including with AI services, and the login makes you accept that
+before it contacts Telegram. The connector declares an exclusive session (one live connection per
+account), so run one shared `pontix serve --http`. See
+[../adapters/telegram/README.md](../adapters/telegram/README.md).
+
 ### `duin` — DUIN gym (eGym / NetPulse)
 
 | | |

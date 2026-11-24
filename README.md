@@ -54,6 +54,7 @@ adapters/gcal          Google Calendar, official API, the write tools — field 
 adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
 adapters/wallapop      Profile, search, listing detail and favourites (private API)
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
+adapters/telegram      Your own chats, read-only (MTProto user API) — personal use, own risk, not yet run live
 ```
 
 **[docs/connectors.md](docs/connectors.md) is the inventory**: what each
