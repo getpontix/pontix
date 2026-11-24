@@ -72,7 +72,9 @@ function probe(onOpen?: (context: AdapterContext, n: number) => Promise<void>): 
 
 function accounts(adapter: Adapter<AdapterSession>, env: NodeJS.ProcessEnv = {}, writer?: () => CredentialWriter | undefined) {
   const log = fakeLogger();
-  const set = new ModuleAccounts(adapter, env, new RateLimiter(600), log.typed, writer ?? storeWriter({ secretsPath: path, secretKey: KEY }));
+  const set = new ModuleAccounts(adapter, env, new RateLimiter(600), log.typed, {
+    writer: writer ?? storeWriter({ secretsPath: path, secretKey: KEY }),
+  });
   return { set, ...log };
 }
 

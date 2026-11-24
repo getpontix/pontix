@@ -98,11 +98,14 @@ export interface HeldSessionLock {
   release(): Promise<void>;
 }
 
-/** The lock is somebody's: the pid of whoever holds it. */
-export interface BusySessionLock {
-  readonly acquired: false;
-  readonly heldBy: number;
-}
+/**
+ * The lock is not ours to take right now. Either somebody running holds it, and
+ * the pid says who, or it is being contested and nobody can be named yet (two
+ * processes broke the same dead lock, or the attempts ran out): ask again.
+ */
+export type BusySessionLock =
+  | { readonly acquired: false; readonly reason: "held"; readonly heldBy: number }
+  | { readonly acquired: false; readonly reason: "contended" };
 
 /**
  * One lock per (module, account), for connectors whose upstream allows a single

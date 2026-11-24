@@ -72,6 +72,15 @@ export class ModuleRuntime {
   #live: Connection;
   /** Sessions swapped out but still answering a call. Closed when they go idle. */
   readonly #retiring = new Map<AdapterSession, number>();
+  /**
+   * Every session of this runtime that has not finished closing: the live one
+   * and each one parked in `#retiring`. The lock goes back only when this is
+   * empty, because a lock released while any session is open lets another
+   * process connect alongside it.
+   */
+  readonly #open = new Set<AdapterSession>();
+  /** Sessions already closed, so a second close (a late lease, a retire) is not a second call. */
+  readonly #closed = new WeakSet<AdapterSession>();
   #borrowed = 0;
   #dismissed = false;
 
@@ -85,6 +94,7 @@ export class ModuleRuntime {
     persistence: Persistence | undefined,
     lock: HeldSessionLock | undefined,
   ) {
+    this.#open.add(live.session);
     this.#lock = lock;
     this.#account = account;
     this.#persistence = persistence;
@@ -169,22 +179,40 @@ export class ModuleRuntime {
         // still in use by somebody else's call.
         if (given) return;
         given = true;
+        // Closed under it (the drain ran out): nothing left to account for.
+        if (this.#closed.has(taken)) return;
         if (taken === this.#live.session) {
           this.#borrowed -= 1;
           // The last call of a runtime that was let go: nothing can borrow
           // from it any more, so this is when the session is released.
-          if (this.#dismissed && this.#borrowed === 0) {
-            void this.#live.session
-              .close()
-              .catch(() => undefined)
-              .then(() => this.#lock?.release())
-              .catch(() => undefined);
-          }
+          if (this.#dismissed && this.#borrowed === 0) void this.#shut(taken).then(() => this.#releaseIfIdle());
           return;
         }
         this.#releaseRetired(taken);
       },
     };
+  }
+
+  /**
+   * Closes a session once, and takes it off the open list when it is done, so
+   * the lock can follow the last of them.
+   */
+  async #shut(session: AdapterSession): Promise<void> {
+    if (this.#closed.has(session)) return;
+    this.#closed.add(session);
+    try {
+      await session.close();
+    } catch {
+      // A session that will not close cannot be helped; the lock still goes back.
+    } finally {
+      this.#open.delete(session);
+    }
+  }
+
+  /** Gives the lock back once no session of this runtime is open. */
+  async #releaseIfIdle(): Promise<void> {
+    if (this.#open.size > 0) return;
+    await this.#lock?.release().catch(() => undefined);
   }
 
   /**
@@ -252,6 +280,7 @@ export class ModuleRuntime {
     const previous = this.#live.session;
     const outstanding = this.#borrowed;
     this.#live = next;
+    this.#open.add(next.session);
     this.#borrowed = 0;
     // Emptied, not dropped. Answers held in them were fetched as whoever was
     // signed in before, and serving one of those to whoever is signed in now
@@ -259,7 +288,7 @@ export class ModuleRuntime {
     // at registration, so removing an entry would silently stop caching instead.
     for (const cache of this.#caches.values()) cache.clear();
 
-    if (outstanding === 0) await previous.close().catch(() => undefined);
+    if (outstanding === 0) await this.#shut(previous);
     else this.#retiring.set(previous, outstanding);
 
     this.#logger.info("credentials reloaded", {
@@ -276,7 +305,7 @@ export class ModuleRuntime {
       return;
     }
     this.#retiring.delete(session);
-    void session.close().catch(() => undefined);
+    void this.#shut(session).then(() => this.#releaseIfIdle());
   }
 
   /**
@@ -291,16 +320,15 @@ export class ModuleRuntime {
     this.#dismissed = true;
     // Only the live session: one a reload already swapped out closes on its
     // own leases, and is not this call's to cut short.
-    if (this.#borrowed === 0) {
-      await this.#live.session.close().catch(() => undefined);
-      await this.#lock?.release().catch(() => undefined);
-    }
+    if (this.#borrowed === 0) await this.#shut(this.#live.session);
+    // The lock waits for every session, including those still parked.
+    await this.#releaseIfIdle();
   }
 
   async close(): Promise<void> {
     const open = [this.#live.session, ...this.#retiring.keys()];
     this.#retiring.clear();
-    await Promise.allSettled(open.map((session) => session.close()));
+    await Promise.allSettled(open.map((session) => this.#shut(session)));
     await this.#lock?.release().catch(() => undefined);
   }
 }

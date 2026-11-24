@@ -58,7 +58,7 @@ function probe(log: string[], options: { exclusive?: boolean; refuse?: () => boo
 
 function processOf(pid: number, adapter: Adapter<AdapterSession>): ModuleAccounts {
   const locks = createSessionLocks({ dir, pid, alive: (other) => running.has(other) });
-  return new ModuleAccounts(adapter, {}, new RateLimiter(600), logger, undefined, locks, POLL);
+  return new ModuleAccounts(adapter, {}, new RateLimiter(600), logger, { locks, lockPollMs: POLL });
 }
 
 const until = async (done: () => boolean): Promise<void> => {

@@ -64,7 +64,12 @@ export async function start(
   // it outlives the start itself, so neither can a switch.
   const locks =
     options.sessionLocks ?? (options.locksDir === undefined ? undefined : createSessionLocks({ dir: options.locksDir }));
-  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, storeWriter(options), locks, options.lockPollMs, changed);
+  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, {
+    writer: storeWriter(options),
+    ...(locks === undefined ? {} : { locks }),
+    ...(options.lockPollMs === undefined ? {} : { lockPollMs: options.lockPollMs }),
+    ...(changed === undefined ? {} : { changed }),
+  });
 
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
     id: adapter.id,

@@ -187,3 +187,39 @@ describe("replacing a session while the server runs", () => {
     held.done();
   });
 });
+
+describe("the cross-process lock of a runtime", () => {
+  /** A lock that counts how often it was given back. */
+  const counted = () => {
+    const lock = { acquired: true as const, released: 0, release: async () => void (lock.released += 1) };
+    return lock;
+  };
+
+  it("is kept after a retire until every session, including swapped-out ones, has closed", async () => {
+    const log: string[] = [];
+    const lock = counted();
+    const runtime = await ModuleRuntime.open(probe(log), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, lock);
+
+    const old = runtime.borrow();
+    await runtime.reload(store("second")); // the first session stays open for `old`
+    await runtime.retire(); // the second has no lease and closes at once
+
+    expect(log).toEqual(["open:first", "open:second", "close:second"]);
+    expect(lock.released).toBe(0);
+
+    old.done();
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(log).toContain("close:first");
+    expect(lock.released).toBe(1);
+  });
+
+  it("is given back when the live session is closed with nothing else open", async () => {
+    const lock = counted();
+    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, lock);
+
+    await runtime.retire();
+
+    expect(lock.released).toBe(1);
+  });
+});

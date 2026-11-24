@@ -13,11 +13,10 @@ import {
   type RateLimiter,
   type createLogger,
 } from "@pontix/core";
-import type { AccountStatus, ServeOptions } from "./options.js";
+import type { AccountStatus, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
 import type { CredentialWriter, Persistence } from "./persist.js";
 import { ModuleRuntime, isTransient } from "./runtime.js";
 import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
-import type { SessionLocks } from "./options.js";
 import { describeError } from "./describe-error.js";
 
 /** Where a module's primary account is named; `default` when nothing says. */
@@ -43,6 +42,18 @@ const PRIMARY = "";
 function lockKey(moduleId: string, slot: string): string {
   const module = encodeURIComponent(moduleId);
   return slot === PRIMARY ? module : `${module}@${encodeURIComponent(slot)}`;
+}
+
+/** What a `ModuleAccounts` may be given beyond the connector itself. */
+export interface ModuleAccountsOptions {
+  /** Where an adapter's `persistCredential` writes; absent means it refuses. */
+  readonly writer?: () => CredentialWriter | undefined;
+  /** Absent: no cross-process locking, even for a connector that asks for it. */
+  readonly locks?: SessionLocks;
+  /** How often a lock held by another process is asked for again. */
+  readonly lockPollMs?: number;
+  /** Told when a background ask changed what an account reports, so published status follows. */
+  readonly changed?: () => void;
 }
 
 /** What opening one account came to. */
@@ -107,19 +118,12 @@ export class ModuleAccounts {
     env: NodeJS.ProcessEnv,
     limiter: RateLimiter,
     logger: ReturnType<typeof createLogger>,
-    /** Where an adapter's `persistCredential` writes; absent means it refuses. */
-    writer?: () => CredentialWriter | undefined,
-    /** Absent: no cross-process locking, even for a connector that asks for it. */
-    locks?: SessionLocks,
-    /** How often a lock held by another process is asked for again. */
-    lockPollMs: number = POLL_MS,
-    /** Told when a background ask changed what an account reports, so published status follows. */
-    changed: () => void = () => undefined,
+    options: ModuleAccountsOptions = {},
   ) {
-    this.#changed = changed;
-    this.#locks = locks;
-    this.#lockPollMs = lockPollMs;
-    this.#writer = writer;
+    this.#changed = options.changed ?? (() => undefined);
+    this.#locks = options.locks;
+    this.#lockPollMs = options.lockPollMs ?? POLL_MS;
+    this.#writer = options.writer;
     this.#adapter = adapter;
     this.#env = env;
     this.#limiter = limiter;
@@ -220,10 +224,13 @@ export class ModuleAccounts {
       if (this.#locks !== undefined && this.#adapter.exclusiveSession === true) {
         lock = await this.#locks.tryAcquire(lockKey(this.#adapter.id, slot));
         if (!lock.acquired) {
+          const own = lock.reason === "held" && lock.heldBy === this.#locks.pid;
           const problem =
-            lock.heldBy === this.#locks.pid
-              ? `in use by this Pontix process (pid ${lock.heldBy}), which is still closing the previous session`
-              : `in use by another Pontix process (pid ${lock.heldBy})`;
+            lock.reason === "contended"
+              ? "another Pontix process is taking this session over; trying again"
+              : own
+                ? `in use by this Pontix process (pid ${lock.heldBy}), which is still closing the previous session`
+                : `in use by another Pontix process (pid ${lock.heldBy})`;
           if (this.#problems.get(slot) !== problem) {
             this.#logger.warn("account waiting for another process to let go of its session", {
               adapter: this.#adapter.id,
@@ -234,7 +241,7 @@ export class ModuleAccounts {
           this.#problems.set(slot, problem);
           this.#pollFailures.delete(slot);
           this.#waiting.add(slot);
-          this.#watch(slot, name, this.#lockPollMs);
+this.#watch(slot, name, this.#lockPollMs);
           return { state: "waiting" };
         }
         // Switched off while the lock was being taken.
