@@ -59,8 +59,11 @@ on its own.
 - [x] T1 core: `SecretStore` writes are lock + re-read + atomic write; a
   concurrent write from a second instance is not lost (test with two
   instances); stale lock handling.
-- [ ] T2 core + mcp-runtime: `AdapterContext.persistCredential`; declared
+- [x] T2 core + mcp-runtime: `AdapterContext.persistCredential`; declared
   fields only; env-sourced refused with a log; no self-triggered reload; tests.
+- [ ] T1b core (review follow-ups on the lock): `breakStale` restore via
+  `linkSync` swallows failures (hard links unsupported, or path retaken) and
+  can destroy a live lock; empty/unparsable lock behaviour untested.
 - [ ] T3 wallapop: persist the rotated refresh token; tests.
 - [ ] T4 docs: adapter guide section on `persistCredential` and its rules.
 
@@ -110,6 +113,26 @@ on its own.
   302/302. Assessment of `1bef58e..a9cf505`: medium, under budget (160 lines),
   pending in the next slice.
 
+- 2026-11-24: native review of `b139689..0c6adb6` (whole branch so far, asked
+  by the stop hook): risk medium, reliability lens, approved and acknowledged.
+  Advisory: lock restore via `linkSync` swallows failures; empty-lock path
+  untested -> T1b.
+- 2026-11-24: T2 done. Route: delegated direct, one writer (writer trigger:
+  core `adapter.ts`, mcp-runtime `runtime.ts`/`module-accounts.ts`/
+  `credentials.ts`/`startup.ts`/new `persist.ts`, cli `check.ts`/`capture.ts`,
+  10 test helpers). Commit `6f0c433`. Native review of `0c6adb6..6f0c433`:
+  risk high, consent granted, four lenses, approved and acknowledged, with
+  warnings fixed in `76b27b8`: write tracking per connection (an outgoing
+  session's write makes the next sync reload the new one), retired or removed
+  sessions refused, `writer.set` failure logged not thrown, full contract in
+  the `AdapterContext` TSDoc, env provenance from the module's env copy, shared
+  `assertPersistable` for runtime and cli stubs. Checks (writer): core 302,
+  mcp-runtime 137, cli 206, `pnpm -r typecheck`/`build`/`test` pass. Parent
+  spot check: mcp-runtime 137/137. Assessment of `6f0c433..76b27b8`: medium,
+  under budget (343 lines), pending in the next slice.
+- Note for T3: `pontix check` and `capture` use a warn-only stub, so a Wallapop
+  check that rotates the refresh token would still discard it.
+
 ## Next step
 
-T2.
+T3.
