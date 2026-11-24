@@ -141,6 +141,57 @@ Host and origin are checked by default, resolved from what is actually
 listening: without it, a page in a browser on the same network can be pointed
 at this hub as if it were the page's own origin.
 
+### One shared server for every client on this machine
+
+Over stdio, every MCP client session starts its own `pontix serve`, and each
+logs in to every connector on startup. That is usually fine, but a connector
+that allows **one connection per account** (it declares `exclusiveSession`)
+is then usable from one client at a time; the others report it as in use. Run
+one shared server instead and point every client at it.
+
+On macOS, a LaunchAgent keeps it running and restarts it if it stops. Save as
+`~/Library/LaunchAgents/dev.pontix.serve.plist`, with your own paths and
+flags:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.pontix.serve</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/absolute/path/to/node</string>
+    <string>/absolute/path/to/pontix/packages/cli/dist/index.js</string>
+    <string>serve</string>
+    <string>--http</string>
+    <string>--env-file</string><string>/Users/you/.config/pontix/pontix.env</string>
+    <string>--secret-key-file</string><string>/Users/you/.config/pontix.key</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/you/.config/pontix/serve.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/.config/pontix/serve.log</string>
+</dict>
+</plist>
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.pontix.serve.plist
+curl -s http://127.0.0.1:7800/health            # {"ok":true,"modules":N}
+launchctl kickstart -k gui/$(id -u)/dev.pontix.serve   # after rebuilding or changing flags
+```
+
+Then replace the client's stdio entry with the URL. For Claude Code, in
+`~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), keep a backup first:
+
+```json
+"pontix": { "type": "http", "url": "http://127.0.0.1:7800/mcp" }
+```
+
+Sessions already open keep their own stdio server until they restart. Flags
+such as `--allow-writes` now belong to the LaunchAgent, not to the client entry.
+
 ## Several accounts of one service
 
 One connector can serve several accounts of the same service (two Wallapop

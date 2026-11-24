@@ -69,7 +69,7 @@ so only connectors that declare it are affected.
   exclusive modules, bounded drain of in-flight calls. Tests.
 - [x] T3 docs: adapter guide (when to declare it, the lost reload guarantee),
   architecture note.
-- [ ] T4 shared serve for the owner: one `pontix serve --http` on loopback kept
+- [x] T4 shared serve for the owner: one `pontix serve --http` on loopback kept
   running by launchd, Claude Code pointed at `http://127.0.0.1:7800/mcp`
   instead of spawning stdio servers (backup of `~/.claude.json` first); docs
   for the setup; live check that two Claude Code sessions share one upstream
@@ -151,6 +151,27 @@ so only connectors that declare it are affected.
   `docs/adapter-guide.md` "When the service allows one connection per
   account".
 
+- 2026-11-24: `beb409c` (last review warnings): macOS boot identity from
+  `kern.bootsessionuuid`, failed close logged and lock still released, polling
+  instead of sleeps in tests. mcp-runtime 181, all pass; parent spot check
+  181/181. Assessment of `2ff98b6..beb409c`: under budget, pending.
+- 2026-11-24: T4 done for the owner (outside the repo, authorized):
+  LaunchAgent `~/Library/LaunchAgents/dev.pontix.serve.plist` runs
+  `serve --http` with the owner's flags (`--allow-writes=duin,wallapop
+  --allow-third-party-data`), log `~/.config/pontix/serve.log`; `/health`
+  answers `{"ok":true,"modules":2}`. Claude Code entry switched to
+  `{"type":"http","url":"http://127.0.0.1:7800/mcp"}` in both `~/.claude.json`
+  and the active Orca profile's `.claude.json` (the one `CLAUDE_CONFIG_DIR`
+  points at); backups `*.bak-pre-pontix-http` next to each, stdio entry also
+  saved as `~/.config/pontix/claude-mcp-stdio-entry.json`. `claude mcp get
+  pontix`: http, connected. Restarting the service logs one Wallapop
+  write-back and no reload. The three stdio `serve` processes still running
+  belong to open Claude Code sessions and end with them. README gains "One
+  shared server for every client on this machine".
+- Rollback: restore the `.claude.json` backups, then
+  `launchctl bootout gui/$(id -u)/dev.pontix.serve` and delete the plist.
+
 ## Next step
 
-T4: the owner's shared `pontix serve --http`.
+Review the pending slice. Then the owner decides merging both branches to
+`main` and a release; then step 3, the Telegram adapter.
