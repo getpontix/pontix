@@ -63,7 +63,7 @@ the operator aware and accepting of the risk (likely consequence: the
 
 ## Tasks
 
-- [ ] T1 core + cli: `messaging` category; `interactiveLogin` contract and
+- [x] T1 core + cli: `messaging` category; `interactiveLogin` contract and
   `LoginIO`; `pontix login` runs it and stores the declared fields; per-adapter
   dependency exception in the contract test. Tests.
 - [ ] T2 adapters/telegram: package (mtcute pinned), port + mtcute
@@ -99,7 +99,17 @@ the operator aware and accepting of the risk (likely consequence: the
   limited to core, no messaging category, no `http` on the context) and
   researched mtcute 0.32.8 (QR login needs updates on; session string holds
   only the primary DC auth key; flood wait auto-slept up to 10 s).
+- 2026-11-24: T1 done. Route: delegated direct, one writer (writer trigger:
+  core adapter.ts, cli login.ts/login-io.ts/adapter-contract.ts, docs, tests).
+  Commits `9d76525` (feat(core): messaging category, `LoginIO`,
+  `Adapter.interactiveLogin`; panel category labels) and `6a16c53` (feat(cli):
+  interactive `pontix login`, `login-io.ts`, `qr@0.7.2` pinned in cli,
+  `ADAPTER_DEPENDENCY_EXCEPTIONS`, adapter-guide). Checks: `pnpm -r build` ok,
+  `pnpm -r typecheck` ok, core 309, cli 238, mcp-runtime 181, panel 313 tests
+  pass. Decisions: confirm accepts `y`/`yes`; Ctrl-C exits 130; interactive
+  login wins over `oauth` when both are declared; exception applies to
+  `dependencies` or `peerDependencies`.
 
 ## Next step
 
-T1 (delegated writer).
+T2 (adapters/telegram).
