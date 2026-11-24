@@ -58,7 +58,7 @@ function probe(log: string[], options: { exclusive?: boolean; refuse?: () => boo
 
 function processOf(pid: number, adapter: Adapter<AdapterSession>): ModuleAccounts {
   const locks = createSessionLocks({ dir, pid, alive: (other) => running.has(other) });
-  return new ModuleAccounts(adapter, {}, new RateLimiter(600), logger, { locks, lockPollMs: POLL });
+  return new ModuleAccounts(adapter, {}, new RateLimiter(600), logger, { locks, lockPollMs: POLL, drainMs: 50 });
 }
 
 const until = async (done: () => boolean): Promise<void> => {
@@ -174,7 +174,8 @@ describe("a connector that allows one session per account", () => {
     await first.resolve(undefined).runtime.reload(store);
 
     expect(existsSync(join(dir, "probe.lock"))).toBe(true);
-    expect(log).toEqual(["open", "open", "close"]);
+    // Closed before the next one opens, never the other way round.
+    expect(log).toEqual(["open", "close", "open"]);
     await first.close();
   });
 
@@ -192,5 +193,170 @@ describe("a connector that allows one session per account", () => {
     expect(log).toEqual(["open", "open"]);
     await first.close();
     await second.close();
+  });
+});
+
+/** The most sessions the log ever shows open at once. */
+function mostOpen(log: string[]): number {
+  let open = 0;
+  let most = 0;
+  for (const line of log) {
+    open += line === "open" ? 1 : line === "close" ? -1 : 0;
+    most = Math.max(most, open);
+  }
+  return most;
+}
+
+/** A store whose password the test changes, like the panel does. */
+function changing(initial: string): CredentialSource & { set(value: string): void } {
+  let password = initial;
+  return {
+    get: (_module, field) => (field === "password" ? password : undefined),
+    set: (value) => {
+      password = value;
+    },
+  };
+}
+
+describe("replacing the session of an exclusive connector", () => {
+  it("never has two sessions open, across several reloads", async () => {
+    const log: string[] = [];
+    const accounts = processOf(1001, probe(log));
+    const source = changing("one");
+    await accounts.sync(source, "default", false);
+
+    for (const password of ["two", "three", "four"]) {
+      source.set(password);
+      await accounts.sync(source, "default", true);
+    }
+
+    expect(mostOpen(log)).toBe(1);
+    expect(log).toEqual(["open", "close", "open", "close", "open", "close", "open"]);
+    expect(existsSync(join(dir, "probe.lock"))).toBe(true);
+    await accounts.close();
+  });
+
+  it("refuses new calls while it drains, and closes once the call in flight returns", async () => {
+    const log: string[] = [];
+    const accounts = processOf(1001, probe(log));
+    const source = changing("one");
+    await accounts.sync(source, "default", false);
+    const runtime = accounts.resolve(undefined).runtime;
+    const lease = runtime.borrow();
+
+    source.set("two");
+    const reloading = accounts.sync(source, "default", true);
+    await new Promise((tick) => setTimeout(tick, 10));
+
+    expect(() => runtime.borrow()).toThrow(/reconnecting/);
+    expect(log).toEqual(["open"]);
+    lease.done();
+    await reloading;
+    expect(log).toEqual(["open", "close", "open"]);
+    runtime.borrow().done();
+    await accounts.close();
+  });
+
+  it("closes anyway once the drain bound passes, and a late return does not close twice", async () => {
+    const log: string[] = [];
+    const accounts = processOf(1001, probe(log)); // drainMs is 50
+    const source = changing("one");
+    await accounts.sync(source, "default", false);
+    const lease = accounts.resolve(undefined).runtime.borrow();
+
+    source.set("two");
+    await accounts.sync(source, "default", true);
+
+    expect(log).toEqual(["open", "close", "open"]);
+    lease.done();
+    await new Promise((tick) => setTimeout(tick, 10));
+    expect(log).toEqual(["open", "close", "open"]);
+    await accounts.close();
+  });
+
+  it("is unavailable when the new credentials fail, holds the lock, and is tried again", async () => {
+    const log: string[] = [];
+    let refuse = false;
+    const accounts = processOf(1001, probe(log, { refuse: () => refuse }));
+    const source = changing("one");
+    await accounts.sync(source, "default", false);
+
+    refuse = true;
+    source.set("two");
+    const retry = await accounts.sync(source, "default", true);
+
+    expect(retry).toBe(true);
+    expect(accounts.serving()).toBe(false);
+    expect(accounts.rows()[0]).toMatchObject({ state: "unavailable", problem: "rejected" });
+    expect(() => accounts.resolve(undefined)).toThrow(/not available: rejected/);
+    // Nobody else may connect meanwhile.
+    expect(existsSync(join(dir, "probe.lock"))).toBe(true);
+    expect(await processOf(1002, probe(log)).sync(source, "default", false)).toBe(false);
+
+    refuse = false;
+    await accounts.sync(source, "default", true);
+
+    expect(accounts.serving()).toBe(true);
+    expect(accounts.rows()[0]).toEqual({ name: "default", primary: true, state: "ready" });
+    expect(mostOpen(log)).toBe(1);
+    await accounts.close();
+  });
+
+  it("keeps a non-exclusive connector's old behaviour: the new session opens first", async () => {
+    const log: string[] = [];
+    const accounts = processOf(1001, probe(log, { exclusive: false }));
+    const source = changing("one");
+    await accounts.sync(source, "default", false);
+
+    source.set("two");
+    await accounts.sync(source, "default", true);
+
+    expect(log).toEqual(["open", "open", "close"]);
+    await accounts.close();
+  });
+});
+
+describe("switching an exclusive module off and on", () => {
+  it("opens the new session only after the old one has fully closed", async () => {
+    const log: string[] = [];
+    const old = processOf(1001, probe(log));
+    await old.sync(store, "default", false);
+    const lease = old.resolve(undefined).runtime.borrow();
+
+    // Switched off with a call still running: its session stays open.
+    await old.retire();
+    const again = processOf(1001, probe(log)); // the same process, started again
+    await again.sync(store, "default", false);
+    expect(again.serving()).toBe(false);
+    expect(again.rows()[0]?.problem).toMatch(/still closing/);
+    expect(log).toEqual(["open"]);
+
+    lease.done();
+    await until(() => again.serving());
+
+    expect(log).toEqual(["open", "close", "open"]);
+    expect(mostOpen(log)).toBe(1);
+    await again.close();
+  });
+
+  it("does the same when an account is removed and added back", async () => {
+    const log: string[] = [];
+    const accounts = processOf(1001, probe(log));
+    const names = { list: ["work"] };
+    const withAccounts: CredentialSource & { accountsFor(module: string): string[] } = {
+      ...store,
+      accountsFor: () => names.list,
+    };
+    await accounts.sync(withAccounts, "default", false);
+    expect(log).toEqual(["open", "open"]);
+
+    names.list = [];
+    await accounts.sync(withAccounts, "default", false);
+    names.list = ["work"];
+    await accounts.sync(withAccounts, "default", false);
+    await until(() => accounts.rows().every((row) => row.state === "ready"));
+
+    expect(log).toEqual(["open", "open", "close", "open"]);
+    await accounts.close();
   });
 });

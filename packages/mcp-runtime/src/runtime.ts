@@ -13,6 +13,9 @@ import {
 import { persistFor, type Persistence } from "./persist.js";
 import type { HeldSessionLock } from "./options.js";
 
+/** How long an exclusive reload waits for calls in flight before closing the session anyway. */
+export const DRAIN_MS = 30_000;
+
 /** A live session, its context, and the write-backs that session has made. */
 interface Connection {
   session: AdapterSession;
@@ -69,6 +72,9 @@ export class ModuleRuntime {
   readonly #lock: HeldSessionLock | undefined;
   readonly #caches = new Map<string, TtlCache<unknown>>();
 
+  /** How long an exclusive reload waits for calls in flight. */
+  readonly #drainMs: number;
+
   #live: Connection;
   /** Sessions swapped out but still answering a call. Closed when they go idle. */
   readonly #retiring = new Map<AdapterSession, number>();
@@ -83,6 +89,12 @@ export class ModuleRuntime {
   readonly #closed = new WeakSet<AdapterSession>();
   #borrowed = 0;
   #dismissed = false;
+  /** Exclusive only: calls are refused while the live session is being drained and replaced. */
+  #replacing = false;
+  /** Exclusive only: why there is no session after a replacement failed to connect. */
+  #down: string | undefined;
+  /** Callers waiting for `#borrowed` to reach zero. */
+  #idle: Array<() => void> = [];
 
   private constructor(
     adapter: Adapter<AdapterSession>,
@@ -93,7 +105,9 @@ export class ModuleRuntime {
     account: string | undefined,
     persistence: Persistence | undefined,
     lock: HeldSessionLock | undefined,
+    drainMs: number,
   ) {
+    this.#drainMs = drainMs;
     this.#open.add(live.session);
     this.#lock = lock;
     this.#account = account;
@@ -127,9 +141,11 @@ export class ModuleRuntime {
      * after its last close; if this throws, it is still the caller's.
      */
     lock?: HeldSessionLock,
+    /** Exclusive connectors only: the bound on draining calls before a reload. */
+    drainMs: number = DRAIN_MS,
   ): Promise<ModuleRuntime> {
     const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence);
-    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock);
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs);
   }
 
   static async #connect(
@@ -167,6 +183,15 @@ export class ModuleRuntime {
    * started before it finishes against the old.
    */
   borrow(): { session: AdapterSession; context: AdapterContext; done: () => void } {
+    // Only an exclusive reload ever sets either: it closes the session before it
+    // opens the next, so for a moment there is none to hand out.
+    if (this.#down !== undefined) throw new PontixError("upstream_unavailable", this.#down);
+    if (this.#replacing) {
+      throw new PontixError(
+        "upstream_unavailable",
+        `${this.#adapter.id} is reconnecting after a credentials change; try again in a moment.`,
+      );
+    }
     const { session, context } = this.#live;
     this.#borrowed += 1;
     const taken = session;
@@ -183,6 +208,7 @@ export class ModuleRuntime {
         if (this.#closed.has(taken)) return;
         if (taken === this.#live.session) {
           this.#borrowed -= 1;
+          if (this.#borrowed === 0) this.#flushIdle();
           // The last call of a runtime that was let go: nothing can borrow
           // from it any more, so this is when the session is released.
           if (this.#dismissed && this.#borrowed === 0) void this.#shut(taken).then(() => this.#releaseIfIdle());
@@ -191,6 +217,11 @@ export class ModuleRuntime {
         this.#releaseRetired(taken);
       },
     };
+  }
+
+  /** Whether there is a session to serve from. False only after an exclusive reconnect failed. */
+  connected(): boolean {
+    return this.#down === undefined;
   }
 
   /**
@@ -211,8 +242,14 @@ export class ModuleRuntime {
 
   /** Gives the lock back once no session of this runtime is open. */
   async #releaseIfIdle(): Promise<void> {
-    if (this.#open.size > 0) return;
+    if (this.#open.size > 0 || this.#replacing) return;
     await this.#lock?.release().catch(() => undefined);
+  }
+
+  #flushIdle(): void {
+    const waiting = this.#idle;
+    this.#idle = [];
+    for (const wake of waiting) wake();
   }
 
   /**
@@ -256,6 +293,7 @@ export class ModuleRuntime {
   async reload(
     store: CredentialSource | undefined,
   ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
+    if (this.#adapter.exclusiveSession === true) return this.#reloadExclusive(store);
     let next: Connection;
     try {
       next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
@@ -296,6 +334,88 @@ export class ModuleRuntime {
       ...(this.#account === undefined ? {} : { account: this.#account }),
     });
     return { swapped: true };
+  }
+
+  /**
+   * Replaces the session of a connector that allows only one at a time.
+   *
+   * The other way round from `reload`: two sessions open together is the one
+   * thing the upstream will not take, so the old one is closed before the new
+   * one logs in. Calls in flight get `drainMs` to finish, new ones are refused
+   * meanwhile, and what is still running after that fails when the session
+   * closes under it. The lock is held from start to finish.
+   *
+   * The price is the guarantee `reload` gives: if the new credentials do not
+   * check out there is no working session to fall back to. The account is
+   * unavailable with the reason, and tried again like any failed reload.
+   */
+  async #reloadExclusive(
+    store: CredentialSource | undefined,
+  ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
+    if (this.#dismissed) return { swapped: false };
+    this.#replacing = true;
+    let next: Connection | undefined;
+    try {
+      await this.#drain();
+      if (this.#borrowed > 0) {
+        this.#logger.warn("closing the session with calls still running; they will fail", {
+          adapter: this.#adapter.id,
+          calls: this.#borrowed,
+        });
+      }
+      this.#borrowed = 0;
+      await this.#shut(this.#live.session);
+      // Swapped out of the retiring list's way too: an exclusive runtime has none
+      // in practice, but any that exist go before the new session opens.
+      await Promise.all([...this.#retiring.keys()].map((session) => this.#shut(session)));
+      this.#retiring.clear();
+
+      if (this.#dismissed) return { swapped: false };
+      try {
+        next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
+      } catch (error) {
+        const problem = error instanceof Error ? error.message : String(error);
+        this.#down = problem;
+        this.#logger.warn("no session after the new credentials did not check out", {
+          adapter: this.#adapter.id,
+          ...(this.#account === undefined ? {} : { account: this.#account }),
+          problem,
+        });
+        return { swapped: false, problem, retryable: isTransient(error) };
+      }
+      if (this.#dismissed) {
+        await next.session.close().catch(() => undefined);
+        return { swapped: false };
+      }
+      this.#live = next;
+      this.#open.add(next.session);
+      this.#down = undefined;
+      for (const cache of this.#caches.values()) cache.clear();
+      this.#logger.info("credentials reloaded", {
+        adapter: this.#adapter.id,
+        ...(this.#account === undefined ? {} : { account: this.#account }),
+      });
+      return { swapped: true };
+    } finally {
+      this.#replacing = false;
+      // A retire that came while this was in progress could not give the lock
+      // back without letting another process in beside the session being opened.
+      if (this.#dismissed) await this.#releaseIfIdle();
+    }
+  }
+
+  /** Waits for calls in flight, for at most `drainMs`. */
+  #drain(): Promise<void> {
+    if (this.#borrowed === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const finish = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, this.#drainMs);
+      timer.unref();
+      this.#idle.push(finish);
+    });
   }
 
   #releaseRetired(session: AdapterSession): void {

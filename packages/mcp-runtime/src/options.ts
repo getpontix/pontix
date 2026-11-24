@@ -90,6 +90,8 @@ export interface ServeOptions {
   readonly sessionLocks?: SessionLocks | undefined;
   /** How often an account waiting on another process's lock asks again, in ms. */
   readonly lockPollMs?: number | undefined;
+  /** How long a credential reload of an exclusive connector waits for calls in flight, in ms. */
+  readonly drainMs?: number | undefined;
 }
 
 /** A lock this process holds. Releasing it is the owner's alone. */

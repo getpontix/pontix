@@ -68,6 +68,7 @@ export async function start(
     writer: storeWriter(options),
     ...(locks === undefined ? {} : { locks }),
     ...(options.lockPollMs === undefined ? {} : { lockPollMs: options.lockPollMs }),
+    ...(options.drainMs === undefined ? {} : { drainMs: options.drainMs }),
     ...(changed === undefined ? {} : { changed }),
   });
 

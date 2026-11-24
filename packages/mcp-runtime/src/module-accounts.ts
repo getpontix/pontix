@@ -31,6 +31,9 @@ function listerOf(store: CredentialSource | undefined): AccountLister | undefine
   return typeof candidate?.accountsFor === "function" ? (candidate as AccountLister) : undefined;
 }
 
+/** How soon an account asks again when the holder of its lock is this very process. */
+const OWN_CLOSE_POLL_MS = 100;
+
 /** The runtimes are keyed by slot; the primary account is the empty one. */
 const PRIMARY = "";
 
@@ -52,6 +55,8 @@ export interface ModuleAccountsOptions {
   readonly locks?: SessionLocks;
   /** How often a lock held by another process is asked for again. */
   readonly lockPollMs?: number;
+  /** How long an exclusive reload waits for calls in flight before closing anyway. */
+  readonly drainMs?: number;
   /** Told when a background ask changed what an account reports, so published status follows. */
   readonly changed?: () => void;
 }
@@ -103,6 +108,7 @@ export class ModuleAccounts {
   readonly #pollFailures = new Map<string, number>();
   readonly #locks: SessionLocks | undefined;
   readonly #lockPollMs: number;
+  readonly #drainMs: number | undefined;
   readonly #changed: () => void;
   #store: CredentialSource | undefined;
   #primary = "default";
@@ -123,6 +129,7 @@ export class ModuleAccounts {
     this.#changed = options.changed ?? (() => undefined);
     this.#locks = options.locks;
     this.#lockPollMs = options.lockPollMs ?? POLL_MS;
+    this.#drainMs = options.drainMs;
     this.#writer = options.writer;
     this.#adapter = adapter;
     this.#env = env;
@@ -181,7 +188,10 @@ export class ModuleAccounts {
           // not cost this one a login (and a login is a call upstream).
           const values = this.#values(store, slot === PRIMARY ? undefined : name);
           const digest = this.#hash(values);
-          if (reload && digest !== this.#heldDigest(slot, running) && digest !== this.#refused.get(slot)) {
+          // An exclusive runtime whose reconnect failed has no session at all, so
+          // it is tried again whatever the stored fields say now.
+          const stale = digest !== this.#heldDigest(slot, running) || !running.connected();
+          if (reload && stale && digest !== this.#refused.get(slot)) {
             const result = await running.reload(store);
             this.#refused.delete(slot);
             // Remembered only once the reload went through, so a transient
@@ -241,7 +251,9 @@ export class ModuleAccounts {
           this.#problems.set(slot, problem);
           this.#pollFailures.delete(slot);
           this.#waiting.add(slot);
-this.#watch(slot, name, this.#lockPollMs);
+          // Our own previous session closing is a matter of moments, not of
+          // another process deciding to exit, so ask again sooner.
+          this.#watch(slot, name, own ? Math.min(this.#lockPollMs, OWN_CLOSE_POLL_MS) : this.#lockPollMs);
           return { state: "waiting" };
         }
         // Switched off while the lock was being taken.
@@ -259,6 +271,7 @@ this.#watch(slot, name, this.#lockPollMs);
         slot === PRIMARY ? undefined : name,
         this.#persistence(slot),
         lock?.acquired === true ? lock : undefined,
+        this.#drainMs,
       );
       // Switched off while it was logging in: `retire` has already taken
       // its snapshot of the running accounts, so this one is nobody's to
@@ -372,7 +385,7 @@ this.#watch(slot, name, this.#lockPollMs);
 
   /** Whether any account is serving. */
   serving(): boolean {
-    return this.#runtimes.size > 0;
+    return [...this.#runtimes.values()].some((runtime) => runtime.connected());
   }
 
   /** The account names that clash with the primary's and so are not served. */
@@ -415,7 +428,7 @@ this.#watch(slot, name, this.#lockPollMs);
     }
     const slot = accountSlot(name, this.#primary) ?? PRIMARY;
     const runtime = this.#runtimes.get(slot);
-    if (runtime === undefined) {
+    if (runtime === undefined || !runtime.connected()) {
       throw new PontixError(
         "upstream_unavailable",
         `Account "${name}" of ${this.#adapter.id} is not available: ${this.#problems.get(slot) ?? "it did not start"}`,
@@ -429,7 +442,7 @@ this.#watch(slot, name, this.#lockPollMs);
     return this.#names.map((name, index) => {
       const slot = index === 0 ? PRIMARY : name;
       const problem = this.#problems.get(slot);
-      const serving = this.#runtimes.has(slot);
+      const serving = this.#runtimes.get(slot)?.connected() === true;
       return {
         name,
         primary: index === 0,
