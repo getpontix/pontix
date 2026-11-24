@@ -66,10 +66,10 @@ the operator aware and accepting of the risk (likely consequence: the
 - [x] T1 core + cli: `messaging` category; `interactiveLogin` contract and
   `LoginIO`; `pontix login` runs it and stores the declared fields; per-adapter
   dependency exception in the contract test. Tests.
-- [ ] T2 adapters/telegram: package (mtcute pinned), port + mtcute
+- [x] T2 adapters/telegram: package (mtcute pinned), port + mtcute
   implementation, DTO mapping, session, error mapping, four tools, interactive
   login with risk notice and QR. Tests on a fake port.
-- [ ] T3 docs: adapter README (personal use, own risk, no warranty, terms
+- [x] T3 docs (adapter README, connectors, root list done; the adapter-guide section on interactive login was done in T1): adapter README (personal use, own risk, no warranty, terms
   links), `docs/connectors.md`, root README list, adapter guide section on
   interactive login and library exceptions.
 - [ ] T4 live check with the owner's account (needs `api_id`/`api_hash` from
@@ -109,7 +109,25 @@ the operator aware and accepting of the risk (likely consequence: the
   pass. Decisions: confirm accepts `y`/`yes`; Ctrl-C exits 130; interactive
   login wins over `oauth` when both are declared; exception applies to
   `dependencies` or `peerDependencies`.
+- 2026-11-24: T2 + T3 done. Route: delegated direct, one writer (writer
+  trigger: new adapter package + cli fixes + docs). Commits `c26e3b6`
+  (fix(cli): validate the login return, report store read errors, all-or-nothing
+  write with rollback, `Object.hasOwn` for the exception map), `683890d`
+  (feat(telegram): port, single mtcute file, errors, session, four tools, QR
+  login, 75 tests), `d3ea9bd` (docs(telegram): README, connectors, root list).
+  Checks: `pnpm install` ok (better-sqlite3's install script ran via
+  prebuild-install, no prompt; not needed by us, MemoryStorage only),
+  `pnpm -r build` ok, `pnpm -r typecheck` ok, telegram 75 tests pass, cli 249
+  pass, `pontix inspect telegram` lists 4 read-only tools, 3 with
+  `thirdPartyData`. Decisions: env vars are `PONTIX_TELEGRAM_*` (repo
+  convention) instead of `TELEGRAM_*`; no `mappers.json` (no contract demands
+  it; `files` is `dist` only); version 0.1.0; service messages are skipped in
+  reads. Gaps: the mtcute implementation (`mtcute.ts`) has no automated test
+  (needs network), only a load smoke; `since`/`beforeId` paging and the QR flow
+  are unverified until T4; the notice quotes two short fragments of the terms
+  (sections 1.5 and 4.2) as returned by a page fetch, to be re-checked
+  by the owner against the live page; the limiter is acquired once per tool call.
 
 ## Next step
 
-T2 (adapters/telegram).
+T4 live check with the owner's `api_id`/`api_hash`.
