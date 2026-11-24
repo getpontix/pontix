@@ -229,17 +229,23 @@ async function runInteractiveLogin(
     return 1;
   }
   // All of them are checked before the first is written, so a refusal leaves
-  // the store as it was.
+  // the store as it was. A field the environment already supplies with the same
+  // value is left there, not copied into the store: the login only handed back
+  // what it was given.
+  const toWrite: [string, string][] = [];
   try {
     for (const [field, value] of entries) {
       assertPersistable(id, adapter.credentials, field, value);
       const envName = fromEnv.get(field);
-      if (envName !== undefined) {
-        io.err(
-          `${field} is set by ${envName}, which would shadow a stored value. Unset ${envName} and run pontix login ${id} again. Nothing was stored.`,
-        );
-        return 1;
+      if (envName === undefined) {
+        toWrite.push([field, value]);
+        continue;
       }
+      if (current[field] === value) continue;
+      io.err(
+        `${field} is set by ${envName} to a different value than this login produced. Unset ${envName} and run pontix login ${id} again. Nothing was stored.`,
+      );
+      return 1;
     }
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
@@ -251,7 +257,7 @@ async function runInteractiveLogin(
   // api id of another account, say).
   const written: string[] = [];
   try {
-    for (const [field, value] of entries) {
+    for (const [field, value] of toWrite) {
       store.set(id, field, value, account);
       written.push(field);
     }
@@ -275,7 +281,11 @@ async function runInteractiveLogin(
     return 1;
   }
 
-  io.out(`Signed in. Stored ${entries.map(([field]) => field).join(", ")} for ${id}${forAccount}.`);
+  const kept = entries.filter(([field]) => !toWrite.some(([written]) => written === field));
+  io.out(
+    `Signed in. Stored ${toWrite.map(([field]) => field).join(", ")} for ${id}${forAccount}.` +
+      (kept.length === 0 ? "" : ` Left ${kept.map(([field]) => field).join(", ")} in the environment.`),
+  );
   return 0;
 }
 

@@ -23,6 +23,12 @@ describe("mapTelegramError", () => {
     expect(mapped.message).toContain("42");
   });
 
+  it("maps the library's normalized flood text, whose seconds travel apart", () => {
+    const mapped = mapTelegramError(new TelegramRpcError("FLOOD_WAIT_%d", 42));
+    expect(mapped.code).toBe("rate_limited");
+    expect(mapped.retryAfterMs).toBe(42_000);
+  });
+
   it("reads the seconds from the code when none is given", () => {
     expect(mapTelegramError(new TelegramRpcError("FLOOD_WAIT_7")).retryAfterMs).toBe(7_000);
   });

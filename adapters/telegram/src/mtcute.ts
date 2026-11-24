@@ -34,8 +34,12 @@ async function load(): Promise<Mt> {
 }
 
 /** Turns the library's RPC error into ours; anything else passes through. */
-function wrap(mt: Mt, error: unknown): unknown {
+export function wrap(mt: Mt, error: unknown): unknown {
   if (mt.tl.RpcError.is(error)) {
+    // mtcute normalizes a parameterized text ("FLOOD_WAIT_%d") and carries the
+    // number in `seconds`; the literal form is kept as a fallback.
+    const seconds = (error as { seconds?: unknown }).seconds;
+    if (typeof seconds === "number") return new TelegramRpcError(error.text, seconds);
     const flood = /^FLOOD_WAIT_(\d+)$/.exec(error.text);
     return new TelegramRpcError(error.text, flood?.[1] === undefined ? undefined : Number(flood[1]));
   }

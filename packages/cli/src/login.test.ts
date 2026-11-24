@@ -431,7 +431,24 @@ describe("pontix login: interactive connectors", () => {
     expect(writes).toEqual([]);
   });
 
-  it("refuses a field whose value comes from the environment, and stores none of the others", async () => {
+  it("leaves a field the environment supplies with the same value where it is, and stores the rest", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_PROBE_API_ID: "1", PONTIX_PROBE_API_HASH: "h" },
+      terminal: terminal().make,
+      loadAdapter: async () =>
+        interactive(async (_io, current) => ({ apiId: current["apiId"]!, apiHash: current["apiHash"]!, session: "s" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "session", "s", undefined]]);
+    expect(h.out.join("\n")).toContain("Left apiId, apiHash in the environment");
+  });
+
+  it("refuses a field the environment sets to another value, and stores none of the others", async () => {
     const h = harness();
     const { store, writes } = recordingStore();
     const code = await runLogin(["probe"], [], {
