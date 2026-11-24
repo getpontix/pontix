@@ -80,6 +80,39 @@ export interface ServeOptions {
    * home. The CLI passes `defaultAccountsPath(home)`.
    */
   readonly accountsPath?: string | undefined;
+  /**
+   * Where the cross-process session locks live, for connectors that declare
+   * `exclusiveSession`. Omit it and no lock is taken, which keeps a bare library
+   * call hermetic; the CLI passes `~/.config/pontix/locks`.
+   */
+  readonly locksDir?: string | undefined;
+  /** A ready-made lock provider, in place of `locksDir`. For tests. */
+  readonly sessionLocks?: SessionLocks | undefined;
+  /** How often an account waiting on another process's lock asks again, in ms. */
+  readonly lockPollMs?: number | undefined;
+}
+
+/** A lock this process holds. Releasing it is the owner's alone. */
+export interface HeldSessionLock {
+  readonly acquired: true;
+  release(): Promise<void>;
+}
+
+/** The lock is somebody's: the pid of whoever holds it. */
+export interface BusySessionLock {
+  readonly acquired: false;
+  readonly heldBy: number;
+}
+
+/**
+ * One lock per (module, account), for connectors whose upstream allows a single
+ * live connection. Taken before the session opens and given back after its
+ * final close.
+ */
+export interface SessionLocks {
+  /** This process's pid, so a caller can tell "another process" from "this one". */
+  readonly pid: number;
+  tryAcquire(key: string): Promise<HeldSessionLock | BusySessionLock>;
 }
 
 /** Where a tool lives, which is what a write grant is matched against. */

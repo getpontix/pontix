@@ -1,6 +1,7 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createLogger, type RateLimiter } from "@pontix/core";
 import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
+import { createSessionLocks } from "./session-lock.js";
 import { storeWriter, type Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { StatusReporter } from "./report.js";
@@ -50,6 +51,8 @@ export async function start(
   limiter: RateLimiter,
   options: ServeOptions,
   reporter: StatusReporter | undefined,
+  /** Called when an account's state changed with nobody asking, e.g. a lock was won. */
+  changed?: () => void,
 ): Promise<StartedModule> {
   const { adapter } = entry;
   const logger = createLogger(options.logLevel ?? "info", adapter.id);
@@ -59,7 +62,9 @@ export async function start(
   // per upstream, and one busy module must not spend another module's budget.
   // It outlives every session a runtime opens, so a reload cannot reset it, and
   // it outlives the start itself, so neither can a switch.
-  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, storeWriter(options));
+  const locks =
+    options.sessionLocks ?? (options.locksDir === undefined ? undefined : createSessionLocks({ dir: options.locksDir }));
+  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, storeWriter(options), locks, options.lockPollMs, changed);
 
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
     id: adapter.id,
@@ -78,7 +83,9 @@ export async function start(
     // module whose primary credentials are missing still reads the same: the
     // message is what resolution threw for that account.
     await accounts.sync(entry.store, primaryNameFor(adapter.id, options), false);
-    if (!accounts.serving()) {
+    // An account waiting for another process's session lock is not a failure:
+    // the module is registered so its tools work once the lock frees.
+    if (!accounts.serving() && !accounts.waiting()) {
       const problem = accounts.problem() ?? "unknown";
       logger.warn("module unavailable", { adapter: adapter.id, problem });
       return { status: describe("unavailable", [], problem) };

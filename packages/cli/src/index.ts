@@ -158,6 +158,8 @@ async function main(argv: readonly string[]): Promise<void> {
       readFlag(flags, "--status-file") ??
       process.env["PONTIX_STATUS_FILE"] ??
       join(homedir(), ".config", "pontix", "status.json"),
+    // Where connectors that allow one live session per account keep their locks.
+    locksDir: process.env["PONTIX_LOCKS_DIR"] ?? join(homedir(), ".config", "pontix", "locks"),
     // Where the primary account of each module is named, read by the runtime.
     accountsPath: resolveAccountsPath(flags),
     // One key for every connector, instead of one variable per field. Read

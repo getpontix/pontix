@@ -11,6 +11,7 @@ import {
   type CredentialSource,
 } from "@pontix/core";
 import { persistFor, type Persistence } from "./persist.js";
+import type { HeldSessionLock } from "./options.js";
 
 /** A live session, its context, and the write-backs that session has made. */
 interface Connection {
@@ -59,6 +60,13 @@ export class ModuleRuntime {
   readonly #account: string | undefined;
   /** Where `persistCredential` writes, and who hears about it. Absent: nowhere. */
   readonly #persistence: Persistence | undefined;
+  /**
+   * The cross-process lock of an exclusive connector, held from before the first
+   * session opened until the last one closed. A reload keeps it: the account is
+   * the same one, and giving it up between two sessions would let another
+   * process in.
+   */
+  readonly #lock: HeldSessionLock | undefined;
   readonly #caches = new Map<string, TtlCache<unknown>>();
 
   #live: Connection;
@@ -75,7 +83,9 @@ export class ModuleRuntime {
     live: Connection,
     account: string | undefined,
     persistence: Persistence | undefined,
+    lock: HeldSessionLock | undefined,
   ) {
+    this.#lock = lock;
     this.#account = account;
     this.#persistence = persistence;
     this.#adapter = adapter;
@@ -102,9 +112,14 @@ export class ModuleRuntime {
     account?: string,
     /** What `persistCredential` may do; without it the call refuses. */
     persistence?: Persistence,
+    /**
+     * Already held by the caller. On success the runtime owns it and lets go
+     * after its last close; if this throws, it is still the caller's.
+     */
+    lock?: HeldSessionLock,
   ): Promise<ModuleRuntime> {
     const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence);
-    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence);
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock);
   }
 
   static async #connect(
@@ -158,7 +173,13 @@ export class ModuleRuntime {
           this.#borrowed -= 1;
           // The last call of a runtime that was let go: nothing can borrow
           // from it any more, so this is when the session is released.
-          if (this.#dismissed && this.#borrowed === 0) void this.#live.session.close().catch(() => undefined);
+          if (this.#dismissed && this.#borrowed === 0) {
+            void this.#live.session
+              .close()
+              .catch(() => undefined)
+              .then(() => this.#lock?.release())
+              .catch(() => undefined);
+          }
           return;
         }
         this.#releaseRetired(taken);
@@ -270,13 +291,17 @@ export class ModuleRuntime {
     this.#dismissed = true;
     // Only the live session: one a reload already swapped out closes on its
     // own leases, and is not this call's to cut short.
-    if (this.#borrowed === 0) await this.#live.session.close().catch(() => undefined);
+    if (this.#borrowed === 0) {
+      await this.#live.session.close().catch(() => undefined);
+      await this.#lock?.release().catch(() => undefined);
+    }
   }
 
   async close(): Promise<void> {
     const open = [this.#live.session, ...this.#retiring.keys()];
     this.#retiring.clear();
     await Promise.allSettled(open.map((session) => session.close()));
+    await this.#lock?.release().catch(() => undefined);
   }
 }
 

@@ -44,6 +44,11 @@ export async function serveAdapters(
   };
   process.once("SIGINT", () => void shutdown());
   process.once("SIGTERM", () => void shutdown());
+  // The client going away is how a stdio server normally ends. Closing here
+  // gives an exclusive session's lock back at once, instead of leaving it for
+  // the next process to find dead.
+  process.stdin.once("end", () => void shutdown());
+  process.stdin.once("close", () => void shutdown());
   return { setEnabled };
 }
 
@@ -187,7 +192,7 @@ export async function startModules(
     }
     const { store: _startup, ...bare } = slot.resolved;
     const entry: Resolved = source === undefined ? bare : { ...bare, store: source };
-    const started = await start(entry, slot.limiter, options, reporter);
+    const started = await start(entry, slot.limiter, options, reporter, () => reporter?.modules(currentModules()));
 
     if (closed) {
       await started.accounts?.close();

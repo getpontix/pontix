@@ -6,5 +6,7 @@ export { parseWriteGrant } from "./options.js";
 export type { ServeOptions, ModuleStatus } from "./options.js";
 export { StatusReporter } from "./report.js";
 export type { CallEvent, StatusReport } from "./report.js";
+export { createSessionLocks } from "./session-lock.js";
+export type { SessionLocks, HeldSessionLock, BusySessionLock } from "./session-lock.js";
 export { persistFor } from "./persist.js";
 export type { CredentialWriter, Persistence } from "./persist.js";

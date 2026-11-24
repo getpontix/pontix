@@ -2,12 +2,10 @@ import { statSync } from "node:fs";
 import type { createLogger } from "@pontix/core";
 import { openStore } from "./credentials.js";
 import type { ServeOptions } from "./options.js";
+import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
 import { primaryNameFor, type ModuleAccounts } from "./module-accounts.js";
 
-/** Often enough to feel immediate, rare enough to be free. */
-export const POLL_MS = 2_000;
-/** The longest gap between tries of a reload that keeps failing. */
-export const MAX_RETRY_MS = 5 * 60_000;
+export { POLL_MS, MAX_RETRY_MS };
 /**
  * How many times in a row a failing reload is tried without a file changing.
  * With the gaps above that is about ten minutes of trying; past it the account

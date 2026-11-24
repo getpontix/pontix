@@ -15,7 +15,9 @@ import {
 } from "@pontix/core";
 import type { AccountStatus, ServeOptions } from "./options.js";
 import type { CredentialWriter, Persistence } from "./persist.js";
-import { ModuleRuntime } from "./runtime.js";
+import { ModuleRuntime, isTransient } from "./runtime.js";
+import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
+import type { SessionLocks } from "./options.js";
 import { describeError } from "./describe-error.js";
 
 /** Where a module's primary account is named; `default` when nothing says. */
@@ -32,6 +34,19 @@ function listerOf(store: CredentialSource | undefined): AccountLister | undefine
 
 /** The runtimes are keyed by slot; the primary account is the empty one. */
 const PRIMARY = "";
+
+/**
+ * The lock file's name for one account. The primary is the module alone, so
+ * renaming it does not change which lock it takes; any other account is
+ * `module@name`. Each part is encoded, so neither can reach out of the directory.
+ */
+function lockKey(moduleId: string, slot: string): string {
+  const module = encodeURIComponent(moduleId);
+  return slot === PRIMARY ? module : `${module}@${encodeURIComponent(slot)}`;
+}
+
+/** What opening one account came to. */
+type Opened = { readonly state: "ready" | "waiting" | "retired" } | { readonly state: "failed"; readonly transient: boolean };
 
 /**
  * Every account of one module, each with its own session.
@@ -66,6 +81,19 @@ export class ModuleAccounts {
    * credentials, however many other files change, until the fields change.
    */
   readonly #refused = new Map<string, string>();
+  /**
+   * Exclusive accounts that cannot open because another process holds their
+   * lock, and the timer that asks again. Not bounded by `MAX_RETRIES`: the
+   * holder may stay for days, and what is waited for is its exit.
+   */
+  readonly #waiting = new Set<string>();
+  readonly #pollers = new Map<string, NodeJS.Timeout>();
+  /** Consecutive failed opens after the lock was won, per slot, for the backoff. */
+  readonly #pollFailures = new Map<string, number>();
+  readonly #locks: SessionLocks | undefined;
+  readonly #lockPollMs: number;
+  readonly #changed: () => void;
+  #store: CredentialSource | undefined;
   #primary = "default";
   /** What the primary was called when the server started; write grants are bound to it. */
   #boundPrimary: string | undefined;
@@ -81,7 +109,16 @@ export class ModuleAccounts {
     logger: ReturnType<typeof createLogger>,
     /** Where an adapter's `persistCredential` writes; absent means it refuses. */
     writer?: () => CredentialWriter | undefined,
+    /** Absent: no cross-process locking, even for a connector that asks for it. */
+    locks?: SessionLocks,
+    /** How often a lock held by another process is asked for again. */
+    lockPollMs: number = POLL_MS,
+    /** Told when a background ask changed what an account reports, so published status follows. */
+    changed: () => void = () => undefined,
   ) {
+    this.#changed = changed;
+    this.#locks = locks;
+    this.#lockPollMs = lockPollMs;
     this.#writer = writer;
     this.#adapter = adapter;
     this.#env = env;
@@ -105,6 +142,7 @@ export class ModuleAccounts {
     // must not open a session nobody will ever close.
     if (this.#retired) return false;
     this.#primary = primary;
+    this.#store = store;
     this.#boundPrimary ??= primary;
     this.#conflicts = accountConflicts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
     for (const name of this.#conflicts) {
@@ -127,6 +165,7 @@ export class ModuleAccounts {
       await gone?.retire().catch(() => undefined);
     }
     for (const slot of [...this.#problems.keys()]) if (!wanted.has(slot)) this.#problems.delete(slot);
+    for (const slot of [...this.#waiting, ...this.#pollers.keys()]) if (!wanted.has(slot)) this.#stopWaiting(slot);
 
     let retry = false;
     await Promise.allSettled(
@@ -159,40 +198,130 @@ export class ModuleAccounts {
           }
           return;
         }
-        try {
-          const values = this.#values(store, slot === PRIMARY ? undefined : name);
-          this.#opening.add(slot);
-          const runtime = await ModuleRuntime.open(
-            this.#adapter,
-            this.#env,
-            store,
-            this.#limiter,
-            this.#logger,
-            slot === PRIMARY ? undefined : name,
-            this.#persistence(slot),
-          ).finally(() => this.#opening.delete(slot));
-          // Switched off while it was logging in: `retire` has already taken
-          // its snapshot of the running accounts, so this one is nobody's to
-          // close but ours. Kept, it would be a live session no one can reach.
-          if (this.#retired) {
-            await runtime.close();
-            return;
-          }
-          this.#runtimes.set(slot, runtime);
-          this.#basis.set(slot, values);
-          this.#problems.delete(slot);
-          if (slot !== PRIMARY) this.#logger.info("account ready", { adapter: this.#adapter.id, account: name });
-        } catch (error) {
-          this.#problems.set(slot, describeError(error));
-          this.#logger.warn("account unavailable", {
-            adapter: this.#adapter.id,
-            account: name,
-            problem: describeError(error),
-          });
-        }
+        await this.#open(slot, name, store);
       }),
     );
     return retry;
+  }
+
+
+  /**
+   * Opens one account that has no runtime yet, inside its own failure boundary.
+   *
+   * An exclusive connector takes its lock first. Losing it is not a failure: the
+   * account is reported as unavailable with the holder's pid and asked again
+   * until the lock frees.
+   */
+  async #open(slot: string, name: string, store: CredentialSource | undefined): Promise<Opened> {
+    let lock: Awaited<ReturnType<SessionLocks["tryAcquire"]>> | undefined;
+    try {
+      const values = this.#values(store, slot === PRIMARY ? undefined : name);
+      this.#opening.add(slot);
+      if (this.#locks !== undefined && this.#adapter.exclusiveSession === true) {
+        lock = await this.#locks.tryAcquire(lockKey(this.#adapter.id, slot));
+        if (!lock.acquired) {
+          const problem =
+            lock.heldBy === this.#locks.pid
+              ? `in use by this Pontix process (pid ${lock.heldBy}), which is still closing the previous session`
+              : `in use by another Pontix process (pid ${lock.heldBy})`;
+          if (this.#problems.get(slot) !== problem) {
+            this.#logger.warn("account waiting for another process to let go of its session", {
+              adapter: this.#adapter.id,
+              account: name,
+              problem,
+            });
+          }
+          this.#problems.set(slot, problem);
+          this.#pollFailures.delete(slot);
+          this.#waiting.add(slot);
+          this.#watch(slot, name, this.#lockPollMs);
+          return { state: "waiting" };
+        }
+        // Switched off while the lock was being taken.
+        if (this.#retired) {
+          await lock.release();
+          return { state: "retired" };
+        }
+      }
+      const runtime = await ModuleRuntime.open(
+        this.#adapter,
+        this.#env,
+        store,
+        this.#limiter,
+        this.#logger,
+        slot === PRIMARY ? undefined : name,
+        this.#persistence(slot),
+        lock?.acquired === true ? lock : undefined,
+      );
+      // Switched off while it was logging in: `retire` has already taken
+      // its snapshot of the running accounts, so this one is nobody's to
+      // close but ours. Kept, it would be a live session no one can reach.
+      if (this.#retired) {
+        await runtime.close();
+        return { state: "retired" };
+      }
+      this.#runtimes.set(slot, runtime);
+      this.#basis.set(slot, values);
+      this.#problems.delete(slot);
+      this.#stopWaiting(slot);
+      if (slot !== PRIMARY) this.#logger.info("account ready", { adapter: this.#adapter.id, account: name });
+      return { state: "ready" };
+    } catch (error) {
+      // A session that never opened holds nothing, so the lock goes back now.
+      if (lock?.acquired === true) await lock.release().catch(() => undefined);
+      this.#problems.set(slot, describeError(error));
+      this.#waiting.delete(slot);
+      this.#logger.warn("account unavailable", {
+        adapter: this.#adapter.id,
+        account: name,
+        problem: describeError(error),
+      });
+      return { state: "failed", transient: isTransient(error) };
+    } finally {
+      this.#opening.delete(slot);
+    }
+  }
+
+  /** Asks again for an account that was waiting on a lock, until it opens or is let go. */
+  #watch(slot: string, name: string, delayMs: number): void {
+    clearTimeout(this.#pollers.get(slot));
+    const timer = setTimeout(() => {
+      this.#pollers.delete(slot);
+      const wanted = slot === PRIMARY || this.#names.includes(name);
+      if (this.#retired || !wanted || this.#runtimes.has(slot) || this.#opening.has(slot)) {
+        this.#stopWaiting(slot);
+        return;
+      }
+      void this.#open(slot, name, this.#store).then((outcome) => {
+        if (!this.#retired) this.#changed();
+        if (outcome.state === "waiting") return; // #open scheduled the next ask
+        if (outcome.state !== "failed" || !outcome.transient) return;
+        // The lock was won and the login failed for a reason that can pass: try
+        // again, slower each time, because every try is a login upstream.
+        const failures = (this.#pollFailures.get(slot) ?? 0) + 1;
+        this.#pollFailures.set(slot, failures);
+        this.#watch(slot, name, Math.min(this.#lockPollMs * 2 ** failures, MAX_RETRY_MS));
+      });
+    }, delayMs);
+    // Unreferenced, like every other poll here: a stdio server exits with its client.
+    timer.unref();
+    this.#pollers.set(slot, timer);
+  }
+
+  #stopWaiting(slot: string): void {
+    clearTimeout(this.#pollers.get(slot));
+    this.#pollers.delete(slot);
+    this.#waiting.delete(slot);
+    this.#pollFailures.delete(slot);
+  }
+
+  /**
+   * Whether an exclusive account is waiting for another process to let go of
+   * it. A module in that state is registered, so its tools work the moment the
+   * lock frees, with nothing for the client to reconnect.
+   */
+  waiting(): boolean {
+    return this.#waiting.size > 0;
   }
 
   /** One account's stored values for the declared fields; an absent one is empty. */
@@ -321,6 +450,7 @@ export class ModuleAccounts {
    */
   async retire(): Promise<void> {
     this.#retired = true;
+    this.#stopAllWaiting();
     const open = [...this.#runtimes.values()];
     this.#runtimes.clear();
     this.#basis.clear();
@@ -329,8 +459,16 @@ export class ModuleAccounts {
   }
 
   async close(): Promise<void> {
+    // Nothing may open after a shutdown, least of all an exclusive session whose
+    // lock this process would then take with it.
+    this.#retired = true;
+    this.#stopAllWaiting();
     const open = [...this.#runtimes.values()];
     this.#runtimes.clear();
     await Promise.allSettled(open.map((runtime) => runtime.close()));
+  }
+
+  #stopAllWaiting(): void {
+    for (const slot of [...this.#waiting, ...this.#pollers.keys()]) this.#stopWaiting(slot);
   }
 }

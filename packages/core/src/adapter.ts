@@ -48,6 +48,19 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly oauth?: OAuthSpec;
   /**
+   * Whether the service allows only one live connection per account.
+   *
+   * Declared by a connector whose upstream kills a session that is used from
+   * two connections at once (Telegram's user API does). Pontix then holds at
+   * most one open session per account across every `pontix serve` process on the
+   * machine: a process that cannot take it reports the account as unavailable,
+   * and opens it as soon as the other lets go.
+   *
+   * Optional, and absent means false: nothing about a connector that does not
+   * declare it changes. It is data, not a function, like `oauth`.
+   */
+  readonly exclusiveSession?: boolean;
+  /**
    * When a live account last confirmed this connector's field names.
    *
    * `YYYY-MM-DD`, or absent. Absent is the honest default and it means
