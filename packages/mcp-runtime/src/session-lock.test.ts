@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createSessionLocks } from "./session-lock.js";
+import { createSessionLocks, kernelBootId, processStartTime } from "./session-lock.js";
 
 let dir: string;
 beforeEach(() => {
@@ -14,12 +14,12 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function processes(running: Set<number>, extra: Partial<Parameters<typeof createSessionLocks>[0]> = {}) {
   const alive = (pid: number): boolean => running.has(pid);
   return {
-    a: createSessionLocks({ dir, pid: 1001, alive, bootTime: () => BOOT, startTime: async () => undefined, ...extra }),
-    b: createSessionLocks({ dir, pid: 1002, alive, bootTime: () => BOOT, startTime: async () => undefined, ...extra }),
+    a: createSessionLocks({ dir, pid: 1001, alive, bootId: async () => BOOT, startTime: async () => undefined, ...extra }),
+    b: createSessionLocks({ dir, pid: 1002, alive, bootId: async () => BOOT, startTime: async () => undefined, ...extra }),
   };
 }
 
-const BOOT = 1_700_000_000;
+const BOOT = "boot-1";
 
 describe("session lock", () => {
   it("is taken by one process and reported to the other with the holder's pid", async () => {
@@ -92,7 +92,7 @@ describe("session lock", () => {
     writeFileSync(join(dir, "probe.lock"), "1001:deadbeef");
 
     const results = await Promise.all(
-      [2001, 2002, 2003, 2004].map((pid) => createSessionLocks({ dir, pid, alive, bootTime: () => BOOT, startTime: async () => undefined }).tryAcquire("probe")),
+      [2001, 2002, 2003, 2004].map((pid) => createSessionLocks({ dir, pid, alive, bootId: async () => BOOT, startTime: async () => undefined }).tryAcquire("probe")),
     );
 
     expect(results.filter((result) => result.acquired)).toHaveLength(1);
@@ -105,23 +105,42 @@ describe("session lock", () => {
     await a.tryAcquire("probe");
 
     const [pid, nonce, boot, ...start] = readFileSync(join(dir, "probe.lock"), "utf8").split(":");
-    expect([pid, boot, start.join(":")]).toEqual(["1001", String(BOOT), "Mon Nov 24 10:00:00 2026"]);
+    expect([pid, boot, start.join(":")]).toEqual(["1001", BOOT, "Mon Nov 24 10:00:00 2026"]);
     expect(nonce).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it("breaks a lock written before a reboot, even if its pid is running again", async () => {
     // After a reboot some unrelated process may well have the old holder's pid.
     const { b } = processes(new Set([1001, 1002]));
-    writeFileSync(join(dir, "probe.lock"), `1001:deadbeef:${BOOT - 86_400}:`);
+    writeFileSync(join(dir, "probe.lock"), `1001:deadbeef:boot-0:`);
 
     expect((await b.tryAcquire("probe")).acquired).toBe(true);
   });
 
-  it("does not take a reboot for a clock wobble", async () => {
-    const { b } = processes(new Set([1001, 1002]));
-    writeFileSync(join(dir, "probe.lock"), `1001:deadbeef:${BOOT - 3}:`);
+  it("skips the reboot check when the kernel gives no boot identity", async () => {
+    const { b } = processes(new Set([1001, 1002]), { bootId: async () => undefined });
+    writeFileSync(join(dir, "probe.lock"), `1001:deadbeef:boot-0:`);
 
     expect(await b.tryAcquire("probe")).toEqual({ acquired: false, reason: "held", heldBy: 1001 });
+  });
+
+  it("never judges its own live lock stale, whatever the boot identity says", async () => {
+    let boot = "boot-1";
+    const { a } = processes(new Set([1001]), { bootId: async () => boot });
+    await a.tryAcquire("probe");
+    boot = "boot-2"; // as if the identity read differently later
+
+    expect(await a.tryAcquire("probe")).toEqual({ acquired: false, reason: "held", heldBy: 1001 });
+  });
+
+  it("judges an own-pid lock with a foreign nonce stale before it looks at the boot", async () => {
+    let asked = false;
+    const { a } = processes(new Set([1001]), { bootId: async () => ((asked = true), BOOT) });
+    writeFileSync(join(dir, "probe.lock"), `1001:feedface:${BOOT}:`);
+
+    expect((await a.tryAcquire("probe")).acquired).toBe(true);
+    // Asked once, to write the new lock's content; never to judge the old one.
+    expect(asked).toBe(true);
   });
 
   it("breaks a lock that names this process's own pid but a nonce it does not hold", async () => {
@@ -186,5 +205,46 @@ describe("session lock", () => {
     expect(readdirSync(dir)).toEqual(["probe.lock"]);
     await newer.release();
     expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe("the real probes", () => {
+  it("reads one start time for this process, twice over, and none for a pid that does not exist", async () => {
+    const first = await processStartTime(process.pid);
+    const second = await processStartTime(process.pid);
+
+    // `ps` is absent on some platforms; where it is there, it must be stable.
+    if (first !== undefined) expect(second).toBe(first);
+    expect(await processStartTime(2 ** 22 + 12345)).toBeUndefined();
+  });
+
+  it("reads the same boot identity every time", async () => {
+    const first = await kernelBootId();
+    expect(await kernelBootId()).toBe(first);
+    if (process.platform === "darwin" || process.platform === "linux") expect(first).toBeTruthy();
+  });
+
+  it("does not judge a lock it has just written stale", async () => {
+    const real = createSessionLocks({ dir });
+    const held = await real.tryAcquire("probe");
+    expect(held.acquired).toBe(true);
+
+    // Another handle of the same process, using every real probe.
+    expect(await createSessionLocks({ dir }).tryAcquire("probe")).toEqual({
+      acquired: false,
+      reason: "held",
+      heldBy: process.pid,
+    });
+    if (held.acquired) await held.release();
+  });
+
+  it("respects a lock written by another live process, reading its real start time", async () => {
+    const start = await processStartTime(process.ppid);
+    const boot = await kernelBootId();
+    writeFileSync(join(dir, "probe.lock"), `${process.ppid}:cafe:${boot ?? ""}:${start ?? ""}`);
+
+    const result = await createSessionLocks({ dir }).tryAcquire("probe");
+
+    expect(result).toEqual({ acquired: false, reason: "held", heldBy: process.ppid });
   });
 });

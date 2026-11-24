@@ -89,12 +89,14 @@ export class ModuleRuntime {
   readonly #closed = new WeakSet<AdapterSession>();
   #borrowed = 0;
   #dismissed = false;
+  /** Exclusive reloads queue here, so only one replaces the session at a time. */
+  #reloads: Promise<void> = Promise.resolve();
   /** Exclusive only: calls are refused while the live session is being drained and replaced. */
   #replacing = false;
   /** Exclusive only: why there is no session after a replacement failed to connect. */
   #down: string | undefined;
-  /** Callers waiting for `#borrowed` to reach zero. */
-  #idle: Array<() => void> = [];
+  /** Drains in progress, each woken when the last lease comes back. */
+  #drainWaiters: Array<() => void> = [];
 
   private constructor(
     adapter: Adapter<AdapterSession>,
@@ -208,10 +210,10 @@ export class ModuleRuntime {
         if (this.#closed.has(taken)) return;
         if (taken === this.#live.session) {
           this.#borrowed -= 1;
-          if (this.#borrowed === 0) this.#flushIdle();
+          if (this.#borrowed === 0) this.#wakeDrainWaiters();
           // The last call of a runtime that was let go: nothing can borrow
           // from it any more, so this is when the session is released.
-          if (this.#dismissed && this.#borrowed === 0) void this.#shut(taken).then(() => this.#releaseIfIdle());
+          if (this.#dismissed && this.#borrowed === 0) void this.#shut(taken).then(() => this.#releaseLockIfAllClosed());
           return;
         }
         this.#releaseRetired(taken);
@@ -240,15 +242,19 @@ export class ModuleRuntime {
     }
   }
 
-  /** Gives the lock back once no session of this runtime is open. */
-  async #releaseIfIdle(): Promise<void> {
+  /**
+   * Gives the lock back once every session of this runtime has closed, and not
+   * while a replacement is connecting: that session is about to be open too.
+   */
+  async #releaseLockIfAllClosed(): Promise<void> {
     if (this.#open.size > 0 || this.#replacing) return;
     await this.#lock?.release().catch(() => undefined);
   }
 
-  #flushIdle(): void {
-    const waiting = this.#idle;
-    this.#idle = [];
+  /** Wakes every drain that was waiting for the calls in flight to finish. */
+  #wakeDrainWaiters(): void {
+    const waiting = this.#drainWaiters;
+    this.#drainWaiters = [];
     for (const wake of waiting) wake();
   }
 
@@ -293,7 +299,16 @@ export class ModuleRuntime {
   async reload(
     store: CredentialSource | undefined,
   ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
-    if (this.#adapter.exclusiveSession === true) return this.#reloadExclusive(store);
+    if (this.#adapter.exclusiveSession === true) {
+      // One at a time: two overlapping replacements would each close the old
+      // session and each connect a new one, which is exactly two sessions.
+      const run = this.#reloads.then(() => this.#reloadExclusive(store));
+      this.#reloads = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    }
     let next: Connection;
     try {
       next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
@@ -400,7 +415,7 @@ export class ModuleRuntime {
       this.#replacing = false;
       // A retire that came while this was in progress could not give the lock
       // back without letting another process in beside the session being opened.
-      if (this.#dismissed) await this.#releaseIfIdle();
+      if (this.#dismissed) await this.#releaseLockIfAllClosed();
     }
   }
 
@@ -414,7 +429,7 @@ export class ModuleRuntime {
       };
       const timer = setTimeout(finish, this.#drainMs);
       timer.unref();
-      this.#idle.push(finish);
+      this.#drainWaiters.push(finish);
     });
   }
 
@@ -425,7 +440,7 @@ export class ModuleRuntime {
       return;
     }
     this.#retiring.delete(session);
-    void this.#shut(session).then(() => this.#releaseIfIdle());
+    void this.#shut(session).then(() => this.#releaseLockIfAllClosed());
   }
 
   /**
@@ -442,14 +457,19 @@ export class ModuleRuntime {
     // own leases, and is not this call's to cut short.
     if (this.#borrowed === 0) await this.#shut(this.#live.session);
     // The lock waits for every session, including those still parked.
-    await this.#releaseIfIdle();
+    await this.#releaseLockIfAllClosed();
   }
 
   async close(): Promise<void> {
+    // Like `retire`: a reload that finishes after this closes what it opened.
+    this.#dismissed = true;
     const open = [this.#live.session, ...this.#retiring.keys()];
     this.#retiring.clear();
     await Promise.allSettled(open.map((session) => this.#shut(session)));
-    await this.#lock?.release().catch(() => undefined);
+    this.#wakeDrainWaiters();
+    // Not unconditionally: a reload that is connecting right now gives the lock
+    // back itself once it has closed the session it opens.
+    await this.#releaseLockIfAllClosed();
   }
 }
 

@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
 import { link, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
-import { uptime } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionLocks } from "./options.js";
@@ -16,8 +15,12 @@ export interface SessionLockOptions {
   readonly pid?: number;
   /** Whether a pid is a running process. Injectable for the same reason. */
   readonly alive?: (pid: number) => boolean;
-  /** When this machine booted, in epoch seconds. Injectable so a reboot can be staged. */
-  readonly bootTime?: () => number;
+  /**
+   * Which boot of the machine this is: any string that is the same for every
+   * process of one boot and differs after a reboot, or `undefined` when the
+   * kernel does not say. Injectable so a reboot can be staged.
+   */
+  readonly bootId?: () => Promise<string | undefined>;
   /**
    * When a pid's process started, as any string that is stable for that process
    * and differs for a later one that reused the pid. `undefined` when it cannot
@@ -32,9 +35,6 @@ export interface SessionLockOptions {
  * break, one race lost to another process, and one more.
  */
 const ACQUIRE_ATTEMPTS = 3;
-
-/** Boot time is derived from the uptime, so it wobbles with the clock; a reboot is far further than this. */
-const BOOT_SLACK_S = 120;
 
 /** A breaker that has held the break file this long is presumed dead. */
 const BREAK_STALE_MS = 10_000;
@@ -56,9 +56,35 @@ function releaseAllSync(): void {
 
 const execFileAsync = promisify(execFile);
 
-/** The machine's boot time, in epoch seconds. */
-export function bootTimeSeconds(): number {
-  return Math.round(Date.now() / 1000 - uptime());
+let bootIdRead: Promise<string | undefined> | undefined;
+
+/**
+ * The kernel's own identity for this boot, read once per process.
+ *
+ * Not derived from the wall clock (`Date.now() - uptime`): that moves when the
+ * clock is stepped, and a step would make every live lock look like it came
+ * from another boot. macOS gives the boot's start second in `kern.boottime`,
+ * Linux a UUID in `boot_id`. Where neither can be read (Windows, a sandbox) it
+ * is `undefined` and the reboot check is skipped; the pid and start-time checks
+ * still apply.
+ */
+export function kernelBootId(): Promise<string | undefined> {
+  bootIdRead ??= (async () => {
+    try {
+      if (process.platform === "darwin") {
+        const { stdout } = await execFileAsync("sysctl", ["-n", "kern.boottime"], { timeout: 2_000 });
+        return /sec\s*=\s*(\d+)/.exec(stdout)?.[1];
+      }
+      if (process.platform === "linux") {
+        const id = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
+        return id === "" ? undefined : id;
+      }
+    } catch {
+      // Unreadable: no boot identity.
+    }
+    return undefined;
+  })();
+  return bootIdRead;
 }
 
 /**
@@ -68,7 +94,8 @@ export function bootTimeSeconds(): number {
 export async function processStartTime(pid: number): Promise<string | undefined> {
   try {
     const { stdout } = await execFileAsync("ps", ["-o", "lstart=", "-p", String(pid)], {
-      env: { ...process.env, LC_ALL: "C" },
+      // The same zone and locale for every process, or one renders the string another wrote differently.
+      env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
       timeout: 2_000,
     });
     const text = stdout.trim();
@@ -88,12 +115,28 @@ export function pidAlive(pid: number): boolean {
   }
 }
 
+/** What a lock file says, split once for everyone who reads it. */
+interface LockContent {
+  readonly pid: number;
+  readonly nonce: string;
+  /** Absent in a lock an older version wrote. */
+  readonly bootId: string | undefined;
+  readonly startTime: string;
+}
+
+function parseLock(text: string): LockContent | undefined {
+  const [pidText, nonce, bootId, ...start] = text.split(":");
+  const pid = Number.parseInt(pidText ?? "", 10);
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  return { pid, nonce: nonce ?? "", bootId: bootId === undefined || bootId === "" ? undefined : bootId, startTime: start.join(":") };
+}
+
 /**
  * Cross-process locks, as files.
  *
  * Taken by writing the whole file aside and hard-linking it into place, so a
  * lock is never visible half written and exactly one process wins. The file
- * holds `pid:nonce:bootTime:startTime`; only the nonce's owner removes it.
+ * holds `pid:nonce:bootId:startTime`; only the nonce's owner removes it.
  *
  * Unlike the credential store's lock there is no age limit: this one is held
  * for as long as a session is open, which can be days. A pid alone cannot say
@@ -101,9 +144,11 @@ export function pidAlive(pid: number): boolean {
  * stale when any of these holds:
  *
  * - the pid is not running (what a crash leaves behind);
- * - it was written before the last reboot (the boot time differs);
  * - the pid is this process's but the nonce is not one it holds (it restarted
- *   and was given the same pid);
+ *   and was given the same pid). A lock that names this process and a nonce it
+ *   does hold is never stale;
+ * - it was written in an earlier boot (the kernel's boot identity differs, not
+ *   a clock reading, so stepping the clock cannot cause it);
  * - the pid is running but started at a different time than the lock recorded
  *   (another process reused it). Where `ps` is missing the start time is not
  *   recorded and this last check is skipped; the first three still apply.
@@ -114,24 +159,22 @@ export function pidAlive(pid: number): boolean {
 export function createSessionLocks(options: SessionLockOptions): SessionLocks {
   const pid = options.pid ?? process.pid;
   const alive = options.alive ?? pidAlive;
-  const bootTime = options.bootTime ?? bootTimeSeconds;
+  const bootId = options.bootId ?? kernelBootId;
   const startTime = options.startTime ?? processStartTime;
 
   /** Whether what a lock file says no longer describes a live holder. */
-  async function stale(path: string, current: string): Promise<boolean> {
-    const [pidText, , bootText, ...startParts] = current.split(":");
-    const holder = Number.parseInt(pidText ?? "", 10);
-    if (!Number.isInteger(holder) || holder <= 0) return true;
-    if (!alive(holder)) return true;
-    // Absent in a lock an older version wrote: nothing to compare, so skip it.
-    const booted = Number(bootText);
-    if (bootText !== undefined && Number.isFinite(booted) && Math.abs(booted - bootTime()) > BOOT_SLACK_S) return true;
-    // Ours, so the file is ours only if this process put it there.
-    if (holder === pid) return held.get(path) !== current;
-    const started = startParts.join(":");
-    if (started === "") return false;
-    const now = await startTime(holder);
-    return now !== undefined && now !== started;
+  async function stale(path: string, lock: LockContent, current: string): Promise<boolean> {
+    if (!alive(lock.pid)) return true;
+    // Ours: the file is ours only if this process put it there. Decided before
+    // anything that reads the machine, so our own live lock is never judged stale.
+    if (lock.pid === pid) return held.get(path) !== current;
+    if (lock.bootId !== undefined) {
+      const now = await bootId();
+      if (now !== undefined && now !== lock.bootId) return true;
+    }
+    if (lock.startTime === "") return false;
+    const now = await startTime(lock.pid);
+    return now !== undefined && now !== lock.startTime;
   }
 
   async function create(path: string, content: string): Promise<boolean> {
@@ -185,7 +228,7 @@ export function createSessionLocks(options: SessionLockOptions): SessionLocks {
       let content: string | undefined;
 
       for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
-        content ??= `${pid}:${nonce}:${bootTime()}:${(await startTime(pid)) ?? ""}`;
+        content ??= `${pid}:${nonce}:${(await bootId()) ?? ""}:${(await startTime(pid)) ?? ""}`;
         const mine = content;
         if (await create(path, mine)) {
           held.set(path, mine);
@@ -209,8 +252,10 @@ export function createSessionLocks(options: SessionLockOptions): SessionLocks {
         }
         const current = await read(path);
         if (current === undefined) continue; // released between the two calls
-        if (!(await stale(path, current))) {
-          return { acquired: false, reason: "held", heldBy: Number.parseInt(current, 10) };
+        const lock = parseLock(current);
+        // Unparseable counts as stale: nobody can be named, and nothing live wrote it.
+        if (lock !== undefined && !(await stale(path, lock, current))) {
+          return { acquired: false, reason: "held", heldBy: lock.pid };
         }
         // Somebody else is breaking it: not a holder to name, so say so and ask again.
         if (!(await breakStale(path, current))) return { acquired: false, reason: "contended" };

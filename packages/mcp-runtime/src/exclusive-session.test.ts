@@ -11,6 +11,7 @@ import {
 } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ModuleAccounts } from "./module-accounts.js";
+import { ModuleRuntime } from "./runtime.js";
 import { createSessionLocks } from "./session-lock.js";
 
 /**
@@ -358,5 +359,104 @@ describe("switching an exclusive module off and on", () => {
 
     expect(log).toEqual(["open", "open", "close", "open"]);
     await accounts.close();
+  });
+});
+
+describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () => {
+  /** An exclusive adapter whose logins wait for the test, and which counts live sessions. */
+  function gated() {
+    const log: string[] = [];
+    let live = 0;
+    let most = 0;
+    const gates: Array<() => void> = [];
+    let hold = false;
+    const adapter = defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      exclusiveSession: true,
+      credentials: {
+        fields: [{ name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true }],
+      },
+      tools: [],
+      async createSession() {
+        if (hold) await new Promise<void>((go) => gates.push(go));
+        live += 1;
+        most = Math.max(most, live);
+        log.push("open");
+        return {
+          async healthcheck() {},
+          async close() {
+            live -= 1;
+            log.push("close");
+          },
+        };
+      },
+    });
+    return {
+      adapter,
+      log,
+      live: () => live,
+      most: () => most,
+      hold: (on: boolean) => {
+        hold = on;
+      },
+      /** Lets the oldest waiting login finish. */
+      step: async () => {
+        gates.shift()?.();
+        await new Promise((tick) => setTimeout(tick, 5));
+      },
+      waiting: () => gates.length,
+    };
+  }
+  const open = (adapter: Adapter<AdapterSession>) =>
+    ModuleRuntime.open(adapter, {}, store, new RateLimiter(600), logger, undefined, undefined, undefined, 20);
+
+  it("serializes overlapping reloads: never two sessions, none orphaned", async () => {
+    const probe = gated();
+    const runtime = await open(probe.adapter);
+    probe.hold(true);
+
+    const first = runtime.reload(store);
+    const second = runtime.reload(store);
+    await new Promise((tick) => setTimeout(tick, 30));
+    // Only the first has reached the login; the second waits its turn.
+    expect(probe.waiting()).toBe(1);
+    await probe.step();
+    await new Promise((tick) => setTimeout(tick, 30));
+    expect(probe.waiting()).toBe(1);
+    await probe.step();
+    await Promise.all([first, second]);
+
+    expect(probe.most()).toBe(1);
+    expect(probe.live()).toBe(1);
+    runtime.borrow().done();
+    await runtime.close();
+    expect(probe.live()).toBe(0);
+  });
+
+  it("closes the session a reload finishes connecting after close(), and keeps nothing", async () => {
+    const probe = gated();
+    const released: number[] = [];
+    const lock = { acquired: true as const, release: async () => void released.push(1) };
+    const runtime = await ModuleRuntime.open(probe.adapter, {}, store, new RateLimiter(600), logger, undefined, undefined, lock, 20);
+    probe.hold(true);
+
+    const reloading = runtime.reload(store);
+    await new Promise((tick) => setTimeout(tick, 30));
+    expect(probe.waiting()).toBe(1);
+
+    await runtime.close();
+    // The lock waits for the session that is still connecting.
+    expect(released).toEqual([]);
+    await probe.step();
+    const outcome = await reloading;
+
+    expect(outcome.swapped).toBe(false);
+    expect(probe.live()).toBe(0);
+    expect(probe.most()).toBe(1);
+    expect(released).toEqual([1]);
   });
 });
