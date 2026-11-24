@@ -173,3 +173,16 @@ on its own.
 Feature complete. Then the user decides on merging to `main`
 and a release (core, mcp-runtime, cli, wallapop). Then step 2 of the Telegram
 plan: one live connection per session.
+
+## Live check (2026-11-24)
+
+Branch build against the owner's real Wallapop account, two `pontix check
+wallapop` runs: both ok, and the stored refresh token's ciphertext changed on
+each (`8eeb76b55d1c` -> `292a226060c8` -> `b092b97352a8`), so Wallapop rotates
+the refresh token on every exchange and write-back persists it. The old token
+is not revoked on use: `serve` processes started at 13:02 and 13:44 (before
+`a058507`, so still discarding the rotated token) each exchanged the same
+stored token at startup and reported ready, and the first check at 14:58
+exchanged that same token again successfully. Several processes sharing one
+Wallapop account is therefore safe today; one-connection-per-session is needed
+for Telegram, not for Wallapop.
