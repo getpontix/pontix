@@ -20,6 +20,7 @@ function context(): AdapterContext {
     credentials: Object.freeze({ ...CREDENTIALS }),
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     limiter: new RateLimiter(600),
+    persistCredential: async () => undefined,
   };
 }
 

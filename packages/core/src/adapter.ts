@@ -169,6 +169,31 @@ export interface AdapterContext {
   readonly credentials: ResolvedCredentials;
   readonly logger: Logger;
   readonly limiter: RateLimiter;
+  /**
+   * Saves a credential the upstream changed while the session was running — a
+   * rotated refresh token, a renewed session string — so the next start (and
+   * the next reload) begins with the new value instead of the one that is no
+   * longer valid.
+   *
+   * **This is the whole contract.** An adapter never receives the credential
+   * store, only this call, and the call is not a way to configure anything:
+   *
+   * - `field` must be one the adapter declared in its credential spec; any
+   *   other name is a programming error and throws.
+   * - A value that came from the environment is never overwritten. A stored
+   *   value would silently shadow the variable, so the call logs a warning
+   *   (value redacted) and returns without writing. The same happens when no
+   *   credential store is available.
+   * - Writing the value the account already holds is a no-op.
+   * - The write never makes the account log in again: the runtime treats the
+   *   change as its own. `credentials` on this context is not updated, so the
+   *   adapter keeps the new value itself.
+   * - Called while the session is still being created, the write is taken as
+   *   part of that session's own credentials and does not cause a reload.
+   *
+   * Concurrent refreshes inside one adapter are the adapter's to serialize.
+   */
+  persistCredential(field: string, value: string): Promise<void>;
 }
 
 export interface AdapterSession {

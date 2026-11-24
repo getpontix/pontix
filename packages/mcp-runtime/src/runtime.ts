@@ -10,6 +10,7 @@ import {
   type AdapterSession,
   type CredentialSource,
 } from "@pontix/core";
+import { persistFor, type Persistence } from "./persist.js";
 
 /**
  * One module's live session, and the ability to replace it without a restart.
@@ -49,6 +50,8 @@ export class ModuleRuntime {
    * primary account, which reads exactly what it did before accounts existed.
    */
   readonly #account: string | undefined;
+  /** Where `persistCredential` writes, and who hears about it. Absent: nowhere. */
+  readonly #persistence: Persistence | undefined;
   readonly #caches = new Map<string, TtlCache<unknown>>();
 
   #live: { session: AdapterSession; context: AdapterContext };
@@ -64,8 +67,10 @@ export class ModuleRuntime {
     env: NodeJS.ProcessEnv,
     live: { session: AdapterSession; context: AdapterContext },
     account: string | undefined,
+    persistence: Persistence | undefined,
   ) {
     this.#account = account;
+    this.#persistence = persistence;
     this.#adapter = adapter;
     this.#logger = logger;
     this.#limiter = limiter;
@@ -88,9 +93,11 @@ export class ModuleRuntime {
     logger: ReturnType<typeof createLogger>,
     /** Another account of the same connector; absent for the primary one. */
     account?: string,
+    /** What `persistCredential` may do; without it the call refuses. */
+    persistence?: Persistence,
   ): Promise<ModuleRuntime> {
-    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account);
-    return new ModuleRuntime(adapter, logger, limiter, env, live, account);
+    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence);
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence);
   }
 
   static async #connect(
@@ -100,13 +107,19 @@ export class ModuleRuntime {
     limiter: RateLimiter,
     logger: ReturnType<typeof createLogger>,
     account: string | undefined,
+    persistence: Persistence | undefined,
   ): Promise<{ session: AdapterSession; context: AdapterContext }> {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     // Which fields resolved, at --log-level debug, without printing a secret to
     // say so. This is the call site `redact` was written for.
     logger.debug("credentials resolved", redact(adapter.credentials, credentials));
 
-    const context: AdapterContext = { credentials, logger, limiter };
+    const context: AdapterContext = {
+      credentials,
+      logger,
+      limiter,
+      persistCredential: persistFor(adapter, account, credentials, store, logger, persistence),
+    };
     const session = await adapter.createSession(context);
     try {
       await session.healthcheck();
@@ -184,7 +197,7 @@ export class ModuleRuntime {
   ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
     let next: { session: AdapterSession; context: AdapterContext };
     try {
-      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account);
+      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
     } catch (error) {
       const problem = error instanceof Error ? error.message : String(error);
       this.#logger.warn("kept the working session; the new credentials did not check out", {

@@ -1,7 +1,7 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createLogger, type RateLimiter } from "@pontix/core";
 import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
-import type { Resolved } from "./credentials.js";
+import { storeWriter, type Resolved } from "./credentials.js";
 import { registrable, type ModuleStatus, type ServeOptions } from "./options.js";
 import type { StatusReporter } from "./report.js";
 import { describeError, qualifiedToolName, registerTools } from "./tools.js";
@@ -59,7 +59,7 @@ export async function start(
   // per upstream, and one busy module must not spend another module's budget.
   // It outlives every session a runtime opens, so a reload cannot reset it, and
   // it outlives the start itself, so neither can a switch.
-  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger);
+  const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, storeWriter(options));
 
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({
     id: adapter.id,

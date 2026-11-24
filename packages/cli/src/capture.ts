@@ -78,6 +78,10 @@ export async function capture(
     // Slow on purpose. A capture run is the first time a real account is
     // touched, and being impolite on that call is how the account gets noticed.
     limiter: new RateLimiter(10),
+    // A capture run reads; it never changes the stored credentials.
+    persistCredential: async (field) => {
+      logger.warn("credential not saved: a capture run does not write credentials", { field });
+    },
   };
 
   const session = await adapter.createSession(context);

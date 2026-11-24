@@ -9,6 +9,7 @@ import {
   type ResolvedCredentials,
 } from "@pontix/core";
 import type { ServeOptions } from "./options.js";
+import type { CredentialWriter } from "./persist.js";
 
 /**
  * Getting every module's credentials, then making sure nothing else can.
@@ -90,6 +91,29 @@ export function openStore(options: ServeOptions): { source?: CredentialSource; p
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/**
+ * The store as something an adapter's write-back can use, or `undefined` when
+ * there is none to write to.
+ *
+ * Opened at each write, not held: the file is read under the store's lock
+ * anyway, the panel and the CLI write it too, and a server that started with
+ * environment variables only may have a store by the time one is needed — or
+ * lose its key. A store that does not exist or does not open is "no store",
+ * never an error: refusing a write-back is the caller's warning to give.
+ */
+export function storeWriter(options: Pick<ServeOptions, "secretsPath" | "secretKey">): () => CredentialWriter | undefined {
+  return () => {
+    const { secretsPath } = options;
+    if (secretsPath === undefined || !SecretStore.exists(secretsPath)) return undefined;
+    try {
+      const store = SecretStore.open(secretsPath, options.secretKey);
+      return store.readable() ? store : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 }
 
 /** Removes every declared credential variable, and every account's, so only the resolved copies remain. */

@@ -69,6 +69,10 @@ export async function checkModule(
       // button somebody can press repeatedly must not become a way to hammer
       // a login endpoint.
       limiter: new RateLimiter(10),
+      // A check proves the credentials work; it never changes them.
+      persistCredential: async (field) => {
+        logger.warn("credential not saved: a check does not write credentials", { field });
+      },
     };
 
     session = await adapter.createSession(context);
