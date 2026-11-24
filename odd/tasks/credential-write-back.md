@@ -56,7 +56,7 @@ on its own.
 
 ## Tasks
 
-- [ ] T1 core: `SecretStore` writes are lock + re-read + atomic write; a
+- [x] T1 core: `SecretStore` writes are lock + re-read + atomic write; a
   concurrent write from a second instance is not lost (test with two
   instances); stale lock handling.
 - [ ] T2 core + mcp-runtime: `AdapterContext.persistCredential`; declared
@@ -93,6 +93,23 @@ on its own.
   resolution, context, reload and writers (delegated read-only map). Branch
   `feat/credential-write-back` from `main` (`b139689`).
 
+- 2026-11-24: T1 done. Route: delegated direct, one writer (writer trigger:
+  `secrets.ts` + `secrets.test.ts`, non-trivial). Commit `3fae233`: sync lock
+  file `<secrets>.lock` (`openSync wx`, `Atomics.wait` 15 ms steps, 5 s
+  timeout), stale after dead pid or 30 s, re-read under lock, salt adoption
+  when two instances created the file; `set`/`forget` signatures unchanged.
+  Checks (writer): core 299, cli 206, panel 313; `pnpm -r typecheck`,
+  `pnpm -r build` pass. Parent spot check: core 299/299.
+- 2026-11-24: native review of `b139689..1bef58e`: risk medium (slice budget
+  reached, 402 lines), consent granted, one lens (reliability), approved and
+  acknowledged. Advisory findings fixed in `a9cf505`: owner token `pid:nonce`,
+  release only by the owner, stale lock broken once via rename-aside and
+  verified/restored, orphan empty lock unlinked on write failure, comment that
+  `Atomics.wait` blocks the thread up to the timeout. Checks (writer): core
+  302, cli 206, panel 313, typecheck and build pass. Parent spot check: core
+  302/302. Assessment of `1bef58e..a9cf505`: medium, under budget (160 lines),
+  pending in the next slice.
+
 ## Next step
 
-T1.
+T2.
