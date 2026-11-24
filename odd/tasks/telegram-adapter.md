@@ -128,6 +128,21 @@ the operator aware and accepting of the risk (likely consequence: the
   (sections 1.5 and 4.2) as returned by a page fetch, to be re-checked
   by the owner against the live page; the limiter is acquired once per tool call.
 
+- 2026-11-24: native review of `e39d299..ed1659b`: risk medium, consent
+  granted, one lens, approved and acknowledged. Its two warnings fixed inline
+  in `9029b22`: mtcute normalizes `FLOOD_WAIT_42` to `FLOOD_WAIT_%d` with the
+  number in `.seconds` (probed on the real class), so the flood wait mapped to
+  upstream error; and a login whose `apiId`/`apiHash` came from the
+  environment was refused after the QR sign-in. Now a field the environment
+  supplies with the same value is left there and the rest is stored. New test
+  on the real mtcute error class. Checks: telegram 79, cli 250, typecheck ok.
+  Assessment of `ed1659b..9029b22`: medium, under budget (82), pending.
+  Terms quotes in the login notice (§1.5, §4.2) re-checked verbatim against
+  core.telegram.org/api/terms by an independent fetch.
+
 ## Next step
 
-T4 live check with the owner's `api_id`/`api_hash`.
+T4 live check with the owner's `api_id`/`api_hash`: `pontix login telegram`,
+`pontix check telegram`, add `telegram` to the LaunchAgent's flags as needed
+and restart the shared server, then read a chat. Before T4, check by hand
+the terminal path (secret input not echoed, Ctrl-C).
