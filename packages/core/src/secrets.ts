@@ -13,6 +13,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  linkSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -70,6 +71,13 @@ const LOCK_POLL_MS = 15;
 export interface SecretStoreOptions {
   readonly lockTimeoutMs?: number;
   readonly lockStaleMs?: number;
+  /** Test seams: run at the two points where another process could interleave. */
+  readonly hooks?: {
+    /** After a lock was judged stale, before it is broken. */
+    readonly staleJudged?: (lockPath: string) => void;
+    /** Inside the critical section, before the write. */
+    readonly locked?: (lockPath: string) => void;
+  };
 }
 
 interface StoredFile {
@@ -85,6 +93,7 @@ export class SecretStore {
   #key: Buffer;
   readonly #lockTimeoutMs: number;
   readonly #lockStaleMs: number;
+  readonly #hooks: NonNullable<SecretStoreOptions["hooks"]>;
   #file: StoredFile;
 
   private constructor(path: string, passphrase: string, key: Buffer, file: StoredFile, options: SecretStoreOptions) {
@@ -94,6 +103,7 @@ export class SecretStore {
     this.#file = file;
     this.#lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS;
     this.#lockStaleMs = options.lockStaleMs ?? LOCK_STALE_MS;
+    this.#hooks = options.hooks ?? {};
   }
 
   /**
@@ -272,6 +282,7 @@ export class SecretStore {
     mkdirSync(dirname(this.#path), { recursive: true });
     const release = this.#lock();
     try {
+      this.#hooks.locked?.(`${this.#path}.lock`);
       let base = this.#file;
       if (existsSync(this.#path)) {
         base = read(this.#path);
@@ -296,31 +307,41 @@ export class SecretStore {
   #lock(): () => void {
     const lockPath = `${this.#path}.lock`;
     const deadline = Date.now() + this.#lockTimeoutMs;
+    // Who holds the lock is whoever's token is in it: the pid says if the holder
+    // is alive, the nonce says which of its acquisitions this is.
+    const token = `${process.pid}:${randomBytes(8).toString("hex")}\n`;
     for (;;) {
       try {
         const handle = openSync(lockPath, "wx", 0o600);
         try {
-          writeFileSync(handle, `${process.pid}\n`);
-        } finally {
+          writeFileSync(handle, token);
+        } catch (error: unknown) {
+          // An empty lock nobody holds would block everyone until it went stale.
           closeSync(handle);
-        }
-        return () => {
           try {
             unlinkSync(lockPath);
           } catch {
-            /* already broken as stale by another writer */
+            /* nothing more to undo */
+          }
+          throw error;
+        }
+        closeSync(handle);
+        return () => {
+          // Only our own lock: after a stale break it may be somebody else's now.
+          try {
+            if (readFileSync(lockPath, "utf8") === token) unlinkSync(lockPath);
+          } catch {
+            /* gone already */
           }
         };
       } catch (error: unknown) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       }
 
-      if (lockIsStale(lockPath, this.#lockStaleMs)) {
-        try {
-          unlinkSync(lockPath);
-        } catch {
-          /* someone else broke it first */
-        }
+      const stale = staleLock(lockPath, this.#lockStaleMs);
+      if (stale !== undefined) {
+        this.#hooks.staleJudged?.(lockPath);
+        breakStale(lockPath, stale);
         continue;
       }
       if (Date.now() >= deadline) {
@@ -329,6 +350,8 @@ export class SecretStore {
             "If no pontix process is running, delete that file.",
         );
       }
+      // Blocks this thread for up to lockTimeoutMs in total. Acceptable for a
+      // rare write on a local file, and the price of keeping set/forget sync.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
     }
   }
@@ -363,28 +386,64 @@ function deriveKey(passphrase: string, salt: string): Buffer {
   });
 }
 
-function lockIsStale(lockPath: string, staleMs: number): boolean {
+/** The content of a lock judged abandoned, or undefined when it is held or gone. */
+function staleLock(lockPath: string, staleMs: number): string | undefined {
+  let content: string;
   let modified: number;
   try {
+    content = readFileSync(lockPath, "utf8");
     modified = statSync(lockPath).mtimeMs;
   } catch {
-    return false; // released between the failed open and now: the next open wins
+    return undefined; // released in between: the next open wins
   }
-  if (Date.now() - modified > staleMs) return true;
+  if (Date.now() - modified > staleMs) return content;
 
-  let pid: number;
-  try {
-    pid = Number.parseInt(readFileSync(lockPath, "utf8"), 10);
-  } catch {
-    return false;
-  }
+  const pid = Number.parseInt(content, 10);
   // Created but not yet written to: the holder is a moment away, not gone.
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
   try {
     process.kill(pid, 0);
-    return false;
+    return undefined;
   } catch (error: unknown) {
-    return (error as NodeJS.ErrnoException).code !== "EPERM";
+    return (error as NodeJS.ErrnoException).code === "EPERM" ? undefined : content;
+  }
+}
+
+/**
+ * Removes the lock that was judged stale, once, whoever else is trying.
+ *
+ * Unlinking by path would let two waiters both "break" it, the second deleting
+ * the fresh lock the first had just taken. A rename moves exactly one file to a
+ * name only this caller knows: the loser gets ENOENT and simply retries. If what
+ * was moved is not the content that was judged, a live lock was swapped in
+ * between; it goes back with `link`, which refuses to overwrite. The window left
+ * is a third writer taking the path in those few microseconds, in which case the
+ * moved holder loses its lock (its release then finds a foreign token and does
+ * nothing).
+ */
+function breakStale(lockPath: string, judged: string): void {
+  const aside = `${lockPath}.stale-${randomBytes(8).toString("hex")}`;
+  try {
+    renameSync(lockPath, aside);
+  } catch {
+    return; // another breaker, or the holder's release, got there first
+  }
+  try {
+    if (readFileSync(aside, "utf8") !== judged) {
+      try {
+        linkSync(aside, lockPath);
+      } catch {
+        /* path already retaken: see the window above */
+      }
+    }
+  } catch {
+    /* unreadable: it was ours to discard */
+  } finally {
+    try {
+      unlinkSync(aside);
+    } catch {
+      /* already gone */
+    }
   }
 }
 

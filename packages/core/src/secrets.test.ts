@@ -538,3 +538,60 @@ describe("two instances opened before the file exists", () => {
     expect(reopened.readable()).toBe(true);
   });
 });
+
+describe("the lock under interleaving", () => {
+  const lock = () => `${path}.lock`;
+  const staleLock = () => {
+    writeFileSync(lock(), "999999999:dead\n");
+  };
+
+  it("does not take a live lock that replaced the stale one it was about to break", () => {
+    staleLock();
+    const waiter = SecretStore.open(path, KEY, {
+      lockTimeoutMs: 100,
+      hooks: {
+        staleJudged: () => {
+          // Another writer broke the stale lock and took a fresh one.
+          rmSync(lock());
+          writeFileSync(lock(), `${process.pid}:fresh\n`);
+        },
+      },
+    });
+
+    expect(() => waiter.set("x", "a", "1")).toThrow(/Timed out/);
+    expect(readFileSync(lock(), "utf8")).toBe(`${process.pid}:fresh\n`);
+  });
+
+  it("lets two breakers of one stale lock take it one after the other", () => {
+    staleLock();
+    const inside: string[] = [];
+    const second = SecretStore.open(path, KEY, {
+      hooks: { locked: () => inside.push("second") },
+    });
+    const first = SecretStore.open(path, KEY, {
+      hooks: {
+        staleJudged: () => second.set("x", "b", "2"), // breaks it, writes, releases
+        locked: () => inside.push("first"),
+      },
+    });
+
+    first.set("x", "a", "1");
+
+    expect(inside).toEqual(["second", "first"]);
+    const reopened = open();
+    expect(reopened.get("x", "a")).toBe("1");
+    expect(reopened.get("x", "b")).toBe("2");
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("does not release a lock that is no longer its own", () => {
+    const foreign = `${process.pid}:someone-else\n`;
+    const store = SecretStore.open(path, KEY, {
+      hooks: { locked: () => writeFileSync(lock(), foreign) },
+    });
+
+    store.set("x", "a", "1");
+
+    expect(readFileSync(lock(), "utf8")).toBe(foreign);
+  });
+});
