@@ -1,0 +1,105 @@
+# Telegram adapter
+
+## Objective
+
+A read-only Telegram connector for the operator's own user account (MTProto
+user API, not a bot): list chats, read a chat's messages, search messages.
+Installable by anyone, with explicit personal-use terms accepted at login.
+
+## Problem and why
+
+Step 3 of the Telegram plan. Steps 1 (credential write-back) and 2 (exclusive
+sessions, shared `serve --http`) are merged to `main` (`00028b8`). The owner
+wants their chats and groups reachable from Claude Code sessions.
+
+Telegram's terms forbid using platform data for AI deployment without the
+consent of every user in a chat; a notice does not make it compliant, it makes
+the operator aware and accepting of the risk (likely consequence: the
+`api_id` revoked). Owner decided with that knowledge (Engram
+`pontix/telegram-connector-decision`).
+
+## Design
+
+- **Library**: `@mtcute/node`, pinned exactly (`0.32.8`), `MemoryStorage` only
+  (never the sqlite default), `disableUpdates: true` for the serving client.
+  Wrapped behind a small port (`TelegramPort`) returning plain DTOs; only the
+  port implementation touches mtcute types.
+- **Dependency exception**: the adapter contract test allows only
+  `@pontix/core`; add a per-adapter exception map (`telegram` →
+  `@mtcute/node`) with the reason, instead of widening the list for everyone.
+- **Credentials**: `apiId` (`TELEGRAM_API_ID`), `apiHash`
+  (`TELEGRAM_API_HASH`, secret), `session` (`TELEGRAM_SESSION`, secret, the
+  mtcute session string). Each operator uses their own `api_id`.
+- **Session**: `exclusiveSession: true`; `createSession` imports the string,
+  healthcheck is `getMe`; `close()` destroys the client and re-persists the
+  session string only if it changed (`persistCredential`).
+- **Errors**: `AUTH_KEY_UNREGISTERED`, `SESSION_REVOKED`,
+  `AUTH_KEY_DUPLICATED`, `USER_DEACTIVATED*` → auth failure naming
+  `pontix login telegram`; `FLOOD_WAIT_n` → rate limited with the wait.
+- **Interactive login (generic)**: optional `Adapter.interactiveLogin(io)` in
+  core; `pontix login <module>` runs it when present (terminal prompts, hidden
+  secret input, QR rendering), then stores the returned declared fields.
+  Telegram's login shows the risk notice and requires explicit acceptance,
+  asks for `api_id`/`api_hash` if missing, signs in by QR (2FA password
+  prompted) on a separate client with updates on, exports the session.
+- **Tools** (all `readOnly: true`; third-party ones declare `thirdPartyData`):
+  `get_me`, `list_chats`, `read_messages`, `search_messages`. Bounded limits,
+  long texts truncated. Never marks messages read.
+- **Category**: add `messaging` to `AdapterCategory`.
+
+## Scope
+
+- In: core contract additions, CLI interactive login, dependency exception,
+  the adapter with tests on a fake port, README with terms, docs.
+- Out: sending messages or any write, media download, live updates, a catalog
+  entry, the panel UI for this login.
+
+## Constraints
+
+- Adapters import only `@pontix/core/adapter`; no other exception than mtcute.
+- Existing adapters and tests unchanged in behaviour.
+- No fabricated quotes of Telegram's terms: quote only text fetched from the
+  source, otherwise summarize and link.
+
+## Tasks
+
+- [ ] T1 core + cli: `messaging` category; `interactiveLogin` contract and
+  `LoginIO`; `pontix login` runs it and stores the declared fields; per-adapter
+  dependency exception in the contract test. Tests.
+- [ ] T2 adapters/telegram: package (mtcute pinned), port + mtcute
+  implementation, DTO mapping, session, error mapping, four tools, interactive
+  login with risk notice and QR. Tests on a fake port.
+- [ ] T3 docs: adapter README (personal use, own risk, no warranty, terms
+  links), `docs/connectors.md`, root README list, adapter guide section on
+  interactive login and library exceptions.
+- [ ] T4 live check with the owner's account (needs `api_id`/`api_hash` from
+  my.telegram.org): `pontix login telegram`, `pontix check telegram`, the
+  shared server serving the tools.
+
+## Acceptance criteria
+
+- `pnpm -r build`, `pnpm -r typecheck`, `pnpm -r test` pass.
+- `pontix inspect telegram` lists four read-only tools, three gated by
+  third-party data.
+- Login refuses to continue without explicit acceptance of the notice.
+- Nothing is written to disk by mtcute; the session lives only in the store.
+
+## Checks
+
+- TDD: not configured; ordinary functional checks. Runner: vitest via
+  `pnpm --filter <pkg> test`.
+- Delivery: forecast ~1200 authored lines; cached chain strategy
+  `feature-branch-chain`, branch `feat/telegram-adapter` from `main`
+  (`00028b8`). Slices per task.
+- Review: RDD on (global). Base for the first slice: `00028b8`.
+
+## Progress
+
+- 2026-11-24: mapped the adapter contract (no interactive login hook, deps
+  limited to core, no messaging category, no `http` on the context) and
+  researched mtcute 0.32.8 (QR login needs updates on; session string holds
+  only the primary DC auth key; flood wait auto-slept up to 10 s).
+
+## Next step
+
+T1 (delegated writer).
