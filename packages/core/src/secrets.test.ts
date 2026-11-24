@@ -1,11 +1,29 @@
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveCredentials } from "./credentials.js";
 import { SecretStore, resolveSecretKey } from "./secrets.js";
+
+// Lets a test make `link` or `rename` fail the way a filesystem without hard
+// links would; everything else is the real module.
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, linkSync: vi.fn(actual.linkSync), renameSync: vi.fn(actual.renameSync) };
+});
 
 /**
  * This file handles somebody's real supermarket password, so what is tested is
@@ -593,5 +611,89 @@ describe("the lock under interleaving", () => {
     store.set("x", "a", "1");
 
     expect(readFileSync(lock(), "utf8")).toBe(foreign);
+  });
+});
+
+describe("restoring a live lock that was swapped in after the stale judgment", () => {
+  const lock = () => `${path}.lock`;
+  const fresh = `${process.pid}:fresh\n`;
+  const asides = () => readdirSync(join(path, "..")).filter((name) => name.includes(".lock.stale-"));
+  const swapIn = () => {
+    rmSync(lock());
+    writeFileSync(lock(), fresh);
+  };
+  const unsupported = () => Object.assign(new Error("hard links are not supported"), { code: "EPERM" });
+
+  beforeEach(() => {
+    writeFileSync(lock(), "999999999:dead\n");
+  });
+  afterEach(() => {
+    vi.mocked(linkSync).mockClear();
+    vi.mocked(renameSync).mockClear();
+  });
+
+  it("falls back to a rename when hard links are unsupported, keeping the holder's lock", () => {
+    vi.mocked(linkSync).mockImplementationOnce(() => {
+      throw unsupported();
+    });
+    const waiter = SecretStore.open(path, KEY, {
+      lockTimeoutMs: 100,
+      hooks: { staleJudged: swapIn },
+    });
+
+    expect(() => waiter.set("x", "a", "1")).toThrow(/Timed out/);
+    expect(readFileSync(lock(), "utf8")).toBe(fresh);
+    expect(asides()).toEqual([]);
+  });
+
+  it("keeps the aside copy and says so when neither link nor rename can restore it", () => {
+    vi.mocked(linkSync).mockImplementationOnce(() => {
+      throw unsupported();
+    });
+    const real = vi.mocked(renameSync).getMockImplementation();
+    vi.mocked(renameSync)
+      .mockImplementationOnce((from, to) => real?.(from, to)) // moving the stale lock aside
+      .mockImplementationOnce(() => {
+        throw unsupported();
+      });
+    const waiter = SecretStore.open(path, KEY, { hooks: { staleJudged: swapIn } });
+
+    expect(() => waiter.set("x", "a", "1")).toThrow(/Could not put back the live lock/);
+    const kept = asides();
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(path, "..", kept[0] as string), "utf8")).toBe(fresh);
+  });
+});
+
+describe("a lock with nothing usable in it", () => {
+  const lock = () => `${path}.lock`;
+  const age = (seconds: number) => {
+    const then = new Date(Date.now() - seconds * 1_000);
+    utimesSync(lock(), then, then);
+  };
+
+  it("breaks an empty lock once it is older than a holder could take to write its token", () => {
+    writeFileSync(lock(), "");
+    age(3); // far below the 30 s general staleness
+
+    SecretStore.open(path, KEY).set("x", "a", "1");
+
+    expect(open().get("x", "a")).toBe("1");
+  });
+
+  it("breaks an unparsable lock the same way", () => {
+    writeFileSync(lock(), "not a pid\n");
+    age(3);
+
+    SecretStore.open(path, KEY).set("x", "a", "1");
+
+    expect(open().get("x", "a")).toBe("1");
+  });
+
+  it("waits on a fresh empty lock, since its holder is a moment away", () => {
+    writeFileSync(lock(), "");
+
+    expect(() => SecretStore.open(path, KEY, { lockTimeoutMs: 100 }).set("x", "a", "1")).toThrow(/Timed out/);
+    expect(existsSync(lock())).toBe(true);
   });
 });

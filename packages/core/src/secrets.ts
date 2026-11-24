@@ -386,6 +386,14 @@ function deriveKey(passphrase: string, salt: string): Buffer {
   });
 }
 
+/**
+ * An empty or unparsable lock is older than this when nobody holds it: a holder
+ * writes its token straight after creating the file, so a lock that stays
+ * without one is a crash between those two steps. Far shorter than the general
+ * staleness, which has to cover a live holder in a slow write.
+ */
+const EMPTY_LOCK_STALE_MS = 2_000;
+
 /** The content of a lock judged abandoned, or undefined when it is held or gone. */
 function staleLock(lockPath: string, staleMs: number): string | undefined {
   let content: string;
@@ -396,11 +404,15 @@ function staleLock(lockPath: string, staleMs: number): string | undefined {
   } catch {
     return undefined; // released in between: the next open wins
   }
-  if (Date.now() - modified > staleMs) return content;
+  const age = Date.now() - modified;
 
   const pid = Number.parseInt(content, 10);
-  // Created but not yet written to: the holder is a moment away, not gone.
-  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  if (!Number.isInteger(pid) || pid <= 0) {
+    // Created but not yet written to, or garbage. The holder is a moment away
+    // until it has been long enough that it is not coming.
+    return age > Math.min(staleMs, EMPTY_LOCK_STALE_MS) ? content : undefined;
+  }
+  if (age > staleMs) return content;
   try {
     process.kill(pid, 0);
     return undefined;
@@ -416,10 +428,20 @@ function staleLock(lockPath: string, staleMs: number): string | undefined {
  * the fresh lock the first had just taken. A rename moves exactly one file to a
  * name only this caller knows: the loser gets ENOENT and simply retries. If what
  * was moved is not the content that was judged, a live lock was swapped in
- * between; it goes back with `link`, which refuses to overwrite. The window left
- * is a third writer taking the path in those few microseconds, in which case the
- * moved holder loses its lock (its release then finds a foreign token and does
- * nothing).
+ * between and has to go back.
+ *
+ * Putting it back is where a live holder can be wronged, so the aside copy is
+ * deleted only once there is nothing left to restore:
+ * - `link` refuses to overwrite, so EEXIST means a third writer took the path in
+ *   those microseconds. That lock is live and the moved holder is the loser
+ *   (its release then finds a foreign token and does nothing): the one window
+ *   this cannot close.
+ * - Any other failure (hard links unsupported: EPERM, ENOTSUP, EXDEV) falls
+ *   back to `rename`, which does overwrite, so it only runs when the path looks
+ *   free. The `existsSync` check races with a third writer, but that is the
+ *   same window as above, now a few microseconds wider.
+ * - If neither works the aside copy stays and this throws, naming it: a loud
+ *   failure that keeps the holder's token beats a silently destroyed lock.
  */
 function breakStale(lockPath: string, judged: string): void {
   const aside = `${lockPath}.stale-${randomBytes(8).toString("hex")}`;
@@ -428,22 +450,36 @@ function breakStale(lockPath: string, judged: string): void {
   } catch {
     return; // another breaker, or the holder's release, got there first
   }
+
+  let swapped: boolean;
   try {
-    if (readFileSync(aside, "utf8") !== judged) {
-      try {
-        linkSync(aside, lockPath);
-      } catch {
-        /* path already retaken: see the window above */
+    swapped = readFileSync(aside, "utf8") !== judged;
+  } catch {
+    swapped = false; // unreadable: it was ours to discard
+  }
+  if (swapped) {
+    try {
+      linkSync(aside, lockPath);
+    } catch (linkError: unknown) {
+      // EEXIST, or the path is occupied for any other reason: retaken, see above.
+      if ((linkError as NodeJS.ErrnoException).code !== "EEXIST" && !existsSync(lockPath)) {
+        try {
+          renameSync(aside, lockPath);
+          return; // restored by the move; nothing left to delete
+        } catch (renameError: unknown) {
+          throw new Error(
+            `Could not put back the live lock at ${lockPath}: it was moved aside to ${aside} and neither a ` +
+              `hard link (${(linkError as Error).message}) nor a rename (${(renameError as Error).message}) ` +
+              "could restore it. Another pontix process may be mid-write; once none is running, delete both files.",
+          );
+        }
       }
     }
+  }
+  try {
+    unlinkSync(aside);
   } catch {
-    /* unreadable: it was ours to discard */
-  } finally {
-    try {
-      unlinkSync(aside);
-    } catch {
-      /* already gone */
-    }
+    /* already gone */
   }
 }
 
