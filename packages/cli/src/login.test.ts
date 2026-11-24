@@ -263,3 +263,299 @@ describe("pontix login --account", () => {
     expect(h.out.join("\n")).toContain("for probe (account work)");
   });
 });
+
+describe("pontix login: interactive connectors", () => {
+  type Login = NonNullable<Adapter<AdapterSession>["interactiveLogin"]>;
+
+  const FIELDS = [
+    { name: "apiId", env: "PONTIX_PROBE_API_ID", description: "id", secret: false, required: true },
+    { name: "apiHash", env: "PONTIX_PROBE_API_HASH", description: "hash", secret: true, required: true },
+    { name: "session", env: "PONTIX_PROBE_SESSION", description: "session", secret: true, required: true },
+  ];
+
+  function interactive(login: Login, extra: Partial<Adapter<AdapterSession>> = {}): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "messaging",
+      credentials: { fields: FIELDS },
+      interactiveLogin: login,
+      tools: [],
+      async createSession() {
+        return { async close() {} } as unknown as AdapterSession;
+      },
+      ...extra,
+    });
+  }
+
+  function terminal() {
+    const controller = new AbortController();
+    let closed = false;
+    return {
+      get closed() {
+        return closed;
+      },
+      controller,
+      make: () => ({
+        io: {
+          say: () => undefined,
+          ask: async () => "",
+          confirm: async () => true,
+          showQr: () => undefined,
+          signal: controller.signal,
+        },
+        abort: () => controller.abort(),
+        close: () => {
+          closed = true;
+        },
+      }),
+    };
+  }
+
+  function recordingStore(initial: Record<string, string> = {}) {
+    const writes: [string, string, string, string | undefined][] = [];
+    const store = {
+      get: (module: string, field: string) => initial[`${module}.${field}`],
+      set: (module: string, field: string, value: string, account?: string) =>
+        void writes.push([module, field, value, account]),
+    } as unknown as SecretStore;
+    return { store, writes };
+  }
+
+  it("stores every declared field the login returns, and prints only their names", async () => {
+    const h = harness();
+    const t = terminal();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: t.make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "123", session: "super-secret-session" })),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(0);
+    expect(writes).toEqual([
+      ["probe", "apiId", "123", undefined],
+      ["probe", "session", "super-secret-session", undefined],
+    ]);
+    expect(h.out.join("\n")).toContain("Stored apiId, session for probe.");
+    expect([...h.out, ...h.err].join("\n")).not.toContain("super-secret-session");
+    expect(t.closed).toBe(true);
+  });
+
+  it("stores into the account's slot", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      account: "work",
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ session: "s" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "session", "s", "work"]]);
+    expect(h.out.join("\n")).toContain("for probe (account work)");
+  });
+
+  it("hands the login what already resolves, from the store and then the environment", async () => {
+    const h = harness();
+    const seen: unknown[] = [];
+    const { store } = recordingStore({ "probe.apiId": "stored-id" });
+    await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_PROBE_API_ID: "env-id", PONTIX_PROBE_API_HASH: "env-hash" },
+      terminal: terminal().make,
+      loadAdapter: async () =>
+        interactive(async (_io, current) => {
+          seen.push({ ...current });
+          return { session: "s" };
+        }),
+      openStore: () => store,
+    });
+    expect(seen).toEqual([{ apiId: "stored-id", apiHash: "env-hash", session: undefined }]);
+  });
+
+  it("refuses a field that is not declared, and stores nothing", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1", password: "x" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain('"password" is not a credential probe declared');
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses an empty value, and stores nothing", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1", session: "" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("cannot be saved empty");
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses a login that returns nothing", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({})),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("returned no credentials");
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses a field whose value comes from the environment, and stores none of the others", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_PROBE_API_HASH: "from-env" },
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1", apiHash: "new" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("PONTIX_PROBE_API_HASH");
+    expect(writes).toEqual([]);
+  });
+
+  it("reads the account's own variable when signing in another account", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      account: "work",
+      env: { PONTIX_PROBE_API_HASH__WORK: "from-env" },
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiHash: "new" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("PONTIX_PROBE_API_HASH__WORK");
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses to run when no one is at a terminal, without asking anything", async () => {
+    const h = harness();
+    let ran = false;
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: false,
+      terminal: terminal().make,
+      loadAdapter: async () =>
+        interactive(async () => {
+          ran = true;
+          return { apiId: "1" };
+        }),
+      openStore: () => recordingStore().store,
+    });
+    expect(code).toBe(1);
+    expect(ran).toBe(false);
+    expect(h.err.join("\n")).toContain("interactive: run it in a terminal");
+  });
+
+  it("needs a credential store before asking anything", async () => {
+    const h = harness();
+    let ran = false;
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      terminal: terminal().make,
+      loadAdapter: async () =>
+        interactive(async () => {
+          ran = true;
+          return { apiId: "1" };
+        }),
+      openStore: () => undefined,
+    });
+    expect(code).toBe(1);
+    expect(ran).toBe(false);
+    expect(h.err.join("\n")).toContain("No credential store");
+  });
+
+  it("exits non-zero and stores nothing when the signal aborts", async () => {
+    const h = harness();
+    const t = terminal();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: t.make,
+      loadAdapter: async () =>
+        interactive(async (io) => {
+          t.controller.abort();
+          expect(io.signal.aborted).toBe(true);
+          throw new Error("Login aborted.");
+        }),
+      openStore: () => store,
+    });
+    expect(code).toBe(130);
+    expect(h.err.join("\n")).toContain("Nothing was stored");
+    expect(writes).toEqual([]);
+    expect(t.closed).toBe(true);
+  });
+
+  it("reports a login that throws, and stores nothing", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () =>
+        interactive(async () => {
+          throw new Error("Notice not accepted.");
+        }),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("Notice not accepted.");
+    expect(writes).toEqual([]);
+  });
+
+  it("prefers the interactive login over a browser one when a connector has both", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1" }), { oauth: SPEC }),
+      openStore: () => store,
+    });
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "apiId", "1", undefined]]);
+  });
+});

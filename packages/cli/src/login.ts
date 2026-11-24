@@ -1,11 +1,15 @@
 import {
+  accountEnvName,
+  assertPersistable,
   performLogin,
   resolveClientId,
   type Adapter,
   type AdapterSession,
   type LoginCapture,
+  type LoginIO,
   type SecretStore,
 } from "@pontix/core";
+import { createTerminalLogin } from "./login-io.js";
 import { loadAdapter as realLoadAdapter } from "./registry.js";
 
 /**
@@ -28,6 +32,12 @@ export interface RunLoginDeps {
   readonly io?: LoginIo;
   /** Another account of the connector; absent for the primary one. Already resolved by the caller. */
   readonly account?: string;
+  /** The environment credentials resolve from; defaults to the process's. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** Whether a person is at a terminal. Defaults to stdin and stdout both being one. */
+  readonly isTty?: boolean;
+  /** Replaces the terminal an interactive login talks through; tests inject one. */
+  readonly terminal?: () => { readonly io: LoginIO; abort(): void; close(): void };
 }
 
 const INSTALL_HINT =
@@ -64,6 +74,9 @@ export async function runLogin(
 
   const account = deps.account;
   const forAccount = account === undefined ? "" : ` (account ${account})`;
+  if (adapter.interactiveLogin !== undefined) {
+    return runInteractiveLogin(adapter, adapter.interactiveLogin.bind(adapter), account, deps, io);
+  }
   const spec = adapter.oauth;
   if (spec === undefined || spec.redirectUri === undefined) {
     io.err(`${id} has no browser login of this kind: it declares no custom-scheme redirect to capture.`);
@@ -116,6 +129,113 @@ export async function runLogin(
   }
 
   io.out(`Signed in. Stored ${spec.refreshTokenField} for ${id}${forAccount}.`);
+  return 0;
+}
+
+/** Exit status of a process ended by SIGINT, by shell convention. */
+const EXIT_ABORTED = 130;
+
+/**
+ * `pontix login` for a connector that signs in at the terminal.
+ *
+ * The adapter asks the questions and returns the credential fields to keep;
+ * this stores them the way the browser login stores its refresh token (same
+ * store, same account slot), after checking every one before writing any.
+ */
+async function runInteractiveLogin(
+  adapter: Adapter<AdapterSession>,
+  interactiveLogin: NonNullable<Adapter<AdapterSession>["interactiveLogin"]>,
+  account: string | undefined,
+  deps: RunLoginDeps,
+  io: LoginIo,
+): Promise<number> {
+  const id = adapter.id;
+  const forAccount = account === undefined ? "" : ` (account ${account})`;
+  const env = deps.env ?? process.env;
+
+  const isTty = deps.isTty ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
+  if (!isTty) {
+    io.err(`pontix login ${id} is interactive: run it in a terminal, not with input piped in.`);
+    return 1;
+  }
+
+  let store: SecretStore | undefined;
+  try {
+    store = deps.openStore?.();
+  } catch (error) {
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  if (store === undefined) {
+    io.err("No credential store to write the credentials to. Create one with the panel, or pass --secrets-file.");
+    return 1;
+  }
+
+  // What resolves now, the way serving resolves it: the store first, then the
+  // environment. Remember which came from the environment, since a stored value
+  // would shadow it.
+  const current: Record<string, string | undefined> = {};
+  const fromEnv = new Map<string, string>();
+  for (const field of adapter.credentials.fields) {
+    const stored = store.get(id, field.name, account);
+    const envName = account === undefined ? field.env : accountEnvName(field.env, account);
+    const fromVariable = env[envName];
+    if (stored !== undefined && stored !== "") current[field.name] = stored;
+    else if (fromVariable !== undefined && fromVariable !== "") {
+      current[field.name] = fromVariable;
+      fromEnv.set(field.name, envName);
+    } else current[field.name] = undefined;
+  }
+
+  const terminal =
+    deps.terminal?.() ?? createTerminalLogin({ input: process.stdin, output: process.stdout, terminal: true });
+  const onSigint = (): void => terminal.abort();
+  process.once("SIGINT", onSigint);
+
+  let returned: Readonly<Record<string, string>>;
+  try {
+    returned = await interactiveLogin(terminal.io, Object.freeze(current));
+  } catch (error) {
+    if (terminal.io.signal.aborted) {
+      io.err("Login aborted. Nothing was stored.");
+      return EXIT_ABORTED;
+    }
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  } finally {
+    process.removeListener("SIGINT", onSigint);
+    terminal.close();
+  }
+  if (terminal.io.signal.aborted) {
+    io.err("Login aborted. Nothing was stored.");
+    return EXIT_ABORTED;
+  }
+
+  const entries = Object.entries(returned);
+  if (entries.length === 0) {
+    io.err(`The ${id} login returned no credentials. Nothing was stored.`);
+    return 1;
+  }
+  // All of them are checked before the first is written, so a refusal leaves
+  // the store as it was.
+  try {
+    for (const [field, value] of entries) {
+      assertPersistable(id, adapter.credentials, field, value);
+      const envName = fromEnv.get(field);
+      if (envName !== undefined) {
+        io.err(
+          `${field} is set by ${envName}, which would shadow a stored value. Unset ${envName} and run pontix login ${id} again. Nothing was stored.`,
+        );
+        return 1;
+      }
+    }
+    for (const [field, value] of entries) store.set(id, field, value, account);
+  } catch (error) {
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+
+  io.out(`Signed in. Stored ${entries.map(([field]) => field).join(", ")} for ${id}${forAccount}.`);
   return 0;
 }
 

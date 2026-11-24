@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  ADAPTER_DEPENDENCY_EXCEPTIONS,
   ADAPTER_IMPORT_ENTRY,
   ALLOWED_ADAPTER_DEPENDENCIES,
   HOST_IMPORT_ENTRY,
@@ -86,6 +87,40 @@ describe("offendingDependencies", () => {
   });
 });
 
+describe("the per-adapter dependency exception", () => {
+  const peers = { "@pontix/core": "workspace:^" };
+
+  it("names telegram and its protocol library, and nothing else", () => {
+    expect(ADAPTER_DEPENDENCY_EXCEPTIONS).toEqual({ telegram: ["@mtcute/node"] });
+  });
+
+  it("lets telegram depend on its library, pinned exactly", () => {
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    expect(offendingDependencies(manifest, "telegram")).toEqual([]);
+  });
+
+  it("does not extend to another adapter", () => {
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    expect(offendingDependencies(manifest, "wallapop")).toEqual(["@mtcute/node"]);
+    expect(offendingDependencies(manifest)).toEqual(["@mtcute/node"]);
+  });
+
+  it("refuses a range, a tag or a prefix instead of an exact version", () => {
+    for (const version of ["^0.32.8", "~0.32.8", ">=0.32.8", "0.32", "0.x", "latest", "*", "workspace:*", ""]) {
+      const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": version } };
+      expect(offendingDependencies(manifest, "telegram"), `version "${version}"`).toEqual(["@mtcute/node"]);
+    }
+  });
+
+  it("still refuses any other library for telegram", () => {
+    const manifest = {
+      peerDependencies: peers,
+      dependencies: { "@mtcute/node": "0.32.8", undici: "6.0.0" },
+    };
+    expect(offendingDependencies(manifest, "telegram")).toEqual(["undici"]);
+  });
+});
+
 describe("lacksCorePeer", () => {
   it("is false when core is a peer", () => {
     expect(lacksCorePeer({ peerDependencies: { "@pontix/core": "workspace:^" } })).toBe(false);
@@ -129,7 +164,7 @@ describe("the adapters in this checkout", () => {
       (one) => [one.directory, one] as const,
     ),
   )("%s declares nothing beyond the contract", (_directory, one) => {
-    const offenders = offendingDependencies(one.manifest);
+    const offenders = offendingDependencies(one.manifest, one.directory);
 
     expect(
       offenders,

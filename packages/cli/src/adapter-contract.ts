@@ -30,6 +30,38 @@ import { dirname, join } from "node:path";
  */
 export const ALLOWED_ADAPTER_DEPENDENCIES: readonly string[] = ["@pontix/core"];
 
+/**
+ * The few libraries a named adapter may bring, because its protocol cannot be
+ * spoken without one.
+ *
+ * An exception, not a loosening: it names an adapter id and the exact packages
+ * that adapter may depend on, so every other adapter stays under the strict
+ * list above. Each entry owes a reason here, and none of them is a precedent
+ * for the next request.
+ *
+ * - `telegram` -> `@mtcute/node`: Telegram's user API is MTProto, a binary
+ *   protocol with its own encryption and handshake. There is no HTTP endpoint
+ *   to call through `session.http`, so the adapter needs a protocol library.
+ *   One adapter, one library.
+ *
+ * Whatever is listed here must be pinned to an exact version in the manifest
+ * (no `^`, no `~`, no range, no tag): the operator reviewed one version of code
+ * that runs beside their credentials, and a range would let a later one in.
+ */
+export const ADAPTER_DEPENDENCY_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+  telegram: ["@mtcute/node"],
+};
+
+/** `1.2.3`, with an optional prerelease; no range operator, no tag, no `workspace:`. */
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+function declaredVersion(manifest: unknown, field: string, name: string): unknown {
+  if (typeof manifest !== "object" || manifest === null) return undefined;
+  const declared = (manifest as Record<string, unknown>)[field];
+  if (typeof declared !== "object" || declared === null || Array.isArray(declared)) return undefined;
+  return (declared as Record<string, unknown>)[name];
+}
+
 function keysOf(manifest: unknown, field: string): readonly string[] {
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return [];
   const declared = (manifest as Record<string, unknown>)[field];
@@ -44,6 +76,9 @@ function keysOf(manifest: unknown, field: string): readonly string[] {
  * `peerDependencies`, where one core is shared with the host. A peer offends
  * only when it is not core.
  *
+ * The exception is `ADAPTER_DEPENDENCY_EXCEPTIONS`: given the adapter's id, a
+ * library listed for it is not an offender, provided its version is exact.
+ *
  * `devDependencies` is not judged. It never reaches the operator's process — it
  * is what the adapter's own tests and build need — and policing it would forbid
  * an adapter from having tests at all.
@@ -52,11 +87,20 @@ function keysOf(manifest: unknown, field: string): readonly string[] {
  * safe direction here: this answers "what is forbidden", and a malformed
  * manifest is caught by the loader, which has to resolve an entrypoint from it.
  */
-export function offendingDependencies(manifest: unknown): readonly string[] {
-  const peers = keysOf(manifest, "peerDependencies").filter(
-    (name) => !ALLOWED_ADAPTER_DEPENDENCIES.includes(name),
+export function offendingDependencies(manifest: unknown, adapterId?: string): readonly string[] {
+  const excepted = adapterId === undefined ? [] : (ADAPTER_DEPENDENCY_EXCEPTIONS[adapterId] ?? []);
+  // An excepted library passes only when pinned exactly; otherwise it offends
+  // like any other, and by name, so the fix is obvious.
+  const allowed = (name: string, field: string): boolean =>
+    excepted.includes(name) && EXACT_VERSION.test(String(declaredVersion(manifest, field, name) ?? ""));
+
+  const regular = keysOf(manifest, "dependencies").filter(
+    (name) => !allowed(name, "dependencies"),
   );
-  return [...new Set([...keysOf(manifest, "dependencies"), ...peers])].sort();
+  const peers = keysOf(manifest, "peerDependencies").filter(
+    (name) => !ALLOWED_ADAPTER_DEPENDENCIES.includes(name) && !allowed(name, "peerDependencies"),
+  );
+  return [...new Set([...regular, ...peers])].sort();
 }
 
 /**

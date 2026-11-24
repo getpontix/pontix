@@ -66,6 +66,17 @@ Two rules that keep the split from becoming a cycle: a tool imports the session
 **`@pontix/core`, and nothing else.** That is enforced: a test walks every
 manifest under `adapters/` and fails when one declares anything more.
 
+There is one narrow way around it, and it is not open to you by asking for it:
+`ADAPTER_DEPENDENCY_EXCEPTIONS` in `packages/cli/src/adapter-contract.ts` names
+an adapter id and the exact libraries that adapter may depend on, each with the
+reason it cannot be done without one. Today that is `telegram` and
+`@mtcute/node`, because Telegram's user API is a binary protocol with no HTTP
+endpoint to reach through core. An excepted library must be pinned to an exact
+version (`0.32.8`, never `^0.32.8`), because the operator reviewed one version
+of code that runs beside their credentials. Every other adapter stays under the
+strict rule; widening the map is a maintainer decision, made one adapter at a
+time.
+
 The reason is not tidiness. An adapter is arbitrary code loaded into the
 operator's process, beside every other adapter's credentials, and Pontix is
 meant to accept connectors written by people the operator has never met.
@@ -242,6 +253,33 @@ TSDoc on `AdapterContext`. What matters when writing an adapter:
 Your own write never makes your session log in again. `pontix check` and
 `pontix capture` persist through the same rules, so a check that rotates a token
 does not lose it. Wallapop's `auth.ts` is the reference.
+
+### When sign-in needs the person at the terminal
+
+Some sign-ins cannot be a pasted value: a QR code to scan, a code sent by
+message, a notice the person must accept. Declare
+`interactiveLogin(io, current)` on the adapter and `pontix login <module>` runs
+it, with a terminal behind `io`:
+
+- `io.say(text)` prints a paragraph; `io.ask(prompt, { secret: true })` reads an
+  answer without echoing it; `io.confirm(prompt)` returns true only for an
+  explicit yes; `io.showQr(payload)` draws a QR code and prints the payload as
+  text; `io.signal` aborts when the person presses Ctrl-C.
+- `current` holds the declared credential fields that already resolve for the
+  account (the store, then the environment), `undefined` where there is nothing.
+  Use it to skip a question already answered.
+- **Return only declared field names, with non-empty values.** Pontix checks
+  them with the same rules as `persistCredential`, stores them the way the
+  browser login stores a refresh token, and prints their names, never their
+  values. The adapter never sees the store.
+- **A field set through the environment is refused**: a stored value would
+  shadow the variable, so the login stops and asks the person to unset it.
+  Nothing is stored when any returned field is refused.
+- **Never print a secret**, and stop when `io.signal` aborts. Throwing gives up
+  and stores nothing.
+
+The command refuses to run unless stdin and stdout are a terminal. A connector
+that declares both `interactiveLogin` and `oauth` gets the interactive login.
 
 ### When the service allows one connection per account
 
