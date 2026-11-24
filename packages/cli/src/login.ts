@@ -282,8 +282,9 @@ async function runInteractiveLogin(
   }
 
   const kept = entries.filter(([field]) => !toWrite.some(([written]) => written === field));
+  const stored = toWrite.length === 0 ? "Stored nothing new" : `Stored ${toWrite.map(([field]) => field).join(", ")}`;
   io.out(
-    `Signed in. Stored ${toWrite.map(([field]) => field).join(", ")} for ${id}${forAccount}.` +
+    `Signed in. ${stored} for ${id}${forAccount}.` +
       (kept.length === 0 ? "" : ` Left ${kept.map(([field]) => field).join(", ")} in the environment.`),
   );
   return 0;

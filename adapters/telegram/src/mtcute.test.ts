@@ -15,7 +15,14 @@ describe("wrap", () => {
 
   it("keeps a plain error's text", () => {
     const error = mt.tl.RpcError.fromTl({ _: "rpc_error", errorCode: 401, errorMessage: "AUTH_KEY_UNREGISTERED" });
-    expect((wrap(mt, error) as TelegramRpcError).text).toBe("AUTH_KEY_UNREGISTERED");
+    const wrapped = wrap(mt, error) as TelegramRpcError;
+    expect(wrapped.text).toBe("AUTH_KEY_UNREGISTERED");
+    expect(wrapped.seconds).toBeUndefined();
+  });
+
+  it("never turns a migration's DC number into a wait", () => {
+    const error = mt.tl.RpcError.fromTl({ _: "rpc_error", errorCode: 303, errorMessage: "PHONE_MIGRATE_4" });
+    expect((wrap(mt, error) as TelegramRpcError).seconds).toBeUndefined();
   });
 
   it("passes anything else through", () => {

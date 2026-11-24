@@ -448,6 +448,22 @@ describe("pontix login: interactive connectors", () => {
     expect(h.out.join("\n")).toContain("Left apiId, apiHash in the environment");
   });
 
+  it("says nothing new was stored when the environment supplies every field", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_PROBE_API_ID: "1" },
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(0);
+    expect(writes).toEqual([]);
+    expect(h.out.join("\n")).toContain("Stored nothing new for probe. Left apiId in the environment.");
+  });
+
   it("refuses a field the environment sets to another value, and stores none of the others", async () => {
     const h = harness();
     const { store, writes } = recordingStore();

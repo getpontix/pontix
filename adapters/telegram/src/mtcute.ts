@@ -38,8 +38,11 @@ export function wrap(mt: Mt, error: unknown): unknown {
   if (mt.tl.RpcError.is(error)) {
     // mtcute normalizes a parameterized text ("FLOOD_WAIT_%d") and carries the
     // number in `seconds`; the literal form is kept as a fallback.
+    // Only waits: a *_MIGRATE_%d carries a DC id (in `newDc`), never a delay.
     const seconds = (error as { seconds?: unknown }).seconds;
-    if (typeof seconds === "number") return new TelegramRpcError(error.text, seconds);
+    if (/_WAIT_%d$/.test(error.text) && typeof seconds === "number") {
+      return new TelegramRpcError(error.text, seconds);
+    }
     const flood = /^FLOOD_WAIT_(\d+)$/.exec(error.text);
     return new TelegramRpcError(error.text, flood?.[1] === undefined ? undefined : Number(flood[1]));
   }

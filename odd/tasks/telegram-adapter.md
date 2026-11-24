@@ -139,6 +139,11 @@ the operator aware and accepting of the risk (likely consequence: the
   Assessment of `ed1659b..9029b22`: medium, under budget (82), pending.
   Terms quotes in the login notice (§1.5, §4.2) re-checked verbatim against
   core.telegram.org/api/terms by an independent fetch.
+- 2026-11-24: native review of `ed1659b..9029b22`+doc: medium, consent
+  granted, one lens, approved and acknowledged. Follow-ups: only `*_WAIT_%d`
+  errors carry seconds (probed: `*_MIGRATE_%d` carries `newDc`, not
+  `seconds`); tests that a plain error and a migration have no wait; the
+  all-kept login says "Stored nothing new". Checks: telegram 80, cli 251.
 
 ## Next step
 
