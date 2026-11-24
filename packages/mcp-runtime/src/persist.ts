@@ -1,5 +1,6 @@
 import {
-  PontixError,
+  accountEnvName,
+  assertPersistable,
   type Adapter,
   type AdapterSession,
   type CredentialSource,
@@ -19,7 +20,7 @@ export interface CredentialWriter {
   set(module: string, field: string, value: string, account?: string): void;
 }
 
-/** Where write-backs go, and who is told that one happened. */
+/** Where write-backs go, and whether the session asking is still entitled to. */
 export interface Persistence {
   /**
    * Asked for at every write rather than held: the store file may not exist
@@ -28,51 +29,56 @@ export interface Persistence {
    */
   readonly writer: () => CredentialWriter | undefined;
   /**
-   * Told right after a successful write, so whoever tracks what each account
-   * was started with can take it as that account's own change and not log in
-   * again because of it.
+   * Whether this account is still being served. False once the module is
+   * switched off or the account was removed: such a session may be finishing a
+   * call, but it must not write.
    */
-  readonly written: (field: string, value: string) => void;
+  readonly alive: () => boolean;
 }
 
 /**
- * The `persistCredential` of one session's context. See `AdapterContext`.
+ * The `persistCredential` of one session's context, and what that session has
+ * saved. See `AdapterContext` for the contract.
  *
- * Built per connection, because "where did this value come from" is a fact
- * about the credentials that connection resolved: a field that had no stored
- * value but did resolve came from the environment.
+ * Built per connection, so what it records belongs to that session alone:
+ * `own` is read back by the runtime as part of what the live session holds, and
+ * a write by any other session never lands in it.
  */
 export function persistFor(
   adapter: Adapter<AdapterSession>,
   account: string | undefined,
   credentials: ResolvedCredentials,
+  env: NodeJS.ProcessEnv,
   store: CredentialSource | undefined,
   logger: ReturnType<typeof createLogger>,
   persistence: Persistence | undefined,
-): (field: string, value: string) => Promise<void> {
-  const declared = new Set(adapter.credentials.fields.map((field) => field.name));
+): { persist: (field: string, value: string) => Promise<void>; own: Readonly<Record<string, string>> } {
   // What this account holds now. `credentials` itself is frozen and stays as it
   // was resolved; this follows the writes made through the context.
   const current: Record<string, string> = { ...credentials };
+  const own: Record<string, string> = {};
+  // Env-sourced means the store had nothing and the environment did: that is
+  // the value that would be shadowed. A field with no value anywhere, or a
+  // store that did not exist when this connected, is free to be written.
   const fromEnv = new Set(
-    Object.keys(credentials).filter(
-      (field) => (account === undefined ? store?.get(adapter.id, field) : store?.get(adapter.id, field, account)) === undefined,
-    ),
+    adapter.credentials.fields
+      .filter((field) => {
+        const stored = account === undefined ? store?.get(adapter.id, field.name) : store?.get(adapter.id, field.name, account);
+        const value = env[account === undefined ? field.env : accountEnvName(field.env, account)];
+        return stored === undefined && value !== undefined && value !== "";
+      })
+      .map((field) => field.name),
   );
   const who = { adapter: adapter.id, ...(account === undefined ? {} : { account }) };
 
-  return async (field, value) => {
-    if (!declared.has(field)) {
-      throw new PontixError(
-        "invalid_input",
-        `persistCredential: "${field}" is not a credential ${adapter.id} declared. Declared: ${[...declared].join(", ")}.`,
-      );
-    }
-    if (value === "") {
-      throw new PontixError("invalid_input", `persistCredential: "${field}" cannot be saved empty.`);
-    }
+  const persist = async (field: string, value: string): Promise<void> => {
+    assertPersistable(adapter.id, adapter.credentials, field, value);
     if (current[field] === value) return;
 
+    if (persistence?.alive() === false) {
+      logger.warn("credential not saved: this session is no longer being served", { ...who, field });
+      return;
+    }
     if (fromEnv.has(field)) {
       // A stored value wins over the variable, so writing one would quietly
       // change which value applies the next time anything starts.
@@ -85,10 +91,23 @@ export function persistFor(
       return;
     }
 
-    if (account === undefined) writer.set(adapter.id, field, value);
-    else writer.set(adapter.id, field, value, account);
+    try {
+      if (account === undefined) writer.set(adapter.id, field, value);
+      else writer.set(adapter.id, field, value, account);
+    } catch (error) {
+      // A lock that timed out or a disk that refused: the rotation is lost for
+      // the next start, which is bad, but failing the call that happened to
+      // rotate it would also fail a request that otherwise worked.
+      logger.warn("credential not saved: the store could not be written", {
+        ...who,
+        field,
+        problem: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
     current[field] = value;
-    persistence?.written(field, value);
+    own[field] = value;
     logger.info("credential saved", { ...who, field });
   };
+  return { persist, own };
 }

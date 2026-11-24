@@ -3,6 +3,7 @@ import {
   RateLimiter,
   createLogger,
   recordMapping,
+  assertPersistable,
   resolveCredentials,
   type Adapter,
   type AdapterContext,
@@ -79,7 +80,8 @@ export async function capture(
     // touched, and being impolite on that call is how the account gets noticed.
     limiter: new RateLimiter(10),
     // A capture run reads; it never changes the stored credentials.
-    persistCredential: async (field) => {
+    persistCredential: async (field, value) => {
+      assertPersistable(adapter.id, adapter.credentials, field, value);
       logger.warn("credential not saved: a capture run does not write credentials", { field });
     },
   };

@@ -26,6 +26,13 @@ import { persistFor, type Persistence } from "./persist.js";
  * connector that was never available at startup is a different problem, because
  * its tools were never registered at all.
  */
+/** A live session, its context, and the write-backs that session has made. */
+interface Connection {
+  session: AdapterSession;
+  context: AdapterContext;
+  own: Readonly<Record<string, string>>;
+}
+
 export class ModuleRuntime {
   readonly #adapter: Adapter<AdapterSession>;
   readonly #logger: ReturnType<typeof createLogger>;
@@ -54,7 +61,7 @@ export class ModuleRuntime {
   readonly #persistence: Persistence | undefined;
   readonly #caches = new Map<string, TtlCache<unknown>>();
 
-  #live: { session: AdapterSession; context: AdapterContext };
+  #live: Connection;
   /** Sessions swapped out but still answering a call. Closed when they go idle. */
   readonly #retiring = new Map<AdapterSession, number>();
   #borrowed = 0;
@@ -65,7 +72,7 @@ export class ModuleRuntime {
     logger: ReturnType<typeof createLogger>,
     limiter: RateLimiter,
     env: NodeJS.ProcessEnv,
-    live: { session: AdapterSession; context: AdapterContext },
+    live: Connection,
     account: string | undefined,
     persistence: Persistence | undefined,
   ) {
@@ -108,18 +115,14 @@ export class ModuleRuntime {
     logger: ReturnType<typeof createLogger>,
     account: string | undefined,
     persistence: Persistence | undefined,
-  ): Promise<{ session: AdapterSession; context: AdapterContext }> {
+  ): Promise<Connection> {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     // Which fields resolved, at --log-level debug, without printing a secret to
     // say so. This is the call site `redact` was written for.
     logger.debug("credentials resolved", redact(adapter.credentials, credentials));
 
-    const context: AdapterContext = {
-      credentials,
-      logger,
-      limiter,
-      persistCredential: persistFor(adapter, account, credentials, store, logger, persistence),
-    };
+    const { persist, own } = persistFor(adapter, account, credentials, env, store, logger, persistence);
+    const context: AdapterContext = { credentials, logger, limiter, persistCredential: persist };
     const session = await adapter.createSession(context);
     try {
       await session.healthcheck();
@@ -128,7 +131,7 @@ export class ModuleRuntime {
       await session.close().catch(() => undefined);
       throw error;
     }
-    return { session, context };
+    return { session, context, own };
   }
 
   /**
@@ -163,6 +166,15 @@ export class ModuleRuntime {
     };
   }
 
+  /**
+   * What the live session has saved through `persistCredential`, by field.
+   * Only that session's: one that was swapped out, or a connect that failed,
+   * is not part of what is being served.
+   */
+  held(): Readonly<Record<string, string>> {
+    return this.#live.own;
+  }
+
   /** The caches this account's tools share, which outlive a session but not a reload. */
   caches(): Map<string, TtlCache<unknown>> {
     return this.#caches;
@@ -195,7 +207,7 @@ export class ModuleRuntime {
   async reload(
     store: CredentialSource | undefined,
   ): Promise<{ swapped: boolean; problem?: string; retryable?: boolean }> {
-    let next: { session: AdapterSession; context: AdapterContext };
+    let next: Connection;
     try {
       next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
     } catch (error) {

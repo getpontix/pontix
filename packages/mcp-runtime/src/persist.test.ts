@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  PontixError,
   RateLimiter,
   SecretStore,
   defineAdapter,
@@ -157,6 +158,77 @@ describe("persistCredential", () => {
     });
   });
 
+  it("throws for an empty value", async () => {
+    fresh().set("probe", "password", "pw");
+    const { adapter, contexts } = probe();
+    await accounts(adapter).set.sync(fresh(), "default", false);
+
+    await expect(contexts[0]?.persistCredential("token", "")).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("logs and carries on when the store cannot be written", async () => {
+    fresh().set("probe", "password", "pw");
+    const { adapter, contexts } = probe();
+    const writer = {
+      set: vi.fn(() => {
+        throw new Error("lock timeout");
+      }),
+    };
+    const { set, logger } = accounts(adapter, {}, () => writer);
+    await set.sync(fresh(), "default", false);
+
+    await expect(contexts[0]?.persistCredential("token", "rotated")).resolves.toBeUndefined();
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("could not be written"), {
+      adapter: "probe",
+      field: "token",
+      problem: "lock timeout",
+    });
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain("rotated");
+  });
+
+  it("saves a field that is not in the environment, even when no store existed at connect", async () => {
+    const { adapter, contexts } = probe();
+    const { set } = accounts(adapter, { PONTIX_PROBE_PASSWORD: "pw" });
+    await set.sync(undefined, "default", false);
+    // The store comes into being after the module connected.
+    fresh().set("other", "x", "y");
+
+    await contexts[0]?.persistCredential("token", "rotated");
+
+    expect(fresh().get("probe", "token")).toBe("rotated");
+  });
+
+  it("refuses once the module is retired", async () => {
+    fresh().set("probe", "password", "pw");
+    const { adapter, contexts } = probe();
+    const { set, logger } = accounts(adapter);
+    await set.sync(fresh(), "default", false);
+    await set.retire();
+
+    await contexts[0]?.persistCredential("token", "rotated");
+
+    expect(fresh().get("probe", "token")).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("no longer being served"), expect.anything());
+  });
+
+  it("refuses for an account that was removed", async () => {
+    const seed = fresh();
+    seed.set("probe", "password", "pw");
+    seed.set("probe", "password", "work-pw", "work");
+    const { adapter, contexts } = probe();
+    const { set, logger } = accounts(adapter);
+    await set.sync(fresh(), "default", false);
+    const work = contexts.find((context) => context.credentials["password"] === "work-pw");
+
+    fresh().forget("probe", "password", "work");
+    await set.sync(fresh(), "default", false);
+    await work?.persistCredential("token", "rotated");
+
+    expect(fresh().get("probe", "token", "work")).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("no longer being served"), expect.anything());
+  });
+
   it("reads a missing or unopenable store file as no store", () => {
     expect(storeWriter({ secretsPath: path, secretKey: KEY })()).toBeUndefined();
     expect(storeWriter({ secretsPath: undefined, secretKey: KEY })()).toBeUndefined();
@@ -235,5 +307,51 @@ describe("a write-back is not a credential change", () => {
     await set.sync(fresh(), "default", true);
     expect(contexts).toHaveLength(2);
     expect(fresh().get("probe", "token")).toBe("minted-on-reload");
+  });
+
+  it("does not let a reload that failed alter what the working session holds", async () => {
+    fresh().set("probe", "password", "pw");
+    // The reload's session saves a token, then its login fails.
+    const { adapter, contexts } = probe(async (context, n) => {
+      if (n !== 2) return;
+      await context.persistCredential("token", "from-the-failed-login");
+      throw new PontixError("upstream_unavailable", "down", { upstreamStatus: 503 });
+    });
+    const { set } = accounts(adapter);
+    await set.sync(fresh(), "default", false);
+
+    fresh().set("probe", "password", "new-pw");
+    expect(await set.sync(fresh(), "default", true)).toBe(true);
+    // The store now differs from what the working session holds, so the next
+    // tick tries again and the session that succeeds starts from the stored token.
+    await set.sync(fresh(), "default", true);
+
+    expect(contexts).toHaveLength(3);
+    expect(contexts[2]?.credentials["token"]).toBe("from-the-failed-login");
+  });
+
+  it("makes the new session pick up a token the outgoing session rotated during the reload", async () => {
+    fresh().set("probe", "password", "pw");
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { adapter, contexts } = probe((_context, n) => (n === 2 ? gate : Promise.resolve()));
+    const { set } = accounts(adapter);
+    await set.sync(fresh(), "default", false);
+
+    fresh().set("probe", "password", "new-pw");
+    const reloading = set.sync(fresh(), "default", true);
+    await vi.waitFor(() => expect(contexts).toHaveLength(2));
+    // Still the serving session, and it rotates its token while the new one logs in.
+    await contexts[0]?.persistCredential("token", "rotated-by-old");
+    release();
+    await reloading;
+    expect(contexts[1]?.credentials["token"]).toBeUndefined();
+
+    await set.sync(fresh(), "default", true);
+
+    expect(contexts).toHaveLength(3);
+    expect(contexts[2]?.credentials["token"]).toBe("rotated-by-old");
+    await set.sync(fresh(), "default", true);
+    expect(contexts).toHaveLength(3);
   });
 });

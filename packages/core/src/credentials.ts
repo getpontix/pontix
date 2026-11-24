@@ -94,6 +94,26 @@ export function resolveCredentials(
   return Object.freeze(resolved);
 }
 
+/**
+ * The checks every `persistCredential` makes before it touches anything, so the
+ * runtime and the CLI's non-writing stand-ins refuse the same calls.
+ *
+ * @throws a `PontixError` (`invalid_input`) for a field the adapter did not
+ *   declare, or an empty value. Both are programming errors, not conditions.
+ */
+export function assertPersistable(adapterId: string, spec: CredentialSpec, field: string, value: string): void {
+  const declared = spec.fields.map((f) => f.name);
+  if (!declared.includes(field)) {
+    throw new PontixError(
+      "invalid_input",
+      `persistCredential: "${field}" is not a credential ${adapterId} declared. Declared: ${declared.join(", ")}.`,
+    );
+  }
+  if (value === "") {
+    throw new PontixError("invalid_input", `persistCredential: "${field}" cannot be saved empty.`);
+  }
+}
+
 /** Redacts secret fields so credentials never reach logs or error payloads. */
 export function redact(spec: CredentialSpec, credentials: ResolvedCredentials): Record<string, string> {
   const secretNames = new Set(spec.fields.filter((f) => f.secret).map((f) => f.name));

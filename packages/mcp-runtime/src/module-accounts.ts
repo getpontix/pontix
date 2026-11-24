@@ -49,16 +49,16 @@ export class ModuleAccounts {
   readonly #runtimes = new Map<string, ModuleRuntime>();
   /** Why an account is not serving, as `describeError` words it. */
   readonly #problems = new Map<string, string>();
-  /** What each running account was last opened or reloaded with, as a digest of its stored fields. */
-  readonly #digests = new Map<string, string>();
   /**
-   * The values behind each digest, kept so an account's own write-back can be
-   * folded in: a digest cannot be patched, and re-reading the store instead
-   * would also swallow a change somebody else made to another field.
+   * What the store showed for each running account's declared fields just
+   * before its live session connected. What that session holds is this plus its
+   * own write-backs (`ModuleRuntime.held`), so a write by any other session —
+   * one a reload swapped out, say — is never mistaken for the live one's: the
+   * store then differs from what the session holds, and the next sync reloads.
    */
   readonly #basis = new Map<string, Record<string, string>>();
-  /** Write-backs since the account's last connect began, for ones made while it connects. */
-  readonly #writes = new Map<string, Record<string, string>>();
+  /** Accounts being opened right now, which have no runtime yet but are not gone. */
+  readonly #opening = new Set<string>();
   readonly #writer: (() => CredentialWriter | undefined) | undefined;
   /**
    * Accounts whose last reload was refused for a reason that retrying cannot
@@ -122,9 +122,7 @@ export class ModuleAccounts {
       if (wanted.has(slot)) continue;
       const gone = this.#runtimes.get(slot);
       this.#runtimes.delete(slot);
-      this.#digests.delete(slot);
       this.#basis.delete(slot);
-      this.#writes.delete(slot);
       this.#refused.delete(slot);
       await gone?.retire().catch(() => undefined);
     }
@@ -140,13 +138,12 @@ export class ModuleAccounts {
           // not cost this one a login (and a login is a call upstream).
           const values = this.#values(store, slot === PRIMARY ? undefined : name);
           const digest = this.#hash(values);
-          if (reload && digest !== this.#digests.get(slot) && digest !== this.#refused.get(slot)) {
-            this.#writes.set(slot, {});
+          if (reload && digest !== this.#heldDigest(slot, running) && digest !== this.#refused.get(slot)) {
             const result = await running.reload(store);
             this.#refused.delete(slot);
             // Remembered only once the reload went through, so a transient
             // failure after a rotation is tried again on the next tick.
-            if (result.problem === undefined) this.#take(slot, values);
+            if (result.problem === undefined) this.#basis.set(slot, values);
             // The working session was kept; the status says why the new
             // credentials were not taken up.
             if (result.problem !== undefined) {
@@ -164,7 +161,7 @@ export class ModuleAccounts {
         }
         try {
           const values = this.#values(store, slot === PRIMARY ? undefined : name);
-          this.#writes.set(slot, {});
+          this.#opening.add(slot);
           const runtime = await ModuleRuntime.open(
             this.#adapter,
             this.#env,
@@ -173,7 +170,7 @@ export class ModuleAccounts {
             this.#logger,
             slot === PRIMARY ? undefined : name,
             this.#persistence(slot),
-          );
+          ).finally(() => this.#opening.delete(slot));
           // Switched off while it was logging in: `retire` has already taken
           // its snapshot of the running accounts, so this one is nobody's to
           // close but ours. Kept, it would be a live session no one can reach.
@@ -182,7 +179,7 @@ export class ModuleAccounts {
             return;
           }
           this.#runtimes.set(slot, runtime);
-          this.#take(slot, values);
+          this.#basis.set(slot, values);
           this.#problems.delete(slot);
           if (slot !== PRIMARY) this.#logger.info("account ready", { adapter: this.#adapter.id, account: name });
         } catch (error) {
@@ -219,30 +216,21 @@ export class ModuleAccounts {
     return hash.digest("hex");
   }
 
-  /**
-   * Records what an account was opened or reloaded with. Write-backs made
-   * while it was connecting are part of it: the session that made them holds
-   * the value it just saved, so that is not a change to log in again for.
-   */
-  #take(slot: string, values: Record<string, string>): void {
-    const taken = { ...values, ...this.#writes.get(slot) };
-    this.#writes.delete(slot);
-    this.#basis.set(slot, taken);
-    this.#digests.set(slot, this.#hash(taken));
+  /** A digest of what the live session of `slot` holds: its connect-time values and its own write-backs. */
+  #heldDigest(slot: string, runtime: ModuleRuntime): string {
+    return this.#hash({ ...this.#basis.get(slot), ...runtime.held() });
   }
 
-  /** What `persistCredential` is wired to for one account. */
+  /**
+   * What `persistCredential` is wired to for one account. Writing is refused
+   * once the module is switched off or the account is gone: a session that is
+   * only finishing its last call must not touch the store, or bring back state
+   * for a slot nobody tracks any more.
+   */
   #persistence(slot: string): Persistence {
     return {
       writer: () => this.#writer?.(),
-      written: (field, value) => {
-        this.#writes.set(slot, { ...this.#writes.get(slot), [field]: value });
-        const basis = this.#basis.get(slot);
-        if (basis === undefined) return;
-        const next = { ...basis, [field]: value };
-        this.#basis.set(slot, next);
-        this.#digests.set(slot, this.#hash(next));
-      },
+      alive: () => !this.#retired && (this.#runtimes.has(slot) || this.#opening.has(slot)),
     };
   }
 
@@ -335,7 +323,7 @@ export class ModuleAccounts {
     this.#retired = true;
     const open = [...this.#runtimes.values()];
     this.#runtimes.clear();
-    this.#digests.clear();
+    this.#basis.clear();
     this.#refused.clear();
     await Promise.allSettled(open.map((runtime) => runtime.retire()));
   }

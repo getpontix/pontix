@@ -176,20 +176,24 @@ export interface AdapterContext {
    * longer valid.
    *
    * **This is the whole contract.** An adapter never receives the credential
-   * store, only this call, and the call is not a way to configure anything:
+   * store, only this call, and it is not a way to configure anything:
    *
-   * - `field` must be one the adapter declared in its credential spec; any
-   *   other name is a programming error and throws.
-   * - A value that came from the environment is never overwritten. A stored
-   *   value would silently shadow the variable, so the call logs a warning
-   *   (value redacted) and returns without writing. The same happens when no
-   *   credential store is available.
-   * - Writing the value the account already holds is a no-op.
-   * - The write never makes the account log in again: the runtime treats the
-   *   change as its own. `credentials` on this context is not updated, so the
-   *   adapter keeps the new value itself.
-   * - Called while the session is still being created, the write is taken as
-   *   part of that session's own credentials and does not cause a reload.
+   * - **Throws** (`invalid_input`) for a `field` the adapter did not declare in
+   *   its credential spec, and for an empty `value`. Both are programming errors.
+   * - **Refuses, with a warning, and resolves** when the field's current value
+   *   comes from the environment (a stored value would silently shadow the
+   *   variable), when there is no credential store, and when the session is no
+   *   longer served (its module was switched off or its account removed). The
+   *   value is never logged.
+   * - **Logs a warning and resolves** when the store cannot be written (lock
+   *   timeout, I/O): the rotation is then lost for the next start, but the call
+   *   that rotated it is not failed.
+   * - Writing the value the session already holds is a no-op.
+   * - `credentials` on this context stays frozen as it was resolved; the adapter
+   *   keeps the new value itself.
+   * - The write never makes this session log in again. A write by a session
+   *   that a reload has since replaced does: the new session then starts from
+   *   the stored value.
    *
    * Concurrent refreshes inside one adapter are the adapter's to serialize.
    */

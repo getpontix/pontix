@@ -2,6 +2,7 @@ import {
   PontixError,
   RateLimiter,
   createLogger,
+  assertPersistable,
   resolveCredentials,
   type Adapter,
   type AdapterContext,
@@ -70,7 +71,8 @@ export async function checkModule(
       // a login endpoint.
       limiter: new RateLimiter(10),
       // A check proves the credentials work; it never changes them.
-      persistCredential: async (field) => {
+      persistCredential: async (field, value) => {
+        assertPersistable(adapter.id, adapter.credentials, field, value);
         logger.warn("credential not saved: a check does not write credentials", { field });
       },
     };
