@@ -1,5 +1,5 @@
 import { PontixError, defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { checkModule } from "./check.js";
 
 /**
@@ -199,5 +199,72 @@ describe("checking another account", () => {
 
     const found = await checkModule(probe({ required: true }), { PONTIX_PROBE_PASSWORD__WORK: "x" }, undefined, "error", "work");
     expect(found.ok).toBe(true);
+  });
+});
+
+describe("a credential the login rotates", () => {
+  /** A connector that, on healthcheck, swaps its token the way a refresh grant can. */
+  function rotating(): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: {
+        fields: [{ name: "token", env: "PONTIX_PROBE_TOKEN", description: "", secret: true, required: true }],
+      },
+      tools: [],
+      async createSession(context) {
+        return {
+          async healthcheck() {
+            await context.persistCredential("token", "rotated");
+            await context.persistCredential("undeclared", "x");
+          },
+          async close() {},
+        };
+      },
+    });
+  }
+  const stored = (value: string | undefined) => ({ get: () => value });
+
+  it("is saved to the store, as the one check can write", async () => {
+    const writer = { set: vi.fn() };
+
+    const report = await checkModule(rotating(), {}, stored("old"), "error", undefined, writer);
+
+    // The undeclared field is refused by the same rule a server applies, and fails the check.
+    expect(writer.set).toHaveBeenCalledWith("probe", "token", "rotated");
+    expect(report.ok).toBe(false);
+  });
+
+  it("is saved under the right account", async () => {
+    const writer = { set: vi.fn() };
+
+    await checkModule(rotating(), {}, stored("old"), "error", "work", writer);
+
+    expect(writer.set).toHaveBeenCalledWith("probe", "token", "rotated", "work");
+  });
+
+  it("is not saved over a value that came from the environment", async () => {
+    const writer = { set: vi.fn() };
+
+    await checkModule(rotating(), { PONTIX_PROBE_TOKEN: "from-env" }, stored(undefined), "error", undefined, writer);
+
+    expect(writer.set).not.toHaveBeenCalled();
+  });
+
+  it("does not fail the check when the store cannot be written", async () => {
+    const writer = {
+      set: vi.fn(() => {
+        throw new Error("disk full");
+      }),
+    };
+
+    const report = await checkModule(rotating(), {}, stored("old"), "error", undefined, writer);
+
+    expect(writer.set).toHaveBeenCalled();
+    // Only the undeclared-field refusal fails it, not the write.
+    expect(report.problem).toMatch(/undeclared/);
   });
 });

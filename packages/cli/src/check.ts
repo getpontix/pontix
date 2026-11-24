@@ -2,7 +2,6 @@ import {
   PontixError,
   RateLimiter,
   createLogger,
-  assertPersistable,
   resolveCredentials,
   type Adapter,
   type AdapterContext,
@@ -10,6 +9,7 @@ import {
   type CredentialSource,
   type LogLevel,
 } from "@pontix/core";
+import { persistFor, type CredentialWriter } from "@pontix/mcp-runtime";
 
 /**
  * Does this connector's login actually work, right now?
@@ -22,9 +22,10 @@ import {
  * there.
  *
  * One login and nothing else. Deliberately not a capture run: this must be safe
- * to press, so it calls no tool, reads no data and writes nothing. The
+ * to press, so it calls no tool and reads no data. The
  * healthcheck is what every module already runs at startup, so a check that
- * passes is a module that will start.
+ * passes is a module that will start. The one write it can make is a credential the
+ * service rotated while logging in.
  */
 export interface CheckReport {
   readonly module: string;
@@ -54,6 +55,12 @@ export async function checkModule(
   logLevel: LogLevel,
   /** Another account of the connector; absent for the primary one. */
   account?: string,
+  /**
+   * Where a credential the connector rotates during the check is saved. Without
+   * it the rotation is logged and dropped, which for a realm that revokes a
+   * refresh token on use would leave the stored one dead.
+   */
+  writer?: CredentialWriter,
 ): Promise<CheckReport> {
   const who = account === undefined ? {} : { account };
   const logger = createLogger(logLevel, adapter.id);
@@ -70,11 +77,14 @@ export async function checkModule(
       // button somebody can press repeatedly must not become a way to hammer
       // a login endpoint.
       limiter: new RateLimiter(10),
-      // A check proves the credentials work; it never changes them.
-      persistCredential: async (field, value) => {
-        assertPersistable(adapter.id, adapter.credentials, field, value);
-        logger.warn("credential not saved: a check does not write credentials", { field });
-      },
+      // A check never edits what the operator typed, but a login can rotate a
+      // token, and the old one may already be dead: it saves under the same
+      // rules as a running server (declared fields, never over an
+      // environment-sourced value, a failed write logged rather than thrown).
+      persistCredential: persistFor(adapter, account, credentials, env, store, logger, {
+        writer: () => writer,
+        alive: () => true,
+      }).persist,
     };
 
     session = await adapter.createSession(context);

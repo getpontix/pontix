@@ -5,7 +5,8 @@
     "describe": "The token response",
     "fields": {
       "accessToken": { "from": ["access_token"], "as": "text", "required": true },
-      "expiresInSeconds": { "from": ["expires_in"], "as": "number" }
+      "expiresInSeconds": { "from": ["expires_in"], "as": "number" },
+      "refreshToken": { "from": ["refresh_token"], "as": "text" }
     }
   },
   "profile": {

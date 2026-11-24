@@ -23,6 +23,9 @@ export const TOKEN_PATH = "/realms/wallapop-internal/protocol/openid-connect/tok
  */
 export const CLIENT_ID = "ios";
 
+/** The credential field the refresh token lives in, which `persistCredential` names too. */
+const REFRESH_TOKEN_FIELD = "refreshToken";
+
 export interface WallapopToken {
   readonly access: string;
 }
@@ -82,15 +85,18 @@ function mustHave(value: unknown, payload: unknown): string {
  * There is no `renew`, deliberately: the refresh exchange *is* the renewal, and
  * core falls back to `login` on its own.
  *
- * The stored `offline_access` token is reused on every exchange, and the rotated
- * `refresh_token` the response carries is discarded. This is correct only while
- * Wallapop's realm does not revoke a refresh token on use: an `offline_access`
- * token is meant to stay valid across exchanges, so the stored one keeps
- * working. If a live run shows the second refresh failing with `invalid_grant`,
- * that assumption is wrong for this realm and the rotated token must be
- * persisted — which needs the runtime to hand an adapter a way to write a
- * credential back, something it does not do today. This is the one thing the
- * manual `pontix login wallapop` → `pontix check wallapop` run must confirm.
+ * The realm may rotate the refresh token: a response can carry a new
+ * `refresh_token`, and a realm that revokes on use kills the old one the moment
+ * it is exchanged. So a rotated token is saved through
+ * `context.persistCredential` (the next start must not begin with a dead one)
+ * and held here for the rest of the session, because `context.credentials` is
+ * frozen at what was resolved. A response with no `refresh_token`, or the same
+ * one, changes nothing. If the save fails the token is still used in this
+ * session; the runtime logs the failure and only the next start is at risk.
+ *
+ * Exchanges are single-flight per session: a single-use token spent twice in
+ * parallel would have the second exchange refused, so concurrent callers share
+ * one exchange and one result.
  *
  * There is no browser step at runtime. `pontix login wallapop` obtains the
  * refresh token once, in a browser, and stores it as a credential.
@@ -99,35 +105,59 @@ function mustHave(value: unknown, payload: unknown): string {
  * this call obtains a token rather than presents one.
  */
 export function createAuthFlow(client: HttpClient): AuthFlow<WallapopToken> {
-  return {
-    async login(context: AdapterContext) {
-      // A string, because `HttpClient` sends a string untouched and would
-      // JSON-encode anything else; `URLSearchParams` also encodes `&` and `=`.
-      const body = new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: CLIENT_ID,
-        refresh_token: context.credentials["refreshToken"] ?? "",
-      }).toString();
+  // The newest refresh token this session knows, once the realm has rotated it.
+  let rotated: string | undefined;
+  let inFlight: Promise<{ token: WallapopToken; expiresAt?: number }> | undefined;
 
-      let payload: unknown;
+  async function exchange(context: AdapterContext): Promise<{ token: WallapopToken; expiresAt?: number }> {
+    const used = rotated ?? context.credentials[REFRESH_TOKEN_FIELD] ?? "";
+    // A string, because `HttpClient` sends a string untouched and would
+    // JSON-encode anything else; `URLSearchParams` also encodes `&` and `=`.
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      refresh_token: used,
+    }).toString();
+
+    let payload: unknown;
+    try {
+      payload = await client.requestJson<unknown>(TOKEN_PATH, {
+        method: "POST",
+        // A refresh-token grant only mints another access token, so repeating it creates nothing.
+        safeToRepeat: true,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+      });
+    } catch (error) {
+      if (isBadRequest(error)) throw new RefreshTokenRefused({ adapterId: ADAPTER_ID, cause: error });
+      throw error;
+    }
+
+    const mapped = applyMapper(MAPPERS, "token", payload, ADAPTER_ID);
+    const next = mapped["refreshToken"];
+    if (typeof next === "string" && next !== "" && next !== used) {
+      rotated = next;
       try {
-        payload = await client.requestJson<unknown>(TOKEN_PATH, {
-          method: "POST",
-          // A refresh-token grant only mints another access token, so repeating it creates nothing.
-          safeToRepeat: true,
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body,
-        });
+        await context.persistCredential(REFRESH_TOKEN_FIELD, next);
       } catch (error) {
-        if (isBadRequest(error)) throw new RefreshTokenRefused({ adapterId: ADAPTER_ID, cause: error });
-        throw error;
+        // Never fail a login that worked because the new token could not be kept.
+        context.logger.warn("could not save the rotated refresh token", {
+          problem: error instanceof Error ? error.message : String(error),
+        });
       }
+    }
+    return {
+      token: { access: mustHave(mapped["accessToken"], payload) },
+      ...lifetime(mapped["expiresInSeconds"]),
+    };
+  }
 
-      const mapped = applyMapper(MAPPERS, "token", payload, ADAPTER_ID);
-      return {
-        token: { access: mustHave(mapped["accessToken"], payload) },
-        ...lifetime(mapped["expiresInSeconds"]),
-      };
+  return {
+    login(context: AdapterContext) {
+      inFlight ??= exchange(context).finally(() => {
+        inFlight = undefined;
+      });
+      return inFlight;
     },
 
     authorize: (token: WallapopToken) => bearer(token.access),

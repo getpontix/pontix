@@ -3,7 +3,6 @@ import {
   RateLimiter,
   createLogger,
   recordMapping,
-  assertPersistable,
   resolveCredentials,
   type Adapter,
   type AdapterContext,
@@ -12,6 +11,7 @@ import {
   type LogLevel,
   type Observation,
 } from "@pontix/core";
+import { persistFor, type CredentialWriter } from "@pontix/mcp-runtime";
 
 /**
  * Runs a connector's read-only tools against the live service and reports which
@@ -70,6 +70,8 @@ export async function capture(
   store?: CredentialSource,
   /** Another account of the connector; absent for the primary one. */
   account?: string,
+  /** Where a credential rotated during the run is saved; see `checkModule`. */
+  writer?: CredentialWriter,
 ): Promise<CaptureReport> {
   const logger = createLogger(logLevel, adapter.id);
   const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
@@ -79,11 +81,12 @@ export async function capture(
     // Slow on purpose. A capture run is the first time a real account is
     // touched, and being impolite on that call is how the account gets noticed.
     limiter: new RateLimiter(10),
-    // A capture run reads; it never changes the stored credentials.
-    persistCredential: async (field, value) => {
-      assertPersistable(adapter.id, adapter.credentials, field, value);
-      logger.warn("credential not saved: a capture run does not write credentials", { field });
-    },
+    // Same as `check`: a capture run reads, but its login can rotate a token,
+    // and dropping that would leave the stored one dead for the next start.
+    persistCredential: persistFor(adapter, account, credentials, env, store, logger, {
+      writer: () => writer,
+      alive: () => true,
+    }).persist,
   };
 
   const session = await adapter.createSession(context);

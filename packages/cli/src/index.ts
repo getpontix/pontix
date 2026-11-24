@@ -243,7 +243,7 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
   const adapter = await loadAdapter(id);
-  return checkModule(adapter, process.env, store, logLevel, resolveAccountFlag(flags, id).slot);
+  return checkModule(adapter, process.env, store, logLevel, resolveAccountFlag(flags, id).slot, store);
 }
 
 /**
@@ -347,13 +347,8 @@ async function runCapture(named: readonly string[], flags: readonly string[]): P
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "warn";
   const id = named[0] as string;
   const adapter = await loadAdapter(id);
-  const report = await capture(
-    adapter,
-    process.env,
-    logLevel,
-    openCredentialStore(flags),
-    resolveAccountFlag(flags, id).slot,
-  );
+  const store = openCredentialStore(flags);
+  const report = await capture(adapter, process.env, logLevel, store, resolveAccountFlag(flags, id).slot, store);
   process.stdout.write(`${formatReport(report)}\n`);
 
   if (!flags.includes("--write")) return;

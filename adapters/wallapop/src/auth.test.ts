@@ -4,13 +4,18 @@ import { RefreshTokenRefused, createAuthFlow } from "./auth.js";
 
 const CREDENTIALS = { refreshToken: "refresh-token-value" };
 
-function context(): AdapterContext {
+function context(persistCredential: AdapterContext["persistCredential"] = async () => undefined): AdapterContext {
   return {
     credentials: Object.freeze({ ...CREDENTIALS }),
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     limiter: new RateLimiter(600),
-    persistCredential: async () => undefined,
+    persistCredential,
   };
+}
+
+function sentToken(fetchMock: ReturnType<typeof vi.fn>, call: number): string | null {
+  const [, init] = fetchMock.mock.calls[call] as [string, RequestInit];
+  return new URLSearchParams(String(init.body)).get("refresh_token");
 }
 
 function client(): HttpClient {
@@ -125,5 +130,80 @@ describe("a refused refresh token", () => {
     await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({
       code: "auth_failed",
     });
+  });
+});
+
+describe("a rotated refresh token", () => {
+  it("is persisted under the refresh token field and used for the next exchange", async () => {
+    const fetchMock = stub(TOKEN);
+    const persist = vi.fn(async () => undefined);
+    const flow = createAuthFlow(client());
+    const ctx = context(persist);
+
+    await flow.login(ctx);
+    await flow.login(ctx);
+
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith("refreshToken", "rotated");
+    expect(sentToken(fetchMock, 0)).toBe(CREDENTIALS.refreshToken);
+    expect(sentToken(fetchMock, 1)).toBe("rotated");
+  });
+
+  it("is not persisted when the response repeats the token it was sent", async () => {
+    const fetchMock = stub({ ...TOKEN, refresh_token: CREDENTIALS.refreshToken });
+    const persist = vi.fn(async () => undefined);
+    const flow = createAuthFlow(client());
+
+    await flow.login(context(persist));
+    await flow.login(context(persist));
+
+    expect(persist).not.toHaveBeenCalled();
+    expect(sentToken(fetchMock, 1)).toBe(CREDENTIALS.refreshToken);
+  });
+
+  it("is not persisted when the response carries none", async () => {
+    stub({ access_token: "access-1", expires_in: 300 });
+    const persist = vi.fn(async () => undefined);
+
+    await createAuthFlow(client()).login(context(persist));
+
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("still logs in, and is still used, when saving it fails", async () => {
+    const fetchMock = stub(TOKEN);
+    const ctx = context(async () => {
+      throw new Error("store down");
+    });
+    const flow = createAuthFlow(client());
+
+    await expect(flow.login(ctx)).resolves.toMatchObject({ token: { access: "access-1" } });
+    await flow.login(ctx);
+
+    expect(ctx.logger.warn).toHaveBeenCalled();
+    expect(sentToken(fetchMock, 1)).toBe("rotated");
+  });
+
+  it("is exchanged once when several calls refresh at the same time", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi.fn(async () => {
+      await gate;
+      return new Response(JSON.stringify(TOKEN), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const persist = vi.fn(async () => undefined);
+    const flow = createAuthFlow(client());
+    const ctx = context(persist);
+
+    const all = Promise.all([flow.login(ctx), flow.login(ctx), flow.login(ctx)]);
+    release();
+    const results = await all;
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.token.access)).toEqual(["access-1", "access-1", "access-1"]);
   });
 });
