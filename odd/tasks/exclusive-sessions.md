@@ -69,6 +69,11 @@ so only connectors that declare it are affected.
   exclusive modules, bounded drain of in-flight calls. Tests.
 - [ ] T3 docs: adapter guide (when to declare it, the lost reload guarantee),
   architecture note.
+- [ ] T4 shared serve for the owner: one `pontix serve --http` on loopback kept
+  running by launchd, Claude Code pointed at `http://127.0.0.1:7800/mcp`
+  instead of spawning stdio servers (backup of `~/.claude.json` first); docs
+  for the setup; live check that two Claude Code sessions share one upstream
+  session. Authorized by the owner 2026-11-24.
 
 ## Acceptance criteria
 
@@ -119,6 +124,11 @@ so only connectors that declare it are affected.
   Open question to the owner: is Telegram in one Claude Code session at a time
   enough, or needed in several at once (shared daemon)?
 
+- 2026-11-24: owner wants the same account in several sessions. Answer: a
+  shared `serve --http` (already exists) instead of one stdio server per
+  client; the lock stays as a safety net. Multi-account already works (the
+  lock is per account). Owner agreed to T2 as planned, then T4.
+
 ## Next step
 
-Owner's answer, then T2 with the review fixes.
+T2 with the review fixes, then T3, then T4.
