@@ -1,0 +1,100 @@
+# Exclusive sessions
+
+## Objective
+
+A connector can declare that its upstream allows only one live connection per
+account. Pontix then guarantees at most one open session for that
+(module, account) across every `pontix serve` process on the machine and across
+reloads inside one process.
+
+## Problem and why
+
+Telegram's user API kills a session used from two connections at once
+(`AUTH_KEY_DUPLICATED`). Today:
+
+- Every MCP client spawns its own `pontix serve` (stdio), and each opens every
+  enabled module's sessions eagerly at startup (`server.ts`, `start()`), so two
+  Claude Code sessions mean two upstream connections.
+- Inside one process, a credential reload opens the new session before closing
+  the old one (`runtime.ts:207-249`), and a disable then enable can overlap
+  with a draining session.
+
+Step 2 of the Telegram plan; Telegram itself is step 3. The live check of
+2026-11-24 showed Wallapop does not need this (old refresh tokens stay valid),
+so only connectors that declare it are affected.
+
+## Design
+
+- **Declaration**: `Adapter.exclusiveSession?: boolean` (data, next to `oauth?`
+  in `packages/core/src/adapter.ts`). Default false: nothing changes for
+  existing connectors.
+- **Cross-process lock**: one lock file per (module, account) under the config
+  directory, e.g. `locks/<module>@<account>.lock`, created with `wx`, holding
+  `pid:nonce`. Taken before `createSession`, released after the session's final
+  close (retire, disable, shutdown, failed open). A lock is stale only when its
+  pid is no longer alive (no age limit: it is held for the life of the
+  session). Released only by its owner. Held across an in-process reload.
+- **Losing process**: the account is reported unavailable with "in use by
+  another Pontix process (pid N)"; it retries until the lock frees (poll, not
+  the bounded start backoff), then opens normally.
+- **Close before open (exclusive modules only)**: a reload drains in-flight
+  calls (bounded wait), closes the old session, then connects. If the new
+  connect fails the account is unavailable and retried; the "keep the working
+  session" guarantee does not hold for these modules (documented). Disable then
+  enable waits for the old session to close before opening.
+- **Status**: `pontix_status` and `status.json` show the reason and the holder
+  pid.
+
+## Scope
+
+- In: flag, lock, losing-process behaviour, close-before-open, status, docs,
+  tests including two real processes.
+- Out: a shared daemon (`serve --http` already exists; making clients use it is
+  later), Telegram itself, panel UI changes beyond what status already shows.
+
+## Constraints
+
+- Connectors without the flag behave exactly as today; existing reload tests
+  keep passing.
+- Adapters still import only `@pontix/core/adapter`.
+
+## Tasks
+
+- [ ] T1 core + mcp-runtime: `exclusiveSession` flag; session lock (acquire,
+  owner-only release, pid-liveness staleness); exclusive accounts take it
+  before connect and release after final close; losing process reports the
+  holder and retries until free; status shows it. Tests, including two
+  processes.
+- [ ] T2 mcp-runtime: close-before-open on reload and on disable/enable for
+  exclusive modules, bounded drain of in-flight calls. Tests.
+- [ ] T3 docs: adapter guide (when to declare it, the lost reload guarantee),
+  architecture note.
+
+## Acceptance criteria
+
+- Two `pontix serve` processes with an exclusive module: exactly one holds the
+  session; the other reports the holder pid and takes over within seconds of
+  the first exiting.
+- A credential reload of an exclusive module never has two sessions open.
+- Non-exclusive modules: behaviour and tests unchanged.
+- `pnpm -r build`, `pnpm -r typecheck`, `pnpm -r test` pass.
+
+## Checks
+
+- TDD: not configured; ordinary functional checks. Runner: vitest via
+  `pnpm --filter <pkg> test`.
+- Delivery: forecast ~500 authored lines; ask-on-risk with the cached chain
+  strategy (`feature-branch-chain`): branch `feat/exclusive-sessions`, stacked
+  on `feat/credential-write-back` (not yet merged).
+- Review: RDD on. Base for the first slice: `d8d326e`.
+
+## Progress
+
+- 2026-11-24: owner decided Telegram ships as an installable connector with
+  explicit personal-use terms. Mapped process model, session lifecycle and
+  reload ordering (delegated read-only map). Branch `feat/exclusive-sessions`
+  from `feat/credential-write-back` (`7ae0d4f`).
+
+## Next step
+
+T1.
