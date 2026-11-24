@@ -235,8 +235,13 @@ export class ModuleRuntime {
     this.#closed.add(session);
     try {
       await session.close();
-    } catch {
-      // A session that will not close cannot be helped; the lock still goes back.
+    } catch (error) {
+      // A session that will not close cannot be helped: it is as closed as it
+      // will get, so it still leaves the open list and the lock still goes back.
+      this.#logger.warn("a session did not close cleanly", {
+        adapter: this.#adapter.id,
+        problem: error instanceof Error ? error.message : String(error),
+      });
     } finally {
       this.#open.delete(session);
     }

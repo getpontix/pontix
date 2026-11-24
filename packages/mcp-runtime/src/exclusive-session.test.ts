@@ -406,7 +406,6 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
       /** Lets the oldest waiting login finish. */
       step: async () => {
         gates.shift()?.();
-        await new Promise((tick) => setTimeout(tick, 5));
       },
       waiting: () => gates.length,
     };
@@ -421,12 +420,11 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
 
     const first = runtime.reload(store);
     const second = runtime.reload(store);
-    await new Promise((tick) => setTimeout(tick, 30));
+    await until(() => probe.waiting() === 1);
     // Only the first has reached the login; the second waits its turn.
     expect(probe.waiting()).toBe(1);
     await probe.step();
-    await new Promise((tick) => setTimeout(tick, 30));
-    expect(probe.waiting()).toBe(1);
+    await until(() => probe.waiting() === 1);
     await probe.step();
     await Promise.all([first, second]);
 
@@ -445,8 +443,7 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
     probe.hold(true);
 
     const reloading = runtime.reload(store);
-    await new Promise((tick) => setTimeout(tick, 30));
-    expect(probe.waiting()).toBe(1);
+    await until(() => probe.waiting() === 1);
 
     await runtime.close();
     // The lock waits for the session that is still connecting.
@@ -457,6 +454,36 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
     expect(outcome.swapped).toBe(false);
     expect(probe.live()).toBe(0);
     expect(probe.most()).toBe(1);
+    expect(released).toEqual([1]);
+  });
+
+  it("gives the lock back even when a session refuses to close", async () => {
+    const released: number[] = [];
+    const lock = { acquired: true as const, release: async () => void released.push(1) };
+    const stubborn = defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      exclusiveSession: true,
+      credentials: {
+        fields: [{ name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true }],
+      },
+      tools: [],
+      async createSession() {
+        return {
+          async healthcheck() {},
+          async close() {
+            throw new Error("socket hung up");
+          },
+        };
+      },
+    });
+    const runtime = await ModuleRuntime.open(stubborn, {}, store, new RateLimiter(600), logger, undefined, undefined, lock, 20);
+
+    await runtime.close();
+
     expect(released).toEqual([1]);
   });
 });

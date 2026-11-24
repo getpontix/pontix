@@ -61,10 +61,10 @@ let bootIdRead: Promise<string | undefined> | undefined;
 /**
  * The kernel's own identity for this boot, read once per process.
  *
- * Not derived from the wall clock (`Date.now() - uptime`): that moves when the
- * clock is stepped, and a step would make every live lock look like it came
- * from another boot. macOS gives the boot's start second in `kern.boottime`,
- * Linux a UUID in `boot_id`. Where neither can be read (Windows, a sandbox) it
+ * Not derived from the wall clock (`Date.now() - uptime`) or from macOS's
+ * `kern.boottime`, both of which move when the calendar clock is stepped, and a
+ * step would make every live lock look like it came from another boot. macOS
+ * gives a per-boot UUID in `kern.bootsessionuuid`, Linux one in `boot_id`. Where neither can be read (Windows, a sandbox) it
  * is `undefined` and the reboot check is skipped; the pid and start-time checks
  * still apply.
  */
@@ -72,8 +72,9 @@ export function kernelBootId(): Promise<string | undefined> {
   bootIdRead ??= (async () => {
     try {
       if (process.platform === "darwin") {
-        const { stdout } = await execFileAsync("sysctl", ["-n", "kern.boottime"], { timeout: 2_000 });
-        return /sec\s*=\s*(\d+)/.exec(stdout)?.[1];
+        const { stdout } = await execFileAsync("sysctl", ["-n", "kern.bootsessionuuid"], { timeout: 2_000 });
+        const id = stdout.trim();
+        return id === "" ? undefined : id;
       }
       if (process.platform === "linux") {
         const id = (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
