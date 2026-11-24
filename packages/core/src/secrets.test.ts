@@ -1,5 +1,6 @@
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -413,5 +414,127 @@ describe("named accounts", () => {
 
     expect(resolveCredentials(spec, {}, "x", store)).toEqual({ token: "primary" });
     expect(resolveCredentials(spec, {}, "x", store, "work")).toEqual({ token: "work-token" });
+  });
+});
+
+describe("writing from more than one instance", () => {
+  it("keeps both writers' fields when two long-lived instances write different ones", () => {
+    const first = open();
+    const second = open();
+
+    first.set("mercadona", "user", "ana");
+    second.set("mercadona", "password", "hunter2");
+
+    const reopened = open();
+    expect(reopened.get("mercadona", "user")).toBe("ana");
+    expect(reopened.get("mercadona", "password")).toBe("hunter2");
+  });
+
+  it("sees the other writer's change in its own reads after writing", () => {
+    const first = open();
+    const second = open();
+    first.set("a", "token", "one");
+
+    second.set("b", "token", "two");
+
+    expect(second.get("a", "token")).toBe("one");
+  });
+
+  it("forgets only its own field, neither resurrecting nor dropping another's", () => {
+    const seed = open();
+    seed.set("x", "keep", "1");
+    seed.set("x", "drop", "2");
+    const stale = open();
+    const other = open();
+    other.set("x", "added", "3");
+
+    stale.forget("x", "drop");
+
+    const reopened = open();
+    expect(reopened.fieldsFor("x")).toEqual(["added", "keep"]);
+  });
+
+  it("does not bring back a field another writer already forgot", () => {
+    const seed = open();
+    seed.set("x", "gone", "1");
+    const stale = open();
+    open().forget("x", "gone");
+
+    stale.set("x", "other", "2");
+
+    expect(open().fieldsFor("x")).toEqual(["other"]);
+  });
+
+  it("leaves no lock behind, also when the write fails", () => {
+    const store = open();
+    store.set("x", "a", "1");
+    expect(existsSync(`${path}.lock`)).toBe(false);
+
+    writeFileSync(path, "not json");
+    expect(() => store.set("x", "b", "2")).toThrow();
+    expect(existsSync(`${path}.lock`)).toBe(false);
+  });
+});
+
+describe("the write lock", () => {
+  const lock = () => `${path}.lock`;
+
+  it("breaks a lock whose holder is gone", () => {
+    writeFileSync(lock(), "999999999\n");
+
+    open().set("x", "a", "1");
+
+    expect(open().get("x", "a")).toBe("1");
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("breaks a lock that is older than any write could take", () => {
+    writeFileSync(lock(), `${process.pid}\n`);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock(), old, old);
+
+    open().set("x", "a", "1");
+
+    expect(open().get("x", "a")).toBe("1");
+  });
+
+  it("waits for a live holder and writes once it lets go", async () => {
+    writeFileSync(lock(), `${process.pid}\n`);
+    const holder = spawn(process.execPath, [
+      "-e",
+      `setTimeout(() => require("fs").unlinkSync(${JSON.stringify(lock())}), 300)`,
+    ]);
+    const exited = new Promise((done) => holder.on("exit", done));
+
+    const started = Date.now();
+    open().set("x", "a", "1");
+
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+    expect(open().get("x", "a")).toBe("1");
+    await exited;
+  });
+
+  it("gives up with a clear error when a live holder never lets go", () => {
+    writeFileSync(lock(), `${process.pid}\n`);
+
+    expect(() => SecretStore.open(path, KEY, { lockTimeoutMs: 100 }).set("x", "a", "1")).toThrow(
+      /Timed out after 100 ms waiting for .*secrets\.json\.lock/,
+    );
+    expect(existsSync(lock())).toBe(true);
+  });
+});
+
+describe("two instances opened before the file exists", () => {
+  it("both survive, though each drew its own salt", () => {
+    const first = open();
+    const second = open();
+
+    first.set("a", "token", "one");
+    second.set("b", "token", "two");
+
+    const reopened = open();
+    expect(reopened.get("a", "token")).toBe("one");
+    expect(reopened.get("b", "token")).toBe("two");
+    expect(reopened.readable()).toBe(true);
   });
 });

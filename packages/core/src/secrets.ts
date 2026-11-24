@@ -5,7 +5,18 @@ import {
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { assertAccountName, isAccountName } from "./accounts.js";
 
@@ -49,6 +60,18 @@ const SCRYPT_MAX_MEM = 64 * 1024 * 1024;
 /** Short enough to be a typo, long enough not to be guessed at network speed. */
 const MIN_KEY_LENGTH = 16;
 
+/** How long a writer waits for another writer before giving up. */
+const LOCK_TIMEOUT_MS = 5_000;
+/** A lock this old is abandoned even if its holder's pid is alive (or was reused). */
+const LOCK_STALE_MS = 30_000;
+const LOCK_POLL_MS = 15;
+
+/** Tunables for the write lock; tests shorten them, nothing else needs to. */
+export interface SecretStoreOptions {
+  readonly lockTimeoutMs?: number;
+  readonly lockStaleMs?: number;
+}
+
 interface StoredFile {
   readonly version: 1;
   /** Per-file, so the same key on two machines derives two different keys. */
@@ -58,13 +81,19 @@ interface StoredFile {
 
 export class SecretStore {
   readonly #path: string;
-  readonly #key: Buffer;
+  readonly #passphrase: string;
+  #key: Buffer;
+  readonly #lockTimeoutMs: number;
+  readonly #lockStaleMs: number;
   #file: StoredFile;
 
-  private constructor(path: string, key: Buffer, file: StoredFile) {
+  private constructor(path: string, passphrase: string, key: Buffer, file: StoredFile, options: SecretStoreOptions) {
     this.#path = path;
+    this.#passphrase = passphrase;
     this.#key = key;
     this.#file = file;
+    this.#lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS;
+    this.#lockStaleMs = options.lockStaleMs ?? LOCK_STALE_MS;
   }
 
   /**
@@ -74,7 +103,7 @@ export class SecretStore {
    *   back to plaintext because a variable was unset would be the worst of
    *   both: the appearance of encryption and none of it.
    */
-  static open(path: string, secretKey: string | undefined): SecretStore {
+  static open(path: string, secretKey: string | undefined, options: SecretStoreOptions = {}): SecretStore {
     const key = (secretKey ?? "").trim();
     if (key === "") {
       throw new Error(
@@ -88,10 +117,7 @@ export class SecretStore {
     }
 
     const file = existsSync(path) ? read(path) : { version: 1 as const, salt: randomBytes(SALT_BYTES).toString("base64"), secrets: {} };
-    return new SecretStore(path, scryptSync(key, Buffer.from(file.salt, "base64"), KEY_BYTES, {
-      N: SCRYPT_COST,
-      maxmem: SCRYPT_MAX_MEM,
-    }), file);
+    return new SecretStore(path, key, deriveKey(key, file.salt), file, options);
   }
 
   /** Whether a store file exists at all, without needing the key to ask. */
@@ -156,9 +182,10 @@ export class SecretStore {
     if (account !== undefined) assertAccountName(account);
 
     const key = slot(module, account);
-    const forModule = { ...(this.#file.secrets[key] ?? {}), [field]: this.#seal(value, key, field) };
-    this.#file = { ...this.#file, secrets: { ...this.#file.secrets, [key]: forModule } };
-    this.#write();
+    this.#mutate((secrets) => ({
+      ...secrets,
+      [key]: { ...(secrets[key] ?? {}), [field]: this.#seal(value, key, field) },
+    }));
   }
 
   /**
@@ -169,17 +196,18 @@ export class SecretStore {
    */
   forget(module: string, field?: string, account?: string): void {
     const key = slot(module, account);
-    const secrets = { ...this.#file.secrets };
-    if (field === undefined) {
-      delete secrets[key];
-    } else {
-      const forModule = { ...(secrets[key] ?? {}) };
-      delete forModule[field];
-      if (Object.keys(forModule).length === 0) delete secrets[key];
-      else secrets[key] = forModule;
-    }
-    this.#file = { ...this.#file, secrets };
-    this.#write();
+    this.#mutate((current) => {
+      const secrets = { ...current };
+      if (field === undefined) {
+        delete secrets[key];
+      } else {
+        const forModule = { ...(secrets[key] ?? {}) };
+        delete forModule[field];
+        if (Object.keys(forModule).length === 0) delete secrets[key];
+        else secrets[key] = forModule;
+      }
+      return secrets;
+    });
   }
 
   /**
@@ -230,6 +258,81 @@ export class SecretStore {
     return Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8");
   }
 
+  /**
+   * One change applied to what is on disk now, not to what was loaded at `open`.
+   *
+   * The server, the panel and the CLI each keep their own instance of this file
+   * for as long as they run, so a snapshot goes stale the moment another one
+   * writes. Serializing the stale snapshot would silently drop that write. So:
+   * take the lock, re-read, apply only this change, write, and adopt the result
+   * as the new snapshot. Synchronous on purpose — every caller is — so the lock
+   * waits with `Atomics.wait` rather than turning `set` into a promise.
+   */
+  #mutate(change: (secrets: StoredFile["secrets"]) => StoredFile["secrets"]): void {
+    mkdirSync(dirname(this.#path), { recursive: true });
+    const release = this.#lock();
+    try {
+      let base = this.#file;
+      if (existsSync(this.#path)) {
+        base = read(this.#path);
+        // Two instances opened before the file existed each drew their own salt,
+        // and the first to write won. Adopt the winner's, or what is sealed
+        // here could never be read back.
+        if (base.salt !== this.#file.salt) this.#key = deriveKey(this.#passphrase, base.salt);
+      }
+      this.#file = { ...base, secrets: change(base.secrets) };
+      this.#write();
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * An exclusive lock file beside the store, taken with `wx` so exactly one
+   * process creates it. Returns the release. A lock whose holder is gone, or
+   * that is older than any write could take, is broken; anything else is waited
+   * for, up to a bound.
+   */
+  #lock(): () => void {
+    const lockPath = `${this.#path}.lock`;
+    const deadline = Date.now() + this.#lockTimeoutMs;
+    for (;;) {
+      try {
+        const handle = openSync(lockPath, "wx", 0o600);
+        try {
+          writeFileSync(handle, `${process.pid}\n`);
+        } finally {
+          closeSync(handle);
+        }
+        return () => {
+          try {
+            unlinkSync(lockPath);
+          } catch {
+            /* already broken as stale by another writer */
+          }
+        };
+      } catch (error: unknown) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+
+      if (lockIsStale(lockPath, this.#lockStaleMs)) {
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          /* someone else broke it first */
+        }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Timed out after ${this.#lockTimeoutMs} ms waiting for ${lockPath}, held by another process. ` +
+            "If no pontix process is running, delete that file.",
+        );
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
+    }
+  }
+
   /** Written aside and renamed, 0600, so a reader never sees half a file. */
   #write(): void {
     mkdirSync(dirname(this.#path), { recursive: true });
@@ -251,6 +354,38 @@ function slot(module: string, account: string | undefined): string {
 function split(key: string): { module: string; account: string | undefined } {
   const at = key.indexOf("@");
   return at === -1 ? { module: key, account: undefined } : { module: key.slice(0, at), account: key.slice(at + 1) };
+}
+
+function deriveKey(passphrase: string, salt: string): Buffer {
+  return scryptSync(passphrase, Buffer.from(salt, "base64"), KEY_BYTES, {
+    N: SCRYPT_COST,
+    maxmem: SCRYPT_MAX_MEM,
+  });
+}
+
+function lockIsStale(lockPath: string, staleMs: number): boolean {
+  let modified: number;
+  try {
+    modified = statSync(lockPath).mtimeMs;
+  } catch {
+    return false; // released between the failed open and now: the next open wins
+  }
+  if (Date.now() - modified > staleMs) return true;
+
+  let pid: number;
+  try {
+    pid = Number.parseInt(readFileSync(lockPath, "utf8"), 10);
+  } catch {
+    return false;
+  }
+  // Created but not yet written to: the holder is a moment away, not gone.
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error: unknown) {
+    return (error as NodeJS.ErrnoException).code !== "EPERM";
+  }
 }
 
 function read(path: string): StoredFile {
