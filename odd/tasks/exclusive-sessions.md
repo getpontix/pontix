@@ -95,6 +95,30 @@ so only connectors that declare it are affected.
   reload ordering (delegated read-only map). Branch `feat/exclusive-sessions`
   from `feat/credential-write-back` (`7ae0d4f`).
 
+- 2026-11-24: T1 done. Route: delegated direct, one writer (writer trigger:
+  core `adapter.ts`, mcp-runtime `session-lock.ts`/`module-accounts.ts`/
+  `runtime.ts`/`startup.ts`/`server.ts`/`options.ts`/`reload.ts`, cli
+  `index.ts`, plus tests). Commit `61b8426`: lock at
+  `~/.config/pontix/locks/<module>[@<account>].lock` (`PONTIX_LOCKS_DIR`
+  override), `pid:nonce`, stale only when the pid is dead, single breaker via a
+  `.break` file, owner-only release, released on final close and on process
+  exit; losing account polls every 2 s with no retry cap; real two-process
+  e2e (`cli/src/e2e-exclusive.test.ts`). Checks (writer): core 307,
+  mcp-runtime 153, cli 213, `pnpm -r build`/`typecheck`/`test` pass. Parent
+  spot check: mcp-runtime 153/153.
+- 2026-11-24: native review of `49a2b5c..61b8426` (836 lines): risk high,
+  consent granted, four lenses, approved and acknowledged. Warnings to fix
+  with T2: dismiss releases the lock while sessions swapped out by an earlier
+  reload are still open (double connection); pid reuse after a crash or
+  reboot leaves a lock that never goes stale (and a restarted process can find
+  its own pid in it); `heldBy: 0` sentinel and a dead pid shown as holder;
+  `release()` drops the exit-cleanup entry of a newer owner. Suggestions:
+  named retry constant, merged imports, options object for `ModuleAccounts`.
+- 2026-11-24: owner clarified the main goal is personal use; publishing for
+  others is secondary (risk notice at login and README only, no catalog).
+  Open question to the owner: is Telegram in one Claude Code session at a time
+  enough, or needed in several at once (shared daemon)?
+
 ## Next step
 
-T1.
+Owner's answer, then T2 with the review fixes.
