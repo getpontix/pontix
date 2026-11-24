@@ -120,6 +120,23 @@ the same upstream, usually from the same address, so they spend one budget.
   bounded number of tries. A refusal, such as a wrong password, waits for the
   account's values to change. The working session is kept either way and
   `pontix_status` carries the reason per account.
+- **Exclusive sessions**: a connector that declares `exclusiveSession` (its
+  upstream kills a session used from two connections) gets at most one open
+  session per account on the machine. Each account takes a lock file under
+  `~/.config/pontix/locks/` (`<module>.lock`, `<module>@<account>.lock`;
+  `PONTIX_LOCKS_DIR` overrides) before it logs in, holding `pid:nonce`, the
+  kernel's boot identity and the holder's start time, and gives it back only
+  when its last session has closed. A lock is stale when its process is gone,
+  the machine rebooted, or the pid now belongs to another process. A `serve`
+  that cannot take it reports the account as in use by that pid and keeps
+  asking every 2 s, so it takes over within seconds of the other exiting. For
+  these connectors a reload **closes the old session before opening the new
+  one**: calls in flight get up to 30 s, new calls wait as "reconnecting", and
+  reloads run one at a time. The price is the guarantee above: a reload whose
+  new login fails leaves the account unavailable (retried) instead of on the
+  old session. To use one account from several MCP clients at once, run one
+  shared `pontix serve --http` and point the clients at it rather than letting
+  each spawn its own stdio server.
 
 #### Why one process is acceptable
 

@@ -243,6 +243,31 @@ Your own write never makes your session log in again. `pontix check` and
 `pontix capture` persist through the same rules, so a check that rotates a token
 does not lose it. Wallapop's `auth.ts` is the reference.
 
+### When the service allows one connection per account
+
+Some upstreams kill a session that is used from two connections at once:
+Telegram's user API answers `AUTH_KEY_DUPLICATED` and invalidates it. Every MCP
+client spawns its own `pontix serve`, and each opens its sessions at startup, so
+without help two clients mean two connections.
+
+Declare `exclusiveSession: true` on the adapter. Pontix then holds at most one
+open session per account across every process on the machine; another process
+reports the account as in use and takes over when the holder exits. You write
+nothing for it, but know what it costs:
+
+- **A reload closes before it opens.** When the account's credentials change,
+  the old session is closed (calls in flight get a bounded wait) and only then
+  is the new one opened. If the new login fails, the account is unavailable
+  until a retry succeeds; it does not fall back to the old session.
+- **Only one client has the account at a time**, unless the operator runs one
+  shared `pontix serve --http`.
+- **Close for real.** `close()` must end the upstream connection before it
+  resolves, because the next session opens right after it.
+
+Do not declare it for a service that merely rotates tokens: Wallapop rotates its
+refresh token and still accepts the old one, and the lock would only take the
+connector away from a second client for nothing.
+
 ## 5. Define tools
 
 - Name them `verb_noun`: `search_listings`, `get_availability`.

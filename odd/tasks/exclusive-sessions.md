@@ -65,9 +65,9 @@ so only connectors that declare it are affected.
   before connect and release after final close; losing process reports the
   holder and retries until free; status shows it. Tests, including two
   processes.
-- [ ] T2 mcp-runtime: close-before-open on reload and on disable/enable for
+- [x] T2 mcp-runtime: close-before-open on reload and on disable/enable for
   exclusive modules, bounded drain of in-flight calls. Tests.
-- [ ] T3 docs: adapter guide (when to declare it, the lost reload guarantee),
+- [x] T3 docs: adapter guide (when to declare it, the lost reload guarantee),
   architecture note.
 - [ ] T4 shared serve for the owner: one `pontix serve --http` on loopback kept
   running by launchd, Claude Code pointed at `http://127.0.0.1:7800/mcp`
@@ -129,6 +129,28 @@ so only connectors that declare it are affected.
   client; the lock stays as a safety net. Multi-account already works (the
   lock is per account). Owner agreed to T2 as planned, then T4.
 
+- 2026-11-24: T2 and T1 review fixes done. Route: delegated direct, same
+  writer. Commits: `e917db4` lock kept until the last session closes, content
+  `pid:nonce:bootTime:startTime` (stale on dead pid, reboot, own pid with a
+  foreign nonce, or a different start time), typed busy result, owner-only
+  exit entry, options object for `ModuleAccounts`; `7cf6e21` close-before-open
+  for exclusive modules with a 30 s drain. Checks (writer): core 307,
+  mcp-runtime 172, cli 213, all pass. Parent spot check: 172/172.
+- 2026-11-24: native review of `c290a8c..7cf6e21` (687 lines): risk high,
+  consent granted, four lenses, approved and acknowledged. Warnings fixed in
+  `0f3f4dd`: exclusive reloads serialized per runtime, `close()` during a
+  reload closes the fresh session and installs nothing, boot identity read
+  from the kernel (`kern.boottime`, `boot_id`) instead of wall clock minus
+  uptime, own pid decided on its nonce before the boot check, `ps` pinned to
+  `TZ=UTC LC_ALL=C`, tests on the real probes, one shared lock parser, clearer
+  names. Checks: mcp-runtime 180, all packages pass. Parent spot check:
+  180/180. Assessment of `7cf6e21..0f3f4dd`: medium, under budget (337),
+  pending in the next slice.
+- 2026-11-24: T3 done inline (two doc sections, design settled):
+  `docs/architecture.md` "Exclusive sessions" under several accounts,
+  `docs/adapter-guide.md` "When the service allows one connection per
+  account".
+
 ## Next step
 
-T2 with the review fixes, then T3, then T4.
+T4: the owner's shared `pontix serve --http`.
