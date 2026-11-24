@@ -128,6 +128,8 @@ form `PONTIX_<SERVICE>_<FIELD>`. Read them only from `context.credentials`.
 Mark anything sensitive `secret: true` so it is redacted.
 
 Never read `process.env` directly, never write a credential to disk, never log one.
+The one way to save a credential is `context.persistCredential`, for a value the
+upstream rotated — see [When the service rotates a credential](#when-the-service-rotates-a-credential).
 
 **Accounts need nothing from you.** Users can run several accounts of your
 connector, and the runtime creates one session per account with that account's
@@ -207,6 +209,39 @@ definition would force the login's required fields to be optional.
 Do not implement expiry tracking, retry-on-401, or a re-login mutex yourself —
 core already does all three, and doing it per adapter is how one connector ends
 up hammering a login endpoint.
+
+### When the service rotates a credential
+
+Some services hand back a new credential while you use the old one: Keycloak
+may return a new `refresh_token` on every exchange, and a session-based
+protocol renews its session string. If the service revokes the old value on
+use, dropping the new one locks the user out on the next start.
+
+Save it with `context.persistCredential(field, value)`. You never get the
+credential store; this call is the whole interface, and its full contract is the
+TSDoc on `AdapterContext`. What matters when writing an adapter:
+
+- **Only a declared field**, and never an empty value. Either throws
+  `invalid_input`: it is a bug in the adapter, so let it surface instead of
+  catching it.
+- **It may refuse without throwing**: when the operator supplied the field
+  through the environment (a stored value would silently shadow it), when there
+  is no store, or when your session is no longer served. Storage failures are
+  logged by the runtime and do not fail your call. You do not need to log
+  around it.
+- **`context.credentials` stays frozen.** Keep the new value in your session
+  and use it for the next exchange; the stored copy is for the next start.
+- **Serialize your own refreshes.** Two tool calls can refresh at once; with a
+  single-use token, the second exchange spends a token the first already
+  rotated. Make the exchange single-flight within the session.
+- **Keep that state per session**, never in module scope: one flow per
+  `AdapterContext`, as in [section 3](#3-declare-credentials).
+- The write is synchronous on the store's lock and bounded by its timeout, so
+  call it once per rotation, not on every request.
+
+Your own write never makes your session log in again. `pontix check` and
+`pontix capture` persist through the same rules, so a check that rotates a token
+does not lose it. Wallapop's `auth.ts` is the reference.
 
 ## 5. Define tools
 

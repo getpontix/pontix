@@ -65,7 +65,7 @@ on its own.
   `linkSync` swallows failures (hard links unsupported, or path retaken) and
   can destroy a live lock; empty/unparsable lock behaviour untested.
 - [x] T3 wallapop: persist the rotated refresh token; tests.
-- [ ] T4 docs: adapter guide section on `persistCredential` and its rules.
+- [x] T4 docs: adapter guide section on `persistCredential` and its rules.
 
 ## Acceptance criteria
 
@@ -153,6 +153,15 @@ on its own.
   and bounded by the lock timeout. Not taken: sharing env provenance with
   `resolveCredentials` (duplication noted).
 
+- 2026-11-24: review follow-ups in `df8db55` (writer; it also carried this
+  document's previous update). Checks (writer): `pnpm -r build`/`typecheck`/
+  `test` pass (core 307, mcp-runtime 137, wallapop 128, cli 212, panel 313).
+- 2026-11-24: T4 done inline (one doc file, design settled):
+  `docs/adapter-guide.md` gains "When the service rotates a credential" and
+  section 3 points to it.
+
 ## Next step
 
-Review follow-ups commit, then T4 docs.
+Review the `a058507..HEAD` slice, then the user decides on merging to `main`
+and a release (core, mcp-runtime, cli, wallapop). Then step 2 of the Telegram
+plan: one live connection per session.
