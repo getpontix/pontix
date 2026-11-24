@@ -1,0 +1,48 @@
+{
+  "name": "@pontix/adapter-telegram",
+  "version": "0.1.0",
+  "description": "Pontix connector for Telegram: reads your own chats through the user API (MTProto), read-only. Signs in with `pontix login telegram`. Personal use only; see the README for the terms.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "telegram",
+    "messaging"
+  ],
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/telegram"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@mtcute/node": "0.32.8"
+  },
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

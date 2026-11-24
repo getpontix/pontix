@@ -1,0 +1,71 @@
+import { vi } from "vitest";
+import type { AdapterContext } from "@pontix/core/adapter";
+import type { ChatDto, MessageDto, TelegramBackend, TelegramPort } from "./port.js";
+
+/** Test doubles shared by the suites. Not built into the package. */
+export function message(overrides: Partial<MessageDto> = {}): MessageDto {
+  return {
+    id: 10,
+    date: new Date("2026-11-20T10:00:00.000Z"),
+    text: "hello",
+    sender: { id: 7, name: "Ana", username: "ana" },
+    mediaType: null,
+    replyToId: null,
+    forwarded: false,
+    outgoing: false,
+    chat: { id: -100123, title: "Team" },
+    ...overrides,
+  };
+}
+
+export function chat(overrides: Partial<ChatDto> = {}): ChatDto {
+  return {
+    id: -100123,
+    title: "Team",
+    kind: "supergroup",
+    username: null,
+    unreadCount: 2,
+    isPinned: false,
+    lastMessage: { id: 10, date: new Date("2026-11-20T10:00:00.000Z"), text: "hi", mediaType: null },
+    ...overrides,
+  };
+}
+
+export function fakePort(overrides: Partial<TelegramPort> = {}) {
+  const port = {
+    me: vi.fn(async () => ({ id: 1, name: "Me", username: null })),
+    listChats: vi.fn(async () => [chat()]),
+    history: vi.fn(async () => [message()]),
+    search: vi.fn(async () => [message()]),
+    exportSession: vi.fn(async () => "session-1"),
+    close: vi.fn(async () => undefined),
+    ...overrides,
+  } satisfies TelegramPort;
+  return port;
+}
+
+export function fakeBackend(port: TelegramPort = fakePort(), login: string = "new-session") {
+  const backend = {
+    connect: vi.fn(async () => port),
+    loginByQr: vi.fn(async (options: Parameters<TelegramBackend["loginByQr"]>[0]) => {
+      options.onUrl("tg://login?token=abc");
+      return login;
+    }),
+  } satisfies TelegramBackend;
+  return backend;
+}
+
+export function fakeContext(
+  credentials: Record<string, string> = { apiId: "12345", apiHash: "hash", session: "session-1" },
+) {
+  const warn = vi.fn();
+  const persistCredential = vi.fn(async () => undefined);
+  const acquire = vi.fn(async () => undefined);
+  const context = {
+    credentials,
+    logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
+    limiter: { acquire },
+    persistCredential,
+  } as unknown as AdapterContext;
+  return { context, warn, persistCredential, acquire };
+}
