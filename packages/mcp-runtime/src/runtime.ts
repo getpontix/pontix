@@ -12,6 +12,13 @@ import {
 } from "@pontix/core";
 import { persistFor, type Persistence } from "./persist.js";
 
+/** A live session, its context, and the write-backs that session has made. */
+interface Connection {
+  session: AdapterSession;
+  context: AdapterContext;
+  own: Readonly<Record<string, string>>;
+}
+
 /**
  * One module's live session, and the ability to replace it without a restart.
  *
@@ -26,13 +33,6 @@ import { persistFor, type Persistence } from "./persist.js";
  * connector that was never available at startup is a different problem, because
  * its tools were never registered at all.
  */
-/** A live session, its context, and the write-backs that session has made. */
-interface Connection {
-  session: AdapterSession;
-  context: AdapterContext;
-  own: Readonly<Record<string, string>>;
-}
-
 export class ModuleRuntime {
   readonly #adapter: Adapter<AdapterSession>;
   readonly #logger: ReturnType<typeof createLogger>;

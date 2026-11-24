@@ -9,7 +9,7 @@ import {
 import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { capture, collapse, formatReport, writeCollapsed, type FieldReport } from "./capture.js";
 
@@ -378,6 +378,46 @@ describe("where a capture run gets its credentials", () => {
     const other: { value?: string | undefined } = {};
     await capture(adapterNeedingPassword(other), ENV, "error", { get: () => undefined });
     expect(other.value).toBe("from-env");
+  });
+
+  describe("a credential the login rotates", () => {
+    function rotatingProbe(): Adapter<AdapterSession> {
+      return defineAdapter<AdapterSession>({
+        id: "probe",
+        displayName: "Probe",
+        homepage: "https://example.test",
+        sourceKind: "private_api",
+        category: "other",
+        credentials: {
+          fields: [{ name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true }],
+        },
+        tools: [],
+        async createSession(context) {
+          return {
+            async healthcheck() {
+              await context.persistCredential("password", "rotated");
+            },
+            async close() {},
+          };
+        },
+      });
+    }
+
+    it("is saved to the store, as a running server would", async () => {
+      const writer = { set: vi.fn() };
+
+      await capture(rotatingProbe(), {}, "error", STORE, undefined, writer);
+
+      expect(writer.set).toHaveBeenCalledWith("probe", "password", "rotated");
+    });
+
+    it("is refused when the field's value came from the environment", async () => {
+      const writer = { set: vi.fn() };
+
+      await capture(rotatingProbe(), ENV, "error", { get: () => undefined }, undefined, writer);
+
+      expect(writer.set).not.toHaveBeenCalled();
+    });
   });
 
   it("still refuses, naming the variable and never a value, when neither has it", async () => {

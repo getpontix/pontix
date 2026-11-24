@@ -61,10 +61,10 @@ on its own.
   instances); stale lock handling.
 - [x] T2 core + mcp-runtime: `AdapterContext.persistCredential`; declared
   fields only; env-sourced refused with a log; no self-triggered reload; tests.
-- [ ] T1b core (review follow-ups on the lock): `breakStale` restore via
+- [x] T1b core (review follow-ups on the lock): `breakStale` restore via
   `linkSync` swallows failures (hard links unsupported, or path retaken) and
   can destroy a live lock; empty/unparsable lock behaviour untested.
-- [ ] T3 wallapop: persist the rotated refresh token; tests.
+- [x] T3 wallapop: persist the rotated refresh token; tests.
 - [ ] T4 docs: adapter guide section on `persistCredential` and its rules.
 
 ## Acceptance criteria
@@ -130,9 +130,29 @@ on its own.
   mcp-runtime 137, cli 206, `pnpm -r typecheck`/`build`/`test` pass. Parent
   spot check: mcp-runtime 137/137. Assessment of `6f0c433..76b27b8`: medium,
   under budget (343 lines), pending in the next slice.
-- Note for T3: `pontix check` and `capture` use a warn-only stub, so a Wallapop
-  check that rotates the refresh token would still discard it.
+- Note for T3 (resolved in `a058507`): `pontix check` and `capture` used a
+  warn-only stub, so a Wallapop check that rotated the refresh token would have
+  discarded it.
+- 2026-11-24: T1b and T3 done. Route: delegated direct, one writer (writer
+  trigger: core `secrets.ts`, wallapop `auth.ts`/`mappers.json`, cli
+  `check.ts`/`capture.ts`/`index.ts`, mcp-runtime export of `persistFor`, plus
+  tests). Commits: `eec41f8` lock restore never drops a live lock (link, then
+  rename when the path is free, else keep the aside copy and throw), empty or
+  unparsable lock stale after 2 s; `a058507` Wallapop keeps and persists the
+  rotated refresh token, single-flight exchange per session, `pontix check`
+  and `capture` persist through the store with the runtime's rules. Checks
+  (writer): core 307, wallapop 127, cli 210, panel 313, mcp-runtime 137,
+  `pnpm -r typecheck`/`build`/`test` pass. Parent spot check: wallapop
+  127/127.
+- 2026-11-24: native review of `6f0c433..a058507` (844 lines): risk high,
+  consent granted, four lenses, approved and acknowledged. Follow-ups sent to
+  the writer: wallapop must not swallow contract errors from write-back;
+  document and test that the auth flow is per session (it is: created in
+  `session.ts:36`); orphaned `ModuleRuntime` doc comment; mock reset in lock
+  tests; capture write-back test; comment that store writes are synchronous
+  and bounded by the lock timeout. Not taken: sharing env provenance with
+  `resolveCredentials` (duplication noted).
 
 ## Next step
 
-T3.
+Review follow-ups commit, then T4 docs.

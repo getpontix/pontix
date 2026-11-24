@@ -71,6 +71,10 @@ export function persistFor(
   );
   const who = { adapter: adapter.id, ...(account === undefined ? {} : { account }) };
 
+  // `writer.set` is synchronous (the store's lock waits with `Atomics.wait`), so
+  // a write blocks the event loop, and the login that triggered it, for at most
+  // the store's `lockTimeoutMs`. Accepted: rotations are rare and the wait is
+  // bounded.
   const persist = async (field: string, value: string): Promise<void> => {
     assertPersistable(adapter.id, adapter.credentials, field, value);
     if (current[field] === value) return;

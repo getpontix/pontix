@@ -92,7 +92,8 @@ function mustHave(value: unknown, payload: unknown): string {
  * and held here for the rest of the session, because `context.credentials` is
  * frozen at what was resolved. A response with no `refresh_token`, or the same
  * one, changes nothing. If the save fails the token is still used in this
- * session; the runtime logs the failure and only the next start is at risk.
+ * session; the runtime logs the failure (this file does not) and only the next
+ * start is at risk.
  *
  * Exchanges are single-flight per session: a single-use token spent twice in
  * parallel would have the second exchange refused, so concurrent callers share
@@ -100,6 +101,11 @@ function mustHave(value: unknown, payload: unknown): string {
  *
  * There is no browser step at runtime. `pontix login wallapop` obtains the
  * refresh token once, in a browser, and stores it as a credential.
+ *
+ * One flow per session, never shared: the rotated token and the in-flight
+ * exchange live in this closure, so a flow reused across sessions or accounts
+ * would send one account's token for another. `session.ts` builds one per
+ * `createSession`, and a new session starts from its own resolved credentials.
  *
  * `client` must be unauthenticated and point at `https://accounts.wallapop.com`:
  * this call obtains a token rather than presents one.
@@ -137,14 +143,11 @@ export function createAuthFlow(client: HttpClient): AuthFlow<WallapopToken> {
     const next = mapped["refreshToken"];
     if (typeof next === "string" && next !== "" && next !== used) {
       rotated = next;
-      try {
-        await context.persistCredential(REFRESH_TOKEN_FIELD, next);
-      } catch (error) {
-        // Never fail a login that worked because the new token could not be kept.
-        context.logger.warn("could not save the rotated refresh token", {
-          problem: error instanceof Error ? error.message : String(error),
-        });
-      }
+      // Not caught: the runtime already logs a failed store write and does not
+      // throw it, so what can still throw here is a contract error
+      // (`invalid_input` for an undeclared or empty field), which is a bug in
+      // this adapter and must surface.
+      await context.persistCredential(REFRESH_TOKEN_FIELD, next);
     }
     return {
       token: { access: mustHave(mapped["accessToken"], payload) },

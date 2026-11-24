@@ -24,6 +24,7 @@ vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
   return { ...actual, linkSync: vi.fn(actual.linkSync), renameSync: vi.fn(actual.renameSync) };
 });
+const { linkSync: realLink, renameSync: realRename } = await vi.importActual<typeof import("node:fs")>("node:fs");
 
 /**
  * This file handles somebody's real supermarket password, so what is tested is
@@ -628,8 +629,9 @@ describe("restoring a live lock that was swapped in after the stale judgment", (
     writeFileSync(lock(), "999999999:dead\n");
   });
   afterEach(() => {
-    vi.mocked(linkSync).mockClear();
-    vi.mocked(renameSync).mockClear();
+    // mockReset drops queued once-implementations too; put the real ones back.
+    vi.mocked(linkSync).mockReset().mockImplementation(realLink);
+    vi.mocked(renameSync).mockReset().mockImplementation(realRename);
   });
 
   it("falls back to a rename when hard links are unsupported, keeping the holder's lock", () => {
@@ -650,9 +652,8 @@ describe("restoring a live lock that was swapped in after the stale judgment", (
     vi.mocked(linkSync).mockImplementationOnce(() => {
       throw unsupported();
     });
-    const real = vi.mocked(renameSync).getMockImplementation();
     vi.mocked(renameSync)
-      .mockImplementationOnce((from, to) => real?.(from, to)) // moving the stale lock aside
+      .mockImplementationOnce((from, to) => realRename(from, to)) // moving the stale lock aside
       .mockImplementationOnce(() => {
         throw unsupported();
       });

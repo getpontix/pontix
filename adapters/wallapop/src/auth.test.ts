@@ -1,4 +1,4 @@
-import { HttpClient, RateLimiter, type AdapterContext } from "@pontix/core/adapter";
+import { HttpClient, PontixError, RateLimiter, type AdapterContext } from "@pontix/core/adapter";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RefreshTokenRefused, createAuthFlow } from "./auth.js";
 
@@ -170,18 +170,23 @@ describe("a rotated refresh token", () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
-  it("still logs in, and is still used, when saving it fails", async () => {
-    const fetchMock = stub(TOKEN);
+  it("surfaces a contract error from persistCredential instead of swallowing it", async () => {
+    stub(TOKEN);
     const ctx = context(async () => {
-      throw new Error("store down");
+      throw new PontixError("invalid_input", "undeclared field");
     });
-    const flow = createAuthFlow(client());
 
-    await expect(flow.login(ctx)).resolves.toMatchObject({ token: { access: "access-1" } });
-    await flow.login(ctx);
+    await expect(createAuthFlow(client()).login(ctx)).rejects.toMatchObject({ code: "invalid_input" });
+  });
 
-    expect(ctx.logger.warn).toHaveBeenCalled();
-    expect(sentToken(fetchMock, 1)).toBe("rotated");
+  it("starts a new session from the freshly resolved credentials, not a token an earlier one rotated", async () => {
+    const fetchMock = stub(TOKEN);
+
+    await createAuthFlow(client()).login(context());
+    await createAuthFlow(client()).login(context());
+
+    expect(sentToken(fetchMock, 0)).toBe(CREDENTIALS.refreshToken);
+    expect(sentToken(fetchMock, 1)).toBe(CREDENTIALS.refreshToken);
   });
 
   it("is exchanged once when several calls refresh at the same time", async () => {
