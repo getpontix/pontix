@@ -176,15 +176,23 @@ async function runInteractiveLogin(
   // would shadow it.
   const current: Record<string, string | undefined> = {};
   const fromEnv = new Map<string, string>();
-  for (const field of adapter.credentials.fields) {
-    const stored = store.get(id, field.name, account);
-    const envName = account === undefined ? field.env : accountEnvName(field.env, account);
-    const fromVariable = env[envName];
-    if (stored !== undefined && stored !== "") current[field.name] = stored;
-    else if (fromVariable !== undefined && fromVariable !== "") {
-      current[field.name] = fromVariable;
-      fromEnv.set(field.name, envName);
-    } else current[field.name] = undefined;
+  // What the store holds now, kept so a failed write can be put back.
+  const previous = new Map<string, string | undefined>();
+  try {
+    for (const field of adapter.credentials.fields) {
+      const stored = store.get(id, field.name, account);
+      previous.set(field.name, stored);
+      const envName = account === undefined ? field.env : accountEnvName(field.env, account);
+      const fromVariable = env[envName];
+      if (stored !== undefined && stored !== "") current[field.name] = stored;
+      else if (fromVariable !== undefined && fromVariable !== "") {
+        current[field.name] = fromVariable;
+        fromEnv.set(field.name, envName);
+      } else current[field.name] = undefined;
+    }
+  } catch (error) {
+    io.err(`Could not read the credential store: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
   }
 
   const terminal =
@@ -211,6 +219,10 @@ async function runInteractiveLogin(
     return EXIT_ABORTED;
   }
 
+  if (typeof returned !== "object" || returned === null || Array.isArray(returned)) {
+    io.err(`The ${id} login returned something other than a set of credential fields. Nothing was stored.`);
+    return 1;
+  }
   const entries = Object.entries(returned);
   if (entries.length === 0) {
     io.err(`The ${id} login returned no credentials. Nothing was stored.`);
@@ -229,9 +241,37 @@ async function runInteractiveLogin(
         return 1;
       }
     }
-    for (const [field, value] of entries) store.set(id, field, value, account);
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+
+  // All or nothing: a write that fails part-way puts back the fields already
+  // written, so the store never holds half of a login (a new session beside the
+  // api id of another account, say).
+  const written: string[] = [];
+  try {
+    for (const [field, value] of entries) {
+      store.set(id, field, value, account);
+      written.push(field);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const unrestored: string[] = [];
+    for (const field of written) {
+      try {
+        const before = previous.get(field);
+        if (before === undefined) store.forget(id, field, account);
+        else store.set(id, field, before, account);
+      } catch {
+        unrestored.push(field);
+      }
+    }
+    io.err(
+      unrestored.length === 0
+        ? `Could not store the credentials: ${reason}. Nothing was changed.`
+        : `Could not store the credentials: ${reason}. Could not restore ${unrestored.join(", ")}; run pontix login ${id} again.`,
+    );
     return 1;
   }
 

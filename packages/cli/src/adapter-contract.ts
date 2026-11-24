@@ -88,7 +88,11 @@ function keysOf(manifest: unknown, field: string): readonly string[] {
  * manifest is caught by the loader, which has to resolve an entrypoint from it.
  */
 export function offendingDependencies(manifest: unknown, adapterId?: string): readonly string[] {
-  const excepted = adapterId === undefined ? [] : (ADAPTER_DEPENDENCY_EXCEPTIONS[adapterId] ?? []);
+  // `hasOwn`, so an id such as `constructor` cannot reach a prototype member.
+  const excepted =
+    adapterId !== undefined && Object.hasOwn(ADAPTER_DEPENDENCY_EXCEPTIONS, adapterId)
+      ? (ADAPTER_DEPENDENCY_EXCEPTIONS[adapterId] ?? [])
+      : [];
   // An excepted library passes only when pinned exactly; otherwise it offends
   // like any other, and by name, so the fix is obvious.
   const allowed = (name: string, field: string): boolean =>

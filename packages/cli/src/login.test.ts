@@ -558,4 +558,96 @@ describe("pontix login: interactive connectors", () => {
     expect(code).toBe(0);
     expect(writes).toEqual([["probe", "apiId", "1", undefined]]);
   });
+
+  it.each([["a string", "text"], ["an array", ["apiId"]], ["null", null]])(
+    "refuses a login that returns %s, and stores nothing",
+    async (_label, bad) => {
+      const h = harness();
+      const { store, writes } = recordingStore();
+      const code = await runLogin(["probe"], [], {
+        io: h.io,
+        isTty: true,
+        env: {},
+        terminal: terminal().make,
+        loadAdapter: async () => interactive((async () => bad) as unknown as Login),
+        openStore: () => store,
+      });
+      expect(code).toBe(1);
+      expect(h.err.join("\n")).toContain("other than a set of credential fields");
+      expect(writes).toEqual([]);
+    },
+  );
+
+  it("reports a store that cannot be read, instead of crashing", async () => {
+    const h = harness();
+    const store = {
+      get: () => {
+        throw new Error("store locked");
+      },
+      set: () => undefined,
+    } as unknown as SecretStore;
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("store locked");
+  });
+
+  it("puts back what it already wrote when a later write fails", async () => {
+    const h = harness();
+    const data = new Map<string, string>([["probe.apiId", "old-id"]]);
+    let sets = 0;
+    const store = {
+      get: (module: string, field: string) => data.get(`${module}.${field}`),
+      set: (module: string, field: string, value: string) => {
+        sets += 1;
+        if (sets === 2) throw new Error("disk full");
+        data.set(`${module}.${field}`, value);
+      },
+      forget: (module: string, field: string) => void data.delete(`${module}.${field}`),
+    } as unknown as SecretStore;
+    // apiId had a value (restored), apiHash did not (forgotten); session fails.
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "new-id", session: "s" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("disk full");
+    expect(h.err.join("\n")).toContain("Nothing was changed");
+    expect(Object.fromEntries(data)).toEqual({ "probe.apiId": "old-id" });
+  });
+
+  it("forgets a field that did not exist before when a later write fails", async () => {
+    const h = harness();
+    const data = new Map<string, string>();
+    let sets = 0;
+    const store = {
+      get: (module: string, field: string) => data.get(`${module}.${field}`),
+      set: (module: string, field: string, value: string) => {
+        sets += 1;
+        if (sets === 2) throw new Error("disk full");
+        data.set(`${module}.${field}`, value);
+      },
+      forget: (module: string, field: string) => void data.delete(`${module}.${field}`),
+    } as unknown as SecretStore;
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      loadAdapter: async () => interactive(async () => ({ apiId: "1", session: "s" })),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(data.size).toBe(0);
+  });
 });

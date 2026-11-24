@@ -105,6 +105,13 @@ describe("the per-adapter dependency exception", () => {
     expect(offendingDependencies(manifest)).toEqual(["@mtcute/node"]);
   });
 
+  it("reads the exception map by own keys only, so `constructor` finds nothing", () => {
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    for (const id of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(offendingDependencies(manifest, id), id).toEqual(["@mtcute/node"]);
+    }
+  });
+
   it("refuses a range, a tag or a prefix instead of an exact version", () => {
     for (const version of ["^0.32.8", "~0.32.8", ">=0.32.8", "0.32", "0.x", "latest", "*", "workspace:*", ""]) {
       const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": version } };
