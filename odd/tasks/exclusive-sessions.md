@@ -171,7 +171,15 @@ so only connectors that declare it are affected.
 - Rollback: restore the `.claude.json` backups, then
   `launchctl bootout gui/$(id -u)/dev.pontix.serve` and delete the plist.
 
+- 2026-11-24: native review of `2ff98b6..7302256`: risk medium, consent
+  granted, approved and acknowledged. Its warning (a lock in the old
+  boot-id format read by a new build during an upgrade) does not apply: no
+  connector declares `exclusiveSession` yet and `~/.config/pontix/locks` does
+  not exist, so no old-format lock is on disk. Test gaps left as suggestions:
+  darwin boot-uuid parsing, the warning log on a failed close, a direct
+  assertion that the second reload is held back.
+
 ## Next step
 
-Review the pending slice. Then the owner decides merging both branches to
+Feature complete. Then the owner decides merging both branches to
 `main` and a release; then step 3, the Telegram adapter.
