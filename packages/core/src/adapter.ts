@@ -61,6 +61,35 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly exclusiveSession?: boolean;
   /**
+   * Signs the person in at the terminal, when that takes more than pasting a
+   * value: a code sent by SMS, a QR code to scan, a notice to accept.
+   *
+   * Optional, and absent means `pontix login` has nothing interactive to run
+   * for this connector. `pontix login <module>` calls it with a terminal
+   * `LoginIO` and stores what it returns. **This is the whole contract:**
+   *
+   * - `current` holds the declared credential fields that already resolve for
+   *   the account being signed in (the store first, then the environment); a
+   *   field with no value anywhere is `undefined`. Use it to skip a question
+   *   the person already answered, never to print a value.
+   * - Return **only declared** credential field names, each with a **non-empty**
+   *   value. The CLI refuses anything else before storing a thing, with the
+   *   same checks as `persistCredential`.
+   * - The CLI stores the returned values; the adapter never receives the
+   *   store. A field whose current value comes from the environment is refused
+   *   (a stored value would silently shadow the variable), so ask the person to
+   *   unset it instead of returning it.
+   * - Never print a secret, through `io` or anywhere else: the CLI prints the
+   *   names of what it stored and nothing else. Read secrets with
+   *   `ask(…, { secret: true })`.
+   * - Stop when `io.signal` aborts (the person pressed Ctrl-C), and throw to
+   *   give up: nothing is stored then.
+   */
+  interactiveLogin?(
+    io: LoginIO,
+    current: Readonly<Record<string, string | undefined>>,
+  ): Promise<Readonly<Record<string, string>>>;
+  /**
    * When a live account last confirmed this connector's field names.
    *
    * `YYYY-MM-DD`, or absent. Absent is the honest default and it means
@@ -79,6 +108,26 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
 
   /** Builds an authenticated session. Called once per server start. */
   createSession(context: AdapterContext): Promise<TSession>;
+}
+
+/**
+ * What an interactive login may use to talk to the person, and nothing else.
+ *
+ * Handed to `Adapter.interactiveLogin` by `pontix login`. It is a terminal's
+ * worth of capabilities and no more: an adapter that needs a browser or a file
+ * is not an interactive login.
+ */
+export interface LoginIO {
+  /** Prints a paragraph. */
+  say(text: string): void;
+  /** Asks a question. `secret` reads the answer without echoing it. */
+  ask(prompt: string, options?: { secret?: boolean }): Promise<string>;
+  /** Asks for an explicit yes; anything else is a no. */
+  confirm(prompt: string): Promise<boolean>;
+  /** Renders a QR code for the payload in the terminal, and the payload itself as text. */
+  showQr(payload: string): void;
+  /** Aborted when the person presses Ctrl-C. */
+  readonly signal: AbortSignal;
 }
 
 /**
@@ -165,6 +214,7 @@ export type AdapterCategory =
   | "utility"
   | "transport"
   | "calendar"
+  | "messaging"
   | "other";
 
 /**
