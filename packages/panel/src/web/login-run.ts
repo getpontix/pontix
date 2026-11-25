@@ -41,6 +41,8 @@ export class LoginRun {
   private failures = 0;
   /** One poll in flight at a time: two would fetch the same events twice. */
   private polling = false;
+  /** Counts accepted answers, so a poll can tell it started before one. */
+  private answered = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly finishers: ((ok: boolean, message: string) => void)[] = [];
 
@@ -75,8 +77,10 @@ export class LoginRun {
       accepted = false;
     }
     this.sending = undefined;
-    if (accepted) this.pending = undefined;
-    else this.refused = questionId;
+    if (accepted) {
+      this.pending = undefined;
+      this.answered += 1;
+    } else this.refused = questionId;
     this.onUpdate?.();
     // Soon, not at the next tick: the next question is usually already there.
     if (accepted) this.pollSoon(50);
@@ -104,6 +108,7 @@ export class LoginRun {
   private async tick(): Promise<void> {
     if (this.result !== undefined || this.polling) return;
     this.polling = true;
+    const answeredAtStart = this.answered;
     try {
       const batch = await this.deps.poll(this.session, this.after);
       if (this.result !== undefined) return;
@@ -112,7 +117,10 @@ export class LoginRun {
         this.finish(false, this.lostMessage);
         return;
       }
-      this.pending = batch.pending;
+      // A poll sent before an answer was accepted still describes the question
+      // as open, and applying it would re-enable a question already answered.
+      // Its events are still good; the next poll settles `pending`.
+      if (this.answered === answeredAtStart) this.pending = batch.pending;
       for (const event of batch.events) {
         this.after = Math.max(this.after, event.seq);
         if (event.type === "done") {

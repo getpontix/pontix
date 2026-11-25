@@ -31,6 +31,7 @@ function fakeCli(): string {
       { ...login("badask"), interactiveLogin: true },
       { ...login("bigqr"), interactiveLogin: true },
       { ...login("wide"), interactiveLogin: true },
+      { ...login("stubborn"), interactiveLogin: true },
       { ...login("plain") },
     ],
   };
@@ -52,11 +53,13 @@ lines.on("line", (line) => {
   const next = waiters.shift();
   if (next) next(JSON.parse(line).value);
 });
-lines.on("close", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(130));
+// The stubborn child survives its stdin closing and a SIGTERM: only a SIGKILL ends it.
+lines.on("close", () => { if (${JSON.stringify("stubborn")} !== id) process.exit(130); });
+process.on("SIGTERM", () => { if (${JSON.stringify("stubborn")} !== id) process.exit(130); });
 const answer = () => new Promise((resolve) => waiters.push(resolve));
 if (id === "crash") { emit({ type: "say", text: "about to die" }); process.exit(1); }
 if (id === "badask") { emit({ type: "ask", id: "", prompt: "?", secret: false }); await answer(); }
+if (id === "stubborn") { setInterval(() => {}, 1000); await answer(); }
 if (id === "wide") { process.stdout.write("\u20ac".repeat(60)); await answer(); }
 if (id === "bigqr") { emit({ type: "qr", payload: "x".repeat(5000) }); await answer(); }
 if (id === "hang") { emit({ type: "say", text: "waiting" }); emit({ type: "ask", id: "1", prompt: "Code?", secret: false }); await answer(); }
@@ -330,8 +333,12 @@ describe("interactive login sessions", () => {
   });
 
   describe("the panel being stopped", () => {
-    it("reaps its login children on SIGTERM and still dies of the signal", async () => {
-      // A real process, because that is the only place a signal handler can be told from a mock.
+    /**
+     * A real process holding a login whose child ignores everything but SIGKILL,
+     * so only the panel's own reaping can end it. `extra` is code for the
+     * runner, to add the other signal listeners a panel might have.
+     */
+    async function stopRunner(extra: string): Promise<{ signal: string | null; code: number | null; output: string; childGone: () => boolean }> {
       const cli = fakeCli();
       const runner = join(dir, "runner.mjs");
       const dist = new URL("../dist/login-sessions.js", import.meta.url).href;
@@ -339,29 +346,60 @@ describe("interactive login sessions", () => {
         runner,
         `import { LoginSessions } from ${JSON.stringify(dist)};
 const sessions = new LoginSessions();
-sessions.start(${JSON.stringify(cli)}, ["login", "hang", "--io=json"], "hang@", "");
+sessions.start(${JSON.stringify(cli)}, ["login", "stubborn", "--io=json"], "stubborn@", "");
+${extra}
 console.log("ready");
 setInterval(() => {}, 1000);
 `,
       );
       const runnerProcess = spawn(process.execPath, [runner], { stdio: ["ignore", "pipe", "inherit"] });
-      await new Promise<void>((ready) => runnerProcess.stdout.once("data", () => ready()));
+      let output = "";
+      runnerProcess.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+      await until(async () => (output.includes("ready") ? true : undefined));
       const pid = await until(async () => {
         if (!existsSync(join(dir, "pids.log"))) return undefined;
-        const found = Number(readFileSync(join(dir, "pids.log"), "utf8").split("\n").find((line) => line.startsWith("hang "))?.split(" ")[1]);
+        const found = Number(readFileSync(join(dir, "pids.log"), "utf8").split("\n").find((line) => line.startsWith("stubborn "))?.split(" ")[1]);
         return found > 0 ? found : undefined;
       });
-      const exited = new Promise<string | null>((done) => runnerProcess.once("exit", (_code, signal) => done(signal)));
-      runnerProcess.kill("SIGTERM");
-      expect(await exited).toBe("SIGTERM");
-      await until(async () => {
+      const alive = (): boolean => {
         try {
           process.kill(pid, 0);
-          return undefined;
-        } catch {
           return true;
+        } catch {
+          return false;
         }
-      });
+      };
+      try {
+        const exited = new Promise<{ signal: string | null; code: number | null }>((done) =>
+          runnerProcess.once("exit", (code, signal) => done({ code, signal })),
+        );
+        runnerProcess.kill("SIGTERM");
+        const ended = await exited;
+        await until(async () => (alive() ? undefined : true));
+        return { ...ended, output, childGone: () => !alive() };
+      } finally {
+        // A red test must not leave the child behind.
+        if (alive()) process.kill(pid, "SIGKILL");
+        runnerProcess.kill("SIGKILL");
+      }
+    }
+
+    it("reaps its login children on SIGTERM and still dies of the signal", async () => {
+      const ended = await stopRunner("");
+      expect(ended.signal).toBe("SIGTERM");
+      expect(ended.childGone()).toBe(true);
+    });
+
+    it("reaps, and leaves the shutdown to another listener rather than raising the signal again", async () => {
+      // The other listener ends the process itself after a moment, and by SIGKILL
+      // so that the exit hook cannot do the reaping: only the signal handler can.
+      const ended = await stopRunner(
+        `let calls = 0;
+process.on("SIGTERM", () => { calls += 1; console.log("other:" + calls); setTimeout(() => process.kill(process.pid, "SIGKILL"), 300); });`,
+      );
+      expect(ended.signal).toBe("SIGKILL");
+      expect(ended.output.match(/other:/g)).toHaveLength(1);
+      expect(ended.childGone()).toBe(true);
     });
   });
 

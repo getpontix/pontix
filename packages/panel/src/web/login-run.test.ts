@@ -163,6 +163,27 @@ describe("answering", () => {
   });
 });
 
+describe("a poll that was already in flight", () => {
+  it("cannot reopen a question answered after it was sent", async () => {
+    let release: (poll: LoginPoll) => void = () => {};
+    const stale = new Promise<LoginPoll>((resolve) => (release = resolve));
+    const { run } = setup([ok([ask(1, "7")], "7"), () => stale]);
+    run.start();
+    await vi.advanceTimersByTimeAsync(0);
+    // The next poll goes out while the question is still open on the panel...
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    // ...the answer is accepted...
+    await run.answer("7", "123456");
+    expect(run.pending).toBeUndefined();
+    // ...and the old poll comes back still describing it as open.
+    release({ events: [say(2)], done: false, pending: "7" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.pending).toBeUndefined();
+    // Its events are still good.
+    expect(run.events.map((event) => event.seq)).toEqual([1, 2]);
+  });
+});
+
 describe("outliving a redraw", () => {
   it("keeps its events and pending question when the view is swapped, and tells only the new one", async () => {
     const { run } = setup([ok([say(1), ask(2, "7")], "7"), ok([say(3)])]);

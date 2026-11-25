@@ -85,13 +85,17 @@ function hookExit(): void {
   };
   process.once("exit", reap);
   // Node does not emit `exit` for a signal nobody handles, so a stopped panel
-  // would leave its children behind. Handling the signal removes the default
-  // death, so after reaping it is raised again: the listener is spent (`once`),
-  // and the process dies of it exactly as it did before.
+  // would leave its children behind. Reaping is synchronous and does not depend
+  // on anything else, so it happens first. What follows depends on who else is
+  // listening: installing a handler removed Node's default death, so when this
+  // was the only one the signal is raised again to restore it (the listener is
+  // `once`, hence already gone and not run twice). When another listener exists
+  // it owns the shutdown, and re-raising would run it a second time while
+  // still suppressing the default, so it is left to finish.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       reap();
-      process.kill(process.pid, signal);
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
     });
   }
 }
