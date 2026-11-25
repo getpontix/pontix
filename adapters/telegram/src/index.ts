@@ -54,6 +54,8 @@ export function createTelegramAdapter(backend: TelegramBackend): Adapter<Telegra
           description: "Session string for your account. Obtain it with `pontix login telegram`. Equivalent to full access to the account.",
           secret: true,
           required: true,
+          // Only the login can produce it; the panel shows it as set or unset.
+          setBy: "login",
         },
       ],
     },

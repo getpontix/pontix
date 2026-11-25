@@ -9,7 +9,7 @@ import {
   type LoginIO,
   type SecretStore,
 } from "@pontix/core";
-import { createTerminalLogin } from "./login-io.js";
+import { createJsonLogin, createTerminalLogin, type JsonLogin } from "./login-io.js";
 import { loadAdapter as realLoadAdapter } from "./registry.js";
 
 /**
@@ -38,6 +38,8 @@ export interface RunLoginDeps {
   readonly isTty?: boolean;
   /** Replaces the terminal an interactive login talks through; tests inject one. */
   readonly terminal?: () => { readonly io: LoginIO; abort(): void; close(): void };
+  /** Replaces the JSON-lines front end of `--io=json`; tests inject one. */
+  readonly jsonLogin?: () => JsonLogin;
 }
 
 const INSTALL_HINT =
@@ -47,12 +49,54 @@ const INSTALL_HINT =
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
+/**
+ * `--io=json` is the only value `--io` takes. Anything else is refused rather
+ * than falling back to the terminal, so a typo cannot start a prompt nobody is
+ * there to answer.
+ */
+function readIoFlag(flags: readonly string[]): { json: boolean } | { error: string } {
+  const tokens = flags.filter((flag) => flag === "--io" || flag.startsWith("--io="));
+  if (tokens.length === 0) return { json: false };
+  if (tokens.length === 1 && tokens[0] === "--io=json") return { json: true };
+  return { error: `Unknown --io value. The only one is --io=json.` };
+}
+
 /** Returns the process exit code: 0 on success, 1 on any failure. */
 export async function runLogin(
   named: readonly string[],
-  _flags: readonly string[],
+  flags: readonly string[],
   deps: RunLoginDeps = {},
 ): Promise<number> {
+  const mode = readIoFlag(flags);
+  if ("error" in mode) {
+    (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(mode.error);
+    return 1;
+  }
+  if (!mode.json) return runLoginIn(named, deps, false);
+
+  // Everything this command would print becomes the closing event, so stdout
+  // holds event lines and nothing else.
+  const json = deps.jsonLogin?.() ?? createJsonLogin({ input: process.stdin, output: process.stdout });
+  const onTerm = (): void => json.abort();
+  process.once("SIGTERM", onTerm);
+  try {
+    return await runLoginIn(
+      named,
+      {
+        ...deps,
+        io: { out: (line) => json.done(true, line), err: (line) => json.done(false, line) },
+        isTty: true,
+        terminal: () => json,
+      },
+      true,
+    );
+  } finally {
+    process.removeListener("SIGTERM", onTerm);
+    json.close();
+  }
+}
+
+async function runLoginIn(named: readonly string[], deps: RunLoginDeps, json: boolean): Promise<number> {
   const io: LoginIo = deps.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
@@ -69,6 +113,11 @@ export async function runLogin(
     adapter = await (deps.loadAdapter ?? realLoadAdapter)(id);
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+
+  if (json && adapter.interactiveLogin === undefined) {
+    io.err(`${id} has no interactive login, so --io=json has nothing to drive.`);
     return 1;
   }
 

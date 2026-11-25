@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountArgs, checkModule, loginModule, type Sources } from "./modules.js";
+import { accountArgs, checkModule, listModules, loginModule, type Sources } from "./modules.js";
 
 let dir: string;
 
@@ -100,5 +100,50 @@ describe("what the CLI is asked for an account", () => {
     expect(readFileSync(seen, "utf8").trim()).toBe(`check w --env-file ${cli.envFile} --account maria`);
     await loginModule("w", cli, "maria");
     expect(readFileSync(seen, "utf8").trim()).toBe("login w --account maria");
+  });
+});
+
+describe("listModules: what a login produces", () => {
+  const inspect = {
+    modules: [
+      {
+        id: "chat",
+        displayName: "Chat",
+        homepage: "https://example.test",
+        sourceKind: "official_api",
+        category: "messaging",
+        interactiveLogin: true,
+        credentials: [
+          { name: "apiId", env: "PONTIX_CHAT_API_ID", required: true, secret: false },
+          { name: "session", env: "PONTIX_CHAT_SESSION", required: true, secret: true, setBy: "login" },
+          { name: "odd", env: "PONTIX_CHAT_ODD", required: false, secret: false, setBy: "typed" },
+        ],
+        tools: [],
+      },
+      {
+        id: "plain",
+        displayName: "Plain",
+        homepage: "https://example.test",
+        sourceKind: "official_api",
+        category: "other",
+        credentials: [],
+        tools: [],
+      },
+    ],
+  };
+
+  it("carries the login marker and the interactive-login flag, and only the known marker", async () => {
+    const modules = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(inspect)}\nEOF`));
+    const chat = modules.find((m) => m.id === "chat");
+
+    expect(chat?.interactiveLogin).toBe(true);
+    expect(chat?.credentials.map((f) => [f.name, f.setBy])).toEqual([
+      ["apiId", undefined],
+      ["session", "login"],
+      // An unknown marker from another process is dropped, not passed on.
+      ["odd", undefined],
+    ]);
+    expect(chat?.accounts[0]?.credentials.find((f) => f.name === "session")?.setBy).toBe("login");
+    expect(modules.find((m) => m.id === "plain")).not.toHaveProperty("interactiveLogin");
   });
 });

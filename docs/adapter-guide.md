@@ -281,6 +281,30 @@ it, with a terminal behind `io`:
 The command refuses to run unless stdin and stdout are a terminal. A connector
 that declares both `interactiveLogin` and `oauth` gets the interactive login.
 
+**Fields only the login produces.** Mark such a credential field
+`setBy: "login"` (a session string, say). The panel then shows it as set or
+unset and offers no input for it, and `pontix inspect` reports it, along with
+`interactiveLogin: true` for the module.
+
+**Driving it without a terminal.** `pontix login <module> --io=json` runs the
+same `interactiveLogin` for a front end such as the panel, skipping the terminal
+check. Stdout carries one JSON object per line and nothing else (logs go to
+stderr); answers come back on stdin, one JSON object per line:
+
+| Event (stdout) | Answer (stdin) |
+| --- | --- |
+| `{"type":"say","text":"…"}` | none |
+| `{"type":"ask","id":"1","prompt":"…","secret":true}` | `{"id":"1","value":"…"}` (a string) |
+| `{"type":"confirm","id":"2","prompt":"…"}` | `{"id":"2","value":true}`: only boolean `true` is a yes |
+| `{"type":"qr","payload":"…"}` | none |
+| `{"type":"done","ok":true,"message":"…"}` | none; always the last line |
+
+Answer values are never written back to stdout, stderr or any log. A line that is
+not JSON, or that answers an id no question is waiting on, is ignored. Closing
+stdin or SIGTERM aborts the login: `done` with `ok: false`, exit status 130, and
+nothing stored. Any other failure exits 1, also with a `done` event. `--io`
+accepts only `json`; a connector without an interactive login is refused.
+
 ### When the service allows one connection per account
 
 Some upstreams kill a session that is used from two connections at once:

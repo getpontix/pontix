@@ -1,6 +1,6 @@
 import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createTerminalLogin } from "./login-io.js";
+import { createJsonLogin, createTerminalLogin } from "./login-io.js";
 
 function harness(terminal: boolean) {
   const input = new PassThrough();
@@ -100,5 +100,100 @@ describe("terminal login io", () => {
     h.input.write("\u0003");
     await expect(pending).rejects.toThrow("Login aborted.");
     expect(h.login.io.signal.aborted).toBe(true);
+  });
+});
+
+describe("json login io", () => {
+  function jsonHarness() {
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const output = new Writable({
+      write(chunk, _e, done) {
+        lines.push(...String(chunk).split("\n").filter((line) => line !== ""));
+        done();
+      },
+    });
+    const login = createJsonLogin({ input, output });
+    const events = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    const answer = (value: unknown) => input.write(`${JSON.stringify(value)}\n`);
+    return { input, login, lines, events, answer };
+  }
+
+  it("emits one event per line and resolves an ask from its answer", async () => {
+    const h = jsonHarness();
+    h.login.io.say("hello");
+    h.login.io.showQr("tg://login?token=abc");
+    const asked = h.login.io.ask("Hash?", { secret: true });
+    await tick();
+
+    expect(h.events()).toEqual([
+      { type: "say", text: "hello" },
+      { type: "qr", payload: "tg://login?token=abc" },
+      { type: "ask", id: "1", prompt: "Hash?", secret: true },
+    ]);
+    h.answer({ id: "1", value: "the-answer" });
+    expect(await asked).toBe("the-answer");
+    h.login.close();
+  });
+
+  it("treats only boolean true as a yes", async () => {
+    const h = jsonHarness();
+    const yes = h.login.io.confirm("Accept?");
+    await tick();
+    h.answer({ id: "1", value: true });
+    expect(await yes).toBe(true);
+
+    const no = h.login.io.confirm("Again?");
+    await tick();
+    h.answer({ id: "2", value: false });
+    expect(await no).toBe(false);
+    h.login.close();
+  });
+
+  it("ignores malformed lines and answers that are not open, and never echoes a value", async () => {
+    const h = jsonHarness();
+    const asked = h.login.io.ask("Name?");
+    await tick();
+    h.input.write("not json\n");
+    h.input.write("42\n");
+    h.answer({ id: "99", value: "stray-secret" });
+    h.answer({ id: "1", value: 7 });
+    h.answer({ value: "no-id" });
+    await tick();
+    h.answer({ id: "1", value: "real" });
+    expect(await asked).toBe("real");
+    // A second answer to the same id has nothing to resolve.
+    h.answer({ id: "1", value: "replayed-secret" });
+    await tick();
+
+    const written = h.lines.join("\n");
+    for (const value of ["stray-secret", "real", "replayed-secret", "no-id"]) expect(written).not.toContain(value);
+    h.login.close();
+  });
+
+  it("aborts a pending question when the input ends", async () => {
+    const h = jsonHarness();
+    const asked = h.login.io.ask("Name?");
+    await tick();
+    h.input.end();
+
+    await expect(asked).rejects.toThrow("Login aborted.");
+    expect(h.login.io.signal.aborted).toBe(true);
+    await expect(h.login.io.ask("Again?")).rejects.toThrow("Login aborted.");
+  });
+
+  it("aborts on demand and writes the done event once", async () => {
+    const h = jsonHarness();
+    const asked = h.login.io.ask("Name?");
+    await tick();
+    h.login.abort();
+    await expect(asked).rejects.toThrow("Login aborted.");
+
+    h.login.done(false, "Login aborted. Nothing was stored.");
+    h.login.done(true, "ignored");
+    expect(h.events().filter((event) => event["type"] === "done")).toEqual([
+      { type: "done", ok: false, message: "Login aborted. Nothing was stored." },
+    ]);
+    h.login.close();
   });
 });

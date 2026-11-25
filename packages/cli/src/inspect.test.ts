@@ -77,6 +77,23 @@ describe("pontix inspect", () => {
     expect(byId.get("gcal")).not.toHaveProperty("country");
   });
 
+  it("says which connectors sign in interactively and which fields that login produces", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const byId = new Map(
+      (
+        JSON.parse(stdout) as {
+          modules: { id: string; interactiveLogin?: unknown; credentials: { name: string; setBy?: string }[] }[];
+        }
+      ).modules.map((m) => [m.id, m]),
+    );
+
+    const telegram = byId.get("telegram");
+    expect(telegram?.interactiveLogin).toBe(true);
+    expect(telegram?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["session"]);
+    expect(byId.get("mercadona")).not.toHaveProperty("interactiveLogin");
+    expect(byId.get("mercadona")?.credentials.some((f) => "setBy" in f)).toBe(false);
+  });
+
   it("reports a connector's browser sign-in declaration, and omits it where there is none", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const byId = new Map(

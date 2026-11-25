@@ -239,7 +239,8 @@ a name: lowercase letters and digits, starting with a letter, up to 24
 3. **Your credentials, your machine.** Nothing is committed, proxied, or
    shared between adapters. Either as environment variables, or typed into the
    control panel and encrypted with one key you hold — kept in a file both the
-   panel and the server read, and never in the directory it protects. The store
+   panel and the server read, and never in the directory it protects. With no
+   key named, `pontix` looks for `~/.config/pontix.key`. The store
    is read first, so both work and neither needs migrating.
 4. **Polite by construction.** Every request goes through a rate limiter, one
    per module, so one busy connector cannot spend another's budget.

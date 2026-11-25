@@ -75,6 +75,10 @@ async function serveEverything(
       // whichever modules the developer happens to have enabled on their own
       // machine — and pass or fail accordingly.
       PONTIX_PANEL_CONFIG: join(tmpdir(), "pontix-tests-no-such-panel.json"),
+      // Likewise for the credential store: with the default key file now found
+      // on its own, a developer's real store would otherwise configure modules
+      // these tests expect to be unconfigured.
+      PONTIX_SECRETS_FILE: join(tmpdir(), "pontix-tests-no-such-secrets.json"),
       ...env,
     },
   });

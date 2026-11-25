@@ -281,6 +281,25 @@ describe("finding the key when more than one process needs it", () => {
     expect(resolveSecretKey({ keyFile })).toBe("0123456789abcdef0123456789abcdef");
   });
 
+  it("falls back to the default key file only when nothing else names a key", () => {
+    writeFileSync(keyFile, "0123456789abcdef0123456789abcdef\n");
+    const missing = join(dir, "absent");
+
+    expect(resolveSecretKey({ defaultKeyFile: keyFile })).toBe("0123456789abcdef0123456789abcdef");
+    // A variable, or a named file, wins: the default never overrides a choice.
+    expect(resolveSecretKey({ key: "from-the-variable", defaultKeyFile: keyFile })).toBe("from-the-variable");
+    // No file there is no key, not an error.
+    expect(resolveSecretKey({ defaultKeyFile: missing })).toBeUndefined();
+  });
+
+  it("refuses a default key file that sits beside the store", () => {
+    writeFileSync(keyFile, "0123456789abcdef0123456789abcdef\n");
+
+    expect(() => resolveSecretKey({ defaultKeyFile: keyFile, secretsPath: join(dir, "secrets.json") })).toThrow(
+      /same directory/,
+    );
+  });
+
   it("uses the variable when no file was configured", () => {
     expect(resolveSecretKey({ key: "  spaced  " })).toBe("spaced");
     expect(resolveSecretKey({})).toBeUndefined();

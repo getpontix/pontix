@@ -42,6 +42,8 @@ export interface PanelCredential {
   readonly name: string;
   readonly required: boolean;
   readonly secret: boolean;
+  /** True when the connector's login produces the value; shown as set or unset, never typed. */
+  readonly setBy?: "login";
   readonly set: boolean;
   /** True when the value lives in the panel's store rather than the environment. */
   readonly storedHere?: boolean;
@@ -93,6 +95,8 @@ export interface PanelModule {
    * sign-in. It names credential fields and never holds a value.
    */
   readonly oauth?: PanelOAuth;
+  /** True when `pontix login <id> --io=json` can sign in to this connector. */
+  readonly interactiveLogin?: true;
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
@@ -138,11 +142,13 @@ interface InspectOutput {
     country?: string;
     verifiedAt?: string;
     oauth?: PanelOAuth;
+    interactiveLogin?: unknown;
     credentials: readonly {
       name: string;
       env: string;
       required: boolean;
       secret: boolean;
+      setBy?: unknown;
     }[];
     tools: readonly {
       name: string;
@@ -223,9 +229,14 @@ export async function listModules(
     .filter((module) => ID.test(module.id))
     .map((module) => {
       const primary = primaryNameOf(sources, module.id);
+      // Another process's output: only the one known marker passes through.
+      const fields = module.credentials.map(({ setBy, ...field }) => ({
+        ...field,
+        ...(setBy === "login" ? { setBy: "login" as const } : {}),
+      }));
       const accountList = discoverAccounts(
         module.id,
-        { fields: module.credentials.map((field) => ({ ...field, description: "" })) },
+        { fields: fields.map((field) => ({ ...field, description: "" })) },
         presentEnv,
         store?.accountsFor === undefined ? undefined : { accountsFor: (id) => store.accountsFor?.(id) ?? [] },
         primary,
@@ -235,7 +246,7 @@ export async function listModules(
         return {
           name,
           primary: isPrimary,
-          credentials: module.credentials.map((field) => ({
+          credentials: fields.map((field) => ({
             ...field,
             // Either source counts as set, and which one is worth saying: a value
             // in the store is changed here, one in the environment is not.
@@ -268,6 +279,7 @@ export async function listModules(
         ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
         ...(module.oauth === undefined ? {} : { oauth: module.oauth }),
+        ...(module.interactiveLogin === true ? { interactiveLogin: true as const } : {}),
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),
         credentials,

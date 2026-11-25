@@ -89,3 +89,105 @@ export function createTerminalLogin(options: TerminalLoginOptions): TerminalLogi
     },
   };
 }
+
+export interface JsonLoginOptions {
+  readonly input: Readable;
+  readonly output: Writable;
+}
+
+export interface JsonLogin extends TerminalLogin {
+  /** Ends the exchange with the one `done` event. Later calls do nothing. */
+  done(ok: boolean, message: string): void;
+}
+
+/**
+ * The machine front end of an interactive login: `pontix login <id> --io=json`.
+ *
+ * Events leave as one JSON object per line on `output`; answers arrive the same
+ * way on `input`:
+ *
+ * - `{"type":"say","text":"…"}`
+ * - `{"type":"ask","id":"1","prompt":"…","secret":true}` answered by
+ *   `{"id":"1","value":"…"}`
+ * - `{"type":"confirm","id":"2","prompt":"…"}` answered by
+ *   `{"id":"2","value":true}`; any value other than boolean `true` is a no,
+ *   matching the terminal, where anything but an explicit yes is.
+ * - `{"type":"qr","payload":"…"}`
+ * - `{"type":"done","ok":true,"message":"…"}`, always last.
+ *
+ * A value typed as an answer is handed to the adapter and goes nowhere else: it
+ * is never written back, logged or put in an error. A line that is not an
+ * answer to a question currently open is dropped, so a stray or replayed one
+ * cannot crash the login or answer something it was not meant for.
+ */
+export function createJsonLogin(options: JsonLoginOptions): JsonLogin {
+  const controller = new AbortController();
+  const rl = createInterface({ input: options.input, terminal: false });
+  const pending = new Map<string, { kind: "ask" | "confirm"; settle: (value: string | boolean) => void }>();
+  let nextId = 1;
+  let finished = false;
+  let released = false;
+
+  const emit = (event: Record<string, unknown>): void => {
+    options.output.write(`${JSON.stringify(event)}\n`);
+  };
+
+  const abort = (): void => {
+    controller.abort();
+    pending.clear();
+  };
+
+  rl.on("line", (line) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (typeof parsed !== "object" || parsed === null) return;
+    const { id, value } = parsed as { id?: unknown; value?: unknown };
+    if (typeof id !== "string") return;
+    const open = pending.get(id);
+    if (open === undefined) return;
+    // The value's type must match the question, or the line is not its answer.
+    if (open.kind === "ask" ? typeof value !== "string" : typeof value !== "boolean") return;
+    pending.delete(id);
+    open.settle(value as string | boolean);
+  });
+  // The input ending mid-question must not leave it pending.
+  rl.on("close", () => {
+    if (!released) abort();
+  });
+
+  const question = <T extends string | boolean>(kind: "ask" | "confirm", event: Record<string, unknown>): Promise<T> => {
+    if (controller.signal.aborted) return Promise.reject(new Error("Login aborted."));
+    const id = String(nextId++);
+    return new Promise<T>((resolve, reject) => {
+      pending.set(id, { kind, settle: (value) => resolve(value as T) });
+      controller.signal.addEventListener("abort", () => reject(new Error("Login aborted.")), { once: true });
+      emit({ ...event, type: kind, id });
+    });
+  };
+
+  const io: LoginIO = {
+    say: (text) => emit({ type: "say", text }),
+    ask: (prompt, askOptions) => question<string>("ask", { prompt, secret: askOptions?.secret === true }),
+    confirm: async (prompt) => (await question<boolean>("confirm", { prompt })) === true,
+    showQr: (payload) => emit({ type: "qr", payload }),
+    signal: controller.signal,
+  };
+
+  return {
+    io,
+    abort,
+    close: () => {
+      released = true;
+      rl.close();
+    },
+    done: (ok, message) => {
+      if (finished) return;
+      finished = true;
+      emit({ type: "done", ok, message });
+    },
+  };
+}

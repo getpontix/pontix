@@ -9,6 +9,13 @@ export interface CredentialField {
   readonly description: string;
   readonly secret: boolean;
   readonly required: boolean;
+  /**
+   * `"login"` marks a value produced by the connector's `interactiveLogin`
+   * (a session string, say), never typed by a person. A front end then shows it
+   * as set or unset without offering an input: typing one by hand is the
+   * mistake the login exists to avoid. Absent means a person supplies it.
+   */
+  readonly setBy?: "login";
 }
 
 export interface CredentialSpec {

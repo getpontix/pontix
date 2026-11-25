@@ -511,34 +511,51 @@ export function resolveSecretKey(source: {
   readonly key?: string | undefined;
   readonly keyFile?: string | undefined;
   readonly secretsPath?: string | undefined;
+  /**
+   * Used only when neither `key` nor `keyFile` is given and the file exists, so
+   * a plain terminal finds the key the READMEs tell people to create without
+   * exporting anything. Never overrides an explicit choice.
+   */
+  readonly defaultKeyFile?: string | undefined;
 }): string | undefined {
   const direct = (source.key ?? "").trim();
-  if (source.keyFile === undefined || source.keyFile === "") {
+  const explicit = source.keyFile !== undefined && source.keyFile !== "";
+  const fallback =
+    direct === "" && source.defaultKeyFile !== undefined && existsSync(source.defaultKeyFile)
+      ? source.defaultKeyFile
+      : undefined;
+  const keyFile = explicit ? source.keyFile : fallback;
+  if (keyFile === undefined) {
     return direct === "" ? undefined : direct;
   }
 
-  if (source.secretsPath !== undefined && resolve(dirname(source.keyFile)) === resolve(dirname(source.secretsPath))) {
+  if (source.secretsPath !== undefined && resolve(dirname(keyFile)) === resolve(dirname(source.secretsPath))) {
     throw new Error(
-      `The key file ${source.keyFile} is in the same directory as the credential store it opens. ` +
+      `The key file ${keyFile} is in the same directory as the credential store it opens. ` +
         "Keep it somewhere that is not backed up alongside them.",
     );
   }
 
   let fromFile: string;
   try {
-    fromFile = readFileSync(source.keyFile, "utf8").trim();
+    fromFile = readFileSync(keyFile, "utf8").trim();
   } catch {
-    throw new Error(`Cannot read the key file ${source.keyFile}.`);
+    throw new Error(`Cannot read the key file ${keyFile}.`);
   }
-  if (fromFile === "") throw new Error(`The key file ${source.keyFile} is empty.`);
+  if (fromFile === "") throw new Error(`The key file ${keyFile} is empty.`);
 
   if (direct !== "" && direct !== fromFile) {
     throw new Error(
-      `PONTIX_SECRET_KEY and ${source.keyFile} hold different keys. ` +
+      `PONTIX_SECRET_KEY and ${keyFile} hold different keys. ` +
         "Remove one: whichever wins, the other set of stored credentials becomes unreadable.",
     );
   }
   return fromFile;
+}
+
+/** Where the key file is looked for when none is named. */
+export function defaultKeyFilePath(home: string): string {
+  return join(home, ".config", "pontix.key");
 }
 
 /** Where the store lives unless told otherwise. */

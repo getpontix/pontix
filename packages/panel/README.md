@@ -171,7 +171,9 @@ chmod 600 ~/.config/pontix.key
 
 Then point both processes at that one file — the panel with
 `PONTIX_SECRET_KEY_FILE`, `pontix serve` with `--secret-key-file` or the same
-variable. `PONTIX_SECRET_KEY` still works and holds the key directly; the file
+variable. When neither the variable nor a key file is given, the panel and every
+`pontix` command use `~/.config/pontix.key` if it exists, so a plain terminal
+finds it without exporting anything. `PONTIX_SECRET_KEY` still works and holds the key directly; the file
 exists because two processes need it. `serve` is spawned by an MCP client and
 the panel is started by hand, so a variable means the same sixty-four characters
 written into two configurations, and the failure when they drift apart is a

@@ -1,5 +1,14 @@
-import { defineAdapter, type Adapter, type AdapterSession, type OAuthSpec, type SecretStore } from "@pontix/core";
+import { PassThrough, Writable } from "node:stream";
+import {
+  defineAdapter,
+  type Adapter,
+  type AdapterSession,
+  type LoginIO,
+  type OAuthSpec,
+  type SecretStore,
+} from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createJsonLogin } from "./login-io.js";
 import { captureWithBrowser, matchesRedirect, parseRedirect, runLogin } from "./login.js";
 
 const REDIRECT = "com.example.app://callback";
@@ -682,5 +691,120 @@ describe("pontix login: interactive connectors", () => {
     });
     expect(code).toBe(1);
     expect(data.size).toBe(0);
+  });
+});
+
+describe("runLogin --io=json", () => {
+  const FIELDS = [
+    { name: "apiId", env: "PONTIX_PROBE_API_ID", description: "id", secret: false, required: true },
+    { name: "session", env: "PONTIX_PROBE_SESSION", description: "session", secret: true, required: true },
+  ];
+
+  function adapter(
+    login?: (io: LoginIO) => Promise<Record<string, string>>,
+  ): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "messaging",
+      credentials: { fields: FIELDS },
+      ...(login === undefined ? {} : { interactiveLogin: (io: LoginIO) => login(io) }),
+      tools: [],
+      async createSession() {
+        return { async close() {} } as unknown as AdapterSession;
+      },
+    });
+  }
+
+  function wire() {
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const output = new Writable({
+      write(chunk, _e, done) {
+        lines.push(...String(chunk).split("\n").filter((line) => line !== ""));
+        done();
+      },
+    });
+    const errors: string[] = [];
+    const writes: [string, string, string][] = [];
+    const store = { get: () => undefined, set: (m: string, f: string, v: string) => void writes.push([m, f, v]) } as unknown as SecretStore;
+    const events = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    return { input, lines, errors, writes, store, events, output };
+  }
+
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("runs the login over JSON lines without a terminal and stores what it returns", async () => {
+    const w = wire();
+    const done = runLogin(["probe"], ["--io=json"], {
+      io: { out: (l) => w.errors.push(l), err: (l) => w.errors.push(l) },
+      isTty: false,
+      env: {},
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () =>
+        adapter(async (io) => {
+          io.say("notice");
+          const hash = await io.ask("Hash?", { secret: true });
+          return { apiId: "1", session: `s-${hash.length}` };
+        }),
+      openStore: () => w.store,
+    });
+    await tick();
+    w.input.write('{"id":"1","value":"abcd"}\n');
+
+    expect(await done).toBe(0);
+    expect(w.writes).toEqual([
+      ["probe", "apiId", "1"],
+      ["probe", "session", "s-4"],
+    ]);
+    expect(w.events()).toEqual([
+      { type: "say", text: "notice" },
+      { type: "ask", id: "1", prompt: "Hash?", secret: true },
+      { type: "done", ok: true, message: "Signed in. Stored apiId, session for probe." },
+    ]);
+    // stdout holds events only, and never the answer.
+    expect(w.lines.join("\n")).not.toContain("abcd");
+  });
+
+  it("aborts when the input ends, stores nothing and exits non-zero", async () => {
+    const w = wire();
+    const done = runLogin(["probe"], ["--io=json"], {
+      env: {},
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () => adapter(async (io) => ({ apiId: await io.ask("Id?"), session: "x" })),
+      openStore: () => w.store,
+    });
+    await tick();
+    w.input.end();
+
+    expect(await done).toBe(130);
+    expect(w.writes).toEqual([]);
+    expect(w.events().at(-1)).toEqual({ type: "done", ok: false, message: "Login aborted. Nothing was stored." });
+  });
+
+  it("reports a connector with no interactive login as a done event", async () => {
+    const w = wire();
+    const code = await runLogin(["probe"], ["--io=json"], {
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () => adapter(),
+      openStore: () => w.store,
+    });
+
+    expect(code).toBe(1);
+    expect(w.events()).toEqual([
+      { type: "done", ok: false, message: "probe has no interactive login, so --io=json has nothing to drive." },
+    ]);
+  });
+
+  it("rejects any other --io value before loading anything", async () => {
+    const err: string[] = [];
+    const loadAdapter = vi.fn();
+    for (const flags of [["--io=xml"], ["--io"], ["--io=json", "--io=json"]]) {
+      expect(await runLogin(["probe"], flags, { io: { out: () => undefined, err: (l) => err.push(l) }, loadAdapter })).toBe(1);
+    }
+    expect(err).toHaveLength(3);
+    expect(loadAdapter).not.toHaveBeenCalled();
   });
 });

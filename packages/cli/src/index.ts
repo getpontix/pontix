@@ -12,6 +12,7 @@ import {
   setPrimaryAccount,
   SecretStore,
   resolveSecretKey,
+  defaultKeyFilePath,
   type Adapter,
   type AdapterSession,
   type LogLevel,
@@ -42,7 +43,7 @@ Usage:
   pontix check <module> [--account <name>] [--env-file <path>]
                 [--secrets-file <path>] [--secret-key-file <path>]
                 [--accounts-file <path>]
-  pontix login <module> [--account <name>] [--env-file <path>]
+  pontix login <module> [--io=json] [--account <name>] [--env-file <path>]
                 [--secrets-file <path>] [--secret-key-file <path>]
                 [--accounts-file <path>]
   pontix accounts list <module> [--env-file <path>] [--secrets-file <path>]
@@ -139,11 +140,7 @@ async function main(argv: readonly string[]): Promise<void> {
     readFlag(flags, "--secrets-file") ??
     process.env["PONTIX_SECRETS_FILE"] ??
     defaultSecretsPath(homedir());
-  const secretKey = resolveSecretKey({
-    key: process.env["PONTIX_SECRET_KEY"],
-    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["PONTIX_SECRET_KEY_FILE"],
-    secretsPath,
-  });
+  const secretKey = resolveKey(flags, secretsPath);
 
   const shared = {
     // Bare opens every write tool; `=<name>[,<name>]` opens only what it names.
@@ -260,14 +257,25 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
  */
 function openCredentialStore(flags: readonly string[]): SecretStore | undefined {
   const secretsPath = resolveSecretsPath(flags);
-  const secretKey = resolveSecretKey({
-    key: process.env["PONTIX_SECRET_KEY"],
-    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["PONTIX_SECRET_KEY_FILE"],
-    secretsPath,
-  });
+  const secretKey = resolveKey(flags, secretsPath);
   return secretKey === undefined || !SecretStore.exists(secretsPath)
     ? undefined
     : SecretStore.open(secretsPath, secretKey);
+}
+
+/**
+ * The store key for every command: the variable, --secret-key-file or
+ * PONTIX_SECRET_KEY_FILE, then `~/.config/pontix.key` when it exists. The last
+ * is what the READMEs tell people to create, so a plain terminal finds it
+ * without exporting anything.
+ */
+function resolveKey(flags: readonly string[], secretsPath: string): string | undefined {
+  return resolveSecretKey({
+    key: process.env["PONTIX_SECRET_KEY"],
+    keyFile: readFlag(flags, "--secret-key-file") ?? process.env["PONTIX_SECRET_KEY_FILE"],
+    secretsPath,
+    defaultKeyFile: defaultKeyFilePath(homedir()),
+  });
 }
 
 function resolveSecretsPath(flags: readonly string[]): string {
@@ -523,6 +531,9 @@ async function describeModule(id: string) {
     // declared: it is URLs, scopes and credential field names, and the panel
     // runs the flow from it without ever loading the adapter.
     ...(adapter.oauth === undefined ? {} : { oauth: adapter.oauth }),
+    // Whether `pontix login --io=json` has something to run: a panel offers a
+    // Connect button from this without loading the adapter.
+    ...(adapter.interactiveLogin === undefined ? {} : { interactiveLogin: true }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the
@@ -532,6 +543,9 @@ async function describeModule(id: string) {
       required: field.required,
       secret: field.secret,
       description: field.description,
+      // Present only when the login produces it, so the panel can show it as
+      // set or unset without offering an input.
+      ...(field.setBy === undefined ? {} : { setBy: field.setBy }),
     })),
     tools: adapter.tools.map((tool) => ({
       name: qualifiedToolName(adapter.id, tool.name),

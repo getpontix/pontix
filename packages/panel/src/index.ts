@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultAccountsPath, defaultSecretsPath, resolveSecretKey } from "@pontix/core";
+import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
@@ -25,6 +25,7 @@ async function main(): Promise<void> {
     key: process.env["PONTIX_SECRET_KEY"],
     keyFile: process.env["PONTIX_SECRET_KEY_FILE"],
     secretsPath,
+    defaultKeyFile: defaultKeyFilePath(homedir()),
   });
   const secrets = secretKey === undefined ? undefined : SecretStore.open(secretsPath, secretKey);
 
