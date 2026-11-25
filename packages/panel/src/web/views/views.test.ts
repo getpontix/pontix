@@ -730,9 +730,16 @@ describe("a connector with an interactive login", () => {
     expect(html).not.toContain("Leave a box empty");
     expect(html).toContain('class="primary narrow" data-connect="telegram"');
     expect(html).toContain('data-check="telegram"');
-    // One line under the table instead of the same words on every row.
-    expect(html).toContain("Connect asks for these values and stores them.");
+    // A state line leads; the variables wait behind a fold.
+    expect(html).toContain('class="login-state unset">Not connected<');
+    expect(html).toContain('<details class="tech"><summary>Technical details</summary><table>');
     expect(html).not.toContain("Set by Connect");
+
+    const done = all.map((f) => ({ ...f, set: true }));
+    const live: PanelModule = { ...only, credentials: done, accounts: [{ name: "personal", primary: true, credentials: done }] };
+    const es = modulesView(state({ canStore: true, modules: [live], locale: "es" }));
+    expect(es).toContain('class="login-state set">Conectado<');
+    expect(es).toContain('class="quiet narrow" data-connect="telegram" data-account="personal">Volver a conectar<');
 
     const draft = modulesView(state({ canStore: true, modules: [only], drafts: { telegram: ["work"] } }));
     expect(draft).toContain("The account exists once it is connected.");
@@ -757,7 +764,7 @@ describe("a connector whose sign-in stores its fields", () => {
     expect(html).not.toContain("data-save=");
     expect(html).not.toContain('class="cred"');
     expect(html).toContain('class="primary narrow" data-signin="notebook"');
-    expect(html).toContain("Signing in with Notebook stores these values.");
+    expect(html).toContain(">Not connected<");
     expect(html).not.toContain("Set by");
   });
 

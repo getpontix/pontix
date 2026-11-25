@@ -100,8 +100,10 @@ export interface Strings {
   readonly connectAnswerFailed: string;
   readonly setByConnect: string;
   readonly setBySignIn: string;
-  readonly connectOnlyHint: string;
-  readonly signInOnlyHint: string;
+  readonly connected: string;
+  readonly notConnected: string;
+  readonly technicalDetails: string;
+  readonly reconnectButton: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
@@ -295,8 +297,10 @@ export const STRINGS: Record<Locale, Strings> = {
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     setByConnect: "Set by Connect",
     setBySignIn: "Set by signing in with {a}",
-    connectOnlyHint: "Connect asks for these values and stores them.",
-    signInOnlyHint: "Signing in with {a} stores these values.",
+    connected: "Connected",
+    notConnected: "Not connected",
+    technicalDetails: "Technical details",
+    reconnectButton: "Connect again",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -475,8 +479,10 @@ export const STRINGS: Record<Locale, Strings> = {
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     setByConnect: "Se establece con Conectar",
     setBySignIn: "Se establece al iniciar sesión con {a}",
-    connectOnlyHint: "Conectar pide estos datos y los guarda.",
-    signInOnlyHint: "Iniciar sesión con {a} guarda estos datos.",
+    connected: "Conectado",
+    notConnected: "Sin conectar",
+    technicalDetails: "Detalles técnicos",
+    reconnectButton: "Volver a conectar",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

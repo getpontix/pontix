@@ -135,6 +135,11 @@ export const STYLES = `
   .row.off .tile,.row.off .id,.row.off .name{opacity:.5}
   .set{color:var(--live);font-family:var(--mono)}
   .unset{color:var(--warn);font-family:var(--mono)}
+  .login-state{margin:.6rem 0 .4rem;font-size:.95rem}
+  .login-state.set::before{content:"\\2713  "}
+  details.tech{margin:.4rem 0 .8rem}
+  details.tech summary{cursor:pointer;font-size:.78rem;color:var(--ink-faint)}
+  details.tech table{margin-top:.5rem}
   .others{color:var(--warn)}
   .unconfirmed{font-family:var(--mono);font-size:.68rem;color:var(--warn);
                border:1px solid var(--warn);border-radius:2px;padding:.05rem .34rem;cursor:help}

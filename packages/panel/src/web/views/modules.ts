@@ -238,17 +238,29 @@ function accountSection(
       ? `<button class="quiet narrow" data-rename="${id}" data-account="${name}">${esc(t.renameAccount)}</button>`
       : `<button class="quiet narrow" data-remove="${id}" data-account="${name}">${esc(t.removeAccount)}</button>`;
 
+  const table =
+    `<table><thead><tr><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th>` +
+    `<th>${esc(t.colState)}</th>${state.canStore && !loginOnly ? "<th></th>" : ""}</tr></thead>` +
+    `<tbody>${rows}</tbody></table>`;
+  // Nobody types these values, so their names are not what the page leads with:
+  // one line says whether the account is connected, and the variables (still
+  // what an environment file would set) wait behind a fold for whoever needs them.
+  const connected = account.credentials.every((field) => !field.required || field.set);
+  const body = loginOnly
+    ? `<p class="login-state ${connected ? "set" : "unset"}">${esc(connected ? t.connected : t.notConnected)}</p>` +
+      `<details class="tech"><summary>${esc(t.technicalDetails)}</summary>${table}</details>`
+    : table;
+
   return (
     `<section class="account" data-account-section="${name}">` +
     `<p class="caption acct">${esc(t.account)} <span class="acctname">${name}</span>` +
     `${account.primary ? ` <span class="badge">${esc(t.primaryAccount)}</span>` : ""}${manage}</p>` +
-    `<table><thead><tr><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th>` +
-    `<th>${esc(t.colState)}</th>${state.canStore && !loginOnly ? "<th></th>" : ""}</tr></thead>` +
-    `<tbody>${rows}</tbody></table>` +
+    body +
     (state.canStore
       ? (loginOnly
-          ? `<p class="hint">${esc(viaSignIn ? fmt(t.signInOnlyHint, { a: module.displayName }) : t.connectOnlyHint)}` +
-            `${draft ? ` ${esc(t.draftConnectHint)}` : ""}</p>`
+          ? draft
+            ? `<p class="hint">${esc(t.draftConnectHint)}</p>`
+            : ""
           : `<p class="hint">${esc(draft ? t.draftHint : t.clearToForget)}</p>` +
             `<button class="primary narrow" data-save="${id}" data-account="${name}">${esc(t.saveCredentials)}</button>`) +
         // Offered beside Save rather than instead of it: what this does is log
@@ -259,7 +271,8 @@ function accountSection(
         // on purpose: pressing it then says which field is missing, where a
         // button that appeared later would say nothing.
         (module.interactiveLogin === true
-          ? `<button class="${loginOnly ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
+          ? `<button class="${loginOnly && !connected ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">` +
+            `${esc(loginOnly && connected ? t.reconnectButton : t.connectButton)}</button>` +
             `<span class="verdict" data-connect-note="${id}" data-account="${name}"></span>` +
             `<div class="steps hidden" data-steps="${id}" data-account="${name}"></div>`
           : "") +
@@ -267,7 +280,7 @@ function accountSection(
           ? ""
           : // A custom-scheme redirect cannot come back to this page, so the
             // panel host runs the CLI login; an HTTP redirect is this page's.
-            `<button class="${loginOnly && viaSignIn ? "primary" : "quiet"} narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${id}" data-account="${name}">` +
+            `<button class="${loginOnly && viaSignIn && !connected ? "primary" : "quiet"} narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${id}" data-account="${name}">` +
             `${esc(fmt(t.signInWith, { a: module.displayName }))}</button>` +
             `<span class="verdict" data-signin-note="${id}" data-account="${name}"></span>` +
             (module.oauth.redirectUri === undefined ? "" : `<p class="hint">${esc(t.loginHint)}</p>`))
