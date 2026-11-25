@@ -1,4 +1,4 @@
-import type { ChatDto, MessageDto } from "./port.js";
+import type { ChatDto, MessageDto, TopicDto } from "./port.js";
 
 /** Longest message text a tool returns; the rest is cut and the cut is said. */
 export const MAX_TEXT = 4000;
@@ -30,6 +30,7 @@ export function toChat(chat: ChatDto) {
     ...(chat.username === null ? {} : { username: chat.username }),
     unreadCount: chat.unreadCount,
     isPinned: chat.isPinned,
+    isForum: chat.isForum,
     ...(chat.lastMessage === null
       ? {}
       : {
@@ -50,8 +51,19 @@ export function toMessage(message: MessageDto, options: { withChat: boolean }) {
     text: truncateText(message.text),
     ...(message.mediaType === null ? {} : { mediaType: message.mediaType }),
     ...(message.replyToId === null ? {} : { replyToId: message.replyToId }),
+    ...(message.topicId === null ? {} : { topicId: message.topicId }),
     forwarded: message.forwarded,
     outgoing: message.outgoing,
     ...(options.withChat ? { chat: message.chat } : {}),
+  };
+}
+
+export function toTopic(topic: TopicDto) {
+  return {
+    id: topic.id,
+    title: topic.title,
+    closed: topic.closed,
+    pinned: topic.pinned,
+    ...(topic.lastMessageDate === null ? {} : { lastMessageDate: topic.lastMessageDate.toISOString() }),
   };
 }

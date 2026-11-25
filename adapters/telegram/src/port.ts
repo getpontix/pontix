@@ -26,6 +26,11 @@ export interface MessageDto {
   /** The kind of attachment (`photo`, `video`, ...), or null for plain text. */
   readonly mediaType: string | null;
   readonly replyToId: number | null;
+  /**
+   * The forum topic the message belongs to (the id of the topic's first message;
+   * 1 is the General topic), or null outside a forum.
+   */
+  readonly topicId: number | null;
   readonly forwarded: boolean;
   readonly outgoing: boolean;
   /** The chat the message belongs to. */
@@ -39,6 +44,8 @@ export interface ChatDto {
   readonly username: string | null;
   readonly unreadCount: number;
   readonly isPinned: boolean;
+  /** A supergroup with topics (forum mode). */
+  readonly isForum: boolean;
   readonly lastMessage: {
     readonly id: number;
     readonly date: Date;
@@ -47,8 +54,21 @@ export interface ChatDto {
   } | null;
 }
 
+/** One topic of a forum supergroup. */
+export interface TopicDto {
+  /** The id of the topic's first message; pass it as `topicId`. The General topic is 1. */
+  readonly id: number;
+  readonly title: string;
+  readonly closed: boolean;
+  readonly pinned: boolean;
+  /** When the newest message of the topic was sent, when the library reports it. */
+  readonly lastMessageDate: Date | null;
+}
+
 export interface HistoryOptions {
   readonly limit: number;
+  /** Only this forum topic of the chat. */
+  readonly topicId?: number;
   /** Only messages older than this id. */
   readonly beforeId?: number;
   /** Stop at the first message older than this instant. */
@@ -59,6 +79,8 @@ export interface SearchOptions {
   readonly query: string;
   /** A chat reference; absent searches every chat. */
   readonly chat?: string;
+  /** Only this forum topic; requires `chat`. */
+  readonly topicId?: number;
   readonly limit: number;
   readonly since?: Date;
   readonly until?: Date;
@@ -71,6 +93,8 @@ export interface TelegramPort {
   /** Newest first. `chat` is a marked id as text, or a username with or without `@`. */
   history(chat: string, options: HistoryOptions): Promise<readonly MessageDto[]>;
   search(options: SearchOptions): Promise<readonly MessageDto[]>;
+  /** The topics of a forum supergroup, optionally filtered by title. */
+  listTopics(chat: string, options: { readonly limit: number; readonly query?: string }): Promise<readonly TopicDto[]>;
   /** The session string as it is now; the library may have refreshed it while running. */
   exportSession(): Promise<string>;
   close(): Promise<void>;

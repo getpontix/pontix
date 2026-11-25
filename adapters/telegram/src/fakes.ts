@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type { AdapterContext } from "@pontix/core/adapter";
-import type { ChatDto, MessageDto, TelegramBackend, TelegramPort } from "./port.js";
+import type { ChatDto, MessageDto, TelegramBackend, TelegramPort, TopicDto } from "./port.js";
 
 /** Test doubles shared by the suites. Not built into the package. */
 export function message(overrides: Partial<MessageDto> = {}): MessageDto {
@@ -11,6 +11,7 @@ export function message(overrides: Partial<MessageDto> = {}): MessageDto {
     sender: { id: 7, name: "Ana", username: "ana" },
     mediaType: null,
     replyToId: null,
+    topicId: null,
     forwarded: false,
     outgoing: false,
     chat: { id: -100123, title: "Team" },
@@ -26,7 +27,19 @@ export function chat(overrides: Partial<ChatDto> = {}): ChatDto {
     username: null,
     unreadCount: 2,
     isPinned: false,
+    isForum: false,
     lastMessage: { id: 10, date: new Date("2026-11-20T10:00:00.000Z"), text: "hi", mediaType: null },
+    ...overrides,
+  };
+}
+
+export function topic(overrides: Partial<TopicDto> = {}): TopicDto {
+  return {
+    id: 5,
+    title: "España",
+    closed: false,
+    pinned: false,
+    lastMessageDate: new Date("2026-11-21T09:00:00.000Z"),
     ...overrides,
   };
 }
@@ -37,6 +50,7 @@ export function fakePort(overrides: Partial<TelegramPort> = {}) {
     listChats: vi.fn(async () => [chat()]),
     history: vi.fn(async () => [message()]),
     search: vi.fn(async () => [message()]),
+    listTopics: vi.fn(async () => [topic()]),
     exportSession: vi.fn(async () => "session-1"),
     close: vi.fn(async () => undefined),
     ...overrides,

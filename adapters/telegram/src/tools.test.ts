@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import adapterDefault, { createTelegramAdapter } from "./index.js";
-import { chat, fakeBackend, fakeContext, fakePort, message } from "./fakes.js";
+import { chat, fakeBackend, fakeContext, fakePort, message, topic } from "./fakes.js";
 import { TelegramRpcError } from "./port.js";
 import { MAX_PREVIEW, MAX_TEXT } from "./shapes.js";
 import { getMe } from "./tools/get-me.js";
 import { listChats } from "./tools/list-chats.js";
+import { listTopics } from "./tools/list-topics.js";
 import { readMessages } from "./tools/read-messages.js";
 import { searchMessages } from "./tools/search-messages.js";
 import { createTelegramSession } from "./session.js";
@@ -43,16 +44,18 @@ describe("the manifest", () => {
     expect(adapter.credentials.fields.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
   });
 
-  it("has four read-only tools, three of them declaring third-party data", () => {
-    expect(adapter.tools.map((t) => t.name)).toEqual(["get_me", "list_chats", "read_messages", "search_messages"]);
+  it("has five read-only tools, four of them declaring third-party data", () => {
+    expect(adapter.tools.map((t) => t.name)).toEqual(["get_me", "list_chats", "list_topics", "read_messages", "search_messages"]);
     expect(adapter.tools.every((t) => t.readOnly)).toBe(true);
     expect(adapter.tools.filter((t) => t.thirdPartyData !== undefined).map((t) => t.name)).toEqual([
       "list_chats",
+      "list_topics",
       "read_messages",
       "search_messages",
     ]);
     expect(getMe.thirdPartyData).toBeUndefined();
     expect(listChats.thirdPartyData).toEqual(["names", "message_previews"]);
+    expect(listTopics.thirdPartyData).toEqual(["names"]);
     expect(readMessages.thirdPartyData).toEqual(["names", "messages"]);
     expect(searchMessages.thirdPartyData).toEqual(["names", "messages"]);
   });
@@ -95,9 +98,19 @@ describe("list_chats", () => {
         type: "supergroup",
         unreadCount: 2,
         isPinned: false,
+        isForum: false,
         lastMessage: { id: 10, date: "2026-11-20T10:00:00.000Z", preview: "hi" },
       },
     ]);
+  });
+
+  it("reports a forum group as isForum", async () => {
+    const { session } = await sessionWith(fakePort({ listChats: async () => [chat({ isForum: true })] }));
+    const [one] = (await listChats.execute(session, { limit: 30, includeArchived: false }, {} as never)) as Record<
+      string,
+      unknown
+    >[];
+    expect(one).toMatchObject({ isForum: true });
   });
 
   it("includes the username when there is one, and omits a missing last message", async () => {
@@ -136,6 +149,40 @@ describe("list_chats", () => {
     );
     await expect(listChats.execute(session, { limit: 30, includeArchived: false }, {} as never)).rejects.toMatchObject({
       code: "rate_limited",
+    });
+  });
+});
+
+describe("list_topics", () => {
+  it("validates the chat and the limit, and applies the default", () => {
+    expect(listTopics.input.parse({ chat: "-100123" })).toEqual({ chat: "-100123", limit: 50 });
+    expect(listTopics.input.safeParse({ chat: "not a chat" }).success).toBe(false);
+    expect(listTopics.input.safeParse({ chat: "-100123", limit: 101 }).success).toBe(false);
+    expect(listTopics.input.safeParse({ chat: "-100123", query: "  " }).success).toBe(false);
+  });
+
+  it("passes the options through and maps a topic", async () => {
+    const { session, port } = await sessionWith();
+    const out = await listTopics.execute(session, { chat: "-100123", query: "esp", limit: 5 }, {} as never);
+    expect(port.listTopics).toHaveBeenCalledWith("-100123", { limit: 5, query: "esp" });
+    expect(out).toEqual([
+      { id: 5, title: "España", closed: false, pinned: false, lastMessageDate: "2026-11-21T09:00:00.000Z" },
+    ]);
+  });
+
+  it("omits the query when absent and the date when unknown", async () => {
+    const { session, port } = await sessionWith(fakePort({ listTopics: vi.fn(async () => [topic({ lastMessageDate: null })]) }));
+    const [one] = (await listTopics.execute(session, { chat: "-100123", limit: 50 }, {} as never)) as Record<string, unknown>[];
+    expect(one).not.toHaveProperty("lastMessageDate");
+    expect(port.listTopics).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ query: expect.anything() }));
+  });
+
+  it("maps an inaccessible chat to invalid input", async () => {
+    const { session } = await sessionWith(
+      fakePort({ listTopics: async () => Promise.reject(new TelegramRpcError("CHANNEL_PRIVATE")) }),
+    );
+    await expect(listTopics.execute(session, { chat: "-100123", limit: 50 }, {} as never)).rejects.toMatchObject({
+      code: "invalid_input",
     });
   });
 });
@@ -213,6 +260,21 @@ describe("read_messages", () => {
     expect(one?.text).toBe(text);
   });
 
+  it("scopes the read to one topic and reports each message's topicId", async () => {
+    const { session, port } = await sessionWith(fakePort({ history: vi.fn(async () => [message({ topicId: 5 })]) }));
+    const out = await readMessages.execute(session, { chat: "-100123", limit: 30, topic: 5 }, {} as never);
+    expect(port.history).toHaveBeenCalledWith("-100123", { limit: 30, topicId: 5 });
+    expect(out).toMatchObject([{ id: 10, topicId: 5 }]);
+  });
+
+  it("omits topicId outside a forum and the topic option when absent", async () => {
+    const { session, port } = await sessionWith();
+    const [one] = (await readMessages.execute(session, { chat: "-100123", limit: 30 }, {} as never)) as Record<string, unknown>[];
+    expect(one).not.toHaveProperty("topicId");
+    expect(port.history).toHaveBeenCalledWith("-100123", { limit: 30 });
+    expect(readMessages.input.safeParse({ chat: "-100123", topic: 0 }).success).toBe(false);
+  });
+
   it("maps an inaccessible chat to invalid input", async () => {
     const { session } = await sessionWith(
       fakePort({ history: async () => Promise.reject(new TelegramRpcError("CHANNEL_PRIVATE")) }),
@@ -239,6 +301,20 @@ describe("search_messages", () => {
     const until = new Date("2026-11-10");
     await searchMessages.execute(session, { query: "x", chat: "@some_name", limit: 3, since, until }, {} as never);
     expect(port.search).toHaveBeenLastCalledWith({ query: "x", chat: "@some_name", limit: 3, since, until });
+  });
+
+  it("scopes a search to one topic of a chat", async () => {
+    const { session, port } = await sessionWith();
+    await searchMessages.execute(session, { query: "x", chat: "-100123", topic: 5, limit: 20 }, {} as never);
+    expect(port.search).toHaveBeenLastCalledWith({ query: "x", chat: "-100123", topicId: 5, limit: 20 });
+  });
+
+  it("rejects a topic search without a chat, before touching Telegram", async () => {
+    const { session, port } = await sessionWith();
+    await expect(searchMessages.execute(session, { query: "x", topic: 5, limit: 20 }, {} as never)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(port.search).not.toHaveBeenCalled();
   });
 
   it("adds the chat to each result", async () => {
