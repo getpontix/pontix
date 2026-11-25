@@ -89,7 +89,7 @@ describe("pontix inspect", () => {
 
     const telegram = byId.get("telegram");
     expect(telegram?.interactiveLogin).toBe(true);
-    expect(telegram?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["session"]);
+    expect(telegram?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
     expect(byId.get("mercadona")).not.toHaveProperty("interactiveLogin");
     expect(byId.get("mercadona")?.credentials.some((f) => "setBy" in f)).toBe(false);
   });

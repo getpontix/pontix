@@ -34,15 +34,16 @@ Telegram.
 3. In Telegram on your phone: **Settings > Devices > Link Desktop Device**, and scan the code. If
    the account has two-step verification, the password is asked for (it is not echoed).
 4. The session string is stored in your credential store. Nothing is written to disk by the
-   Telegram library. The panel shows the session field as set; it has no input, because only
-   Connect can produce one.
+   Telegram library. The panel shows the three fields as set; it has no inputs for them, because
+   Connect is where each one is asked for. To change the `api_id` or `api_hash`, press Connect
+   again.
 
 ## Credentials
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `PONTIX_TELEGRAM_API_ID` | yes | A positive number; not a secret |
-| `PONTIX_TELEGRAM_API_HASH` | yes | Secret |
+| `PONTIX_TELEGRAM_API_ID` | yes | A positive number; not a secret; asked for by Connect |
+| `PONTIX_TELEGRAM_API_HASH` | yes | Secret; asked for by Connect |
 | `PONTIX_TELEGRAM_SESSION` | yes | Secret; written by `pontix login telegram` |
 
 If one of them is set in the environment, `pontix login` refuses to store it, because a stored

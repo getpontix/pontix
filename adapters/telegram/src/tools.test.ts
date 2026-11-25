@@ -40,7 +40,7 @@ describe("the manifest", () => {
   });
 
   it("marks only the session as produced by the login", () => {
-    expect(adapter.credentials.fields.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["session"]);
+    expect(adapter.credentials.fields.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
   });
 
   it("has four read-only tools, three of them declaring third-party data", () => {

@@ -713,6 +713,29 @@ describe("a connector with an interactive login", () => {
     expect(html).toContain("PONTIX_TG_SESSION");
   });
 
+  it("keeps Save and a quiet Connect while some field is still typed", () => {
+    const html = modulesView(state({ canStore: true, modules: [TG] }));
+
+    expect(html).toContain('data-save="telegram"');
+    expect(html).toContain('class="quiet narrow" data-connect="telegram"');
+  });
+
+  it("makes Connect the one way in when it sets every field", () => {
+    const all = [field("apiId", "login"), field("session", "login")];
+    const only: PanelModule = { ...TG, credentials: all, accounts: [{ name: "personal", primary: true, credentials: all }] };
+    const html = modulesView(state({ canStore: true, modules: [only] }));
+
+    expect(html).not.toContain("data-save=");
+    expect(html).not.toContain('class="cred"');
+    expect(html).not.toContain("Leave a box empty");
+    expect(html).toContain('class="primary narrow" data-connect="telegram"');
+    expect(html).toContain('data-check="telegram"');
+
+    const draft = modulesView(state({ canStore: true, modules: [only], drafts: { telegram: ["work"] } }));
+    expect(draft).toContain("The account exists once you connect it.");
+    expect(draft).not.toContain("data-save=");
+  });
+
   it("does the same for an account that exists only as a draft", () => {
     const html = modulesView(state({ canStore: true, modules: [TG], drafts: { telegram: ["work"] } }));
 

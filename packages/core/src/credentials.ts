@@ -10,10 +10,12 @@ export interface CredentialField {
   readonly secret: boolean;
   readonly required: boolean;
   /**
-   * `"login"` marks a value produced by the connector's `interactiveLogin`
-   * (a session string, say), never typed by a person. A front end then shows it
-   * as set or unset without offering an input: typing one by hand is the
-   * mistake the login exists to avoid. Absent means a person supplies it.
+   * `"login"` marks a value the connector's `interactiveLogin` stores: one it
+   * produces (a session string, say) or one it asks for itself, with the help
+   * that goes with it. A front end then shows it as set or unset without
+   * offering an input, so each value is asked for in one place. Absent means a
+   * person supplies it in the credential form. The environment file still wins
+   * for any field, marked or not.
    */
   readonly setBy?: "login";
 }

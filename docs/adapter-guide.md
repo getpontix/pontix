@@ -285,10 +285,13 @@ it, with a terminal behind `io`:
 The command refuses to run unless stdin and stdout are a terminal. A connector
 that declares both `interactiveLogin` and `oauth` gets the interactive login.
 
-**Fields only the login produces.** Mark such a credential field
-`setBy: "login"` (a session string, say). The panel then shows it as set or
-unset and offers no input for it, and `pontix inspect` reports it, along with
-`interactiveLogin: true` for the module.
+**Fields the login stores.** Mark a credential field `setBy: "login"` when the
+login produces it (a session string, say) or asks for it itself (Telegram's
+`api_id` and `api_hash`, with the link to get them). The panel then shows it as
+set or unset and offers no input for it, so each value is asked for in one
+place, and `pontix inspect` reports it, along with `interactiveLogin: true` for
+the module. When every field of an account is marked, the panel drops Save for
+that account and makes Connect its main button.
 
 **Driving it without a terminal.** `pontix login <module> --io=json [--lang <code>]` runs the
 same `interactiveLogin` for a front end such as the panel, skipping the terminal

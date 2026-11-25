@@ -51,6 +51,7 @@ export interface Strings {
   readonly addAccount: string;
   readonly accountNameHint: string;
   readonly draftHint: string;
+  readonly draftConnectHint: string;
   readonly renameAccount: string;
   readonly renamePrompt: string;
   readonly removeAccount: string;
@@ -249,6 +250,7 @@ export const STRINGS: Record<Locale, Strings> = {
     accountNameHint:
       "Name it after whose it is: lowercase letters and digits, starting with a letter (for example maria).",
     draftHint: "The account exists once you save a credential for it.",
+    draftConnectHint: "The account exists once you connect it.",
     renameAccount: "Rename",
     renamePrompt: "Name for the primary account (lowercase letters and digits):",
     removeAccount: "Remove",
@@ -425,6 +427,7 @@ export const STRINGS: Record<Locale, Strings> = {
     accountNameHint:
       "Ponle el nombre de su dueño: letras minúsculas y dígitos, empezando por una letra (por ejemplo maria).",
     draftHint: "La cuenta existe cuando guardes una credencial para ella.",
+    draftConnectHint: "La cuenta existe cuando la conectes.",
     renameAccount: "Renombrar",
     renamePrompt: "Nombre de la cuenta principal (letras minúsculas y dígitos):",
     removeAccount: "Quitar",

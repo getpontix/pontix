@@ -227,6 +227,11 @@ function accountSection(
       ? `<button class="quiet narrow" data-rename="${id}" data-account="${name}">${esc(t.renameAccount)}</button>`
       : `<button class="quiet narrow" data-remove="${id}" data-account="${name}">${esc(t.removeAccount)}</button>`;
 
+  // When Connect sets every field, it is the one way in: no Save button and no
+  // hint about boxes that are not there, so the page asks for each value once.
+  const connectOnly =
+    module.interactiveLogin === true && account.credentials.every((field) => field.setBy === "login");
+
   return (
     `<section class="account" data-account-section="${name}">` +
     `<p class="caption acct">${esc(t.account)} <span class="acctname">${name}</span>` +
@@ -235,8 +240,12 @@ function accountSection(
     `<th>${esc(t.colState)}</th>${state.canStore ? "<th></th>" : ""}</tr></thead>` +
     `<tbody>${rows}</tbody></table>` +
     (state.canStore
-      ? `<p class="hint">${esc(draft ? t.draftHint : t.clearToForget)}</p>` +
-        `<button class="primary narrow" data-save="${id}" data-account="${name}">${esc(t.saveCredentials)}</button>` +
+      ? (connectOnly
+          ? draft
+            ? `<p class="hint">${esc(t.draftConnectHint)}</p>`
+            : ""
+          : `<p class="hint">${esc(draft ? t.draftHint : t.clearToForget)}</p>` +
+            `<button class="primary narrow" data-save="${id}" data-account="${name}">${esc(t.saveCredentials)}</button>`) +
         // Offered beside Save rather than instead of it: what this does is log
         // in to somebody's real account, so it is pressed on purpose.
         `<button class="quiet narrow" data-check="${id}" data-account="${name}">${esc(t.checkNow)}</button>` +
@@ -245,7 +254,7 @@ function accountSection(
         // on purpose: pressing it then says which field is missing, where a
         // button that appeared later would say nothing.
         (module.interactiveLogin === true
-          ? `<button class="quiet narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
+          ? `<button class="${connectOnly ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
             `<span class="verdict" data-connect-note="${id}" data-account="${name}"></span>` +
             `<div class="steps hidden" data-steps="${id}" data-account="${name}"></div>`
           : "") +

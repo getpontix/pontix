@@ -40,6 +40,8 @@ export function createTelegramAdapter(backend: TelegramBackend): Adapter<Telegra
           description: "Your api_id from https://my.telegram.org (API development tools). A number, not a secret.",
           secret: false,
           required: true,
+          // Connect asks for it, with the link, so the panel asks nowhere else.
+          setBy: "login",
         },
         {
           name: "apiHash",
@@ -47,6 +49,7 @@ export function createTelegramAdapter(backend: TelegramBackend): Adapter<Telegra
           description: "Your api_hash from https://my.telegram.org (API development tools).",
           secret: true,
           required: true,
+          setBy: "login",
         },
         {
           name: "session",
