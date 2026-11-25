@@ -504,6 +504,28 @@ describe("writing from more than one instance", () => {
     expect(reopened.get("mercadona", "password")).toBe("hunter2");
   });
 
+  it("sees another writer's change without writing anything itself", () => {
+    // The panel's shape: it opens the store once, and `pontix login` writes it.
+    const reader = open();
+    expect(reader.fieldsFor("telegram")).toEqual([]);
+
+    open().set("telegram", "session", "s1");
+    expect(reader.fieldsFor("telegram")).toEqual(["session"]);
+    expect(reader.get("telegram", "session")).toBe("s1");
+    expect(reader.modules()).toEqual(["telegram"]);
+
+    open().forget("telegram");
+    expect(reader.fieldsFor("telegram")).toEqual([]);
+  });
+
+  it("keeps its last snapshot when the file is replaced by one it cannot read", () => {
+    const reader = open();
+    reader.set("a", "token", "one");
+    writeFileSync(path, "not json");
+
+    expect(reader.get("a", "token")).toBe("one");
+  });
+
   it("sees the other writer's change in its own reads after writing", () => {
     const first = open();
     const second = open();

@@ -95,12 +95,16 @@ export class SecretStore {
   readonly #lockStaleMs: number;
   readonly #hooks: NonNullable<SecretStoreOptions["hooks"]>;
   #file: StoredFile;
+  #stamp: string | undefined;
 
   private constructor(path: string, passphrase: string, key: Buffer, file: StoredFile, options: SecretStoreOptions) {
     this.#path = path;
     this.#passphrase = passphrase;
     this.#key = key;
     this.#file = file;
+    // Unknown on purpose: the file may have changed between being read and
+    // now, so the first read re-reads once rather than trusting a later stamp.
+    this.#stamp = undefined;
     this.#lockTimeoutMs = options.lockTimeoutMs ?? LOCK_TIMEOUT_MS;
     this.#lockStaleMs = options.lockStaleMs ?? LOCK_STALE_MS;
     this.#hooks = options.hooks ?? {};
@@ -137,7 +141,7 @@ export class SecretStore {
 
   /** The connectors that have anything stored, for reporting. */
   modules(): string[] {
-    return [...new Set(Object.keys(this.#file.secrets).map((key) => split(key).module))].sort();
+    return [...new Set(Object.keys(this.#current().secrets).map((key) => split(key).module))].sort();
   }
 
   /**
@@ -148,7 +152,7 @@ export class SecretStore {
    */
   accountsFor(module: string): string[] {
     const accounts: string[] = [];
-    for (const key of Object.keys(this.#file.secrets)) {
+    for (const key of Object.keys(this.#current().secrets)) {
       const parts = split(key);
       if (parts.module === module && parts.account !== undefined && isAccountName(parts.account)) {
         accounts.push(parts.account);
@@ -164,7 +168,7 @@ export class SecretStore {
    * a password is set is useful, and the password is not.
    */
   fieldsFor(module: string, account?: string): string[] {
-    return Object.keys(this.#file.secrets[slot(module, account)] ?? {}).sort();
+    return Object.keys(this.#current().secrets[slot(module, account)] ?? {}).sort();
   }
 
   /**
@@ -176,7 +180,7 @@ export class SecretStore {
    */
   get(module: string, field: string, account?: string): string | undefined {
     const key = slot(module, account);
-    const sealed = this.#file.secrets[key]?.[field];
+    const sealed = this.#current().secrets[key]?.[field];
     if (sealed === undefined) return undefined;
     try {
       return this.#open(sealed, key, field);
@@ -228,7 +232,7 @@ export class SecretStore {
    * which is correct: there is nothing a wrong key could fail to read.
    */
   readable(): boolean {
-    for (const [key, fields] of Object.entries(this.#file.secrets)) {
+    for (const [key, fields] of Object.entries(this.#current().secrets)) {
       const [field, sealed] = Object.entries(fields)[0] ?? [];
       if (field === undefined || sealed === undefined) continue;
       try {
@@ -363,6 +367,31 @@ export class SecretStore {
     writeFileSync(staging, `${JSON.stringify(this.#file, null, 2)}\n`, { mode: 0o600 });
     renameSync(staging, this.#path);
     chmodSync(this.#path, 0o600);
+    this.#stamp = stampOf(this.#path);
+  }
+
+  /**
+   * The snapshot, re-read first when the file changed on disk.
+   *
+   * A long-lived process (the panel, `pontix serve`) opens the store once, but
+   * other processes write it: `pontix login` run by the panel's Connect, or a
+   * terminal. Without this the panel showed a freshly connected account as
+   * not set until it was restarted. Writes are a rename, so a changed file is
+   * a whole new one and a stamp of inode, size and mtime catches it for the
+   * price of one `stat`. A file that will not read keeps the last snapshot.
+   */
+  #current(): StoredFile {
+    const now = stampOf(this.#path);
+    if (now === undefined || now === this.#stamp) return this.#file;
+    try {
+      const fresh = read(this.#path);
+      if (fresh.salt !== this.#file.salt) this.#key = deriveKey(this.#passphrase, fresh.salt);
+      this.#file = fresh;
+      this.#stamp = now;
+    } catch {
+      /* keep what was read last */
+    }
+    return this.#file;
   }
 }
 
@@ -480,6 +509,16 @@ function breakStale(lockPath: string, judged: string): void {
     unlinkSync(aside);
   } catch {
     /* already gone */
+  }
+}
+
+/** Identifies one version of the store file; undefined when there is none. */
+function stampOf(path: string): string | undefined {
+  try {
+    const stat = statSync(path);
+    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return undefined;
   }
 }
 
