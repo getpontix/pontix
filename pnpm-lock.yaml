@@ -106,6 +106,9 @@ importers:
       '@pontix/core':
         specifier: workspace:^
         version: link:../core
+      qr:
+        specifier: 0.7.2
+        version: 0.7.2
 
 packages:
 

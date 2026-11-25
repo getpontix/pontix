@@ -3,8 +3,9 @@ import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type Sec
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { checkModule, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
+import { accountArgs, checkModule, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
+import { LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
 import { existsSync } from "node:fs";
@@ -82,6 +83,8 @@ export interface PanelOptions {
   readonly container?: boolean;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
+  /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
+  readonly loginSessions?: Partial<LoginSessionLimits>;
 }
 
 const COOKIE = "pontix_panel";
@@ -110,6 +113,7 @@ export function createPanel(options: PanelOptions): {
   // on the host, so a double-click, a reload mid-login or a second tab must not
   // spawn a second one. Held here so it is shared across requests.
   const loginsInFlight = new Set<string>();
+  const loginSessions = new LoginSessions(options.loginSessions);
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
   const container = options.container ?? inContainer();
@@ -120,11 +124,14 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater, loginSessions }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
   });
+
+  // A login must not outlive the panel that started it.
+  server.on("close", () => loginSessions.closeAll());
 
   return {
     server,
@@ -159,7 +166,12 @@ async function handle(
   options: PanelOptions,
   flow: OAuthFlow,
   loginsInFlight: Set<string>,
-  registry: { readonly updates: UpdateChecker | null; readonly container: boolean; readonly updater: Updater },
+  registry: {
+    readonly updates: UpdateChecker | null;
+    readonly container: boolean;
+    readonly updater: Updater;
+    readonly loginSessions: LoginSessions;
+  },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
   const cookie = readCookie(request.headers.cookie, COOKIE);
@@ -678,6 +690,98 @@ async function handle(
       loginsInFlight.delete(key);
     }
     return;
+  }
+
+  const interactive = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/interactive-login$/.exec(url.pathname);
+  if (request.method === "POST" && interactive !== null) {
+    if (options.secrets === undefined) {
+      send(response, 501, { error: "no_credential_store" });
+      return;
+    }
+    // Starts a login against somebody's account and stores a credential.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = interactive[1] as string;
+    const asked = askedAccount(await readJson(request));
+    if (asked === null) {
+      send(response, 400, { error: "bad_account" });
+      return;
+    }
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (module.interactiveLogin !== true) {
+      send(response, 404, { error: "no_interactive_login" });
+      return;
+    }
+    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
+    // An account the module does not list yet may be the one this login creates, as with
+    // the browser login, so only the name's shape is checked.
+    const started = registry.loginSessions.start(
+      options.sources.cli,
+      ["login", id, "--io=json", ...accountArgs(options.sources, id, asked)],
+      `${id}@${slot ?? ""}`,
+    );
+    if ("error" in started) {
+      send(response, started.error === "login_in_progress" ? 409 : 429, { error: started.error });
+      return;
+    }
+    send(response, 200, started);
+    return;
+  }
+
+  const sessionRoute = /^\/api\/login-sessions\/([0-9a-f]{32})\/(events|qr|answer|cancel)$/.exec(url.pathname);
+  if (sessionRoute !== null) {
+    const sid = sessionRoute[1] as string;
+    const action = sessionRoute[2] as string;
+    if (request.method === "GET" && action === "events") {
+      const after = Number(url.searchParams.get("after") ?? "0");
+      const found = registry.loginSessions.events(sid, Number.isInteger(after) && after >= 0 ? after : 0);
+      if (found === undefined) {
+        send(response, 404, { error: "unknown_session" });
+        return;
+      }
+      send(response, 200, found);
+      return;
+    }
+    if (request.method === "GET" && action === "qr") {
+      const seq = Number(url.searchParams.get("seq"));
+      const svg = Number.isInteger(seq) ? registry.loginSessions.qr(sid, seq) : undefined;
+      if (svg === undefined) {
+        send(response, 404, { error: "unknown_qr" });
+        return;
+      }
+      response.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-store" });
+      response.end(svg);
+      return;
+    }
+    if (request.method === "POST" && (action === "answer" || action === "cancel")) {
+      if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+        send(response, 403, { error: "csrf_check_failed" });
+        return;
+      }
+      if (action === "cancel") {
+        const found = registry.loginSessions.cancel(sid);
+        send(response, found ? 200 : 404, found ? { ok: true } : { error: "unknown_session" });
+        return;
+      }
+      const body = await readJson(request);
+      const outcome = registry.loginSessions.answer(sid, body?.["id"], body?.["value"]);
+      if (outcome === undefined) {
+        send(response, 404, { error: "unknown_session" });
+      } else if (outcome === "sent") {
+        send(response, 200, { ok: true });
+      } else {
+        send(response, 409, { error: outcome });
+      }
+      return;
+    }
   }
 
   const updating = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/update$/.exec(url.pathname);

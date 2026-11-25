@@ -41,6 +41,7 @@
     "test": "pnpm run build && vitest run"
   },
   "dependencies": {
-    "@pontix/core": "workspace:^"
+    "@pontix/core": "workspace:^",
+    "qr": "0.7.2"
   }
 }
