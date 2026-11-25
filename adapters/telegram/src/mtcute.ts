@@ -29,6 +29,13 @@ type Client = InstanceType<Mt["TelegramClient"]>;
 type MtMessage = Awaited<ReturnType<Client["getHistory"]>>[number];
 type MtPeer = MtMessage["chat"];
 
+/**
+ * How this client names itself in the account's list of active sessions
+ * (Settings > Devices). Without it the library announces itself, which tells
+ * the account owner nothing about what holds the session.
+ */
+const DEVICE = { deviceModel: "Pontix", systemVersion: "MCP connector", appVersion: "Pontix" } as const;
+
 async function load(): Promise<Mt> {
   return import("@mtcute/node");
 }
@@ -165,7 +172,13 @@ export const mtcuteBackend: TelegramBackend = {
     const mt = await load();
     // No updates: this client only answers requests, and a live update loop is
     // a second reason for Telegram to see the account as busy.
-    const tg = new mt.TelegramClient({ apiId, apiHash, storage: new mt.MemoryStorage(), disableUpdates: true });
+    const tg = new mt.TelegramClient({
+      apiId,
+      apiHash,
+      storage: new mt.MemoryStorage(),
+      disableUpdates: true,
+      initConnectionOptions: DEVICE,
+    });
     try {
       await tg.importSession(session);
       return port(mt, tg, session);
@@ -179,7 +192,7 @@ export const mtcuteBackend: TelegramBackend = {
     const mt = await load();
     // Updates stay ON here: the QR login completes when Telegram pushes
     // `updateLoginToken`, which a client with updates disabled never sees.
-    const tg = new mt.TelegramClient({ apiId, apiHash, storage: new mt.MemoryStorage() });
+    const tg = new mt.TelegramClient({ apiId, apiHash, storage: new mt.MemoryStorage(), initConnectionOptions: DEVICE });
     try {
       await tg.signInQr({
         onUrlUpdated: (url) => onUrl(url),
