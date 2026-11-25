@@ -72,7 +72,7 @@ the operator aware and accepting of the risk (likely consequence: the
 - [x] T3 docs (adapter README, connectors, root list done; the adapter-guide section on interactive login was done in T1): adapter README (personal use, own risk, no warranty, terms
   links), `docs/connectors.md`, root README list, adapter guide section on
   interactive login and library exceptions.
-- [ ] T4 live check with the owner's account (needs `api_id`/`api_hash` from
+- [x] T4 live check with the owner's account (needs `api_id`/`api_hash` from
   my.telegram.org): `pontix login telegram`, `pontix check telegram`, the
   shared server serving the tools.
 
@@ -156,9 +156,14 @@ the operator aware and accepting of the risk (likely consequence: the
   the panel shows an input for `PONTIX_TELEGRAM_SESSION`, which only the login
   can produce; the terminal login does not find the store key by default.
 
+- 2026-11-25: T4 done. Telegram's device list shows the session as Pontix.
+  Shared server restarted (`telegram` module ready, 4 tools). This session had
+  a stdio server from before the HTTP switch; one `/mcp` reconnect. Live
+  calls: `get_me`, `list_chats` (5), `read_messages` (3) all ok, nothing
+  marked as read.
+
 ## Next step
 
-T4 live check with the owner's `api_id`/`api_hash`: `pontix login telegram`,
-`pontix check telegram`, add `telegram` to the LaunchAgent's flags as needed
-and restart the shared server, then read a chat. Before T4, check by hand
-the terminal path (secret input not echoed, Ctrl-C).
+Interactive login from the panel (notice, api_id/api_hash with a link to
+my.telegram.org, QR in the page, 2FA field); hide the input for the session
+field; let the terminal login find the store key by default.
