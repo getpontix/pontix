@@ -145,6 +145,17 @@ the operator aware and accepting of the risk (likely consequence: the
   `seconds`); tests that a plain error and a migration have no wait; the
   all-kept login says "Stored nothing new". Checks: telegram 80, cli 251.
 
+- 2026-11-25: T4 in progress. Terminal login worked (needs
+  `PONTIX_SECRET_KEY_FILE=~/.config/pontix.key`; apiId/apiHash entered in the
+  panel were reused). `pontix check telegram`: ok. The session showed as
+  "mtcute on nodejs" in Telegram's device list; `7cdce3c` names it Pontix via
+  `initConnectionOptions` on both clients (typecheck, build, 80 tests ok).
+  Assessment of `cb70d66..7cdce3c`: medium, under budget, pending in the slice.
+  Follow-ups asked by the owner: interactive login from the panel (notice,
+  api_id/api_hash with a link to my.telegram.org, QR in the page, 2FA field);
+  the panel shows an input for `PONTIX_TELEGRAM_SESSION`, which only the login
+  can produce; the terminal login does not find the store key by default.
+
 ## Next step
 
 T4 live check with the owner's `api_id`/`api_hash`: `pontix login telegram`,
