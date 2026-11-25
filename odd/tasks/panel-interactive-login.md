@@ -60,7 +60,7 @@ front end can drive it without rewriting it.
 
 ## Tasks
 
-- [ ] T1 core + cli + telegram: field marker in the credential contract and in
+- [x] T1 core + cli + telegram: field marker in the credential contract and in
   `inspect`/module listing; `interactiveLogin` presence exposed to the panel;
   `pontix login --io=json`; default key file; Telegram marks `session`;
   device-identity test. Tests.
@@ -93,7 +93,27 @@ front end can drive it without rewriting it.
 - 2026-11-25: created. Mapped: no default key path exists in
   `resolveSecretKey` (`packages/core/src/secrets.ts`); READMEs document
   `~/.config/pontix.key`.
+- 2026-11-25: T1 implemented in `0511df5` (route: delegated direct, one
+  writer; writer trigger: core, cli, panel parsing, telegram, docs). Marker
+  `setBy: "login"`; inspect exposes it and `interactiveLogin: true`;
+  `pontix login <id> --io=json` (events say/ask/confirm/qr/done, answers
+  `{id,value}`, confirm boolean, exit 0/130/1); default key
+  `~/.config/pontix.key`; telegram `session` marked; `device.test.ts`.
+  Checks: build, typecheck ok; core 311, panel 314, telegram 83 pass; cli
+  260/261 — `e2e-hub` "every installed module" also fails on `3c45177` in a
+  clean worktree (environmental, pre-existing). Native review of
+  `3c45177..0511df5`: high, consent granted, four lenses, approved and
+  acknowledged with warnings (JSON-mode rewiring ends on first line;
+  non-boolean confirm hangs; default key can hard-fail; SIGTERM path
+  untested) — follow-up fix delegated to the same writer.
+- 2026-11-25: review follow-ups in `9dc4946` (JSON mode ends from the
+  outcome with one `done`; any non-`true` confirm is no; an unusable default
+  key is skipped with a warning, named key files stay strict; SIGTERM forces
+  exit 130 after a 3 s grace; `LoginFrontEnd` rename; listener cleanup) and
+  `00a2389` (e2e-hub hermetic: HOME pointed at a scratch path). Checks: build,
+  typecheck ok; core 314, cli 265 (parent re-ran: pass), panel 314,
+  telegram 83. T1 closed.
 
 ## Next step
 
-T1, delegated to one writer.
+T2 panel server, delegated to one writer.
