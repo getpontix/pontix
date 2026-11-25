@@ -692,6 +692,9 @@ async function handle(
     return;
   }
 
+  // Who a login session belongs to: the panel session that started it. A panel
+  // with no front door has no cookie, and there is one anonymous owner then.
+  const owner = cookie ?? "";
   const interactive = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/interactive-login$/.exec(url.pathname);
   if (request.method === "POST" && interactive !== null) {
     if (options.secrets === undefined) {
@@ -727,9 +730,10 @@ async function handle(
       options.sources.cli,
       ["login", id, "--io=json", ...accountArgs(options.sources, id, asked)],
       `${id}@${slot ?? ""}`,
+      owner,
     );
     if ("error" in started) {
-      send(response, started.error === "login_in_progress" ? 409 : 429, { error: started.error });
+      send(response, started.error === "login_in_progress" ? 409 : 429, started);
       return;
     }
     send(response, 200, started);
@@ -742,7 +746,7 @@ async function handle(
     const action = sessionRoute[2] as string;
     if (request.method === "GET" && action === "events") {
       const after = Number(url.searchParams.get("after") ?? "0");
-      const found = registry.loginSessions.events(sid, Number.isInteger(after) && after >= 0 ? after : 0);
+      const found = registry.loginSessions.events(sid, Number.isInteger(after) && after >= 0 ? after : 0, owner);
       if (found === undefined) {
         send(response, 404, { error: "unknown_session" });
         return;
@@ -752,7 +756,7 @@ async function handle(
     }
     if (request.method === "GET" && action === "qr") {
       const seq = Number(url.searchParams.get("seq"));
-      const svg = Number.isInteger(seq) ? registry.loginSessions.qr(sid, seq) : undefined;
+      const svg = Number.isInteger(seq) ? registry.loginSessions.qr(sid, seq, owner) : undefined;
       if (svg === undefined) {
         send(response, 404, { error: "unknown_qr" });
         return;
@@ -767,12 +771,12 @@ async function handle(
         return;
       }
       if (action === "cancel") {
-        const found = registry.loginSessions.cancel(sid);
+        const found = registry.loginSessions.cancel(sid, owner);
         send(response, found ? 200 : 404, found ? { ok: true } : { error: "unknown_session" });
         return;
       }
       const body = await readJson(request);
-      const outcome = registry.loginSessions.answer(sid, body?.["id"], body?.["value"]);
+      const outcome = registry.loginSessions.answer(sid, body?.["id"], body?.["value"], owner);
       if (outcome === undefined) {
         send(response, 404, { error: "unknown_session" });
       } else if (outcome === "sent") {

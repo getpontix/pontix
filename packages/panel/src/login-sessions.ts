@@ -36,7 +36,19 @@ export const DEFAULT_LIMITS: LoginSessionLimits = {
   killAfterMs: 5_000,
 };
 
-/** What the page is shown. No answer ever appears here, and no QR payload. */
+/**
+ * Shapes the protocol bounds, named so a limit reads as a decision: a question
+ * id is a counter in practice, and a Telegram login token is a few dozen bytes.
+ */
+const MAX_QUESTION_ID = 40;
+const MAX_QR_PAYLOAD = 2_000;
+const OVERFLOW = "The login sent more than the panel accepts.";
+const UNUSABLE = "The login sent something the panel could not relay.";
+
+/**
+ * What the page is shown. No answer ever appears here, and no QR payload. The
+ * page imports this type through `web/contract.ts`, so the two sides cannot drift.
+ */
 export type PublicEvent =
   | { readonly seq: number; readonly type: "say"; readonly text: string }
   | { readonly seq: number; readonly type: "ask"; readonly id: string; readonly prompt: string; readonly secret: boolean }
@@ -48,6 +60,8 @@ export type AnswerOutcome = "sent" | "not_pending" | "bad_value";
 
 interface Session {
   readonly key: string;
+  /** The panel session that started it; the only one allowed to read or answer it. */
+  readonly owner: string;
   readonly child: ChildProcess;
   readonly events: PublicEvent[];
   /** The QR payloads by event number. They are a login token for a few seconds and never leave as text. */
@@ -66,9 +80,20 @@ function hookExit(): void {
   exitHooked = true;
   // A panel that dies must not leave a login half-done holding a Telegram
   // connection. `exit` handlers are synchronous, which is all a kill needs.
-  process.once("exit", () => {
+  const reap = (): void => {
     for (const child of live) child.kill("SIGKILL");
-  });
+  };
+  process.once("exit", reap);
+  // Node does not emit `exit` for a signal nobody handles, so a stopped panel
+  // would leave its children behind. Handling the signal removes the default
+  // death, so after reaping it is raised again: the listener is spent (`once`),
+  // and the process dies of it exactly as it did before.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      reap();
+      process.kill(process.pid, signal);
+    });
+  }
 }
 
 const MAX_TEXT = 4_000;
@@ -81,10 +106,24 @@ export class LoginSessions {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
   }
 
-  /** The session id, or why none started. */
-  start(cli: string, args: readonly string[], key: string): { session: string } | { error: "login_in_progress" | "too_many_sessions" } {
-    for (const session of this.sessions.values()) {
-      if (session.key === key && !session.done) return { error: "login_in_progress" };
+  /**
+   * The session id, or why none started.
+   *
+   * A refusal because the account already has a login running carries that
+   * login's id when the same panel session started it, so a page that lost its
+   * view of it (a reload, a dropped connection) can pick it up again instead of
+   * waiting out the timeout.
+   */
+  start(
+    cli: string,
+    args: readonly string[],
+    key: string,
+    owner: string,
+  ): { session: string } | { error: "login_in_progress"; session?: string } | { error: "too_many_sessions" } {
+    for (const [existing, session] of this.sessions) {
+      if (session.key === key && !session.done) {
+        return session.owner === owner ? { error: "login_in_progress", session: existing } : { error: "login_in_progress" };
+      }
     }
     if (this.sessions.size >= this.limits.maxSessions) return { error: "too_many_sessions" };
 
@@ -96,7 +135,7 @@ export class LoginSessions {
     // 128 bits of randomness: the id is the only thing that names a session
     // besides the signed-in cookie, so it must not be guessable.
     const id = randomBytes(16).toString("hex");
-    const session: Session = { key, child, events: [], payloads: new Map(), pending: undefined, done: false, timers: [] };
+    const session: Session = { key, owner, child, events: [], payloads: new Map(), pending: undefined, done: false, timers: [] };
     this.sessions.set(id, session);
 
     child.stderr?.resume();
@@ -118,15 +157,24 @@ export class LoginSessions {
     return { session: id };
   }
 
-  /** The events after `after` and whether the session is over; undefined for an unknown or expired id. */
-  events(id: string, after: number): { events: PublicEvent[]; done: boolean } | undefined {
-    const session = this.sessions.get(id);
+  /**
+   * The events after `after`, whether the session is over, and which question
+   * is waiting (so a page that replays from the start knows the older ones are
+   * answered). Undefined for an unknown or expired id, and for another panel
+   * session's: a guessed id must not tell the two apart.
+   */
+  events(id: string, after: number, owner: string): { events: PublicEvent[]; done: boolean; pending?: string } | undefined {
+    const session = this.owned(id, owner);
     if (session === undefined) return undefined;
-    return { events: session.events.filter((event) => event.seq > after), done: session.done };
+    return {
+      events: session.events.filter((event) => event.seq > after),
+      done: session.done,
+      ...(session.pending === undefined ? {} : { pending: session.pending.id }),
+    };
   }
 
-  answer(id: string, questionId: unknown, value: unknown): AnswerOutcome | undefined {
-    const session = this.sessions.get(id);
+  answer(id: string, questionId: unknown, value: unknown, owner: string): AnswerOutcome | undefined {
+    const session = this.owned(id, owner);
     if (session === undefined) return undefined;
     const pending = session.pending;
     if (session.done || pending === undefined || questionId !== pending.id) return "not_pending";
@@ -138,17 +186,22 @@ export class LoginSessions {
   }
 
   /** Ends the login. Nothing is stored: the CLI stores only on success. */
-  cancel(id: string): boolean {
-    const session = this.sessions.get(id);
+  cancel(id: string, owner: string): boolean {
+    const session = this.owned(id, owner);
     if (session === undefined) return false;
     this.finish(id, session, false, "The login was cancelled.");
     this.terminate(session);
     return true;
   }
 
-  qr(id: string, seq: number): string | undefined {
-    const payload = this.sessions.get(id)?.payloads.get(seq);
+  qr(id: string, seq: number, owner: string): string | undefined {
+    const payload = this.owned(id, owner)?.payloads.get(seq);
     return payload === undefined ? undefined : encodeQR(payload, "svg");
+  }
+
+  private owned(id: string, owner: string): Session | undefined {
+    const session = this.sessions.get(id);
+    return session !== undefined && session.owner === owner ? session : undefined;
   }
 
   closeAll(): void {
@@ -172,10 +225,9 @@ export class LoginSessions {
         buffer = buffer.slice(newline + 1);
         newline = buffer.indexOf("\n");
       }
-      if (buffer.length > this.limits.maxLineBytes) {
+      if (Buffer.byteLength(buffer) > this.limits.maxLineBytes) {
         buffer = "";
-        this.finish(id, session, false, "The login sent more than the panel accepts.");
-        this.terminate(session);
+        this.fail(id, session, OVERFLOW);
       }
     });
   }
@@ -191,9 +243,9 @@ export class LoginSessions {
     if (typeof parsed !== "object" || parsed === null) return;
     const event = parsed as Record<string, unknown>;
     const text = (value: unknown): string => (typeof value === "string" ? value.slice(0, MAX_TEXT) : "");
+    // One slot is kept back for the `done` event, which must always fit.
     if (session.events.length >= this.limits.maxEvents - 1) {
-      this.finish(id, session, false, "The login sent more than the panel accepts.");
-      this.terminate(session);
+      this.fail(id, session, OVERFLOW);
       return;
     }
     const seq = session.events.length + 1;
@@ -204,7 +256,12 @@ export class LoginSessions {
       case "ask":
       case "confirm": {
         const questionId = event["id"];
-        if (typeof questionId !== "string" || questionId.length > 40) return;
+        // Dropping a question would leave the child waiting for an answer the
+        // page never sees, so it ends the login instead.
+        if (typeof questionId !== "string" || questionId === "" || questionId.length > MAX_QUESTION_ID) {
+          this.fail(id, session, UNUSABLE);
+          return;
+        }
         const kind = event["type"];
         session.pending = { id: questionId, kind };
         session.events.push(
@@ -215,7 +272,10 @@ export class LoginSessions {
         break;
       }
       case "qr": {
-        if (typeof event["payload"] !== "string" || event["payload"] === "" || event["payload"].length > 2_000) return;
+        if (typeof event["payload"] !== "string" || event["payload"] === "" || event["payload"].length > MAX_QR_PAYLOAD) {
+          this.fail(id, session, UNUSABLE);
+          return;
+        }
         session.payloads.set(seq, event["payload"]);
         session.events.push({ seq, type: "qr", src: `/api/login-sessions/${id}/qr?seq=${seq}` });
         break;
@@ -238,6 +298,12 @@ export class LoginSessions {
     session.events.push({ seq: session.events.length + 1, type: "done", ok, message });
     const drop = setTimeout(() => this.sessions.delete(id), this.limits.retainMs);
     drop.unref();
+  }
+
+  /** Ends the login with a reason and takes the child down. */
+  private fail(id: string, session: Session, message: string): void {
+    this.finish(id, session, false, message);
+    this.terminate(session);
   }
 
   /** Closes stdin (the CLI's abort signal), asks it to leave, and kills it if it does not. */

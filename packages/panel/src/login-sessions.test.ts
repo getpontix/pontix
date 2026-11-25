@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +28,9 @@ function fakeCli(): string {
       { ...login("tg"), interactiveLogin: true },
       { ...login("hang"), interactiveLogin: true },
       { ...login("crash"), interactiveLogin: true },
+      { ...login("badask"), interactiveLogin: true },
+      { ...login("bigqr"), interactiveLogin: true },
+      { ...login("wide"), interactiveLogin: true },
       { ...login("plain") },
     ],
   };
@@ -52,6 +56,9 @@ lines.on("close", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(130));
 const answer = () => new Promise((resolve) => waiters.push(resolve));
 if (id === "crash") { emit({ type: "say", text: "about to die" }); process.exit(1); }
+if (id === "badask") { emit({ type: "ask", id: "", prompt: "?", secret: false }); await answer(); }
+if (id === "wide") { process.stdout.write("\u20ac".repeat(60)); await answer(); }
+if (id === "bigqr") { emit({ type: "qr", payload: "x".repeat(5000) }); await answer(); }
 if (id === "hang") { emit({ type: "say", text: "waiting" }); emit({ type: "ask", id: "1", prompt: "Code?", secret: false }); await answer(); }
 if (id === "tg") {
   emit({ type: "say", text: "Line one\\nsee https://my.telegram.org" });
@@ -242,6 +249,119 @@ describe("interactive login sessions", () => {
       expect(svg).not.toContain("SENTINEL_QR_TOKEN");
       // Only a qr event's number names a payload.
       expect((await fetch(`${panel.base}/api/login-sessions/${sid}/qr?seq=1`, { headers: panel.headers })).status).toBe(404);
+    });
+  });
+
+  describe("who may drive a session", () => {
+    /** A second sign-in: another cookie and token for the same panel. */
+    async function other(): Promise<Record<string, string>> {
+      const response = await fetch(`${panel.base}/api/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passphrase: PASSPHRASE }),
+      });
+      const { token } = (await response.json()) as { token: string };
+      return { "content-type": "application/json", cookie: (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "", "x-pontix-token": token };
+    }
+
+    it("is invisible to another panel session, which cannot read, answer, cancel or fetch its QR", async () => {
+      panel = await boot();
+      const sid = await begin("tg");
+      await waitFor(sid, "confirm");
+      const stranger = await other();
+      const base = `${panel.base}/api/login-sessions/${sid}`;
+      expect((await fetch(`${base}/events`, { headers: stranger })).status).toBe(404);
+      expect((await fetch(`${base}/qr?seq=1`, { headers: stranger })).status).toBe(404);
+      expect((await fetch(`${base}/answer`, { method: "POST", headers: stranger, body: JSON.stringify({ id: "1", value: true }) })).status).toBe(404);
+      expect((await fetch(`${base}/cancel`, { method: "POST", headers: stranger, body: "{}" })).status).toBe(404);
+      // Still running, still the owner's.
+      expect((await poll(sid)).done).toBe(false);
+    });
+
+    it("tells the owner which session already runs, and a stranger only that one does", async () => {
+      panel = await boot();
+      const sid = await begin("hang");
+      const again = await start("hang");
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: "login_in_progress", session: sid });
+      const stranger = await start("hang", {}, await other());
+      expect(stranger.status).toBe(409);
+      expect(await stranger.json()).toEqual({ error: "login_in_progress" });
+    });
+
+    it("still works with no front door, where there is no cookie", async () => {
+      panel = await boot({}, true);
+      const sid = await begin("hang");
+      await waitFor(sid, "ask");
+      expect((await post(sid, "answer", { id: "1", value: "1" })).status).toBe(200);
+    });
+
+    it("says which question is waiting, so a page replaying the events can tell the older ones are answered", async () => {
+      panel = await boot();
+      const sid = await begin("tg");
+      await waitFor(sid, "confirm");
+      expect(await poll(sid)).toMatchObject({ pending: "1" });
+      await post(sid, "answer", { id: "1", value: true });
+      await waitFor(sid, "ask", 2);
+      expect(await poll(sid)).toMatchObject({ pending: "2" });
+    });
+  });
+
+  describe("a child that breaks the protocol", () => {
+    it("ends the login, rather than hanging, when a question cannot be relayed", async () => {
+      panel = await boot();
+      const sid = await begin("badask");
+      expect(await waitFor(sid, "done")).toMatchObject({ ok: false, message: "The login sent something the panel could not relay." });
+    });
+
+    it("ends the login when a QR payload is oversized", async () => {
+      panel = await boot();
+      const sid = await begin("bigqr");
+      expect(await waitFor(sid, "done")).toMatchObject({ ok: false, message: "The login sent something the panel could not relay." });
+    });
+
+    it("measures a line in bytes, not characters", async () => {
+      // An unfinished line of 60 three-byte characters is 180 bytes: over a
+      // 100-byte limit, though only 60 as characters.
+      panel = await boot({ maxLineBytes: 100 });
+      const sid = await begin("wide");
+      expect(await waitFor(sid, "done")).toMatchObject({ ok: false, message: "The login sent more than the panel accepts." });
+    });
+  });
+
+  describe("the panel being stopped", () => {
+    it("reaps its login children on SIGTERM and still dies of the signal", async () => {
+      // A real process, because that is the only place a signal handler can be told from a mock.
+      const cli = fakeCli();
+      const runner = join(dir, "runner.mjs");
+      const dist = new URL("../dist/login-sessions.js", import.meta.url).href;
+      writeFileSync(
+        runner,
+        `import { LoginSessions } from ${JSON.stringify(dist)};
+const sessions = new LoginSessions();
+sessions.start(${JSON.stringify(cli)}, ["login", "hang", "--io=json"], "hang@", "");
+console.log("ready");
+setInterval(() => {}, 1000);
+`,
+      );
+      const runnerProcess = spawn(process.execPath, [runner], { stdio: ["ignore", "pipe", "inherit"] });
+      await new Promise<void>((ready) => runnerProcess.stdout.once("data", () => ready()));
+      const pid = await until(async () => {
+        if (!existsSync(join(dir, "pids.log"))) return undefined;
+        const found = Number(readFileSync(join(dir, "pids.log"), "utf8").split("\n").find((line) => line.startsWith("hang "))?.split(" ")[1]);
+        return found > 0 ? found : undefined;
+      });
+      const exited = new Promise<string | null>((done) => runnerProcess.once("exit", (_code, signal) => done(signal)));
+      runnerProcess.kill("SIGTERM");
+      expect(await exited).toBe("SIGTERM");
+      await until(async () => {
+        try {
+          process.kill(pid, 0);
+          return undefined;
+        } catch {
+          return true;
+        }
+      });
     });
   });
 

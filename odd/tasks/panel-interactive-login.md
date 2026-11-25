@@ -123,6 +123,14 @@ front end can drive it without rewriting it.
   typecheck ok; panel 340 (parent re-ran: pass), cli 265; smoke on a scratch
   panel with a fake CLI ok (401/403/409 refusals, QR 200 svg no-store, secret
   never in logs). Page untested in a real browser until T4.
+- 2026-11-25: native review of `0511df5..acc44bb`: high, consent granted,
+  four lenses, approved and acknowledged with warnings: a refused answer
+  leaves the question dead; giving up polling orphans the server session;
+  children reaped only on 'exit' (not SIGTERM/SIGINT); any redraw cancels a
+  running login (raised to must-fix: the page redraws on its own after the
+  npm update check). Follow-up delegated to the same writer, with the
+  suggestions (bind session to the panel cookie, end on dropped questions,
+  byte-accurate line cap, named limits, step-view tests).
 
 ## Next step
 
