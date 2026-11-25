@@ -71,7 +71,9 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
     `<span class="track"></span><span class="knob"></span></label>` +
     `</div>` +
     `<div class="body">` +
-    (module.enabled && missing.length > 0
+    // Where the panel keeps credentials, each account says what it is missing
+    // by a name a person reads; the variables matter only to an environment file.
+    (module.enabled && missing.length > 0 && !state.canStore
       ? `<p class="note">${esc(
           fmt(t.notConfigured, { a: missing.map((field) => field.env).join(", ") }),
         )}</p>`
@@ -247,8 +249,7 @@ function accountSection(
   // what an environment file would set) wait behind a fold for whoever needs them.
   const connected = account.credentials.every((field) => !field.required || field.set);
   const body = loginOnly
-    ? `<p class="login-state ${connected ? "set" : "unset"}">${esc(connected ? t.connected : t.notConnected)}</p>` +
-      `<details class="tech"><summary>${esc(t.technicalDetails)}</summary>${table}</details>`
+    ? `<p class="login-state ${connected ? "set" : "unset"}">${esc(connected ? t.connected : t.notConnected)}</p>`
     : state.canStore
       ? typedBody(module, account, viaSignIn, setByLabel, t)
       : table;
@@ -352,25 +353,13 @@ function typedBody(
           .map((field) => `<tr><td>${esc(label(field))}</td>${stateCell(field)}${box(field)}</tr>`)
           .join("") +
         `</tbody></table>`;
-  const envTable =
-    `<table><thead><tr><th>${esc(t.colField)}</th><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th></tr></thead><tbody>` +
-    account.credentials
-      .map(
-        (field) =>
-          `<tr><td>${esc(label(field))}</td><td class="env">${esc(field.env)}</td>` +
-          `<td>${esc(field.required ? t.required : t.optional)}${field.secret ? ` · ${esc(t.secret)}` : ""}` +
-          `${field.setBy === "login" ? ` · ${esc(setByLabel)}` : ""}</td></tr>`,
-      )
-      .join("") +
-    `</tbody></table>`;
 
   return (
     `<p class="login-state ${ready ? "set" : "unset"}">${esc(line)}</p>` +
     mainTable +
-    `<details class="tech"><summary>${esc(extra.length > 0 ? t.moreOptions : t.technicalDetails)}</summary>` +
-    extraTable +
-    envTable +
-    `</details>`
+    (extra.length === 0
+      ? ""
+      : `<details class="tech"><summary>${esc(t.moreOptions)}</summary>${extraTable}</details>`)
   );
 }
 

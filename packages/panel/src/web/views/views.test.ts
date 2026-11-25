@@ -315,7 +315,7 @@ describe("accounts of one connector", () => {
 
     expect(html.match(/data-account-section="/g)).toHaveLength(1);
     expect(html).toContain('data-account-section="default"');
-    expect(html).toContain("PONTIX_MERCADONA_EMAIL");
+    expect(html).toContain("<td>Email</td>");
     expect(html).not.toContain("data-remove");
   });
 
@@ -707,10 +707,9 @@ describe("a connector with an interactive login", () => {
   it("shows a login-set field as set or unset with no input, and keeps the others", () => {
     const html = modulesView(state({ canStore: true, modules: [TG] }));
 
-    expect(html).toContain("Set by Connect");
     expect(html).toContain('data-field="apiId"');
     expect(html).not.toContain('data-field="session"');
-    expect(html).toContain("PONTIX_TG_SESSION");
+    expect(html).not.toContain("PONTIX_TG_SESSION");
   });
 
   it("keeps Save and a quiet Connect while some field is still typed", () => {
@@ -730,9 +729,10 @@ describe("a connector with an interactive login", () => {
     expect(html).not.toContain("Leave a box empty");
     expect(html).toContain('class="primary narrow" data-connect="telegram"');
     expect(html).toContain('data-check="telegram"');
-    // A state line leads; the variables wait behind a fold.
+    // A state line is all there is: nobody types these, so no variable names.
     expect(html).toContain('class="login-state unset">Not connected<');
-    expect(html).toContain('<details class="tech"><summary>Technical details</summary><table>');
+    expect(html).not.toContain('<details class="tech">');
+    expect(html).not.toContain("PONTIX_TG_");
     expect(html).not.toContain("Set by Connect");
 
     const done = all.map((f) => ({ ...f, set: true }));
@@ -775,7 +775,7 @@ describe("a connector whose sign-in stores its fields", () => {
     expect(html).toContain('data-save="notebook"');
     expect(html).toContain('data-field="client_id"');
     expect(html).not.toContain('data-field="refresh_token"');
-    expect(html).toContain("Se establece al iniciar sesión con Notebook");
+    expect(html).toContain('class="login-state unset">Falta: Client id<');
     expect(html).toContain('class="quiet narrow" data-signin="notebook"');
   });
 });
@@ -797,7 +797,8 @@ describe("an account a person types values into", () => {
 
     expect(html).toContain('class="login-state unset">Missing: Password<');
     expect(outsideFold(html)).toContain("<td>Email</td>");
-    expect(outsideFold(html)).not.toContain("PONTIX_DUIN_EMAIL");
+    expect(html).not.toContain("PONTIX_DUIN_EMAIL");
+    expect(html).not.toContain('<details class="tech">');
   });
 
   it("says it is ready once every required field is set, in either language", () => {
@@ -809,14 +810,14 @@ describe("an account a person types values into", () => {
     expect(es).toContain("<td>Contraseña</td>");
   });
 
-  it("keeps the variable names and the optional boxes behind the fold, where Save still reads them", () => {
+  it("keeps the optional boxes behind a fold, where Save still reads them, and names no variable", () => {
     const html = modulesView(
       state({ canStore: true, modules: [duin([field("email", true), field("password", true), field("baseUrl", false, false)])] }),
     );
     const fold = html.slice(html.indexOf('<details class="tech">'), html.indexOf("</details>"));
 
-    expect(fold).toContain("More options and technical details");
-    expect(fold).toContain("PONTIX_DUIN_EMAIL");
+    expect(fold).toContain("More options");
+    expect(html).not.toContain("PONTIX_DUIN_");
     expect(fold).toContain('data-field="baseUrl"');
     expect(outsideFold(html)).not.toContain('data-field="baseUrl"');
     expect(html).toContain('data-save="duin"');

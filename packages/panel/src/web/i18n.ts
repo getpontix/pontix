@@ -102,7 +102,6 @@ export interface Strings {
   readonly setBySignIn: string;
   readonly connected: string;
   readonly notConnected: string;
-  readonly technicalDetails: string;
   readonly moreOptions: string;
   readonly missingFields: string;
   readonly missingSignIn: string;
@@ -307,8 +306,7 @@ export const STRINGS: Record<Locale, Strings> = {
     setBySignIn: "Set by signing in with {a}",
     connected: "Connected",
     notConnected: "Not connected",
-    technicalDetails: "Technical details",
-    moreOptions: "More options and technical details",
+    moreOptions: "More options",
     missingFields: "Missing: {a}",
     missingSignIn: "Sign in with {a} to finish",
     missingConnect: "Connect to finish",
@@ -508,8 +506,7 @@ export const STRINGS: Record<Locale, Strings> = {
     setBySignIn: "Se establece al iniciar sesión con {a}",
     connected: "Conectado",
     notConnected: "Sin conectar",
-    technicalDetails: "Detalles técnicos",
-    moreOptions: "Más opciones y detalles técnicos",
+    moreOptions: "Más opciones",
     missingFields: "Falta: {a}",
     missingSignIn: "Falta iniciar sesión con {a}",
     missingConnect: "Falta conectar",
