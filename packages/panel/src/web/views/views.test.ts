@@ -730,9 +730,12 @@ describe("a connector with an interactive login", () => {
     expect(html).not.toContain("Leave a box empty");
     expect(html).toContain('class="primary narrow" data-connect="telegram"');
     expect(html).toContain('data-check="telegram"');
+    // One line under the table instead of the same words on every row.
+    expect(html).toContain("Connect asks for these values and stores them.");
+    expect(html).not.toContain("Set by Connect");
 
     const draft = modulesView(state({ canStore: true, modules: [only], drafts: { telegram: ["work"] } }));
-    expect(draft).toContain("The account exists once you connect it.");
+    expect(draft).toContain("The account exists once it is connected.");
     expect(draft).not.toContain("data-save=");
   });
 
@@ -740,5 +743,32 @@ describe("a connector with an interactive login", () => {
     const html = modulesView(state({ canStore: true, modules: [TG], drafts: { telegram: ["work"] } }));
 
     expect(html).not.toContain('data-field="session"');
+  });
+});
+
+describe("a connector whose sign-in stores its fields", () => {
+  const token = { name: "refresh_token", env: "PONTIX_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false, setBy: "login" as const };
+  const clientId = { name: "client_id", env: "PONTIX_NOTEBOOK_CLIENT_ID", required: true, secret: false, set: false };
+
+  it("drops Save and makes the sign-in button the primary one when it stores every field", () => {
+    const only = single({ ...NOTEBOOK, credentials: [token] });
+    const html = modulesView(state({ canStore: true, modules: [only] }));
+
+    expect(html).not.toContain("data-save=");
+    expect(html).not.toContain('class="cred"');
+    expect(html).toContain('class="primary narrow" data-signin="notebook"');
+    expect(html).toContain("Signing in with Notebook stores these values.");
+    expect(html).not.toContain("Set by");
+  });
+
+  it("keeps the typed fields' boxes and marks only the stored one when mixed", () => {
+    const mixed = single({ ...NOTEBOOK, credentials: [clientId, token] });
+    const html = modulesView(state({ canStore: true, modules: [mixed], locale: "es" }));
+
+    expect(html).toContain('data-save="notebook"');
+    expect(html).toContain('data-field="client_id"');
+    expect(html).not.toContain('data-field="refresh_token"');
+    expect(html).toContain("Se establece al iniciar sesión con Notebook");
+    expect(html).toContain('class="quiet narrow" data-signin="notebook"');
   });
 });

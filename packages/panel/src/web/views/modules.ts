@@ -189,6 +189,15 @@ function accountSection(
 ): string {
   const id = esc(module.id);
   const name = esc(account.name);
+  // Connect wins when a connector declares both, as `pontix login` does.
+  const viaSignIn = module.interactiveLogin !== true && module.oauth !== undefined;
+  // When the login stores every field, it is the one way in: no Save, no boxes,
+  // and no column repeating the same words on every row, but one line saying it.
+  const loginOnly =
+    (module.interactiveLogin === true || module.oauth !== undefined) &&
+    account.credentials.length > 0 &&
+    account.credentials.every((field) => field.setBy === "login");
+  const setByLabel = viaSignIn ? fmt(t.setBySignIn, { a: module.displayName }) : t.setByConnect;
   const rows = account.credentials
     .map((field) => {
       const where = field.storedHere
@@ -200,10 +209,12 @@ function accountSection(
       // showing dots. Dots read as a loaded password box, and the first thing
       // anybody does with one of those is press Save — which sends nothing,
       // because an untouched box is skipped on purpose.
-      // A value the connector's login produces is never typed: only Connect can
-      // make a valid one, and an input would invite pasting a guess.
-      const box = field.setBy === "login"
-        ? `<td class="hint">${esc(t.setByConnect)}</td>`
+      // A value the connector's login stores is never typed here: the login asks
+      // for it or makes it, and a second place to enter it is a second answer.
+      const box = loginOnly
+        ? ""
+        : field.setBy === "login"
+        ? `<td class="hint">${esc(setByLabel)}</td>`
         : state.canStore
         ? `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
           ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
@@ -227,23 +238,17 @@ function accountSection(
       ? `<button class="quiet narrow" data-rename="${id}" data-account="${name}">${esc(t.renameAccount)}</button>`
       : `<button class="quiet narrow" data-remove="${id}" data-account="${name}">${esc(t.removeAccount)}</button>`;
 
-  // When Connect sets every field, it is the one way in: no Save button and no
-  // hint about boxes that are not there, so the page asks for each value once.
-  const connectOnly =
-    module.interactiveLogin === true && account.credentials.every((field) => field.setBy === "login");
-
   return (
     `<section class="account" data-account-section="${name}">` +
     `<p class="caption acct">${esc(t.account)} <span class="acctname">${name}</span>` +
     `${account.primary ? ` <span class="badge">${esc(t.primaryAccount)}</span>` : ""}${manage}</p>` +
     `<table><thead><tr><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th>` +
-    `<th>${esc(t.colState)}</th>${state.canStore ? "<th></th>" : ""}</tr></thead>` +
+    `<th>${esc(t.colState)}</th>${state.canStore && !loginOnly ? "<th></th>" : ""}</tr></thead>` +
     `<tbody>${rows}</tbody></table>` +
     (state.canStore
-      ? (connectOnly
-          ? draft
-            ? `<p class="hint">${esc(t.draftConnectHint)}</p>`
-            : ""
+      ? (loginOnly
+          ? `<p class="hint">${esc(viaSignIn ? fmt(t.signInOnlyHint, { a: module.displayName }) : t.connectOnlyHint)}` +
+            `${draft ? ` ${esc(t.draftConnectHint)}` : ""}</p>`
           : `<p class="hint">${esc(draft ? t.draftHint : t.clearToForget)}</p>` +
             `<button class="primary narrow" data-save="${id}" data-account="${name}">${esc(t.saveCredentials)}</button>`) +
         // Offered beside Save rather than instead of it: what this does is log
@@ -254,7 +259,7 @@ function accountSection(
         // on purpose: pressing it then says which field is missing, where a
         // button that appeared later would say nothing.
         (module.interactiveLogin === true
-          ? `<button class="${connectOnly ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
+          ? `<button class="${loginOnly ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
             `<span class="verdict" data-connect-note="${id}" data-account="${name}"></span>` +
             `<div class="steps hidden" data-steps="${id}" data-account="${name}"></div>`
           : "") +
@@ -262,7 +267,7 @@ function accountSection(
           ? ""
           : // A custom-scheme redirect cannot come back to this page, so the
             // panel host runs the CLI login; an HTTP redirect is this page's.
-            `<button class="quiet narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${id}" data-account="${name}">` +
+            `<button class="${loginOnly && viaSignIn ? "primary" : "quiet"} narrow" data-${module.oauth.redirectUri === undefined ? "signin" : "login"}="${id}" data-account="${name}">` +
             `${esc(fmt(t.signInWith, { a: module.displayName }))}</button>` +
             `<span class="verdict" data-signin-note="${id}" data-account="${name}"></span>` +
             (module.oauth.redirectUri === undefined ? "" : `<p class="hint">${esc(t.loginHint)}</p>`))

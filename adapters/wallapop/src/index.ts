@@ -49,6 +49,8 @@ export default defineAdapter<WallapopSession>({
         description: "Refresh token for your Wallapop account. Obtain it with `pontix login wallapop`.",
         secret: true,
         required: true,
+        // Signing in stores it; the panel offers no box to paste one into.
+        setBy: "login",
       },
     ],
   },

@@ -38,8 +38,8 @@ export class RefreshTokenRefused extends PontixError {
       "Wallapop refused the refresh token (the token endpoint answered 400, which is how it reports " +
         "invalid_grant). The usual cause is a token that was revoked, for example by signing out of the " +
         "app, or one that was never valid. Run `pontix login wallapop` to sign in again and store a new " +
-        "refresh token, or replace PONTIX_WALLAPOP_REFRESH_TOKEN (or the refreshToken field in the " +
-        "control panel); a running server picks the change up on its own.",
+        "refresh token (Sign in with Wallapop in the panel does the same), or replace " +
+        "PONTIX_WALLAPOP_REFRESH_TOKEN; a running server picks the change up on its own.",
       options,
     );
     this.name = "RefreshTokenRefused";

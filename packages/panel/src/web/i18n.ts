@@ -99,6 +99,9 @@ export interface Strings {
   readonly connectLost: string;
   readonly connectAnswerFailed: string;
   readonly setByConnect: string;
+  readonly setBySignIn: string;
+  readonly connectOnlyHint: string;
+  readonly signInOnlyHint: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
@@ -250,7 +253,7 @@ export const STRINGS: Record<Locale, Strings> = {
     accountNameHint:
       "Name it after whose it is: lowercase letters and digits, starting with a letter (for example maria).",
     draftHint: "The account exists once you save a credential for it.",
-    draftConnectHint: "The account exists once you connect it.",
+    draftConnectHint: "The account exists once it is connected.",
     renameAccount: "Rename",
     renamePrompt: "Name for the primary account (lowercase letters and digits):",
     removeAccount: "Remove",
@@ -291,6 +294,9 @@ export const STRINGS: Record<Locale, Strings> = {
     connectLost: "The connection is no longer running.",
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     setByConnect: "Set by Connect",
+    setBySignIn: "Set by signing in with {a}",
+    connectOnlyHint: "Connect asks for these values and stores them.",
+    signInOnlyHint: "Signing in with {a} stores these values.",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -427,7 +433,7 @@ export const STRINGS: Record<Locale, Strings> = {
     accountNameHint:
       "Ponle el nombre de su dueño: letras minúsculas y dígitos, empezando por una letra (por ejemplo maria).",
     draftHint: "La cuenta existe cuando guardes una credencial para ella.",
-    draftConnectHint: "La cuenta existe cuando la conectes.",
+    draftConnectHint: "La cuenta existe cuando esté conectada.",
     renameAccount: "Renombrar",
     renamePrompt: "Nombre de la cuenta principal (letras minúsculas y dígitos):",
     removeAccount: "Quitar",
@@ -468,6 +474,9 @@ export const STRINGS: Record<Locale, Strings> = {
     connectLost: "La conexión ya no está en curso.",
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     setByConnect: "Se establece con Conectar",
+    setBySignIn: "Se establece al iniciar sesión con {a}",
+    connectOnlyHint: "Conectar pide estos datos y los guarda.",
+    signInOnlyHint: "Iniciar sesión con {a} guarda estos datos.",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

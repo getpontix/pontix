@@ -29,8 +29,8 @@ export class RefreshTokenRefused extends PontixError {
         "invalid_grant). The usual cause is a Google Cloud project whose publishing status is " +
         '"Testing": its refresh tokens expire after 7 days. Others are a token revoked in the ' +
         "Google account's security settings, or one that was never valid for this client id. " +
-        "Obtain a new refresh token for this client and replace PONTIX_GCAL_REFRESH_TOKEN (or the " +
-        "refreshToken field in the control panel); a running server picks the change up on its " +
+        "Sign in again (Sign in with Google Calendar in the panel, or `pontix login gcal`) to store a " +
+        "new refresh token, or replace PONTIX_GCAL_REFRESH_TOKEN; a running server picks the change up on its " +
         'own. To stop it recurring, move the project\'s publishing status out of "Testing".',
       options,
     );

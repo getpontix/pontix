@@ -60,6 +60,8 @@ export default defineAdapter<GcalSession>({
           "Refresh token you obtained for that client. Expires after 7 days while the project is in Testing.",
         secret: true,
         required: true,
+        // Signing in stores it; the client id and secret above are typed.
+        setBy: "login",
       },
     ],
   },
