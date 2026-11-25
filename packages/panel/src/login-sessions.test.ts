@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { SecretStore } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPanel } from "./server.js";
-import type { LoginSessionLimits } from "./login-sessions.js";
+import { LOCALES } from "./web/i18n.js";
+import { LOGIN_LOCALES, type LoginSessionLimits } from "./login-sessions.js";
 
 /**
  * The interactive-login routes, against a fake CLI that speaks the `--io=json`
@@ -32,6 +33,7 @@ function fakeCli(): string {
       { ...login("bigqr"), interactiveLogin: true },
       { ...login("wide"), interactiveLogin: true },
       { ...login("stubborn"), interactiveLogin: true },
+      { ...login("twoqr"), interactiveLogin: true },
       { ...login("plain") },
     ],
   };
@@ -59,6 +61,7 @@ process.on("SIGTERM", () => { if (${JSON.stringify("stubborn")} !== id) process.
 const answer = () => new Promise((resolve) => waiters.push(resolve));
 if (id === "crash") { emit({ type: "say", text: "about to die" }); process.exit(1); }
 if (id === "badask") { emit({ type: "ask", id: "", prompt: "?", secret: false }); await answer(); }
+if (id === "twoqr") { emit({ type: "qr", payload: "tg://login?token=OLD" }); emit({ type: "qr", payload: "tg://login?token=NEW" }); await answer(); }
 if (id === "stubborn") { setInterval(() => {}, 1000); await answer(); }
 if (id === "wide") { process.stdout.write("\u20ac".repeat(60)); await answer(); }
 if (id === "bigqr") { emit({ type: "qr", payload: "x".repeat(5000) }); await answer(); }
@@ -189,6 +192,42 @@ describe("interactive login sessions", () => {
       const lines = readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);
       expect(lines).toContainEqual(["login", "tg", "--io=json"]);
       expect(lines.some((args) => args[1] === "hang" && args.includes("--account") && args.includes("work"))).toBe(true);
+    });
+  });
+
+  describe("the language", () => {
+    const argvOf = async (id: string): Promise<string[]> => {
+      const lines = await until(async () => {
+        if (!existsSync(join(dir, "argv.log"))) return undefined;
+        const found = readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]).filter((args) => args[1] === id);
+        return found.length > 0 ? found : undefined;
+      });
+      return lines[0] as string[];
+    };
+
+    it("passes the page's language to the CLI as --lang", async () => {
+      panel = await boot();
+      expect((await start("hang", { locale: "es" })).status).toBe(200);
+      expect(await argvOf("hang")).toEqual(["login", "hang", "--io=json", "--lang", "es"]);
+    });
+
+    it("passes no flag when the page names none", async () => {
+      panel = await boot();
+      await start("hang");
+      expect(await argvOf("hang")).toEqual(["login", "hang", "--io=json"]);
+    });
+
+    it("refuses a language the page cannot be in, and anything that is not a string", async () => {
+      panel = await boot();
+      for (const bad of ["fr", "es --evil", "", 5, null, ["es"]]) {
+        const response = await start("hang", { locale: bad });
+        expect([response.status, ((await response.json()) as { error: string }).error]).toEqual([400, "bad_locale"]);
+      }
+      expect(existsSync(join(dir, "argv.log"))).toBe(false);
+    });
+
+    it("accepts exactly the languages the page speaks", () => {
+      expect([...LOGIN_LOCALES]).toEqual([...LOCALES]);
     });
   });
 
@@ -400,6 +439,19 @@ process.on("SIGTERM", () => { calls += 1; console.log("other:" + calls); setTime
       expect(ended.signal).toBe("SIGKILL");
       expect(ended.output.match(/other:/g)).toHaveLength(1);
       expect(ended.childGone()).toBe(true);
+    });
+  });
+
+  describe("a refreshed QR", () => {
+    it("keeps only the latest: the superseded image is gone", async () => {
+      panel = await boot();
+      const sid = await begin("twoqr");
+      await until(async () => ((await poll(sid)).events.filter((event) => event.type === "qr").length === 2 ? true : undefined));
+      const [first, second] = (await poll(sid)).events.filter((event) => event.type === "qr");
+      expect((await fetch(`${panel.base}${first?.["src"] as string}`, { headers: panel.headers })).status).toBe(404);
+      const latest = await fetch(`${panel.base}${second?.["src"] as string}`, { headers: panel.headers });
+      expect(latest.status).toBe(200);
+      expect(await latest.text()).toContain("<svg");
     });
   });
 

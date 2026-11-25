@@ -100,6 +100,13 @@ function hookExit(): void {
   }
 }
 
+/**
+ * The languages a login may be asked to speak: the page's own (`web/i18n.ts`
+ * `LOCALES`, pinned equal by a test, since the server cannot import the page's
+ * module). A language the connector lacks falls back to English in the CLI.
+ */
+export const LOGIN_LOCALES = ["en", "es"] as const;
+
 const MAX_TEXT = 4_000;
 
 export class LoginSessions {
@@ -280,6 +287,9 @@ export class LoginSessions {
           this.fail(id, session, UNUSABLE);
           return;
         }
+        // The connector refreshes its token every few seconds and the old one
+        // is dead: only the latest is kept, and a superseded image 404s.
+        session.payloads.clear();
         session.payloads.set(seq, event["payload"]);
         session.events.push({ seq, type: "qr", src: `/api/login-sessions/${id}/qr?seq=${seq}` });
         break;

@@ -5,7 +5,7 @@ import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { accountArgs, checkModule, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
-import { LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
+import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
 import { existsSync } from "node:fs";
@@ -707,9 +707,17 @@ async function handle(
       return;
     }
     const id = interactive[1] as string;
-    const asked = askedAccount(await readJson(request));
+    const body = await readJson(request);
+    const asked = askedAccount(body);
     if (asked === null) {
       send(response, 400, { error: "bad_account" });
+      return;
+    }
+    // The page's language, so the login speaks it. Checked against what the
+    // page can be in rather than passed along: it ends up on a command line.
+    const locale = body?.["locale"];
+    if (locale !== undefined && (typeof locale !== "string" || !(LOGIN_LOCALES as readonly string[]).includes(locale))) {
+      send(response, 400, { error: "bad_locale" });
       return;
     }
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
@@ -728,7 +736,7 @@ async function handle(
     // the browser login, so only the name's shape is checked.
     const started = registry.loginSessions.start(
       options.sources.cli,
-      ["login", id, "--io=json", ...accountArgs(options.sources, id, asked)],
+      ["login", id, "--io=json", ...(locale === undefined ? [] : ["--lang", locale]), ...accountArgs(options.sources, id, asked)],
       `${id}@${slot ?? ""}`,
       owner,
     );
