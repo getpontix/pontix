@@ -68,7 +68,7 @@ front end can drive it without rewriting it.
   cancel, QR SVG), limits and cleanup. Tests.
 - [x] T3 panel page: Connect button, step view, hidden input for login-set
   fields, i18n; docs (panel README, adapter guide, telegram README). Tests.
-- [ ] T4 live check: the owner connects Telegram from the panel.
+- [x] T4 live check: the owner connects Telegram from the panel.
 
 ## Acceptance criteria
 
@@ -156,7 +156,22 @@ front end can drive it without rewriting it.
   under budget, pending. Checks: core 314, cli 274, panel 375, telegram 90.
   Panel restarted with the locale/QR/cancel build; the last two fix commits
   are not yet loaded in the running panel.
+- 2026-11-25: T4 done. The owner connected Telegram from the panel alone:
+  Spanish notice, accept, QR scanned, 2FA prompted and accepted, row shows
+  "sesión iniciada". `pontix check telegram` from a plain terminal (no key
+  exported, default key file): ok. Native review of `8c80c3d..4d2ac53`:
+  medium, consent granted, one lens, approved and acknowledged; advisory:
+  no test drives the multi-account `closeView` lookup; `sí` with a combining
+  accent is not normalized.
+- Follow-ups noticed in the live run (not done): the credential table shows
+  no field description, so the my.telegram.org link in the api_id/api_hash
+  descriptions is invisible until the login asks for them; the "field names
+  unconfirmed / run pontix capture" banner is noise for an official-API
+  connector with no mappers; stored values show only as "defined", which
+  read as "not set" to the owner.
 
 ## Next step
 
-T4 live check by the owner: Connect Telegram from the panel.
+Owner decides: merge `feat/panel-interactive-login` (and
+`feat/telegram-adapter` under it) to `main`, push, and which follow-ups to
+take next.
