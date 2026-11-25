@@ -169,6 +169,14 @@ front end can drive it without rewriting it.
   unconfirmed / run pontix capture" banner is noise for an official-API
   connector with no mappers; stored values show only as "defined", which
   read as "not set" to the owner.
+- 2026-11-25: follow-up (route: direct inline, small): the owner found the
+  panel asked for `api_id`/`api_hash` twice (table boxes and Connect). `f340f3a`
+  on `feat/connect-owns-login-fields`: Telegram marks `apiId`/`apiHash`
+  `setBy: "login"`; an account whose fields are all login-set has no Save and a
+  primary Connect. Checks: build, typecheck ok; panel 377, cli 274,
+  telegram 90, core 314. Assessment `main..f340f3a`: medium, under budget,
+  pending. Owner re-testing from an empty store (Telegram fields forgotten;
+  backup `~/.config/pontix/secrets.json.bak-telegram`).
 
 ## Next step
 
