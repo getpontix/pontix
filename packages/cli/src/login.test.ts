@@ -307,13 +307,14 @@ describe("pontix login: interactive connectors", () => {
         return closed;
       },
       controller,
-      make: () => ({
+      make: (options?: { locale: string }) => ({
         io: {
           say: () => undefined,
           ask: async () => "",
           confirm: async () => true,
           showQr: () => undefined,
           signal: controller.signal,
+          locale: options?.locale ?? "en",
         },
         abort: () => controller.abort(),
         close: () => {
@@ -842,5 +843,75 @@ describe("runLogin --io=json", () => {
     }
     expect(err).toHaveLength(3);
     expect(loadAdapter).not.toHaveBeenCalled();
+  });
+
+  describe("the language", () => {
+    /** Runs the probe login with these flags and reports the locale its io saw. */
+    async function localeSeen(flags: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number; seen?: string; factory?: string }> {
+      const w = wire();
+      let seen: string | undefined;
+      let factory: string | undefined;
+      const code = await runLogin(["probe"], ["--io=json", ...flags], {
+        io: { out: () => undefined, err: (l) => w.errors.push(l) },
+        isTty: false,
+        env,
+        jsonLogin: (options) => {
+          factory = options.locale;
+          return createJsonLogin({ input: w.input, output: w.output, locale: options.locale });
+        },
+        loadAdapter: async () =>
+          adapter(async (io) => {
+            seen = io.locale;
+            return { apiId: "1", session: "s" };
+          }),
+        openStore: () => w.store,
+      });
+      return { code, ...(seen === undefined ? {} : { seen }), ...(factory === undefined ? {} : { factory }) };
+    }
+
+    it("hands --lang to the login as io.locale", async () => {
+      expect(await localeSeen(["--lang", "es"])).toEqual({ code: 0, seen: "es", factory: "es" });
+      expect((await localeSeen(["--lang", "PT_br"])).seen).toBe("pt-br");
+    });
+
+    it("is English when nothing says otherwise, and follows the terminal's locale variables", async () => {
+      expect((await localeSeen([])).seen).toBe("en");
+      expect((await localeSeen([], { LANG: "es_ES.UTF-8" })).seen).toBe("es");
+      expect((await localeSeen([], { LC_ALL: "C", LANG: "es_ES.UTF-8" })).seen).toBe("en");
+      // The flag beats the environment.
+      expect((await localeSeen(["--lang", "en"], { LANG: "es_ES.UTF-8" })).seen).toBe("en");
+    });
+
+    it("refuses a language that is not a code, before running anything", async () => {
+      const w = wire();
+      const loadAdapter = vi.fn();
+      for (const bad of ["../etc", "", "español"]) {
+        const code = await runLogin(["probe"], ["--io=json", "--lang", bad], {
+          io: { out: () => undefined, err: (l) => w.errors.push(l) },
+          env: {},
+          loadAdapter,
+        });
+        expect(code).toBe(1);
+      }
+      expect(w.errors[0]).toMatch(/--lang expects/);
+      expect(loadAdapter).not.toHaveBeenCalled();
+    });
+
+    it("gives the terminal front end the same locale", async () => {
+      const t = { locale: "" };
+      const code = await runLogin(["probe"], ["--lang", "es"], {
+        io: { out: () => undefined, err: () => undefined },
+        isTty: true,
+        env: {},
+        terminal: (options) => {
+          t.locale = options.locale;
+          return { io: { say() {}, ask: async () => "", confirm: async () => true, showQr() {}, signal: new AbortController().signal, locale: options.locale }, abort() {}, close() {} };
+        },
+        loadAdapter: async () => adapter(async () => ({ apiId: "1", session: "s" })),
+        openStore: () => wire().store,
+      });
+      expect(code).toBe(0);
+      expect(t.locale).toBe("es");
+    });
   });
 });

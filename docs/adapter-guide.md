@@ -268,6 +268,10 @@ it, with a terminal behind `io`:
 - `current` holds the declared credential fields that already resolve for the
   account (the store, then the environment), `undefined` where there is nothing.
   Use it to skip a question already answered.
+- `io.locale` is the language the person reads (`"es"`, `"en"` when nobody
+  said; `pontix login --lang es` sets it, the panel passes the page's). Say and
+  ask in it where you can and in English where you cannot, the way a tool's
+  `descriptions` falls back to its `description`.
 - **Return only declared field names, with non-empty values.** Pontix checks
   them with the same rules as `persistCredential`, stores them the way the
   browser login stores a refresh token, and prints their names, never their
@@ -286,7 +290,7 @@ that declares both `interactiveLogin` and `oauth` gets the interactive login.
 unset and offers no input for it, and `pontix inspect` reports it, along with
 `interactiveLogin: true` for the module.
 
-**Driving it without a terminal.** `pontix login <module> --io=json` runs the
+**Driving it without a terminal.** `pontix login <module> --io=json [--lang <code>]` runs the
 same `interactiveLogin` for a front end such as the panel, skipping the terminal
 check. Stdout carries one JSON object per line and nothing else (logs go to
 stderr); answers come back on stdin, one JSON object per line:

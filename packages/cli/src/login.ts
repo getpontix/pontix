@@ -37,9 +37,11 @@ export interface RunLoginDeps {
   /** Whether a person is at a terminal. Defaults to stdin and stdout both being one. */
   readonly isTty?: boolean;
   /** Replaces the terminal an interactive login talks through; tests inject one. */
-  readonly terminal?: () => { readonly io: LoginIO; abort(): void; close(): void };
+  readonly terminal?: (options: { readonly locale: string }) => { readonly io: LoginIO; abort(): void; close(): void };
   /** Replaces the JSON-lines front end of `--io=json`; tests inject one. */
-  readonly jsonLogin?: () => JsonLogin;
+  readonly jsonLogin?: (options: { readonly locale: string }) => JsonLogin;
+  /** The language the login speaks. `runLogin` resolves it from `--lang` and the environment. */
+  readonly locale?: string;
   /** How a SIGTERM that the adapter ignores ends the process; tests replace it. */
   readonly exit?: (code: number) => void;
   /** How long an ignored SIGTERM waits before forcing the exit. */
@@ -69,6 +71,26 @@ function readIoFlag(flags: readonly string[]): { json: boolean } | { error: stri
   return { error: `Unknown --io value. The only one is --io=json.` };
 }
 
+/** A short lowercase language code, optionally with a region: `es`, `pt-br`. */
+const LANG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
+
+/**
+ * The language of a login: `--lang`, else what the terminal's locale
+ * variables say (`es_ES.UTF-8` is `es`), else English. A bad `--lang` is
+ * refused, as a bad `--io` is, rather than guessed at.
+ */
+function readLocale(flags: readonly string[], env: NodeJS.ProcessEnv): { locale: string } | { error: string } {
+  const index = flags.indexOf("--lang");
+  if (index !== -1) {
+    const value = flags[index + 1]?.toLowerCase().replace(/_/g, "-");
+    return value !== undefined && LANG.test(value)
+      ? { locale: value }
+      : { error: "--lang expects a language code such as en or es." };
+  }
+  const fromEnv = /^([a-z]{2,3})(?:[_.@-]|$)/i.exec(env["LC_ALL"] || env["LC_MESSAGES"] || env["LANG"] || "");
+  return { locale: fromEnv?.[1] === undefined ? "en" : fromEnv[1].toLowerCase() };
+}
+
 /** Returns the process exit code: 0 on success, 1 on any failure. */
 export async function runLogin(
   named: readonly string[],
@@ -80,9 +102,16 @@ export async function runLogin(
     (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(mode.error);
     return 1;
   }
-  if (!mode.json) return runLoginIn(named, deps);
+  const lang = readLocale(flags, deps.env ?? process.env);
+  if ("error" in lang) {
+    (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(lang.error);
+    return 1;
+  }
+  const { locale } = lang;
+  if (!mode.json) return runLoginIn(named, { ...deps, locale });
 
-  const json = deps.jsonLogin?.() ?? createJsonLogin({ input: process.stdin, output: process.stdout });
+  const json =
+    deps.jsonLogin?.({ locale }) ?? createJsonLogin({ input: process.stdin, output: process.stdout, locale });
   // What the command would print goes out as events, so stdout holds event
   // lines and nothing else. Only the last line is the outcome's message: an
   // earlier one is information and must not end the exchange.
@@ -106,7 +135,7 @@ export async function runLogin(
   };
   process.once("SIGTERM", onTerm);
   try {
-    const code = await runLoginIn(named, { ...deps, io: { out: note, err: note } }, json);
+    const code = await runLoginIn(named, { ...deps, locale, io: { out: note, err: note } }, json);
     // The one `done`, from the actual outcome.
     json.done(code === 0, last ?? (code === 0 ? "Signed in." : "The login did not complete."));
     return code;
@@ -266,9 +295,11 @@ async function runInteractiveLogin(
     return 1;
   }
 
+  const locale = deps.locale ?? "en";
   const terminal =
     session ??
-    deps.terminal?.() ?? createTerminalLogin({ input: process.stdin, output: process.stdout, terminal: true });
+    deps.terminal?.({ locale }) ??
+    createTerminalLogin({ input: process.stdin, output: process.stdout, terminal: true, locale });
   const onSigint = (): void => terminal.abort();
   process.once("SIGINT", onSigint);
 

@@ -8,6 +8,7 @@ describe("the interactive login contract", () => {
     confirm: async () => true,
     showQr: () => undefined,
     signal: new AbortController().signal,
+    locale: "en",
   };
 
   it("lets a messaging connector declare an interactive login that returns declared fields", async () => {

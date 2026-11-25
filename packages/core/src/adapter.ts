@@ -128,6 +128,13 @@ export interface LoginIO {
   showQr(payload: string): void;
   /** Aborted when the person presses Ctrl-C. */
   readonly signal: AbortSignal;
+  /**
+   * The language the person reads, as a short lowercase code (`"es"`), `"en"`
+   * when nobody said. Everything `say`, `ask` and `confirm` print should be in
+   * it where the adapter can, and in English where it cannot: the same shape as
+   * a tool's `descriptions`, where a missing locale falls back to the plain text.
+   */
+  readonly locale: string;
 }
 
 /**

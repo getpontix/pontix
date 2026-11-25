@@ -222,3 +222,23 @@ describe("json login io", () => {
     h.login.close();
   });
 });
+
+describe("the locale a login front end reports", () => {
+  const streams = () => ({ input: new PassThrough(), output: new PassThrough() });
+
+  it("is English unless told, and says what it was told", () => {
+    const terminal = createTerminalLogin({ ...streams(), terminal: false });
+    const json = createJsonLogin(streams());
+    expect(terminal.io.locale).toBe("en");
+    expect(json.io.locale).toBe("en");
+    terminal.close();
+    json.close();
+
+    const spoken = createJsonLogin({ ...streams(), locale: "es" });
+    const typed = createTerminalLogin({ ...streams(), terminal: false, locale: "es" });
+    expect(spoken.io.locale).toBe("es");
+    expect(typed.io.locale).toBe("es");
+    spoken.close();
+    typed.close();
+  });
+});

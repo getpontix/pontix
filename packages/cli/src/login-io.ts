@@ -17,6 +17,8 @@ export interface TerminalLoginOptions {
    * `input.isTTY`.
    */
   readonly terminal?: boolean;
+  /** What `LoginIO.locale` reports. */
+  readonly locale?: string;
 }
 
 /** What a login talks through: a terminal for a person, JSON lines for a program. */
@@ -82,6 +84,7 @@ export function createTerminalLogin(options: TerminalLoginOptions): LoginFrontEn
       options.output.write(`${encodeQR(payload, "ascii")}\n${payload}\n`);
     },
     signal: controller.signal,
+    locale: options.locale ?? "en",
   };
 
   return { io, abort: () => controller.abort(), close: () => {
@@ -94,6 +97,8 @@ export function createTerminalLogin(options: TerminalLoginOptions): LoginFrontEn
 export interface JsonLoginOptions {
   readonly input: Readable;
   readonly output: Writable;
+  /** What `LoginIO.locale` reports. */
+  readonly locale?: string;
 }
 
 export interface JsonLogin extends LoginFrontEnd {
@@ -187,6 +192,7 @@ export function createJsonLogin(options: JsonLoginOptions): JsonLogin {
     confirm: async (prompt) => (await question<boolean>("confirm", { prompt })) === true,
     showQr: (payload) => emit({ type: "qr", payload }),
     signal: controller.signal,
+    locale: options.locale ?? "en",
   };
 
   return {
