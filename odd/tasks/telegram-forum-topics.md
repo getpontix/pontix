@@ -41,7 +41,7 @@ answer.
 
 ## Tasks
 
-- [ ] T1 port + mtcute + tools + fakes + tests + README (route: delegated
+- [x] T1 port + mtcute + tools + fakes + tests + README (route: delegated
   direct, one writer; trigger: 4+ non-trivial files).
 - [ ] T2 live check: list the topics of the owner's forum group and read the
   "España" topic through the shared server.
@@ -64,7 +64,16 @@ answer.
 ## Progress
 
 - 2026-11-25: created.
+- 2026-11-25: T1 done in 53b7d66 (route: delegated direct, one writer). mtcute 0.32.8
+  APIs: `iterForumTopics(chat, {limit, query})` for topics; `searchMessages({chatId,
+  query: "", threadId})` for a topic read (`getHistory` has no thread option);
+  `searchMessages({..., threadId})` for topic search; `Chat.isForum`;
+  `Message.isTopicMessage` + `replyToMessage.threadId` for `topicId`. General is
+  topic 1: passed through as the thread id, and a forum message with no topic
+  header reports `topicId: 1`; unverified live (T2). `topicId` is omitted when
+  null, like `replyToId`. Checks: adapter build, typecheck, test (99 passed),
+  cli test (274 passed).
 
 ## Next step
 
-T1.
+T2.
