@@ -83,6 +83,14 @@ answer.
   client keeps its tool list until it reconnects, so the new tool appears in
   a client only after a reconnect.
 
+- 2026-11-25: native review of `e77474d..3841d99` (panel typed-account
+  slices plus T1/T2): medium, slice budget reached, consent granted, one
+  lens, approved and acknowledged with informational warnings (topic paging
+  via `searchMessages` offset, General topic, mtcute mapping covered only by
+  fakes). Live follow-up: `beforeId` inside a topic returns strictly older
+  messages of that topic, and `topic: 1` reads General. The mtcute mapping
+  still has no stubbed-client unit test (advisory).
+
 ## Next step
 
 Owner decides: merge `feat/telegram-forum-topics` with the panel branch below it, push.
