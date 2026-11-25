@@ -1,0 +1,99 @@
+# Panel interactive login
+
+## Objective
+
+Let the operator connect a connector with an interactive sign-in (Telegram
+first) entirely from the panel: accept the notice, enter what is asked, scan a
+QR shown in the page, type a 2FA password, and see the row turn ready. No
+terminal.
+
+## Problem and why
+
+Telegram's sign-in exists only as `pontix login telegram` in a terminal
+(`odd/tasks/telegram-adapter.md`). The live check showed three frictions:
+the terminal login does not find the store key unless
+`PONTIX_SECRET_KEY_FILE` is exported; the panel offers an input for
+`PONTIX_TELEGRAM_SESSION`, a value only the login can produce; and the owner
+wants Pontix usable with almost no console. The login was built behind a
+generic `LoginIO` (`say`, `ask`, `confirm`, `showQr`, `signal`), so a second
+front end can drive it without rewriting it.
+
+## Design
+
+- **CLI machine mode**: `pontix login <id> --io=json` drives the same
+  `interactiveLogin` through a `LoginIO` that writes one JSON event per line on
+  stdout (`say`, `ask` with `secret`, `confirm`, `qr` with the payload, `done`
+  with `ok` and a message) and reads one JSON answer per line on stdin
+  (`{ id, value }`). Closing stdin or SIGTERM aborts (the `signal`). Answers are
+  never echoed in events or logs. The TTY refusal stays for the terminal mode.
+- **Panel**: a login-session manager spawns that command (same CLI, store and
+  key the panel already passes to `check`/`login`), keeps the events in
+  memory, and exposes, behind the session gate and CSRF:
+  start, poll events after a cursor, answer, cancel. One session per module at
+  a time, a hard timeout, the child killed on cancel/timeout/panel exit. The
+  QR is rendered server-side to SVG and served from the panel origin
+  (`img-src 'self'`).
+- **Page**: a "Connect" button on modules that declare an interactive login;
+  a step view that renders each event (text, yes/no, input — password type
+  when secret, QR image) and posts answers; success reloads the row.
+- **Fields set by the login**: the credential declaration gains an optional
+  marker for fields the login produces; the panel shows them as set/unset
+  without an input. Telegram marks `session`.
+- **Key default**: when neither `PONTIX_SECRET_KEY` nor a key file is given,
+  the CLI uses `~/.config/pontix.key` if it exists (the location the READMEs
+  already document), so `pontix login` works from a plain terminal.
+
+## Scope
+
+- In: core field marker; CLI `--io=json` and the key default; panel session
+  manager, routes, QR SVG, page flow, i18n (en/es); Telegram marks `session`
+  and a test pinning the device identity on both clients; docs; tests.
+- Out: OAuth/browser logins (unchanged); multi-account UI beyond what the
+  existing account selector passes; any write tool for Telegram.
+
+## Constraints
+
+- Secrets typed in the page go only to the child's stdin; never logged, never
+  returned in an event, never persisted outside the store.
+- Existing panel routes, CSP, and auth behaviour unchanged.
+- Adapters still import only `@pontix/core/adapter`.
+
+## Tasks
+
+- [ ] T1 core + cli + telegram: field marker in the credential contract and in
+  `inspect`/module listing; `interactiveLogin` presence exposed to the panel;
+  `pontix login --io=json`; default key file; Telegram marks `session`;
+  device-identity test. Tests.
+- [ ] T2 panel server: login-session manager, routes (start, events, answer,
+  cancel, QR SVG), limits and cleanup. Tests.
+- [ ] T3 panel page: Connect button, step view, hidden input for login-set
+  fields, i18n; docs (panel README, adapter guide, telegram README). Tests.
+- [ ] T4 live check: the owner connects Telegram from the panel.
+
+## Acceptance criteria
+
+- `pnpm -r build`, `pnpm -r typecheck`, `pnpm -r test` pass.
+- From the panel alone: Connect → notice accepted → api_id/api_hash (when not
+  stored) → QR → 2FA → row ready; `pontix check telegram` ok afterwards.
+- Cancelling or timing out kills the child and stores nothing.
+- No answer value appears in panel responses, events, or logs.
+- `pontix login telegram` works from a terminal without exporting the key.
+
+## Checks
+
+- TDD: not configured; ordinary functional checks. Runner: vitest via
+  `pnpm --filter <pkg> test`.
+- Delivery: forecast ~900 authored lines; chain strategy
+  `feature-branch-chain` (cached), branch `feat/panel-interactive-login` from
+  `feat/telegram-adapter` (`3c45177`). Slices per task.
+- Review: RDD on (global). First base: `3c45177`.
+
+## Progress
+
+- 2026-11-25: created. Mapped: no default key path exists in
+  `resolveSecretKey` (`packages/core/src/secrets.ts`); READMEs document
+  `~/.config/pontix.key`.
+
+## Next step
+
+T1, delegated to one writer.
