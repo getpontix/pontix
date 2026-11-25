@@ -142,6 +142,20 @@ front end can drive it without rewriting it.
   under budget, pending. Checks: build, typecheck ok; panel 365 (parent
   re-ran 363 before the last fix), cli 265. Panel restarted on 7801 with the
   new build for T4.
+- 2026-11-25: T4 first browser run by the owner found three issues: the
+  notice came out in English on a Spanish page, Cancel left the step view
+  open, and each QR refresh added a second image. Fixed in `c11ecca`
+  (`LoginIO.locale`, `pontix login --lang`), `6880b4f` (Telegram login in
+  Spanish, neutral tú, terms quotes kept verbatim), `dd845e0`, `8c80c3d`
+  (panel passes the page locale, one QR replaced in place, cancel closes,
+  failed login dismissable). Native review of `cc63dd6..8c80c3d`: high,
+  consent granted, four lenses, approved and acknowledged with warnings,
+  fixed in `1291ab4` (terminal confirm accepts s/sí with `[s/N]`; missing
+  locale reads as English; `--lang=es`) and `4d2ac53` (note lookup by
+  module and account; one cancelled rule). `8c80c3d..4d2ac53`: medium,
+  under budget, pending. Checks: core 314, cli 274, panel 375, telegram 90.
+  Panel restarted with the locale/QR/cancel build; the last two fix commits
+  are not yet loaded in the running panel.
 
 ## Next step
 
