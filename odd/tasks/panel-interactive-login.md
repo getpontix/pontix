@@ -131,7 +131,18 @@ front end can drive it without rewriting it.
   npm update check). Follow-up delegated to the same writer, with the
   suggestions (bind session to the panel cookie, end on dropped questions,
   byte-accurate line cap, named limits, step-view tests).
+- 2026-11-25: follow-ups `fdd5cda`, `d771650`, `bc462c0` (session bound to
+  the panel cookie; reap on SIGINT/SIGTERM; runs survive redraws in a DOM-free
+  `login-run.ts`; refused answers re-sendable; give-up cancels; 409 resumes
+  the same panel session's login; dropped questions end the session). Native
+  review of `90fa4c9..bc462c0`: medium (slice budget), consent granted, one
+  lens, approved and acknowledged with two warnings, fixed in `9324470`
+  (re-raise only when no other listener; non-vacuous SIGTERM test proved red
+  without the handler; stale polls ignored). `bc462c0..9324470`: medium,
+  under budget, pending. Checks: build, typecheck ok; panel 365 (parent
+  re-ran 363 before the last fix), cli 265. Panel restarted on 7801 with the
+  new build for T4.
 
 ## Next step
 
-Review the slice, restart the panel, then T4 live check by the owner.
+T4 live check by the owner: Connect Telegram from the panel.
