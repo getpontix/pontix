@@ -18,6 +18,7 @@ import {
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
+import { connectSelector } from "./selectors.js";
 import { checkVerdict } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -509,7 +510,7 @@ async function reloadKeepingOpen(id: string): Promise<void> {
  */
 async function connectInteractive(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
-  const note = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
+  const note = document.querySelector<HTMLElement>(connectSelector("note", id, account));
   if (note === null) return;
 
   // A redraw gives this account a fresh button; a second press must not start another.
@@ -542,8 +543,8 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     t,
     // Looked up now, not captured: the row has most likely been redrawn since.
     onDone: (ok, message, cancelled) => {
-      const noteNow = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
-      const buttonNow = document.querySelector<HTMLButtonElement>(`[data-connect="${id}"][data-account="${account}"]`);
+      const noteNow = document.querySelector<HTMLElement>(connectSelector("note", id, account));
+      const buttonNow = document.querySelector<HTMLButtonElement>(connectSelector("button", id, account));
       if (buttonNow !== null) buttonNow.disabled = false;
       // Cancelled: the step view is closed and the row is as it was.
       if (cancelled) return;
@@ -555,7 +556,7 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
         return;
       }
       void reloadKeepingOpen(id).then(() => {
-        const fresh = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
+        const fresh = document.querySelector<HTMLElement>(connectSelector("note", id, account));
         if (fresh === null) return;
         fresh.className = "verdict ok";
         fresh.textContent = t.connectDone;

@@ -35,8 +35,8 @@ export class LoginRun {
   /** The question whose last answer was refused, until it is sent again. */
   refused: string | undefined;
   result: { readonly ok: boolean; readonly message: string } | undefined;
-  /** True once the operator pressed Cancel and the panel confirmed. A login that finished first still reports its own result. */
-  cancelled = false;
+  /** Whether the operator pressed Cancel and the panel confirmed it. See `cancelled`. */
+  private cancelConfirmed = false;
   /** Told to redraw. Set by whichever view is attached; none is fine. */
   onUpdate: (() => void) | undefined;
 
@@ -57,9 +57,18 @@ export class LoginRun {
     private readonly lostMessage: string,
   ) {}
 
+  /**
+   * Whether this login ended because the operator cancelled it: the one rule
+   * for what counts as a dismissal. A login that finished first (a success
+   * above all) keeps its own result, and none is a cancel before it is over.
+   */
+  get cancelled(): boolean {
+    return this.cancelConfirmed && this.result?.ok === false;
+  }
+
   /** Called once, when the login is over, however it ended. */
   whenDone(callback: (ok: boolean, message: string, cancelled: boolean) => void): void {
-    if (this.result !== undefined) callback(this.result.ok, this.result.message, this.cancelled && !this.result.ok);
+    if (this.result !== undefined) callback(this.result.ok, this.result.message, this.cancelled);
     else this.finishers.push(callback);
   }
 
@@ -95,7 +104,7 @@ export class LoginRun {
     try {
       // Only a confirmed cancel makes the end a dismissal: if the request
       // failed, the login may still be running and the poll says what became of it.
-      if (await this.deps.cancel(this.session, this.token)) this.cancelled = true;
+      if (await this.deps.cancel(this.session, this.token)) this.cancelConfirmed = true;
     } catch {
       // Told to stop either way; the poll below finds out what happened.
     }
@@ -167,6 +176,6 @@ export class LoginRun {
     this.pending = undefined;
     this.result = { ok, message };
     this.onUpdate?.();
-    for (const finisher of this.finishers.splice(0)) finisher(ok, message, this.cancelled && !ok);
+    for (const finisher of this.finishers.splice(0)) finisher(ok, message, this.cancelled);
   }
 }

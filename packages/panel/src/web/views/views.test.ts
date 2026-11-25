@@ -4,6 +4,7 @@ import { LOCALES, type Locale } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
 import { activityView } from "./activity.js";
 import { catalogView } from "./catalog.js";
+import { connectSelector } from "../selectors.js";
 import { modulesView } from "./modules.js";
 import { navMarkup } from "./nav.js";
 
@@ -678,6 +679,25 @@ describe("a connector with an interactive login", () => {
     expect(en).toContain(">Connect<");
     expect(es).toContain(">Conectar<");
     expect(en).toContain('data-steps="telegram"');
+  });
+
+  it("finds each account's own note, button and steps by module and account", () => {
+    const two: PanelModule = {
+      ...TG,
+      accounts: [
+        { name: "personal", primary: true, credentials: TG.credentials },
+        { name: "work", primary: false, credentials: TG.credentials },
+      ],
+    };
+    const html = modulesView(state({ canStore: true, modules: [two] }));
+    for (const account of ["personal", "work"]) {
+      for (const [part, attribute] of [["button", "data-connect"], ["note", "data-connect-note"], ["steps", "data-steps"]] as const) {
+        expect(connectSelector(part, "telegram", account)).toBe(`[${attribute}="telegram"][data-account="${account}"]`);
+        // The markup carries exactly the attribute pair the selector asks for.
+        expect(html).toContain(`${attribute}="telegram" data-account="${account}"`);
+      }
+    }
+    expect(html.match(/data-connect-note=/g)).toHaveLength(2);
   });
 
   it("offers it to no connector that does not declare one", () => {

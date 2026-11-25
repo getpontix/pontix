@@ -223,6 +223,7 @@ describe("outliving a redraw", () => {
     expect(deps.cancel).toHaveBeenCalledTimes(1);
     expect(finished).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
+    expect(run.cancelled).toBe(true);
     expect(finished).toHaveBeenCalledWith(false, "The login was cancelled.", true);
   });
 
@@ -241,7 +242,10 @@ describe("outliving a redraw", () => {
     run.start();
     await vi.advanceTimersByTimeAsync(0);
     await run.cancel();
+    // Not a cancel before the login is over, and never one after a success.
+    expect(run.cancelled).toBe(false);
     await vi.advanceTimersByTimeAsync(100);
+    expect(run.cancelled).toBe(false);
     expect(finished).toHaveBeenCalledWith(true, "Connected.", false);
   });
 

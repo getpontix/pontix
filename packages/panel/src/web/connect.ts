@@ -1,6 +1,7 @@
 import { answerLogin, cancelLogin, pollLogin } from "./api.js";
 import type { LoginEvent } from "./contract.js";
 import { linkParts } from "./format.js";
+import { connectSelector } from "./selectors.js";
 import type { Strings } from "./i18n.js";
 import { LoginRun } from "./login-run.js";
 
@@ -102,10 +103,9 @@ export function reattachRuns(root: ParentNode, t: Strings): void {
 
 /** Where a login's step view goes, and the button that started it. */
 function slots(root: ParentNode, entry: Entry): { container: HTMLElement | null; button: HTMLButtonElement | null } {
-  const where = `[data-account="${entry.account}"]`;
   return {
-    container: root.querySelector<HTMLElement>(`[data-steps="${entry.id}"]${where}`),
-    button: root.querySelector<HTMLButtonElement>(`[data-connect="${entry.id}"]${where}`),
+    container: root.querySelector<HTMLElement>(connectSelector("steps", entry.id, entry.account)),
+    button: root.querySelector<HTMLButtonElement>(connectSelector("button", entry.id, entry.account)),
   };
 }
 
@@ -132,9 +132,8 @@ function closeView(entry: Entry): void {
   if (view === undefined) return;
   view.container.replaceChildren();
   view.container.classList.add("hidden");
-  // The note beside the button belongs to the same account section.
-  const note = view.container.closest("section")?.querySelector<HTMLElement>("[data-connect-note]");
-  if (note !== null && note !== undefined) {
+  const note = view.container.ownerDocument.querySelector<HTMLElement>(connectSelector("note", entry.id, entry.account));
+  if (note !== null) {
     note.textContent = "";
     note.className = "verdict";
   }
