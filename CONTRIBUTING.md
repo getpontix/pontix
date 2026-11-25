@@ -62,6 +62,8 @@ free, connectors included. No feature is withheld and nothing is sold.
 ## Pull requests
 
 - One connector or one concern per PR.
+- A connector under `@pontix` is published only after the maintainer approves
+  the PR and the release; see [docs/releasing.md](docs/releasing.md#who-approves-a-release).
 - Mapper changes need fixture updates in the same PR.
 - If you change the adapter contract in `@pontix/core`, update
   `docs/architecture.md` and every affected adapter in the same PR.

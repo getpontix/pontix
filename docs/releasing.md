@@ -84,6 +84,50 @@ only while the repository is public.
 Adding an adapter, end to end: create it, bump nothing else, commit and push,
 `pnpm release:trust`, run the workflow, harden Publishing access.
 
+## Who approves a release
+
+Anyone can propose a connector; only the maintainer decides what is published
+under `@pontix`. Three gates hold that, each enforced by GitHub, not by
+convention:
+
+1. **Merging.** `.github/CODEOWNERS` names the maintainer for every path, and
+   the `main` ruleset requires a pull request with code owner review. A
+   contributor's adapter reaches `main` only after the maintainer approves the
+   PR.
+2. **Publishing.** The release job runs in the `npm-release` environment, whose
+   required reviewer is the maintainer: the run stops before it publishes and
+   waits for **Approve** in the Actions tab. Only people with write access can
+   start the workflow at all.
+3. **A new package name.** npm only lets an existing package trust the
+   workflow, so the first release of a new adapter needs the maintainer's
+   `pnpm release:trust` with their own two-factor login (see above). CI cannot
+   create a package by itself, by design: that would need an npm token stored
+   in GitHub.
+
+GitHub enforces the ruleset and environment reviewers only on public
+repositories or paid plans. While the repository is private on the free plan,
+gates 1 and 2 are prepared but not active, and the effective gate is that only
+the maintainer has write access. Switch them on when the repository goes
+public:
+
+```sh
+# Environment: the maintainer must approve each publish.
+gh api -X PUT repos/getpontix/pontix/environments/npm-release \
+  -F "reviewers[][type]=User" -F "reviewers[][id]=$(gh api users/angeltonio -q .id)" \
+  -F "deployment_branch_policy[protected_branches]=false" \
+  -F "deployment_branch_policy[custom_branch_policies]=true"
+gh api -X POST repos/getpontix/pontix/environments/npm-release/deployment-branch-policies \
+  -f name=main
+```
+
+Then add a branch ruleset on `main` (Settings → Rules): require a pull request,
+require review from Code Owners, block force pushes. Add the maintainer as a
+bypass actor only if direct maintenance pushes to `main` should stay possible.
+
+Adapters published by other people under their own npm scope are a separate,
+later step: they install like any adapter, and the panel catalog marks which
+ones the maintainer has verified.
+
 ## Release from a terminal
 
 1. Be on `main` with a clean working tree, up to date with `origin`.

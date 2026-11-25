@@ -1,0 +1,12 @@
+# Who must approve a change before it can merge, once the main branch ruleset
+# requires code owner review (see docs/releasing.md, "Who approves a release").
+#
+# Everything defaults to the maintainer. The lines below repeat it for the
+# paths that decide what reaches npm or what a connector can do, so adding a
+# co-maintainer for one adapter (`/adapters/foo/ @maintainer @author`) never
+# loosens the release path by accident.
+*                       @angeltonio
+/adapters/              @angeltonio
+/packages/core/         @angeltonio
+/.github/               @angeltonio
+/scripts/npm-trust.sh   @angeltonio

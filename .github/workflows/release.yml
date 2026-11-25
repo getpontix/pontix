@@ -28,6 +28,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
+    # Required reviewers on this environment make every publish wait for the
+    # maintainer's approval in the Actions tab (docs/releasing.md, "Who
+    # approves a release"). GitHub enforces them on public repositories or
+    # paid plans; until then the environment only labels the run.
+    environment: npm-release
     steps:
       - uses: actions/checkout@v4
 
