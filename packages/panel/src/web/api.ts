@@ -347,8 +347,14 @@ export async function startInteractiveLogin(
   id: string,
   token: string | null,
   account?: string,
+  /** The page's language, so the login speaks it. */
+  locale?: string,
 ): Promise<{ readonly session: string }> {
-  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/interactive-login`, accountPost(token, account));
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/interactive-login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: JSON.stringify({ ...(account === undefined ? {} : { account }), ...(locale === undefined ? {} : { locale }) }),
+  });
   const body = (await response.json().catch(() => ({}))) as { session?: unknown; error?: unknown };
   if (!response.ok || typeof body.session !== "string") {
     throw new SignInError(
@@ -395,7 +401,11 @@ export async function answerLogin(
   return response.ok;
 }
 
-/** Ends the login; the panel kills the child and nothing is stored. */
-export async function cancelLogin(session: string, token: string | null): Promise<void> {
-  await fetch(`/api/login-sessions/${encodeURIComponent(session)}/cancel`, { method: "POST", headers: header(token) });
+/** Ends the login; the panel kills the child and nothing is stored. True when the panel confirmed it. */
+export async function cancelLogin(session: string, token: string | null): Promise<boolean> {
+  const response = await fetch(`/api/login-sessions/${encodeURIComponent(session)}/cancel`, {
+    method: "POST",
+    headers: header(token),
+  });
+  return response.ok;
 }

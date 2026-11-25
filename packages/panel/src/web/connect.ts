@@ -28,6 +28,8 @@ interface View {
   readonly transcript: HTMLElement;
   readonly bar: HTMLElement;
   readonly forms: Map<string, FormParts>;
+  /** The one QR on show: a refreshed code replaces it in place. */
+  qr: { readonly image: HTMLImageElement; readonly wrap: HTMLElement } | undefined;
   drawn: number;
 }
 
@@ -53,8 +55,12 @@ export interface StartOptions {
   readonly session: string;
   readonly token: string | null;
   readonly t: Strings;
-  /** Called once, when the login is over. The row may have been redrawn since. */
-  readonly onDone: (ok: boolean, message: string) => void;
+  /**
+   * Called once, when the login is over. The row may have been redrawn since.
+   * `cancelled` is an end the operator asked for: the step view is already
+   * closed by then and there is nothing to report.
+   */
+  readonly onDone: (ok: boolean, message: string, cancelled: boolean) => void;
 }
 
 /** Starts carrying a login, or picks up the one already carried for the same session. */
@@ -73,9 +79,10 @@ export function startRun(options: StartOptions): void {
   );
   const entry: Entry = { id: options.id, account: options.account, run, t: options.t, view: undefined };
   entries.set(key, entry);
-  run.whenDone((ok, message) => {
+  run.whenDone((ok, message, cancelled) => {
     entries.delete(key);
-    options.onDone(ok, message);
+    if (cancelled) closeView(entry);
+    options.onDone(ok, message, cancelled);
   });
   attach(entry, document);
   run.start();
@@ -113,10 +120,25 @@ function attach(entry: Entry, root: ParentNode): boolean {
   const bar = document.createElement("div");
   bar.className = "stepbar";
   container.append(transcript, bar);
-  entry.view = { container, transcript, bar, forms: new Map(), drawn: 0 };
+  entry.view = { container, transcript, bar, forms: new Map(), qr: undefined, drawn: 0 };
   entry.run.onUpdate = () => sync(entry);
   sync(entry);
   return true;
+}
+
+/** Empties the step view and hides it: the row is as it was before Connect. */
+function closeView(entry: Entry): void {
+  const view = entry.view;
+  if (view === undefined) return;
+  view.container.replaceChildren();
+  view.container.classList.add("hidden");
+  // The note beside the button belongs to the same account section.
+  const note = view.container.closest("section")?.querySelector<HTMLElement>("[data-connect-note]");
+  if (note !== null && note !== undefined) {
+    note.textContent = "";
+    note.className = "verdict";
+  }
+  entry.view = undefined;
 }
 
 /** A text node, with http(s) addresses made into links that leave the panel safely. */
@@ -160,7 +182,10 @@ function sync(entry: Entry): void {
   }
 
   if (run.result !== undefined) {
+    // An end that failed on its own keeps what it said, which is useful, and
+    // gets a way to put it away. A success is reloaded away; a cancel is closed.
     view.bar.replaceChildren();
+    if (!run.result.ok && !run.cancelled) view.bar.append(button(t.connectClose, "quiet narrow", () => closeView(entry)));
   } else if (view.bar.childElementCount === 0) {
     view.bar.append(button(t.connectCancel, "quiet narrow", () => void run.cancel()));
   }
@@ -174,6 +199,12 @@ function draw(entry: Entry, view: View, event: LoginEvent): void {
     appendText(line, event.text);
     view.transcript.append(line);
   } else if (event.type === "qr") {
+    // The connector refreshes its code every few seconds, and the old one no
+    // longer works: swap the image in place and keep a single hint.
+    if (view.qr !== undefined) {
+      view.qr.image.src = event.src;
+      return;
+    }
     const wrap = document.createElement("div");
     wrap.className = "qr";
     const image = document.createElement("img");
@@ -185,6 +216,7 @@ function draw(entry: Entry, view: View, event: LoginEvent): void {
     hint.textContent = t.connectScan;
     wrap.append(image, hint);
     view.transcript.append(wrap);
+    view.qr = { image, wrap };
   } else if (event.type === "confirm") {
     const form = document.createElement("div");
     form.className = "question";

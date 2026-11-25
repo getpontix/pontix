@@ -209,14 +209,14 @@ Behind the sign-in and the same CSRF header as every other write:
 
 | Route | Does |
 | --- | --- |
-| `POST /api/modules/:id/interactive-login` | Starts a login (body may name an `account`); `409` if that account already has one running (naming it as `session` when this panel session started it, so the page can resume it). Answers `{ "session": "<id>" }`. |
+| `POST /api/modules/:id/interactive-login` | Starts a login (body may name an `account` and the page's `locale`, `en` or `es`, which becomes `--lang`); `409` if that account already has one running (naming it as `session` when this panel session started it, so the page can resume it). Answers `{ "session": "<id>" }`. |
 | `GET /api/login-sessions/:sid/events?after=<n>` | The events after `n` and `{ "done": bool }`. The page polls this once a second; `pending` names the question waiting. |
 | `GET /api/login-sessions/:sid/qr?seq=<n>` | The QR of event `n` as an SVG, rendered here, never cached. |
 | `POST /api/login-sessions/:sid/answer` | `{ "id", "value" }` for the question being asked; written to the child's stdin and never echoed or logged. |
 | `POST /api/login-sessions/:sid/cancel` | Ends it; nothing is stored. |
 
 A session belongs to the panel session that started it: another one gets a 404. It is killed after 10 minutes, a finished one stays readable for 2
-minutes, and every child is killed when the panel stops, SIGINT and SIGTERM included. The QR carries a login
+minutes, and every child is killed when the panel stops, SIGINT and SIGTERM included. A refreshed QR replaces the previous one, which then 404s. The QR carries a login
 token, so it is served only to a signed-in session.
 
 ### What this protects, precisely

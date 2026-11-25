@@ -87,6 +87,7 @@ export interface Strings {
   readonly connectButton: string;
   readonly connectStarting: string;
   readonly connectCancel: string;
+  readonly connectClose: string;
   readonly connectAccept: string;
   readonly connectDecline: string;
   readonly connectSend: string;
@@ -277,6 +278,7 @@ export const STRINGS: Record<Locale, Strings> = {
     connectButton: "Connect",
     connectStarting: "Starting…",
     connectCancel: "Cancel",
+    connectClose: "Close",
     connectAccept: "Accept",
     connectDecline: "Decline",
     connectSend: "Send",
@@ -452,6 +454,7 @@ export const STRINGS: Record<Locale, Strings> = {
     connectButton: "Conectar",
     connectStarting: "Iniciando…",
     connectCancel: "Cancelar",
+    connectClose: "Cerrar",
     connectAccept: "Aceptar",
     connectDecline: "Rechazar",
     connectSend: "Enviar",

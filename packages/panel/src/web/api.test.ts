@@ -309,6 +309,15 @@ describe("an interactive login", () => {
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ account: "work" }));
   });
 
+  it("sends the page's language with the start", async () => {
+    const { calls } = record(200, { session: "abc" });
+
+    await startInteractiveLogin("telegram", "tok", undefined, "es");
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ locale: "es" }));
+    await startInteractiveLogin("telegram", "tok", "work", "en");
+    expect(calls[1]?.init?.body).toBe(JSON.stringify({ account: "work", locale: "en" }));
+  });
+
   it("says why it was refused", async () => {
     record(409, { error: "login_in_progress" });
 
@@ -341,8 +350,12 @@ describe("an interactive login", () => {
     await expect(answerLogin("sid", "2", true, "tok")).resolves.toBe(false);
   });
 
-  it("cancels with the header", async () => {
+  it("cancels with the header, and says whether the panel confirmed", async () => {
     const { calls } = record(200);
+    await expect(cancelLogin("sid", "tok")).resolves.toBe(true);
+    record(404);
+    await expect(cancelLogin("sid", "tok")).resolves.toBe(false);
+    record(200);
     await cancelLogin("sid", "tok");
     expect(calls[0]?.path).toBe("/api/login-sessions/sid/cancel");
     expect(calls[0]?.init?.method).toBe("POST");

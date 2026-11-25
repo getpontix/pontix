@@ -519,7 +519,7 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
   note.textContent = t.connectStarting;
   let session: string;
   try {
-    session = (await startInteractiveLogin(id, state.token, wireAccount(id, account))).session;
+    session = (await startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale)).session;
   } catch (error) {
     if (error instanceof SignInError && error.error === "login_in_progress" && error.session !== undefined) {
       // This panel session started it and the page lost track (a reload, a
@@ -541,10 +541,12 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     token: state.token,
     t,
     // Looked up now, not captured: the row has most likely been redrawn since.
-    onDone: (ok, message) => {
+    onDone: (ok, message, cancelled) => {
       const noteNow = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
       const buttonNow = document.querySelector<HTMLButtonElement>(`[data-connect="${id}"][data-account="${account}"]`);
       if (buttonNow !== null) buttonNow.disabled = false;
+      // Cancelled: the step view is closed and the row is as it was.
+      if (cancelled) return;
       if (!ok) {
         if (noteNow !== null) {
           noteNow.className = "verdict bad";

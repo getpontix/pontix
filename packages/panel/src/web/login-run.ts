@@ -21,7 +21,8 @@ export const MAX_FAILURES = 5;
 export interface RunDeps {
   poll(session: string, after: number): Promise<LoginPoll | null>;
   answer(session: string, questionId: string, value: string | boolean, token: string | null): Promise<boolean>;
-  cancel(session: string, token: string | null): Promise<void>;
+  /** True when the panel confirmed it ended the login. */
+  cancel(session: string, token: string | null): Promise<boolean>;
 }
 
 export class LoginRun {
@@ -34,6 +35,8 @@ export class LoginRun {
   /** The question whose last answer was refused, until it is sent again. */
   refused: string | undefined;
   result: { readonly ok: boolean; readonly message: string } | undefined;
+  /** True once the operator pressed Cancel and the panel confirmed. A login that finished first still reports its own result. */
+  cancelled = false;
   /** Told to redraw. Set by whichever view is attached; none is fine. */
   onUpdate: (() => void) | undefined;
 
@@ -44,7 +47,7 @@ export class LoginRun {
   /** Counts accepted answers, so a poll can tell it started before one. */
   private answered = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private readonly finishers: ((ok: boolean, message: string) => void)[] = [];
+  private readonly finishers: ((ok: boolean, message: string, cancelled: boolean) => void)[] = [];
 
   constructor(
     readonly session: string,
@@ -55,8 +58,8 @@ export class LoginRun {
   ) {}
 
   /** Called once, when the login is over, however it ended. */
-  whenDone(callback: (ok: boolean, message: string) => void): void {
-    if (this.result !== undefined) callback(this.result.ok, this.result.message);
+  whenDone(callback: (ok: boolean, message: string, cancelled: boolean) => void): void {
+    if (this.result !== undefined) callback(this.result.ok, this.result.message, this.cancelled && !this.result.ok);
     else this.finishers.push(callback);
   }
 
@@ -90,7 +93,9 @@ export class LoginRun {
   async cancel(): Promise<void> {
     if (this.result !== undefined) return;
     try {
-      await this.deps.cancel(this.session, this.token);
+      // Only a confirmed cancel makes the end a dismissal: if the request
+      // failed, the login may still be running and the poll says what became of it.
+      if (await this.deps.cancel(this.session, this.token)) this.cancelled = true;
     } catch {
       // Told to stop either way; the poll below finds out what happened.
     }
@@ -162,6 +167,6 @@ export class LoginRun {
     this.pending = undefined;
     this.result = { ok, message };
     this.onUpdate?.();
-    for (const finisher of this.finishers.splice(0)) finisher(ok, message);
+    for (const finisher of this.finishers.splice(0)) finisher(ok, message, this.cancelled && !ok);
   }
 }

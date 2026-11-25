@@ -24,7 +24,7 @@ function setup(polls: (Promise<LoginPoll | null> | (() => Promise<LoginPoll | nu
       return typeof next === "function" ? next() : next;
     }),
     answer: vi.fn<RunDeps["answer"]>(() => Promise.resolve(true)),
-    cancel: vi.fn<RunDeps["cancel"]>(() => Promise.resolve()),
+    cancel: vi.fn<RunDeps["cancel"]>(() => Promise.resolve(true)),
   };
   const run = new LoginRun("sid", "tok", deps, "lost");
   const finished = vi.fn();
@@ -56,7 +56,7 @@ describe("polling", () => {
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(POLL_MS * 5);
     expect(finished).toHaveBeenCalledTimes(1);
-    expect(finished).toHaveBeenCalledWith(true, "Connected.");
+    expect(finished).toHaveBeenCalledWith(true, "Connected.", false);
     expect(deps.poll).toHaveBeenCalledTimes(1);
     // The done event is the result, not a line of the transcript.
     expect(run.events.map((event) => event.type)).toEqual(["say"]);
@@ -70,14 +70,14 @@ describe("polling", () => {
     await vi.advanceTimersByTimeAsync(0);
     const late = vi.fn();
     run.whenDone(late);
-    expect(late).toHaveBeenCalledWith(false, "no");
+    expect(late).toHaveBeenCalledWith(false, "no", false);
   });
 
   it("reads a forgotten session as the end", async () => {
     const { run, finished } = setup([Promise.resolve(null)]);
     run.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(finished).toHaveBeenCalledWith(false, "lost");
+    expect(finished).toHaveBeenCalledWith(false, "lost", false);
   });
 
   it("gives up after MAX_FAILURES failed polls in a row, and cancels the session it can no longer see", async () => {
@@ -86,7 +86,7 @@ describe("polling", () => {
     run.start();
     await vi.advanceTimersByTimeAsync(POLL_MS * MAX_FAILURES);
     expect(finished).toHaveBeenCalledTimes(1);
-    expect(finished).toHaveBeenCalledWith(false, "lost");
+    expect(finished).toHaveBeenCalledWith(false, "lost", false);
     expect(deps.cancel).toHaveBeenCalledWith("sid", "tok");
     expect(deps.poll).toHaveBeenCalledTimes(MAX_FAILURES);
   });
@@ -212,7 +212,7 @@ describe("outliving a redraw", () => {
     run.abandon();
     expect(deps.cancel).toHaveBeenCalledTimes(1);
     expect(finished).toHaveBeenCalledTimes(1);
-    expect(finished).toHaveBeenCalledWith(false, "lost");
+    expect(finished).toHaveBeenCalledWith(false, "lost", false);
   });
 
   it("ends only on Cancel's own answer: pressing it asks the panel and the poll reports the end", async () => {
@@ -223,6 +223,32 @@ describe("outliving a redraw", () => {
     expect(deps.cancel).toHaveBeenCalledTimes(1);
     expect(finished).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
-    expect(finished).toHaveBeenCalledWith(false, "The login was cancelled.");
+    expect(finished).toHaveBeenCalledWith(false, "The login was cancelled.", true);
+  });
+
+  it("is not a dismissal when the panel did not confirm the cancel", async () => {
+    const { run, deps, finished } = setup([ok([say(1)]), ok([done(2, false, "The login ended unexpectedly.")])]);
+    run.start();
+    await vi.advanceTimersByTimeAsync(0);
+    deps.cancel.mockResolvedValueOnce(false);
+    await run.cancel();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(finished).toHaveBeenCalledWith(false, "The login ended unexpectedly.", false);
+  });
+
+  it("keeps a success a success even if Cancel was pressed a moment too late", async () => {
+    const { run, finished } = setup([ok([say(1)]), ok([done(2, true, "Connected.")])]);
+    run.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await run.cancel();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(finished).toHaveBeenCalledWith(true, "Connected.", false);
+  });
+
+  it("reports a failure the login ended by itself as something to show, not to close", async () => {
+    const { run, finished } = setup([ok([done(1, false, "Wrong code.")])]);
+    run.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(finished).toHaveBeenCalledWith(false, "Wrong code.", false);
   });
 });
