@@ -87,9 +87,17 @@ const ES: Messages = {
 
 const BY_LOCALE: Readonly<Record<string, Messages>> = { en: EN, es: ES };
 
-/** The messages for a locale (`es`, `es-mx`): its language's, else English. */
-export function messagesFor(locale: string): Messages {
-  return BY_LOCALE[locale.toLowerCase().split(/[-_]/)[0] ?? "en"] ?? EN;
+/**
+ * The messages for a locale (`es`, `es-mx`): its language's, else English.
+ *
+ * Takes `unknown` because an adapter newer than the CLI running it gets an io
+ * with no `locale` at all, and that must read as English, not crash. A table
+ * lookup by own key only, so `constructor` and the like fall back too.
+ */
+export function messagesFor(locale: unknown): Messages {
+  if (typeof locale !== "string") return EN;
+  const language = locale.toLowerCase().split(/[-_]/)[0] as string;
+  return Object.hasOwn(BY_LOCALE, language) ? (BY_LOCALE[language] as Messages) : EN;
 }
 
 /** Shown before anything touches Telegram. */

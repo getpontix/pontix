@@ -874,6 +874,21 @@ describe("runLogin --io=json", () => {
       expect((await localeSeen(["--lang", "PT_br"])).seen).toBe("pt-br");
     });
 
+    it("takes --lang=es as well as --lang es", async () => {
+      expect((await localeSeen(["--lang=es"])).seen).toBe("es");
+      expect((await localeSeen(["--lang=PT_br"])).seen).toBe("pt-br");
+    });
+
+    it("refuses a bad --lang=… too", async () => {
+      const w = wire();
+      const code = await runLogin(["probe"], ["--io=json", "--lang="], {
+        io: { out: () => undefined, err: (l) => w.errors.push(l) },
+        env: {},
+        loadAdapter: vi.fn(),
+      });
+      expect([code, w.errors[0]]).toEqual([1, expect.stringMatching(/--lang expects/)]);
+    });
+
     it("is English when nothing says otherwise, and follows the terminal's locale variables", async () => {
       expect((await localeSeen([])).seen).toBe("en");
       expect((await localeSeen([], { LANG: "es_ES.UTF-8" })).seen).toBe("es");

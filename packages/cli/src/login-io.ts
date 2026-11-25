@@ -30,8 +30,20 @@ export interface LoginFrontEnd {
   close(): void;
 }
 
-/** What a person may type to mean yes. Anything else, an empty answer included, is a no. */
-const YES = new Set(["y", "yes"]);
+/**
+ * What a person may type to mean yes, and the hint that says so, by language.
+ * Anything else, an empty answer included, is a no. English is always accepted
+ * as well: a Spanish reader who types `y` meant yes.
+ */
+const CONFIRM: Readonly<Record<string, { readonly hint: string; readonly yes: ReadonlySet<string> }>> = {
+  en: { hint: "[y/N]", yes: new Set(["y", "yes"]) },
+  es: { hint: "[s/N]", yes: new Set(["s", "si", "sí", "y", "yes"]) },
+};
+
+function confirmFor(locale: string): { readonly hint: string; readonly yes: ReadonlySet<string> } {
+  const language = locale.toLowerCase().split(/[-_]/)[0] as string;
+  return Object.hasOwn(CONFIRM, language) ? (CONFIRM[language] as { hint: string; yes: ReadonlySet<string> }) : (CONFIRM["en"] as { hint: string; yes: ReadonlySet<string> });
+}
 
 export function createTerminalLogin(options: TerminalLoginOptions): LoginFrontEnd {
   const controller = new AbortController();
@@ -77,8 +89,9 @@ export function createTerminalLogin(options: TerminalLoginOptions): LoginFrontEn
     say: (text) => void options.output.write(`${text}\n`),
     ask,
     async confirm(prompt) {
-      const answer = await ask(`${prompt} [y/N]`);
-      return YES.has(answer.trim().toLowerCase());
+      const { hint, yes } = confirmFor(options.locale ?? "en");
+      const answer = await ask(`${prompt} ${hint}`);
+      return yes.has(answer.trim().toLowerCase());
     },
     showQr(payload) {
       options.output.write(`${encodeQR(payload, "ascii")}\n${payload}\n`);

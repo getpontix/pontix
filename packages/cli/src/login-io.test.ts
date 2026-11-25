@@ -242,3 +242,41 @@ describe("the locale a login front end reports", () => {
     typed.close();
   });
 });
+
+describe("the terminal's yes, in the reader's language", () => {
+  async function typed(locale: string | undefined, answer: string): Promise<{ yes: boolean; shown: string }> {
+    const input = new PassThrough();
+    let text = "";
+    const output = new Writable({
+      write(chunk, _e, done) {
+        text += String(chunk);
+        done();
+      },
+    });
+    const login = createTerminalLogin({ input, output, terminal: false, ...(locale === undefined ? {} : { locale }) });
+    const confirmed = login.io.confirm("¿Aceptas?");
+    await tick();
+    input.write(`${answer}\n`);
+    const yes = await confirmed;
+    login.close();
+    return { yes, shown: text };
+  }
+
+  it("hints [s/N] in Spanish and accepts s, si and sí, as well as y and yes", async () => {
+    for (const answer of ["s", "S", "si", "Sí", " sí ", "y", "yes"]) {
+      const result = await typed("es", answer);
+      expect(result.yes, `typed "${answer}"`).toBe(true);
+      expect(result.shown).toContain("[s/N]");
+    }
+    for (const answer of ["", "n", "no", "quizá"]) expect((await typed("es", answer)).yes).toBe(false);
+  });
+
+  it("follows a regional code, and keeps English strict and hinted [y/N]", async () => {
+    expect((await typed("es-MX", "sí")).yes).toBe(true);
+    const english = await typed(undefined, "s");
+    expect(english.yes).toBe(false);
+    expect(english.shown).toContain("[y/N]");
+    expect((await typed("fr", "oui")).yes).toBe(false);
+    expect((await typed("constructor", "y")).yes).toBe(true);
+  });
+});

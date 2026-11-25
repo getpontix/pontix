@@ -144,6 +144,20 @@ describe("the login in the reader's language", () => {
     expect(messagesFor("pt-BR")).toBe(messagesFor("en"));
   });
 
+  it("reads a missing or odd locale as English, and a prototype key as no language at all", () => {
+    for (const odd of [undefined, null, 5, {}, "constructor", "__proto__", "toString"]) {
+      expect(messagesFor(odd)).toBe(messagesFor("en"));
+    }
+  });
+
+  it("runs in English under a CLI too old to say the locale", async () => {
+    const t = io(["777", "h"]);
+    const old = { ...t.fake } as { locale?: string };
+    delete old.locale;
+    await runTelegramLogin(old as LoginIO, {}, fakeBackend());
+    expect(t.said[0]).toBe(RISK_NOTICE);
+  });
+
   it("keeps Telegram's two quotations verbatim in English inside the Spanish notice", () => {
     const notice = messagesFor("es").notice;
     expect(notice).toContain('"the development, enhancement or deployment of artificial intelligence"');

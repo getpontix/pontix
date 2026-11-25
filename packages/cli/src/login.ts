@@ -80,9 +80,11 @@ const LANG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
  * refused, as a bad `--io` is, rather than guessed at.
  */
 function readLocale(flags: readonly string[], env: NodeJS.ProcessEnv): { locale: string } | { error: string } {
-  const index = flags.indexOf("--lang");
+  // Both `--lang es` and `--lang=es`, as `--io=json` is spelled with an equals.
+  const index = flags.findIndex((flag) => flag === "--lang" || flag.startsWith("--lang="));
   if (index !== -1) {
-    const value = flags[index + 1]?.toLowerCase().replace(/_/g, "-");
+    const token = flags[index] as string;
+    const value = (token === "--lang" ? flags[index + 1] : token.slice("--lang=".length))?.toLowerCase().replace(/_/g, "-");
     return value !== undefined && LANG.test(value)
       ? { locale: value }
       : { error: "--lang expects a language code such as en or es." };
@@ -97,14 +99,15 @@ export async function runLogin(
   flags: readonly string[],
   deps: RunLoginDeps = {},
 ): Promise<number> {
+  const writeErr = deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`));
   const mode = readIoFlag(flags);
   if ("error" in mode) {
-    (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(mode.error);
+    writeErr(mode.error);
     return 1;
   }
   const lang = readLocale(flags, deps.env ?? process.env);
   if ("error" in lang) {
-    (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(lang.error);
+    writeErr(lang.error);
     return 1;
   }
   const { locale } = lang;
