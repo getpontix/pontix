@@ -43,7 +43,7 @@ answer.
 
 - [x] T1 port + mtcute + tools + fakes + tests + README (route: delegated
   direct, one writer; trigger: 4+ non-trivial files).
-- [ ] T2 live check: list the topics of the owner's forum group and read the
+- [x] T2 live check: list the topics of the owner's forum group and read the
   "España" topic through the shared server.
 
 ## Acceptance criteria
@@ -74,6 +74,15 @@ answer.
   null, like `replyToId`. Checks: adapter build, typecheck, test (99 passed),
   cli test (274 passed).
 
+- 2026-11-25: T2 done live against the shared server (restarted on
+  `83d04ae`), through the MCP HTTP endpoint: `telegram_list_topics` listed the
+  owner's forum group's topics by name (General id 1, closed); reading and
+  searching with `topic: 152241` ("España") returned only that topic's
+  messages, each with `topicId: 152241`. It also showed the earlier guess was
+  wrong: thread 201089 is "Hijos menores de edad", not España. A running MCP
+  client keeps its tool list until it reconnects, so the new tool appears in
+  a client only after a reconnect.
+
 ## Next step
 
-T2.
+Owner decides: merge `feat/telegram-forum-topics` with the panel branch below it, push.
