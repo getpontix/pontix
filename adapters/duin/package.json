@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-duin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pontix connector for DUIN (an eGym / NetPulse gym): signs in with your own My DUIN account and reads your workouts, training plans and the exercise catalogue (private API).",
   "keywords": [
     "pontix",
