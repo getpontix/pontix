@@ -305,6 +305,12 @@ stdin or SIGTERM aborts the login: `done` with `ok: false`, exit status 130, and
 nothing stored. Any other failure exits 1, also with a `done` event. `--io`
 accepts only `json`; a connector without an interactive login is refused.
 
+The panel is the front end that uses this: a connector that declares
+`interactiveLogin` gets a **Connect** button, and the panel relays these events
+to the page (a `qr` payload becomes an image served from the panel, never text)
+and the page's answers back to stdin. Nothing about it is connector-specific,
+so the same declaration is all a connector needs.
+
 ### When the service allows one connection per account
 
 Some upstreams kill a session that is used from two connections at once:

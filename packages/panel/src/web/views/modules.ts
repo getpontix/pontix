@@ -164,6 +164,7 @@ function accounts(module: PanelModule, state: AppState, t: Strings): string {
         name: field.name,
         required: field.required,
         secret: field.secret,
+        ...(field.setBy === undefined ? {} : { setBy: field.setBy }),
         set: false,
       })),
     })),
@@ -199,7 +200,11 @@ function accountSection(
       // showing dots. Dots read as a loaded password box, and the first thing
       // anybody does with one of those is press Save — which sends nothing,
       // because an untouched box is skipped on purpose.
-      const box = state.canStore
+      // A value the connector's login produces is never typed: only Connect can
+      // make a valid one, and an input would invite pasting a guess.
+      const box = field.setBy === "login"
+        ? `<td class="hint">${esc(t.setByConnect)}</td>`
+        : state.canStore
         ? `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
           ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
           ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`
@@ -239,6 +244,11 @@ function accountSection(
         // Decided by the declaration alone. Shown before a client id is stored
         // on purpose: pressing it then says which field is missing, where a
         // button that appeared later would say nothing.
+        (module.interactiveLogin === true
+          ? `<button class="quiet narrow" data-connect="${id}" data-account="${name}">${esc(t.connectButton)}</button>` +
+            `<span class="verdict" data-connect-note="${id}" data-account="${name}"></span>` +
+            `<div class="steps hidden" data-steps="${id}" data-account="${name}"></div>`
+          : "") +
         (module.oauth === undefined
           ? ""
           : // A custom-scheme redirect cannot come back to this page, so the

@@ -5,6 +5,7 @@ import {
   loadAll,
   loadUpdates,
   loginModule,
+  startInteractiveLogin,
   removeAccount,
   renamePrimary,
   saveCredentials,
@@ -16,6 +17,7 @@ import {
   updateModule,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
+import { runSteps } from "./connect.js";
 import { checkVerdict } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -73,6 +75,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-login]")) {
     button.addEventListener("click", () => {
       void login(button.getAttribute("data-login") ?? "", accountOf(button), button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-connect]")) {
+    button.addEventListener("click", () => {
+      void connectInteractive(button.getAttribute("data-connect") ?? "", accountOf(button), button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-add-account]")) {
@@ -468,9 +475,20 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   }
 
   if (!stored) return;
-  // Reloaded so the table shows the credential as set; the row the operator
-  // was working in is kept open, and the success note is written afterwards
-  // because the reload redraws it away.
+  await reloadKeepingOpen(id);
+  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
+  if (fresh !== null) {
+    fresh.className = "verdict ok";
+    fresh.textContent = t.loginDone;
+  }
+}
+
+/**
+ * Reloads what the panel knows so the table shows a credential as set; the row
+ * the operator was working in stays open. A note written before this is lost,
+ * because the reload redraws the row, so callers write it afterwards.
+ */
+async function reloadKeepingOpen(id: string): Promise<void> {
   const open = new Set(
     [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
   );
@@ -479,11 +497,51 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   for (const row of document.querySelectorAll<HTMLElement>(".row")) {
     if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
   }
-  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
-  if (fresh !== null) {
-    fresh.className = "verdict ok";
-    fresh.textContent = t.loginDone;
+}
+
+/**
+ * Connects a connector whose login asks questions: the panel runs it and the
+ * row shows each step as it comes. See `runSteps`.
+ */
+async function connectInteractive(id: string, account: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const note = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
+  const steps = document.querySelector<HTMLElement>(`[data-steps="${id}"][data-account="${account}"]`);
+  if (note === null || steps === null) return;
+
+  button.disabled = true;
+  note.className = "verdict";
+  note.textContent = t.connectStarting;
+  let session: string;
+  try {
+    session = (await startInteractiveLogin(id, state.token, wireAccount(id, account))).session;
+  } catch (error) {
+    note.className = "verdict bad";
+    note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
+    button.disabled = false;
+    return;
   }
+  note.textContent = "";
+  runSteps({
+    container: steps,
+    session,
+    token: state.token,
+    t,
+    onDone: (ok, message) => {
+      button.disabled = false;
+      if (!ok) {
+        note.className = "verdict bad";
+        note.textContent = message === "" ? t.connectFailed : message;
+        return;
+      }
+      void reloadKeepingOpen(id).then(() => {
+        const fresh = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
+        if (fresh === null) return;
+        fresh.className = "verdict ok";
+        fresh.textContent = t.connectDone;
+      });
+    },
+  });
 }
 
 /**

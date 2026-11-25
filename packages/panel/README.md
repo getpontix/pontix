@@ -195,6 +195,30 @@ nobody knows which applies.
 
 Adding a connector then adds **no variables at all**.
 
+### Connecting a connector that asks questions
+
+A connector whose sign-in needs you (Telegram: a notice to accept, a QR to
+scan, a two-step password) gets a **Connect** button in its row. The panel runs
+`pontix login <id> --io=json` on its host, with the same store and key it uses
+everywhere else, and the row shows each step: text (addresses in it are links),
+Accept/Decline, an input (a password box when the answer is secret), and the QR
+as an image. Fields the login produces, such as Telegram's session, show only
+whether they are set; there is nothing to type.
+
+Behind the sign-in and the same CSRF header as every other write:
+
+| Route | Does |
+| --- | --- |
+| `POST /api/modules/:id/interactive-login` | Starts a login (body may name an `account`); `409` if that account already has one running. Answers `{ "session": "<id>" }`. |
+| `GET /api/login-sessions/:sid/events?after=<n>` | The events after `n` and `{ "done": bool }`. The page polls this once a second. |
+| `GET /api/login-sessions/:sid/qr?seq=<n>` | The QR of event `n` as an SVG, rendered here, never cached. |
+| `POST /api/login-sessions/:sid/answer` | `{ "id", "value" }` for the question being asked; written to the child's stdin and never echoed or logged. |
+| `POST /api/login-sessions/:sid/cancel` | Ends it; nothing is stored. |
+
+A session is killed after 10 minutes, a finished one stays readable for 2
+minutes, and every child is killed when the panel stops. The QR carries a login
+token, so it is served only to a signed-in session.
+
 ### What this protects, precisely
 
 A copy of that file — in a backup, on a disk somebody kept, in a folder syncing

@@ -160,3 +160,31 @@ export function checkVerdict(result: Verdict, t: Strings): string {
   const known = t.checkWhy as Readonly<Record<string, string>>;
   return (result.code === undefined ? undefined : known[result.code]) ?? t.checkWhy.other;
 }
+
+/** A stretch of a login's text: plain, or a link the operator may follow. */
+export interface TextPart {
+  readonly text: string;
+  readonly href?: string;
+}
+
+/**
+ * Splits a connector's own words into text and http(s) links.
+ *
+ * The notice a login prints names a page the operator has to visit, and a
+ * clickable address beats copying one. Only `http` and `https` become links,
+ * and the caller builds them with DOM APIs, so nothing here is markup.
+ */
+export function linkParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    // Sentence punctuation after an address belongs to the sentence.
+    const url = match[0].replace(/[.,;:!?)\]]+$/, "");
+    const at = match.index ?? 0;
+    if (at > last) parts.push({ text: text.slice(last, at) });
+    parts.push({ text: url, href: url });
+    last = at + url.length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}

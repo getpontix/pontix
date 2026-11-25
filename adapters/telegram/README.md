@@ -28,12 +28,14 @@ Telegram.
 
 1. Sign in at [my.telegram.org](https://my.telegram.org), open **API development tools** and create
    an app. You get an `api_id` and an `api_hash`. They are yours; each operator uses their own.
-2. Run `pontix login telegram` in a terminal. It asks for the `api_id` and `api_hash` if they are
-   not already set, then shows a QR code.
+2. In the Pontix panel, press **Connect** on the Telegram row. It shows the notice, asks for the
+   `api_id` and `api_hash` if they are not already set, then shows a QR code. From a terminal,
+   `pontix login telegram` does the same.
 3. In Telegram on your phone: **Settings > Devices > Link Desktop Device**, and scan the code. If
    the account has two-step verification, the password is asked for (it is not echoed).
 4. The session string is stored in your credential store. Nothing is written to disk by the
-   Telegram library.
+   Telegram library. The panel shows the session field as set; it has no input, because only
+   Connect can produce one.
 
 ## Credentials
 

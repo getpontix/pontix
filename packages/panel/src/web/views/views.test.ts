@@ -651,3 +651,51 @@ describe("update notices", () => {
     expect(html).toContain("Actualización disponible: v0.1.0 → v0.2.0");
   });
 });
+
+describe("a connector with an interactive login", () => {
+  const field = (name: string, setBy?: "login") => ({
+    name,
+    env: `PONTIX_TG_${name.toUpperCase()}`,
+    required: true,
+    secret: true,
+    set: false,
+    ...(setBy === undefined ? {} : { setBy }),
+  });
+  const TG: PanelModule = {
+    ...MERCADONA,
+    id: "telegram",
+    displayName: "Telegram",
+    interactiveLogin: true,
+    credentials: [field("apiId"), field("session", "login")],
+    accounts: [{ name: "personal", primary: true, credentials: [field("apiId"), field("session", "login")] }],
+  };
+
+  it("offers Connect, in either language, with a place for its steps", () => {
+    const en = modulesView(state({ canStore: true, modules: [TG], locale: "en" }));
+    const es = modulesView(state({ canStore: true, modules: [TG], locale: "es" }));
+
+    expect(en).toContain('data-connect="telegram"');
+    expect(en).toContain(">Connect<");
+    expect(es).toContain(">Conectar<");
+    expect(en).toContain('data-steps="telegram"');
+  });
+
+  it("offers it to no connector that does not declare one", () => {
+    expect(modulesView(state({ canStore: true, modules: [MERCADONA] }))).not.toContain("data-connect");
+  });
+
+  it("shows a login-set field as set or unset with no input, and keeps the others", () => {
+    const html = modulesView(state({ canStore: true, modules: [TG] }));
+
+    expect(html).toContain("Set by Connect");
+    expect(html).toContain('data-field="apiId"');
+    expect(html).not.toContain('data-field="session"');
+    expect(html).toContain("PONTIX_TG_SESSION");
+  });
+
+  it("does the same for an account that exists only as a draft", () => {
+    const html = modulesView(state({ canStore: true, modules: [TG], drafts: { telegram: ["work"] } }));
+
+    expect(html).not.toContain('data-field="session"');
+  });
+});

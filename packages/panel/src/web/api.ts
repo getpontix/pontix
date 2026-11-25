@@ -333,3 +333,60 @@ export async function updateModule(id: string, token: string | null): Promise<Up
     ...(typeof body.output === "string" && body.output !== "" ? { output: body.output } : {}),
   };
 }
+
+/** One thing an interactive login says or asks, as the panel relays it. Never an answer. */
+export type LoginEvent =
+  | { readonly seq: number; readonly type: "say"; readonly text: string }
+  | { readonly seq: number; readonly type: "ask"; readonly id: string; readonly prompt: string; readonly secret: boolean }
+  | { readonly seq: number; readonly type: "confirm"; readonly id: string; readonly prompt: string }
+  | { readonly seq: number; readonly type: "qr"; readonly src: string }
+  | { readonly seq: number; readonly type: "done"; readonly ok: boolean; readonly message: string };
+
+/**
+ * Starts `pontix login <id> --io=json` on the panel host and returns the
+ * session that carries it. The error names why not (`login_in_progress`,
+ * `no_interactive_login`, ...) so the page can say it.
+ */
+export async function startInteractiveLogin(
+  id: string,
+  token: string | null,
+  account?: string,
+): Promise<{ readonly session: string }> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/interactive-login`, accountPost(token, account));
+  const body = (await response.json().catch(() => ({}))) as { session?: unknown; error?: unknown };
+  if (!response.ok || typeof body.session !== "string") {
+    throw new SignInError(response.status, typeof body.error === "string" ? body.error : `http_${response.status}`);
+  }
+  return { session: body.session };
+}
+
+/** The events after `after`, and whether the login is over. Null when the session is gone. */
+export async function pollLogin(
+  session: string,
+  after: number,
+): Promise<{ readonly events: readonly LoginEvent[]; readonly done: boolean } | null> {
+  const response = await fetch(`/api/login-sessions/${encodeURIComponent(session)}/events?after=${after}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as { events: readonly LoginEvent[]; done: boolean };
+}
+
+/** Sends one answer to the question the login is waiting on. False when it was not accepted. */
+export async function answerLogin(
+  session: string,
+  questionId: string,
+  value: string | boolean,
+  token: string | null,
+): Promise<boolean> {
+  const response = await fetch(`/api/login-sessions/${encodeURIComponent(session)}/answer`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: JSON.stringify({ id: questionId, value }),
+  });
+  return response.ok;
+}
+
+/** Ends the login; the panel kills the child and nothing is stored. */
+export async function cancelLogin(session: string, token: string | null): Promise<void> {
+  await fetch(`/api/login-sessions/${encodeURIComponent(session)}/cancel`, { method: "POST", headers: header(token) });
+}

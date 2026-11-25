@@ -84,6 +84,18 @@ export interface Strings {
   readonly loginRunning: string;
   readonly loginDone: string;
   readonly loginFailed: string;
+  readonly connectButton: string;
+  readonly connectStarting: string;
+  readonly connectCancel: string;
+  readonly connectAccept: string;
+  readonly connectDecline: string;
+  readonly connectSend: string;
+  readonly connectScan: string;
+  readonly connectDone: string;
+  readonly connectFailed: string;
+  readonly connectBusy: string;
+  readonly connectLost: string;
+  readonly setByConnect: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
     readonly auth_failed: string;
@@ -261,6 +273,18 @@ export const STRINGS: Record<Locale, Strings> = {
     loginRunning: "Opening a browser — complete the sign-in there…",
     loginDone: "signed in — the refresh token is stored",
     loginFailed: "the sign-in did not complete",
+    connectButton: "Connect",
+    connectStarting: "Starting…",
+    connectCancel: "Cancel",
+    connectAccept: "Accept",
+    connectDecline: "Decline",
+    connectSend: "Send",
+    connectScan: "Scan this code with the app on your phone.",
+    connectDone: "Connected",
+    connectFailed: "The connection did not complete.",
+    connectBusy: "A connection for this account is already running.",
+    connectLost: "The connection is no longer running.",
+    setByConnect: "Set by Connect",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -423,6 +447,18 @@ export const STRINGS: Record<Locale, Strings> = {
     loginRunning: "Abriendo un navegador: completa ahí el inicio de sesión…",
     loginDone: "sesión iniciada: el refresh token está guardado",
     loginFailed: "el inicio de sesión no se completó",
+    connectButton: "Conectar",
+    connectStarting: "Iniciando…",
+    connectCancel: "Cancelar",
+    connectAccept: "Aceptar",
+    connectDecline: "Rechazar",
+    connectSend: "Enviar",
+    connectScan: "Escanea este código con la aplicación de tu teléfono.",
+    connectDone: "Conectado",
+    connectFailed: "La conexión no se completó.",
+    connectBusy: "Ya hay una conexión en curso para esta cuenta.",
+    connectLost: "La conexión ya no está en curso.",
+    setByConnect: "Se establece con Conectar",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

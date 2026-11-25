@@ -157,6 +157,14 @@ export const STYLES = `
   .verdict.ok{color:var(--live)}
   .verdict.bad{color:var(--bad)}
   .verdict pre{white-space:pre-wrap;word-break:break-word;margin:.4rem 0 0;max-height:14rem;overflow:auto}
+  .steps{margin:.8rem 0 0;padding:.8rem 1rem;border:1px solid var(--hairline-strong);border-radius:2px;background:var(--ground)}
+  .steps .say{margin:.3rem 0;font-size:.82rem;white-space:pre-wrap;word-break:break-word}
+  .steps a{color:var(--accent-bright)}
+  .steps .question{margin:.6rem 0}
+  .steps .question.answered{opacity:.55}
+  .steps .qr img{width:14rem;height:14rem;background:#fff;padding:.5rem;border-radius:2px;display:block}
+  .steps .qr .hint{margin-top:.5rem}
+  .steps .stepbar{margin-top:.6rem}
   .ver{font-family:var(--mono);font-size:.7rem;color:var(--ink-faint);margin-left:.4rem}
   .upd{font-family:var(--mono);font-size:.68rem;color:var(--accent-bright);background:var(--accent-soft);padding:.08rem .4rem;border-radius:2px;margin-right:.5rem}
   .update{margin:.6rem 0 0;font-size:.8rem}

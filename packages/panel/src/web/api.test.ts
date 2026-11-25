@@ -3,6 +3,10 @@ import {
   SIGNED_OUT,
   SignInError,
   addAccount,
+  answerLogin,
+  cancelLogin,
+  pollLogin,
+  startInteractiveLogin,
   checkModule,
   loadAll,
   loginModule,
@@ -282,5 +286,59 @@ describe("requests for an account", () => {
 
     record({ status: 409, body: { error: "account_exists", message: "taken" } });
     expect(await addAccount("mercadona", "maria", "t")).toEqual({ ok: false, error: "account_exists", message: "taken" });
+  });
+});
+
+describe("an interactive login", () => {
+  /** Every request made, with its method, headers and body. */
+  function record(status = 200, body: unknown = {}): { calls: { path: string; init: RequestInit | undefined }[] } {
+    const calls: { path: string; init: RequestInit | undefined }[] = [];
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      calls.push({ path, init });
+      return Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) });
+    });
+    return { calls };
+  }
+
+  it("starts for an account and returns the session", async () => {
+    const { calls } = record(200, { session: "abc" });
+
+    await expect(startInteractiveLogin("telegram", "tok", "work")).resolves.toEqual({ session: "abc" });
+    expect(calls[0]?.path).toBe("/api/modules/telegram/interactive-login");
+    expect((calls[0]?.init?.headers as Record<string, string>)["x-pontix-token"]).toBe("tok");
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ account: "work" }));
+  });
+
+  it("says why it was refused", async () => {
+    record(409, { error: "login_in_progress" });
+
+    await expect(startInteractiveLogin("telegram", "tok")).rejects.toMatchObject({ status: 409, error: "login_in_progress" });
+  });
+
+  it("polls after a cursor, and reads a gone session as null", async () => {
+    const { calls } = record(200, { events: [{ seq: 3, type: "say", text: "hi" }], done: false });
+    await expect(pollLogin("sid", 2)).resolves.toEqual({ events: [{ seq: 3, type: "say", text: "hi" }], done: false });
+    expect(calls[0]?.path).toBe("/api/login-sessions/sid/events?after=2");
+
+    record(404);
+    await expect(pollLogin("sid", 0)).resolves.toBeNull();
+  });
+
+  it("sends an answer with the header and says whether it was taken", async () => {
+    const { calls } = record(200);
+    await expect(answerLogin("sid", "2", "s3cret", "tok")).resolves.toBe(true);
+    expect(calls[0]?.path).toBe("/api/login-sessions/sid/answer");
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ id: "2", value: "s3cret" }));
+    expect((calls[0]?.init?.headers as Record<string, string>)["x-pontix-token"]).toBe("tok");
+
+    record(409);
+    await expect(answerLogin("sid", "2", true, "tok")).resolves.toBe(false);
+  });
+
+  it("cancels with the header", async () => {
+    const { calls } = record(200);
+    await cancelLogin("sid", "tok");
+    expect(calls[0]?.path).toBe("/api/login-sessions/sid/cancel");
+    expect(calls[0]?.init?.method).toBe("POST");
   });
 });

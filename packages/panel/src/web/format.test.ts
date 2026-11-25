@@ -10,6 +10,7 @@ import {
   monogram,
   statusOf,
   summarise,
+  linkParts,
 } from "./format.js";
 import type { PanelModule } from "./contract.js";
 
@@ -172,5 +173,25 @@ describe("wording a failed connection test", () => {
   it("falls back rather than leaving the reason blank", () => {
     expect(checkVerdict({}, t)).toBe(t.checkWhy.other);
     expect(checkVerdict({ code: "something_new" }, t)).toBe(t.checkWhy.other);
+  });
+});
+
+describe("links in a login's text", () => {
+  it("splits text from http(s) addresses and leaves sentence punctuation out of them", () => {
+    expect(linkParts("Get them at https://my.telegram.org/apps, then paste.")).toEqual([
+      { text: "Get them at " },
+      { text: "https://my.telegram.org/apps", href: "https://my.telegram.org/apps" },
+      { text: ", then paste." },
+    ]);
+  });
+
+  it("makes links of nothing but http and https", () => {
+    for (const hostile of ["javascript:alert(1)", "data:text/html,x", "ftp://x.test", "<a href=x>"]) {
+      expect(linkParts(hostile).every((part) => part.href === undefined)).toBe(true);
+    }
+  });
+
+  it("keeps plain text whole", () => {
+    expect(linkParts("line one\nline two")).toEqual([{ text: "line one\nline two" }]);
   });
 });
