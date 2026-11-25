@@ -249,7 +249,9 @@ function accountSection(
   const body = loginOnly
     ? `<p class="login-state ${connected ? "set" : "unset"}">${esc(connected ? t.connected : t.notConnected)}</p>` +
       `<details class="tech"><summary>${esc(t.technicalDetails)}</summary>${table}</details>`
-    : table;
+    : state.canStore
+      ? typedBody(module, account, viaSignIn, setByLabel, t)
+      : table;
 
   return (
     `<section class="account" data-account-section="${name}">` +
@@ -287,6 +289,101 @@ function accountSection(
       : `<p class="hint">${esc(t.noStore)}</p>`) +
     `</section>`
   );
+}
+
+/**
+ * An account a person types values into. It leads with whether anything is
+ * still missing and asks only for what the connector needs, by a name a person
+ * reads; optional overrides and the environment variable names, which matter to
+ * whoever writes an environment file, wait behind a fold. The boxes inside the
+ * fold are the same boxes Save reads, so nothing changes in how values are kept.
+ */
+function typedBody(
+  module: PanelModule,
+  account: PanelAccount,
+  viaSignIn: boolean,
+  setByLabel: string,
+  t: Strings,
+): string {
+  const id = esc(module.id);
+  const name = esc(account.name);
+  const label = (field: PanelAccount["credentials"][number]): string => fieldLabel(field.name, t);
+  const where = (field: PanelAccount["credentials"][number]): string =>
+    field.storedHere ? ` · ${esc(t.storedHere)}` : field.set ? ` · ${esc(t.inEnvironment)}` : "";
+  const stateCell = (field: PanelAccount["credentials"][number]): string =>
+    `<td class="${field.set ? "set" : "unset"}">${esc(field.set ? t.isSet : t.notSet)}${where(field)}</td>`;
+  const box = (field: PanelAccount["credentials"][number]): string =>
+    field.setBy === "login"
+      ? `<td class="hint">${esc(setByLabel)}</td>`
+      : `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
+        ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
+        ` aria-label="${esc(label(field))}"` +
+        ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`;
+
+  const typed = account.credentials.filter((field) => field.setBy !== "login");
+  const main = typed.filter((field) => field.required);
+  const extra = typed.filter((field) => !field.required);
+
+  const missing = main.filter((field) => !field.set).map(label);
+  const loginMissing = account.credentials.some(
+    (field) => field.setBy === "login" && field.required && !field.set,
+  );
+  const ready = missing.length === 0 && !loginMissing;
+  const line =
+    missing.length > 0
+      ? fmt(t.missingFields, { a: missing.join(", ") })
+      : loginMissing
+        ? viaSignIn
+          ? fmt(t.missingSignIn, { a: module.displayName })
+          : t.missingConnect
+        : t.fieldsComplete;
+
+  const mainTable =
+    main.length === 0
+      ? ""
+      : `<table><thead><tr><th>${esc(t.colField)}</th><th>${esc(t.colState)}</th><th></th></tr></thead><tbody>` +
+        main.map((field) => `<tr><td>${esc(label(field))}</td>${stateCell(field)}${box(field)}</tr>`).join("") +
+        `</tbody></table>`;
+  const extraTable =
+    extra.length === 0
+      ? ""
+      : `<table><thead><tr><th>${esc(t.colField)}</th><th>${esc(t.colState)}</th><th></th></tr></thead><tbody>` +
+        extra
+          .map((field) => `<tr><td>${esc(label(field))}</td>${stateCell(field)}${box(field)}</tr>`)
+          .join("") +
+        `</tbody></table>`;
+  const envTable =
+    `<table><thead><tr><th>${esc(t.colField)}</th><th>${esc(t.colVariable)}</th><th>${esc(t.colNeed)}</th></tr></thead><tbody>` +
+    account.credentials
+      .map(
+        (field) =>
+          `<tr><td>${esc(label(field))}</td><td class="env">${esc(field.env)}</td>` +
+          `<td>${esc(field.required ? t.required : t.optional)}${field.secret ? ` · ${esc(t.secret)}` : ""}` +
+          `${field.setBy === "login" ? ` · ${esc(setByLabel)}` : ""}</td></tr>`,
+      )
+      .join("") +
+    `</tbody></table>`;
+
+  return (
+    `<p class="login-state ${ready ? "set" : "unset"}">${esc(line)}</p>` +
+    mainTable +
+    `<details class="tech"><summary>${esc(extra.length > 0 ? t.moreOptions : t.technicalDetails)}</summary>` +
+    extraTable +
+    envTable +
+    `</details>`
+  );
+}
+
+/** A field's name as a person reads it: a known word in the page's language, or the key spelled out. */
+function fieldLabel(key: string, t: Strings): string {
+  const known = t.fieldLabels[key];
+  if (known !== undefined) return known;
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function tools(module: PanelModule, state: AppState, t: Strings): string {

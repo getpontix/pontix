@@ -103,6 +103,14 @@ export interface Strings {
   readonly connected: string;
   readonly notConnected: string;
   readonly technicalDetails: string;
+  readonly moreOptions: string;
+  readonly missingFields: string;
+  readonly missingSignIn: string;
+  readonly missingConnect: string;
+  readonly fieldsComplete: string;
+  readonly colField: string;
+  /** Names a person reads for the credential keys connectors commonly declare. */
+  readonly fieldLabels: Readonly<Record<string, string>>;
   readonly reconnectButton: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
@@ -300,6 +308,25 @@ export const STRINGS: Record<Locale, Strings> = {
     connected: "Connected",
     notConnected: "Not connected",
     technicalDetails: "Technical details",
+    moreOptions: "More options and technical details",
+    missingFields: "Missing: {a}",
+    missingSignIn: "Sign in with {a} to finish",
+    missingConnect: "Connect to finish",
+    fieldsComplete: "Ready",
+    colField: "Field",
+    fieldLabels: {
+      email: "Email",
+      password: "Password",
+      baseUrl: "Base URL",
+      egymBaseUrl: "eGym base URL",
+      clientId: "Client ID",
+      clientSecret: "Client secret",
+      refreshToken: "Sign-in token",
+      apiKey: "API key",
+      apiId: "API ID",
+      apiHash: "API hash",
+      session: "Session",
+    },
     reconnectButton: "Connect again",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
@@ -482,6 +509,25 @@ export const STRINGS: Record<Locale, Strings> = {
     connected: "Conectado",
     notConnected: "Sin conectar",
     technicalDetails: "Detalles técnicos",
+    moreOptions: "Más opciones y detalles técnicos",
+    missingFields: "Falta: {a}",
+    missingSignIn: "Falta iniciar sesión con {a}",
+    missingConnect: "Falta conectar",
+    fieldsComplete: "Listo",
+    colField: "Campo",
+    fieldLabels: {
+      email: "Email",
+      password: "Contraseña",
+      baseUrl: "URL base",
+      egymBaseUrl: "URL base de eGym",
+      clientId: "Client ID",
+      clientSecret: "Client secret",
+      refreshToken: "Token de sesión",
+      apiKey: "Clave de API",
+      apiId: "API ID",
+      apiHash: "API hash",
+      session: "Sesión",
+    },
     reconnectButton: "Volver a conectar",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",

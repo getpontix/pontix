@@ -779,3 +779,67 @@ describe("a connector whose sign-in stores its fields", () => {
     expect(html).toContain('class="quiet narrow" data-signin="notebook"');
   });
 });
+
+describe("an account a person types values into", () => {
+  const field = (name: string, set: boolean, required = true) => ({
+    name,
+    env: `PONTIX_DUIN_${name.toUpperCase()}`,
+    required,
+    secret: name === "password",
+    set,
+  });
+  const duin = (credentials: ReturnType<typeof field>[]): PanelModule =>
+    single({ ...MERCADONA, id: "duin", displayName: "DUIN", credentials });
+  const outsideFold = (html: string): string => html.replace(/<details class="tech">[\s\S]*?<\/details>/g, "");
+
+  it("leads with what is missing, by the name a person reads", () => {
+    const html = modulesView(state({ canStore: true, modules: [duin([field("email", true), field("password", false)])] }));
+
+    expect(html).toContain('class="login-state unset">Missing: Password<');
+    expect(outsideFold(html)).toContain("<td>Email</td>");
+    expect(outsideFold(html)).not.toContain("PONTIX_DUIN_EMAIL");
+  });
+
+  it("says it is ready once every required field is set, in either language", () => {
+    const all = duin([field("email", true), field("password", true)]);
+
+    expect(modulesView(state({ canStore: true, modules: [all] }))).toContain('class="login-state set">Ready<');
+    const es = modulesView(state({ canStore: true, modules: [all], locale: "es" }));
+    expect(es).toContain('class="login-state set">Listo<');
+    expect(es).toContain("<td>Contraseña</td>");
+  });
+
+  it("keeps the variable names and the optional boxes behind the fold, where Save still reads them", () => {
+    const html = modulesView(
+      state({ canStore: true, modules: [duin([field("email", true), field("password", true), field("baseUrl", false, false)])] }),
+    );
+    const fold = html.slice(html.indexOf('<details class="tech">'), html.indexOf("</details>"));
+
+    expect(fold).toContain("More options and technical details");
+    expect(fold).toContain("PONTIX_DUIN_EMAIL");
+    expect(fold).toContain('data-field="baseUrl"');
+    expect(outsideFold(html)).not.toContain('data-field="baseUrl"');
+    expect(html).toContain('data-save="duin"');
+  });
+
+  it("spells out a key it has no word for", () => {
+    const html = modulesView(state({ canStore: true, modules: [duin([field("member_number", false)])] }));
+
+    expect(html).toContain("Missing: Member number");
+  });
+
+  it("asks for the sign-in once the typed fields are in", () => {
+    const token = { name: "refreshToken", env: "PONTIX_NOTEBOOK_REFRESH_TOKEN", required: true, secret: true, set: false, setBy: "login" as const };
+    const id = { name: "clientId", env: "PONTIX_NOTEBOOK_CLIENT_ID", required: true, secret: false, set: true };
+    const html = modulesView(state({ canStore: true, modules: [single({ ...NOTEBOOK, credentials: [id, token] })] }));
+
+    expect(html).toContain('class="login-state unset">Sign in with Notebook to finish<');
+  });
+
+  it("shows the variable names up front where values come from the environment file", () => {
+    const html = modulesView(state({ canStore: false, modules: [duin([field("email", true), field("password", false)])] }));
+
+    expect(html).not.toContain("login-state");
+    expect(html).toContain("PONTIX_DUIN_EMAIL");
+  });
+});
