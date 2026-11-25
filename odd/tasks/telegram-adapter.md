@@ -161,6 +161,9 @@ the operator aware and accepting of the risk (likely consequence: the
   a stdio server from before the HTTP switch; one `/mcp` reconnect. Live
   calls: `get_me`, `list_chats` (5), `read_messages` (3) all ok, nothing
   marked as read.
+- 2026-11-25: native review of `cb70d66..9636cba`: medium, consent granted,
+  one lens (reliability), approved and acknowledged. Advisory: no test pins
+  the device identity on both clients (a stubbed-import test would).
 
 ## Next step
 
