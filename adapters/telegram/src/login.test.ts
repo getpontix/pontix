@@ -1,9 +1,9 @@
 import type { LoginIO } from "@pontix/core/adapter";
 import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "./fakes.js";
-import { REFUSED, RISK_NOTICE, runTelegramLogin } from "./login.js";
+import { REFUSED, RISK_NOTICE, messagesFor, runTelegramLogin } from "./login.js";
 
-function io(answers: string[] = [], confirm = true) {
+function io(answers: string[] = [], confirm = true, locale = "en") {
   const said: string[] = [];
   const asked: { prompt: string; secret: boolean }[] = [];
   const qr: string[] = [];
@@ -17,6 +17,7 @@ function io(answers: string[] = [], confirm = true) {
     confirm: vi.fn(async () => confirm),
     showQr: (payload) => void qr.push(payload),
     signal: controller.signal,
+    locale,
   };
   return { fake, said, asked, qr, controller };
 }
@@ -105,5 +106,59 @@ describe("runTelegramLogin", () => {
     const backend = fakeBackend();
     backend.loginByQr.mockRejectedValueOnce(new Error("aborted"));
     await expect(runTelegramLogin(io().fake, { apiId: "5", apiHash: "h" }, backend)).rejects.toThrow("aborted");
+  });
+});
+
+describe("the login in the reader's language", () => {
+  it("says everything in Spanish for es, and in English for any other language", async () => {
+    const spanish = io(["777", "the-hash", "pw"], true, "es");
+    const backend = fakeBackend();
+    backend.loginByQr.mockImplementationOnce(async (options) => {
+      await options.password();
+      options.onInvalidPassword();
+      return "s";
+    });
+    await runTelegramLogin(spanish.fake, {}, backend);
+    const printed = spanish.said.join("\n");
+    expect(printed).toContain("Antes de conectar Telegram");
+    expect(printed).toContain("Necesitas tu propio api_id");
+    expect(printed).toContain("Vincular dispositivo de escritorio");
+    expect(printed).toContain("Esa contraseña no fue aceptada");
+    expect(spanish.asked.map((a) => a.prompt)).toEqual([
+      "api_id (un número):",
+      "api_hash:",
+      "Contraseña de verificación en dos pasos:",
+    ]);
+    expect(printed).not.toMatch(/Before you connect|You need your own/);
+
+    for (const other of ["en", "fr", "de-DE", ""]) {
+      const t = io(["777", "h"], true, other);
+      await runTelegramLogin(t.fake, {}, fakeBackend());
+      expect(t.said[0]).toBe(RISK_NOTICE);
+    }
+  });
+
+  it("follows a regional code to its language", () => {
+    expect(messagesFor("es-MX")).toBe(messagesFor("es"));
+    expect(messagesFor("ES_ar")).toBe(messagesFor("es"));
+    expect(messagesFor("pt-BR")).toBe(messagesFor("en"));
+  });
+
+  it("keeps Telegram's two quotations verbatim in English inside the Spanish notice", () => {
+    const notice = messagesFor("es").notice;
+    expect(notice).toContain('"the development, enhancement or deployment of artificial intelligence"');
+    expect(notice).toContain('"discontinue your access to Telegram API"');
+    expect(notice).toContain("https://core.telegram.org/api/terms");
+  });
+
+  it("is neutral Spanish, without voseo", () => {
+    const all = Object.values(messagesFor("es")).join("\n");
+    expect(all).not.toMatch(/(?<!\p{L})(vos|tenés|podés|querés|aceptás|leé|mantené|sabés)(?!\p{L})/iu);
+  });
+
+  it("refuses and fails in Spanish too", async () => {
+    const t = io([], false, "es");
+    await expect(runTelegramLogin(t.fake, {}, fakeBackend())).rejects.toThrow("No aceptado");
+    await expect(runTelegramLogin(io(["abc", "h"], true, "es").fake, {}, fakeBackend())).rejects.toThrow("entero positivo");
   });
 });

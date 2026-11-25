@@ -30,7 +30,7 @@ Telegram.
    an app. You get an `api_id` and an `api_hash`. They are yours; each operator uses their own.
 2. In the Pontix panel, press **Connect** on the Telegram row. It shows the notice, asks for the
    `api_id` and `api_hash` if they are not already set, then shows a QR code. From a terminal,
-   `pontix login telegram` does the same.
+   `pontix login telegram` does the same. The notice and prompts follow the panel's language (or `--lang`, or your terminal's locale): Spanish and English are available, English for anything else. Telegram's two quoted terms stay in English.
 3. In Telegram on your phone: **Settings > Devices > Link Desktop Device**, and scan the code. If
    the account has two-step verification, the password is asked for (it is not echoed).
 4. The session string is stored in your credential store. Nothing is written to disk by the
