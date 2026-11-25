@@ -19,7 +19,8 @@ export interface TerminalLoginOptions {
   readonly terminal?: boolean;
 }
 
-export interface TerminalLogin {
+/** What a login talks through: a terminal for a person, JSON lines for a program. */
+export interface LoginFrontEnd {
   readonly io: LoginIO;
   /** Aborts `io.signal`, as Ctrl-C does. */
   abort(): void;
@@ -30,7 +31,7 @@ export interface TerminalLogin {
 /** What a person may type to mean yes. Anything else, an empty answer included, is a no. */
 const YES = new Set(["y", "yes"]);
 
-export function createTerminalLogin(options: TerminalLoginOptions): TerminalLogin {
+export function createTerminalLogin(options: TerminalLoginOptions): LoginFrontEnd {
   const controller = new AbortController();
   let muted = false;
   // Everything readline writes goes through this, so a secret can be typed
@@ -95,9 +96,11 @@ export interface JsonLoginOptions {
   readonly output: Writable;
 }
 
-export interface JsonLogin extends TerminalLogin {
+export interface JsonLogin extends LoginFrontEnd {
   /** Ends the exchange with the one `done` event. Later calls do nothing. */
   done(ok: boolean, message: string): void;
+  /** Calls back once everything written so far has been handed to the output. */
+  flush(callback: () => void): void;
 }
 
 /**
@@ -110,8 +113,9 @@ export interface JsonLogin extends TerminalLogin {
  * - `{"type":"ask","id":"1","prompt":"…","secret":true}` answered by
  *   `{"id":"1","value":"…"}`
  * - `{"type":"confirm","id":"2","prompt":"…"}` answered by
- *   `{"id":"2","value":true}`; any value other than boolean `true` is a no,
- *   matching the terminal, where anything but an explicit yes is.
+ *   `{"id":"2","value":true}`; any value other than boolean `true` (a string,
+ *   `false`, `null`) is a no, matching the terminal, where anything but an
+ *   explicit yes is. A confirm is never left waiting on a mistyped answer.
  * - `{"type":"qr","payload":"…"}`
  * - `{"type":"done","ok":true,"message":"…"}`, always last.
  *
@@ -149,8 +153,8 @@ export function createJsonLogin(options: JsonLoginOptions): JsonLogin {
     if (typeof id !== "string") return;
     const open = pending.get(id);
     if (open === undefined) return;
-    // The value's type must match the question, or the line is not its answer.
-    if (open.kind === "ask" ? typeof value !== "string" : typeof value !== "boolean") return;
+    // A question needs a string; a confirm takes anything, and only `true` is yes.
+    if (open.kind === "ask" && typeof value !== "string") return;
     pending.delete(id);
     open.settle(value as string | boolean);
   });
@@ -163,8 +167,16 @@ export function createJsonLogin(options: JsonLoginOptions): JsonLogin {
     if (controller.signal.aborted) return Promise.reject(new Error("Login aborted."));
     const id = String(nextId++);
     return new Promise<T>((resolve, reject) => {
-      pending.set(id, { kind, settle: (value) => resolve(value as T) });
-      controller.signal.addEventListener("abort", () => reject(new Error("Login aborted.")), { once: true });
+      const onAbort = (): void => reject(new Error("Login aborted."));
+      // Removed once answered, so a long login does not pile up listeners.
+      pending.set(id, {
+        kind,
+        settle: (value) => {
+          controller.signal.removeEventListener("abort", onAbort);
+          resolve(value as T);
+        },
+      });
+      controller.signal.addEventListener("abort", onAbort, { once: true });
       emit({ ...event, type: kind, id });
     });
   };
@@ -184,6 +196,7 @@ export function createJsonLogin(options: JsonLoginOptions): JsonLogin {
       released = true;
       rl.close();
     },
+    flush: (callback) => void options.output.write("", callback),
     done: (ok, message) => {
       if (finished) return;
       finished = true;

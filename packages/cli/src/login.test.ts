@@ -798,6 +798,42 @@ describe("runLogin --io=json", () => {
     ]);
   });
 
+  it("reports a failure before the login starts as the one done event, from the outcome", async () => {
+    const w = wire();
+    const code = await runLogin(["probe"], ["--io=json"], {
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () => adapter(async () => ({ apiId: "1", session: "s" })),
+      openStore: () => {
+        throw new Error("The key is wrong.");
+      },
+    });
+
+    expect(code).toBe(1);
+    expect(w.events()).toEqual([{ type: "done", ok: false, message: "The key is wrong." }]);
+  });
+
+  it("on SIGTERM aborts, and forces the exit when the adapter ignores the signal", async () => {
+    const w = wire();
+    const exit = vi.fn();
+    const stuck = new Promise<never>(() => undefined);
+    // An adapter that never looks at io.signal.
+    void runLogin(["probe"], ["--io=json"], {
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () => adapter(async () => stuck),
+      openStore: () => w.store,
+      env: {},
+      exit,
+      sigtermGraceMs: 10,
+    });
+    await tick();
+    process.emit("SIGTERM");
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(130));
+
+    expect(w.events()).toEqual([{ type: "done", ok: false, message: "Login aborted. Nothing was stored." }]);
+    expect(w.writes).toEqual([]);
+    w.input.end();
+  });
+
   it("rejects any other --io value before loading anything", async () => {
     const err: string[] = [];
     const loadAdapter = vi.fn();

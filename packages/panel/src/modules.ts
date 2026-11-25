@@ -42,7 +42,7 @@ export interface PanelCredential {
   readonly name: string;
   readonly required: boolean;
   readonly secret: boolean;
-  /** True when the connector's login produces the value; shown as set or unset, never typed. */
+  /** `"login"` when the connector's login produces the value; shown as set or unset, never typed. */
   readonly setBy?: "login";
   readonly set: boolean;
   /** True when the value lives in the panel's store rather than the environment. */

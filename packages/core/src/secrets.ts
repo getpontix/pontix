@@ -520,16 +520,26 @@ export function resolveSecretKey(source: {
 }): string | undefined {
   const direct = (source.key ?? "").trim();
   const explicit = source.keyFile !== undefined && source.keyFile !== "";
-  const fallback =
-    direct === "" && source.defaultKeyFile !== undefined && existsSync(source.defaultKeyFile)
-      ? source.defaultKeyFile
-      : undefined;
-  const keyFile = explicit ? source.keyFile : fallback;
-  if (keyFile === undefined) {
-    return direct === "" ? undefined : direct;
-  }
+  if (explicit) return readKeyFile(source.keyFile as string, direct, source.secretsPath);
 
-  if (source.secretsPath !== undefined && resolve(dirname(keyFile)) === resolve(dirname(source.secretsPath))) {
+  if (direct === "" && source.defaultKeyFile !== undefined && existsSync(source.defaultKeyFile)) {
+    // Nobody asked for this file, so it must never make a command fail: one
+    // that is unreadable, empty or beside the store is passed over, as if it
+    // were not there. (A file somebody named gets the strict rules above.)
+    try {
+      return readKeyFile(source.defaultKeyFile, direct, source.secretsPath);
+    } catch (error) {
+      process.stderr.write(
+        `Ignoring the default key file: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return undefined;
+    }
+  }
+  return direct === "" ? undefined : direct;
+}
+
+function readKeyFile(keyFile: string, direct: string, secretsPath: string | undefined): string {
+  if (secretsPath !== undefined && resolve(dirname(keyFile)) === resolve(dirname(secretsPath))) {
     throw new Error(
       `The key file ${keyFile} is in the same directory as the credential store it opens. ` +
         "Keep it somewhere that is not backed up alongside them.",

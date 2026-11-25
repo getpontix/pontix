@@ -1,5 +1,5 @@
 import { PassThrough, Writable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createJsonLogin, createTerminalLogin } from "./login-io.js";
 
 function harness(terminal: boolean) {
@@ -147,6 +147,31 @@ describe("json login io", () => {
     await tick();
     h.answer({ id: "2", value: false });
     expect(await no).toBe(false);
+    h.login.close();
+  });
+
+  it("resolves a confirm as no for any answer that is not boolean true, never leaving it waiting", async () => {
+    const h = jsonHarness();
+    for (const [index, value] of ["yes", "true", 1, null].entries()) {
+      const answered = h.login.io.confirm("Accept?");
+      await tick();
+      h.answer({ id: String(index + 1), value });
+      expect(await answered).toBe(false);
+    }
+    h.login.close();
+  });
+
+  it("does not pile up abort listeners across questions", async () => {
+    const h = jsonHarness();
+    const add = vi.spyOn(h.login.io.signal, "addEventListener");
+    const remove = vi.spyOn(h.login.io.signal, "removeEventListener");
+    for (let id = 1; id <= 3; id += 1) {
+      const asked = h.login.io.ask("Name?");
+      await tick();
+      h.answer({ id: String(id), value: "v" });
+      await asked;
+    }
+    expect(remove).toHaveBeenCalledTimes(add.mock.calls.length);
     h.login.close();
   });
 

@@ -40,6 +40,10 @@ export interface RunLoginDeps {
   readonly terminal?: () => { readonly io: LoginIO; abort(): void; close(): void };
   /** Replaces the JSON-lines front end of `--io=json`; tests inject one. */
   readonly jsonLogin?: () => JsonLogin;
+  /** How a SIGTERM that the adapter ignores ends the process; tests replace it. */
+  readonly exit?: (code: number) => void;
+  /** How long an ignored SIGTERM waits before forcing the exit. */
+  readonly sigtermGraceMs?: number;
 }
 
 const INSTALL_HINT =
@@ -48,6 +52,10 @@ const INSTALL_HINT =
   "to the path of a Chromium or Chrome executable.";
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+/** Exit status of a process ended by SIGINT, by shell convention. */
+const EXIT_ABORTED = 130;
+const SIGTERM_GRACE_MS = 3000;
+const ABORTED = "Login aborted. Nothing was stored.";
 
 /**
  * `--io=json` is the only value `--io` takes. Anything else is refused rather
@@ -72,31 +80,45 @@ export async function runLogin(
     (deps.io?.err ?? ((line: string) => process.stderr.write(`${line}\n`)))(mode.error);
     return 1;
   }
-  if (!mode.json) return runLoginIn(named, deps, false);
+  if (!mode.json) return runLoginIn(named, deps);
 
-  // Everything this command would print becomes the closing event, so stdout
-  // holds event lines and nothing else.
   const json = deps.jsonLogin?.() ?? createJsonLogin({ input: process.stdin, output: process.stdout });
-  const onTerm = (): void => json.abort();
+  // What the command would print goes out as events, so stdout holds event
+  // lines and nothing else. Only the last line is the outcome's message: an
+  // earlier one is information and must not end the exchange.
+  let last: string | undefined;
+  const note = (line: string): void => {
+    if (last !== undefined) json.io.say(last);
+    last = line;
+  };
+
+  // SIGTERM replaces Node's default termination, so the process must still
+  // end: abort, and if the adapter ignores the signal, close the exchange and
+  // exit after a short grace period rather than hang.
+  let grace: NodeJS.Timeout | undefined;
+  const onTerm = (): void => {
+    json.abort();
+    grace = setTimeout(() => {
+      json.done(false, ABORTED);
+      json.flush(() => (deps.exit ?? process.exit)(EXIT_ABORTED));
+    }, deps.sigtermGraceMs ?? SIGTERM_GRACE_MS);
+    grace.unref();
+  };
   process.once("SIGTERM", onTerm);
   try {
-    return await runLoginIn(
-      named,
-      {
-        ...deps,
-        io: { out: (line) => json.done(true, line), err: (line) => json.done(false, line) },
-        isTty: true,
-        terminal: () => json,
-      },
-      true,
-    );
+    const code = await runLoginIn(named, { ...deps, io: { out: note, err: note } }, json);
+    // The one `done`, from the actual outcome.
+    json.done(code === 0, last ?? (code === 0 ? "Signed in." : "The login did not complete."));
+    return code;
   } finally {
     process.removeListener("SIGTERM", onTerm);
+    if (grace !== undefined) clearTimeout(grace);
     json.close();
   }
 }
 
-async function runLoginIn(named: readonly string[], deps: RunLoginDeps, json: boolean): Promise<number> {
+/** `session` is present for `--io=json`: it replaces the terminal and its TTY requirement. */
+async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?: JsonLogin): Promise<number> {
   const io: LoginIo = deps.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
@@ -116,7 +138,7 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, json: bo
     return 1;
   }
 
-  if (json && adapter.interactiveLogin === undefined) {
+  if (session !== undefined && adapter.interactiveLogin === undefined) {
     io.err(`${id} has no interactive login, so --io=json has nothing to drive.`);
     return 1;
   }
@@ -124,7 +146,7 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, json: bo
   const account = deps.account;
   const forAccount = account === undefined ? "" : ` (account ${account})`;
   if (adapter.interactiveLogin !== undefined) {
-    return runInteractiveLogin(adapter, adapter.interactiveLogin.bind(adapter), account, deps, io);
+    return runInteractiveLogin(adapter, adapter.interactiveLogin.bind(adapter), account, deps, io, session);
   }
   const spec = adapter.oauth;
   if (spec === undefined || spec.redirectUri === undefined) {
@@ -181,8 +203,6 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, json: bo
   return 0;
 }
 
-/** Exit status of a process ended by SIGINT, by shell convention. */
-const EXIT_ABORTED = 130;
 
 /**
  * `pontix login` for a connector that signs in at the terminal.
@@ -197,13 +217,15 @@ async function runInteractiveLogin(
   account: string | undefined,
   deps: RunLoginDeps,
   io: LoginIo,
+  session: JsonLogin | undefined,
 ): Promise<number> {
   const id = adapter.id;
   const forAccount = account === undefined ? "" : ` (account ${account})`;
   const env = deps.env ?? process.env;
 
+  // A program driving `--io=json` is not a terminal and does not need to be.
   const isTty = deps.isTty ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
-  if (!isTty) {
+  if (session === undefined && !isTty) {
     io.err(`pontix login ${id} is interactive: run it in a terminal, not with input piped in.`);
     return 1;
   }
@@ -245,6 +267,7 @@ async function runInteractiveLogin(
   }
 
   const terminal =
+    session ??
     deps.terminal?.() ?? createTerminalLogin({ input: process.stdin, output: process.stdout, terminal: true });
   const onSigint = (): void => terminal.abort();
   process.once("SIGINT", onSigint);
@@ -254,7 +277,7 @@ async function runInteractiveLogin(
     returned = await interactiveLogin(terminal.io, Object.freeze(current));
   } catch (error) {
     if (terminal.io.signal.aborted) {
-      io.err("Login aborted. Nothing was stored.");
+      io.err(ABORTED);
       return EXIT_ABORTED;
     }
     io.err(error instanceof Error ? error.message : String(error));
@@ -264,7 +287,7 @@ async function runInteractiveLogin(
     terminal.close();
   }
   if (terminal.io.signal.aborted) {
-    io.err("Login aborted. Nothing was stored.");
+    io.err(ABORTED);
     return EXIT_ABORTED;
   }
 

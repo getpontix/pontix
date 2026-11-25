@@ -292,12 +292,48 @@ describe("finding the key when more than one process needs it", () => {
     expect(resolveSecretKey({ defaultKeyFile: missing })).toBeUndefined();
   });
 
-  it("refuses a default key file that sits beside the store", () => {
-    writeFileSync(keyFile, "0123456789abcdef0123456789abcdef\n");
+  describe("a default key file nobody asked for never makes a command fail", () => {
+    let spy: { mockRestore(): void } | undefined;
+    const quiet = () => {
+      const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      spy = stderr;
+      return stderr;
+    };
+    afterEach(() => spy?.mockRestore());
 
-    expect(() => resolveSecretKey({ defaultKeyFile: keyFile, secretsPath: join(dir, "secrets.json") })).toThrow(
-      /same directory/,
-    );
+    it("is passed over when it sits beside the store, while a named one is refused", () => {
+      const stderr = quiet();
+      writeFileSync(keyFile, "0123456789abcdef0123456789abcdef\n");
+      const secretsPath = join(dir, "secrets.json");
+
+      expect(resolveSecretKey({ defaultKeyFile: keyFile, secretsPath })).toBeUndefined();
+      expect(() => resolveSecretKey({ keyFile, secretsPath })).toThrow(/same directory/);
+      // Said on stderr, and never with the key in it.
+      expect(String(stderr.mock.calls[0]?.[0])).toContain("Ignoring the default key file");
+      expect(String(stderr.mock.calls[0]?.[0])).not.toContain("0123456789abcdef");
+    });
+
+    it("is passed over when it is empty, while a named one is refused", () => {
+      quiet();
+      writeFileSync(keyFile, "  \n");
+
+      expect(resolveSecretKey({ defaultKeyFile: keyFile })).toBeUndefined();
+      expect(() => resolveSecretKey({ keyFile })).toThrow(/empty/);
+    });
+
+    it("is passed over when it cannot be read, while a named one is refused", () => {
+      quiet();
+      // A directory exists but cannot be read as a file.
+      expect(resolveSecretKey({ defaultKeyFile: dir })).toBeUndefined();
+      expect(() => resolveSecretKey({ keyFile: dir })).toThrow(/Cannot read/);
+    });
+
+    it("is passed over when absent, silently", () => {
+      const stderr = quiet();
+
+      expect(resolveSecretKey({ defaultKeyFile: join(dir, "absent") })).toBeUndefined();
+      expect(stderr).not.toHaveBeenCalled();
+    });
   });
 
   it("uses the variable when no file was configured", () => {
