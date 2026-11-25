@@ -1,4 +1,6 @@
-import type { ActivityReport, CatalogEntry, PanelModule, UpdatesAnswer } from "./contract.js";
+import type { ActivityReport, CatalogEntry, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
+
+export type { LoginEvent };
 
 /**
  * Every call the page makes to the panel.
@@ -257,6 +259,8 @@ export class SignInError extends Error {
     readonly status: number,
     readonly error: string,
     readonly field?: string,
+    /** The login already running, when the refusal says so and it is this session's own. */
+    readonly session?: string,
   ) {
     super(error);
     this.name = "SignInError";
@@ -334,14 +338,6 @@ export async function updateModule(id: string, token: string | null): Promise<Up
   };
 }
 
-/** One thing an interactive login says or asks, as the panel relays it. Never an answer. */
-export type LoginEvent =
-  | { readonly seq: number; readonly type: "say"; readonly text: string }
-  | { readonly seq: number; readonly type: "ask"; readonly id: string; readonly prompt: string; readonly secret: boolean }
-  | { readonly seq: number; readonly type: "confirm"; readonly id: string; readonly prompt: string }
-  | { readonly seq: number; readonly type: "qr"; readonly src: string }
-  | { readonly seq: number; readonly type: "done"; readonly ok: boolean; readonly message: string };
-
 /**
  * Starts `pontix login <id> --io=json` on the panel host and returns the
  * session that carries it. The error names why not (`login_in_progress`,
@@ -355,20 +351,33 @@ export async function startInteractiveLogin(
   const response = await fetch(`/api/modules/${encodeURIComponent(id)}/interactive-login`, accountPost(token, account));
   const body = (await response.json().catch(() => ({}))) as { session?: unknown; error?: unknown };
   if (!response.ok || typeof body.session !== "string") {
-    throw new SignInError(response.status, typeof body.error === "string" ? body.error : `http_${response.status}`);
+    throw new SignInError(
+      response.status,
+      typeof body.error === "string" ? body.error : `http_${response.status}`,
+      undefined,
+      // On a 409 this is the running login's id, to resume rather than wait out.
+      typeof body.session === "string" ? body.session : undefined,
+    );
   }
   return { session: body.session };
+}
+
+/** One poll's answer: what is new, whether it is over, and which question is waiting. */
+export interface LoginPoll {
+  readonly events: readonly LoginEvent[];
+  readonly done: boolean;
+  readonly pending?: string;
 }
 
 /** The events after `after`, and whether the login is over. Null when the session is gone. */
 export async function pollLogin(
   session: string,
   after: number,
-): Promise<{ readonly events: readonly LoginEvent[]; readonly done: boolean } | null> {
+): Promise<LoginPoll | null> {
   const response = await fetch(`/api/login-sessions/${encodeURIComponent(session)}/events?after=${after}`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(String(response.status));
-  return (await response.json()) as { events: readonly LoginEvent[]; done: boolean };
+  return (await response.json()) as LoginPoll;
 }
 
 /** Sends one answer to the question the login is waiting on. False when it was not accepted. */

@@ -17,7 +17,7 @@ import {
   updateModule,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
-import { runSteps } from "./connect.js";
+import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { checkVerdict } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -56,6 +56,10 @@ function renderView(): void {
       : state.section === "activity"
         ? activityView(state)
         : catalogView(state);
+  // A login running in a row survives the redraw: its state is not in the DOM.
+  // Other panes have no rows, and the login keeps running until the operator
+  // comes back or presses Cancel.
+  if (state.section === "modules") reattachRuns(view, stringsFor(state));
 
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-save]")) {
     button.addEventListener("click", () => {
@@ -506,9 +510,10 @@ async function reloadKeepingOpen(id: string): Promise<void> {
 async function connectInteractive(id: string, account: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const note = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
-  const steps = document.querySelector<HTMLElement>(`[data-steps="${id}"][data-account="${account}"]`);
-  if (note === null || steps === null) return;
+  if (note === null) return;
 
+  // A redraw gives this account a fresh button; a second press must not start another.
+  if (isRunning(id, account)) return;
   button.disabled = true;
   note.className = "verdict";
   note.textContent = t.connectStarting;
@@ -516,22 +521,35 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
   try {
     session = (await startInteractiveLogin(id, state.token, wireAccount(id, account))).session;
   } catch (error) {
-    note.className = "verdict bad";
-    note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
-    button.disabled = false;
-    return;
+    if (error instanceof SignInError && error.error === "login_in_progress" && error.session !== undefined) {
+      // This panel session started it and the page lost track (a reload, a
+      // dropped connection): pick it up rather than make the operator wait out
+      // its timeout. Another session's login names no id, and says busy below.
+      session = error.session;
+    } else {
+      note.className = "verdict bad";
+      note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
+      button.disabled = false;
+      return;
+    }
   }
   note.textContent = "";
-  runSteps({
-    container: steps,
+  startRun({
+    id,
+    account,
     session,
     token: state.token,
     t,
+    // Looked up now, not captured: the row has most likely been redrawn since.
     onDone: (ok, message) => {
-      button.disabled = false;
+      const noteNow = document.querySelector<HTMLElement>(`[data-connect-note="${id}"][data-account="${account}"]`);
+      const buttonNow = document.querySelector<HTMLButtonElement>(`[data-connect="${id}"][data-account="${account}"]`);
+      if (buttonNow !== null) buttonNow.disabled = false;
       if (!ok) {
-        note.className = "verdict bad";
-        note.textContent = message === "" ? t.connectFailed : message;
+        if (noteNow !== null) {
+          noteNow.className = "verdict bad";
+          noteNow.textContent = message === "" ? t.connectFailed : message;
+        }
         return;
       }
       void reloadKeepingOpen(id).then(() => {

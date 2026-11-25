@@ -1,6 +1,8 @@
-import { answerLogin, cancelLogin, pollLogin, type LoginEvent } from "./api.js";
+import { answerLogin, cancelLogin, pollLogin } from "./api.js";
+import type { LoginEvent } from "./contract.js";
 import { linkParts } from "./format.js";
 import type { Strings } from "./i18n.js";
+import { LoginRun } from "./login-run.js";
 
 /**
  * The step view of an interactive login, drawn into the connector's row.
@@ -9,19 +11,112 @@ import type { Strings } from "./i18n.js";
  * and a link is built from an address that passed `linkParts`. The answers go
  * to the panel and nowhere else: this file never writes one into the page, so
  * a password typed here cannot end up in a transcript on screen.
+ *
+ * The state is a `LoginRun`, kept here by module and account and not in the
+ * row: the row is redrawn whenever the page reloads, and `reattachRuns` draws
+ * the same login into the new one.
  */
 
-const POLL_MS = 1000;
-/** Failed polls in a row before the page stops believing the panel will answer. */
-const MAX_FAILURES = 5;
+interface FormParts {
+  readonly element: HTMLElement;
+  readonly controls: readonly (HTMLButtonElement | HTMLInputElement)[];
+  readonly error: HTMLElement;
+}
 
-export interface StepsOptions {
+interface View {
   readonly container: HTMLElement;
+  readonly transcript: HTMLElement;
+  readonly bar: HTMLElement;
+  readonly forms: Map<string, FormParts>;
+  drawn: number;
+}
+
+interface Entry {
+  readonly id: string;
+  readonly account: string;
+  readonly run: LoginRun;
+  t: Strings;
+  view: View | undefined;
+}
+
+const entries = new Map<string, Entry>();
+const keyOf = (id: string, account: string): string => `${id}@${account}`;
+
+/** Whether this account of this module has a login the page is carrying. */
+export function isRunning(id: string, account: string): boolean {
+  return entries.has(keyOf(id, account));
+}
+
+export interface StartOptions {
+  readonly id: string;
+  readonly account: string;
   readonly session: string;
   readonly token: string | null;
   readonly t: Strings;
-  /** Called once, with the final event, when the login is over. */
+  /** Called once, when the login is over. The row may have been redrawn since. */
   readonly onDone: (ok: boolean, message: string) => void;
+}
+
+/** Starts carrying a login, or picks up the one already carried for the same session. */
+export function startRun(options: StartOptions): void {
+  const key = keyOf(options.id, options.account);
+  const existing = entries.get(key);
+  if (existing !== undefined && existing.run.session === options.session) {
+    reattachRuns(document, options.t);
+    return;
+  }
+  const run = new LoginRun(
+    options.session,
+    options.token,
+    { poll: pollLogin, answer: answerLogin, cancel: cancelLogin },
+    options.t.connectLost,
+  );
+  const entry: Entry = { id: options.id, account: options.account, run, t: options.t, view: undefined };
+  entries.set(key, entry);
+  run.whenDone((ok, message) => {
+    entries.delete(key);
+    options.onDone(ok, message);
+  });
+  attach(entry, document);
+  run.start();
+}
+
+/**
+ * Draws every running login into the freshly rendered rows. A login whose row
+ * is gone (the module was disabled, the account removed) is ended: nobody can
+ * answer it any more.
+ */
+export function reattachRuns(root: ParentNode, t: Strings): void {
+  for (const entry of [...entries.values()]) {
+    entry.t = t;
+    if (!attach(entry, root)) entry.run.abandon();
+  }
+}
+
+/** Where a login's step view goes, and the button that started it. */
+function slots(root: ParentNode, entry: Entry): { container: HTMLElement | null; button: HTMLButtonElement | null } {
+  const where = `[data-account="${entry.account}"]`;
+  return {
+    container: root.querySelector<HTMLElement>(`[data-steps="${entry.id}"]${where}`),
+    button: root.querySelector<HTMLButtonElement>(`[data-connect="${entry.id}"]${where}`),
+  };
+}
+
+function attach(entry: Entry, root: ParentNode): boolean {
+  const { container, button } = slots(root, entry);
+  if (container === null) return false;
+  // The new row's button is a fresh element; it must not offer a second login.
+  if (button !== null) button.disabled = true;
+  container.classList.remove("hidden");
+  container.replaceChildren();
+  const transcript = document.createElement("div");
+  const bar = document.createElement("div");
+  bar.className = "stepbar";
+  container.append(transcript, bar);
+  entry.view = { container, transcript, bar, forms: new Map(), drawn: 0 };
+  entry.run.onUpdate = () => sync(entry);
+  sync(entry);
+  return true;
 }
 
 /** A text node, with http(s) addresses made into links that leave the panel safely. */
@@ -49,142 +144,86 @@ function button(label: string, className: string, onClick: () => void): HTMLButt
   return element;
 }
 
-export function runSteps(options: StepsOptions): void {
-  const { container, session, token, t } = options;
-  container.classList.remove("hidden");
-  container.replaceChildren();
-  const transcript = document.createElement("div");
-  const controls = document.createElement("div");
-  controls.className = "stepbar";
-  container.append(transcript, controls);
+/** Brings the attached view up to what the run holds. Never touches what was typed. */
+function sync(entry: Entry): void {
+  const view = entry.view;
+  if (view === undefined) return;
+  const { run, t } = entry;
+  for (; view.drawn < run.events.length; view.drawn += 1) draw(entry, view, run.events[view.drawn] as LoginEvent);
 
-  let after = 0;
-  let finished = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let failures = 0;
-
-  const cancel = button(t.connectCancel, "quiet narrow", () => {
-    cancel.disabled = true;
-    void cancelLogin(session, token).then(kick, kick);
-  });
-  controls.append(cancel);
-
-  const finish = (ok: boolean, message: string): void => {
-    if (finished) return;
-    finished = true;
-    if (timer !== undefined) clearTimeout(timer);
-    controls.replaceChildren();
-    for (const form of transcript.querySelectorAll<HTMLElement>(".question")) form.classList.add("answered");
-    options.onDone(ok, message);
-  };
-
-  const answer = (event: { id: string }, value: string | boolean, form: HTMLElement): void => {
-    for (const control of form.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input")) control.disabled = true;
-    void answerLogin(session, event.id, value, token).then(
-      () => {
-        form.classList.add("answered");
-        kick();
-      },
-      () => kick(),
-    );
-  };
-
-  const draw = (event: LoginEvent): void => {
-    if (event.type === "say") {
-      const line = document.createElement("p");
-      line.className = "say";
-      appendText(line, event.text);
-      transcript.append(line);
-    } else if (event.type === "qr") {
-      const wrap = document.createElement("div");
-      wrap.className = "qr";
-      const image = document.createElement("img");
-      // From this origin, behind the session: the CSP allows nothing else.
-      image.src = event.src;
-      image.alt = t.connectScan;
-      const hint = document.createElement("p");
-      hint.className = "hint";
-      hint.textContent = t.connectScan;
-      wrap.append(image, hint);
-      transcript.append(wrap);
-    } else if (event.type === "confirm") {
-      const form = document.createElement("div");
-      form.className = "question";
-      const prompt = document.createElement("p");
-      prompt.className = "say";
-      appendText(prompt, event.prompt);
-      form.append(
-        prompt,
-        button(t.connectAccept, "primary narrow", () => answer(event, true, form)),
-        button(t.connectDecline, "quiet narrow", () => answer(event, false, form)),
-      );
-      transcript.append(form);
-    } else if (event.type === "ask") {
-      const form = document.createElement("form");
-      form.className = "question";
-      const label = document.createElement("label");
-      label.className = "say";
-      appendText(label, event.prompt);
-      const input = document.createElement("input");
-      input.className = "newname";
-      // A password box for a secret, and never remembered by the browser.
-      input.type = event.secret ? "password" : "text";
-      input.autocomplete = "off";
-      input.setAttribute("aria-label", event.prompt);
-      const send = document.createElement("button");
-      send.type = "submit";
-      send.className = "primary narrow";
-      send.textContent = t.connectSend;
-      form.addEventListener("submit", (submitted) => {
-        submitted.preventDefault();
-        answer(event, input.value, form);
-      });
-      label.append(document.createElement("br"), input);
-      form.append(label, send);
-      transcript.append(form);
-      input.focus();
-    }
-  };
-
-  const tick = async (): Promise<void> => {
-    if (finished) return;
-    // The row was redrawn under a running login: nobody can answer it now, so
-    // it is ended rather than left holding a connection until it times out.
-    if (!container.isConnected) {
-      finished = true;
-      void cancelLogin(session, token).catch(() => {});
-      return;
-    }
-    try {
-      const batch = await pollLogin(session, after);
-      failures = 0;
-      if (batch === null) {
-        finish(false, t.connectLost);
-        return;
-      }
-      for (const event of batch.events) {
-        after = Math.max(after, event.seq);
-        if (event.type === "done") {
-          finish(event.ok, event.message);
-          return;
-        }
-        draw(event);
-      }
-    } catch {
-      failures += 1;
-      if (failures >= MAX_FAILURES) {
-        finish(false, t.connectLost);
-        return;
-      }
-    }
-    timer = setTimeout(() => void tick(), POLL_MS);
-  };
-
-  function kick(): void {
-    if (finished) return;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(() => void tick(), 50);
+  for (const [qid, form] of view.forms) {
+    const answered = run.result !== undefined || run.pending !== qid;
+    const busy = run.sending === qid;
+    form.element.classList.toggle("answered", answered);
+    for (const control of form.controls) control.disabled = answered || busy;
+    form.error.textContent = run.refused === qid ? t.connectAnswerFailed : "";
   }
 
-  void tick();
+  if (run.result !== undefined) {
+    view.bar.replaceChildren();
+  } else if (view.bar.childElementCount === 0) {
+    view.bar.append(button(t.connectCancel, "quiet narrow", () => void run.cancel()));
+  }
+}
+
+function draw(entry: Entry, view: View, event: LoginEvent): void {
+  const { run, t } = entry;
+  if (event.type === "say") {
+    const line = document.createElement("p");
+    line.className = "say";
+    appendText(line, event.text);
+    view.transcript.append(line);
+  } else if (event.type === "qr") {
+    const wrap = document.createElement("div");
+    wrap.className = "qr";
+    const image = document.createElement("img");
+    // From this origin, behind the session: the CSP allows nothing else.
+    image.src = event.src;
+    image.alt = t.connectScan;
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = t.connectScan;
+    wrap.append(image, hint);
+    view.transcript.append(wrap);
+  } else if (event.type === "confirm") {
+    const form = document.createElement("div");
+    form.className = "question";
+    const prompt = document.createElement("p");
+    prompt.className = "say";
+    appendText(prompt, event.prompt);
+    const accept = button(t.connectAccept, "primary narrow", () => void run.answer(event.id, true));
+    const decline = button(t.connectDecline, "quiet narrow", () => void run.answer(event.id, false));
+    const error = document.createElement("p");
+    error.className = "verdict bad";
+    form.append(prompt, accept, decline, error);
+    view.transcript.append(form);
+    view.forms.set(event.id, { element: form, controls: [accept, decline], error });
+  } else if (event.type === "ask") {
+    const form = document.createElement("form");
+    form.className = "question";
+    const label = document.createElement("label");
+    label.className = "say";
+    appendText(label, event.prompt);
+    const input = document.createElement("input");
+    input.className = "newname";
+    // A password box for a secret, and never remembered by the browser.
+    input.type = event.secret ? "password" : "text";
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", event.prompt);
+    const send = document.createElement("button");
+    send.type = "submit";
+    send.className = "primary narrow";
+    send.textContent = t.connectSend;
+    const error = document.createElement("p");
+    error.className = "verdict bad";
+    form.addEventListener("submit", (submitted) => {
+      submitted.preventDefault();
+      void run.answer(event.id, input.value);
+    });
+    label.append(document.createElement("br"), input);
+    form.append(label, send, error);
+    view.transcript.append(form);
+    view.forms.set(event.id, { element: form, controls: [input, send], error });
+    input.focus();
+  }
 }

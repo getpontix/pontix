@@ -315,6 +315,12 @@ describe("an interactive login", () => {
     await expect(startInteractiveLogin("telegram", "tok")).rejects.toMatchObject({ status: 409, error: "login_in_progress" });
   });
 
+  it("hands back the running login's id on a 409, so the page can resume it", async () => {
+    record(409, { error: "login_in_progress", session: "running" });
+
+    await expect(startInteractiveLogin("telegram", "tok")).rejects.toMatchObject({ status: 409, session: "running" });
+  });
+
   it("polls after a cursor, and reads a gone session as null", async () => {
     const { calls } = record(200, { events: [{ seq: 3, type: "say", text: "hi" }], done: false });
     await expect(pollLogin("sid", 2)).resolves.toEqual({ events: [{ seq: 3, type: "say", text: "hi" }], done: false });

@@ -95,6 +95,7 @@ export interface Strings {
   readonly connectFailed: string;
   readonly connectBusy: string;
   readonly connectLost: string;
+  readonly connectAnswerFailed: string;
   readonly setByConnect: string;
   /** Per error code, because the fix for each is a different thing entirely. */
   readonly checkWhy: {
@@ -284,6 +285,7 @@ export const STRINGS: Record<Locale, Strings> = {
     connectFailed: "The connection did not complete.",
     connectBusy: "A connection for this account is already running.",
     connectLost: "The connection is no longer running.",
+    connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     setByConnect: "Set by Connect",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
@@ -458,6 +460,7 @@ export const STRINGS: Record<Locale, Strings> = {
     connectFailed: "La conexión no se completó.",
     connectBusy: "Ya hay una conexión en curso para esta cuenta.",
     connectLost: "La conexión ya no está en curso.",
+    connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     setByConnect: "Se establece con Conectar",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
