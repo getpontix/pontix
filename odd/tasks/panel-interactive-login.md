@@ -64,9 +64,9 @@ front end can drive it without rewriting it.
   `inspect`/module listing; `interactiveLogin` presence exposed to the panel;
   `pontix login --io=json`; default key file; Telegram marks `session`;
   device-identity test. Tests.
-- [ ] T2 panel server: login-session manager, routes (start, events, answer,
+- [x] T2 panel server: login-session manager, routes (start, events, answer,
   cancel, QR SVG), limits and cleanup. Tests.
-- [ ] T3 panel page: Connect button, step view, hidden input for login-set
+- [x] T3 panel page: Connect button, step view, hidden input for login-set
   fields, i18n; docs (panel README, adapter guide, telegram README). Tests.
 - [ ] T4 live check: the owner connects Telegram from the panel.
 
@@ -113,7 +113,17 @@ front end can drive it without rewriting it.
   `00a2389` (e2e-hub hermetic: HOME pointed at a scratch path). Checks: build,
   typecheck ok; core 314, cli 265 (parent re-ran: pass), panel 314,
   telegram 83. T1 closed.
+- 2026-11-25: T2 + T3 done (route: delegated direct, one writer; writer
+  trigger: panel server module, routes, page, i18n, docs). `24077ef`
+  (login-session manager + routes: start, events after cursor, QR SVG,
+  answer, cancel; limits 10 min session, 2 min retention, 200 events, 64 KB
+  line, 16 sessions; synthesized done on unexpected exit; `qr@0.7.2`) and
+  `b25d77e` (Connect button, step view, safe links in notices, "Set by
+  Connect" for `setBy: "login"` fields, en/es, docs). Checks: build,
+  typecheck ok; panel 340 (parent re-ran: pass), cli 265; smoke on a scratch
+  panel with a fake CLI ok (401/403/409 refusals, QR 200 svg no-store, secret
+  never in logs). Page untested in a real browser until T4.
 
 ## Next step
 
-T2 panel server, delegated to one writer.
+Review the slice, restart the panel, then T4 live check by the owner.
