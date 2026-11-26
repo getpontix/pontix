@@ -1,0 +1,47 @@
+# Mercadona browser login
+
+## Objective
+A person connects Mercadona from the panel by signing in on tienda.mercadona.es in a real browser once; Pontix then keeps the session alive with the refresh token, with no email/password fields and no terminal.
+
+## Problem
+Live test 2026-11-26: `POST /api/auth/tokens/ {username, password}` answers `400 {"errors":[{"detail":"No valid credentials found","code":"invalid"}]}` for valid credentials. The web bundle (tienda.mercadona.es, v10255) shows why: the login form sends `{username, password, recaptcha_token}` with a reCAPTCHA Enterprise token minted in the browser. A server cannot produce that token, and Pontix will not try to bypass it.
+
+The panel also mislabelled the failure as "the service did not respond": the adapter assumed wrong credentials arrive as 401, Mercadona uses 400.
+
+## Evidence (web bundle)
+- Login: `pt.post("/auth/tokens/", {body: JSON.stringify({username, password, recaptcha_token})})`.
+- Refresh: `Xt.post("/auth/tokens/", {body: JSON.stringify({refresh_token})})` — no reCAPTCHA.
+- Response mapping: `{uuid: e.customer_id, token: e.access_token, refreshToken: e.refresh_token}`.
+
+## Scope
+- T1 — adapter: authenticate with a stored `refreshToken` (credential `setBy: "login"`), renewing via `POST /auth/tokens/ {refresh_token}` and persisting the rotated refresh token through `persistCredential`. Email/password credentials removed. Mapper `token` gains `refresh` (`refresh_token`) and collapses `access`/`customerId` to the observed names. A rejected refresh → `auth_required` ("sign in again"); a 400 on login is never reported as `upstream_unavailable`.
+- T2 — browser sign-in: the CLI's existing Playwright browser login gains a mode where the adapter declares, as data, a start URL and the response to watch (`POST …/api/auth/tokens/`) plus the JSON field to keep (`refresh_token`); the person signs in normally (reCAPTCHA included) and Pontix stores the captured value. The panel's existing sign-in/connect button drives it; no new terminal step.
+- T3 — live check with the owner's account: connect from the panel, Test connection, field-name confirmation.
+
+## Constraints
+- Never automate or bypass reCAPTCHA; the person signs in themselves in a visible browser.
+- The captured response is read only for the declared field; nothing else from the page is stored or logged.
+- English artifacts; i18n Spanish neutral/professional.
+
+## Tasks
+- [x] T1 — refresh-token auth in the adapter (route: delegated direct; commit 55e127e)
+- [ ] T2 — browser sign-in that captures a response field (route: delegated direct)
+- [ ] T3 — live check (route: inline, owner-driven)
+
+## Acceptance criteria
+- Mercadona's panel card offers sign-in with the browser and no email/password inputs.
+- After signing in, Test connection passes and the field-name confirmation runs.
+- A restart keeps the session (refresh token stored, rotated on use).
+
+## Checks
+- `pnpm --filter @pontix/adapter-mercadona test`
+- `pnpm --filter @pontix/cli test`
+- `pnpm --filter @pontix/panel test`
+- `pnpm -r typecheck`
+
+## TDD
+Mode: off (no project/session setting); ordinary functional checks per task. Runner: vitest via `pnpm --filter <pkg> test`.
+
+## Progress
+- 2026-11-26: plan written on branch `feat/mercadona-browser-login` (stacked on `feat/field-names-confirmed-from-panel`).
+- 2026-11-26 T1 done (55e127e). Credential `refreshToken` (setBy login, env PONTIX_MERCADONA_REFRESH_TOKEN) replaces email/password; `login` posts `{refresh_token}` to `/auth/tokens/`, single-flight, rotated token saved via `persistCredential` (wallapop pattern); 400/401 -> `SessionRefused` (`auth_required`). `token` mapper collapsed to confirmed names plus `refresh`. Checks observed: adapter 35 tests, core 316, cli 275 (after `pnpm -r build`; e2e runs the built dist), panel 404, `pnpm -r typecheck` clean.
