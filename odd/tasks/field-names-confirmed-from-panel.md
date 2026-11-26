@@ -22,7 +22,7 @@ The panel's "field names unconfirmed" warning only appears where it is true, and
 
 ## Tasks
 - [x] T1 — hide the warning for official and export sources (route: delegated direct, panel view + i18n + tests are 2+ non-trivial files)
-- [ ] T2 — confirm field names from the panel on connect (route: delegated direct, panel server/modules/view/i18n/tests)
+- [x] T2 — confirm field names from the panel on connect (route: delegated direct, panel server/modules/view/i18n/tests)
 
 ## Acceptance criteria
 - Telegram's card shows no unconfirmed badge or note.
@@ -40,3 +40,4 @@ Mode: off (no project/session TDD setting found); ordinary functional checks run
 ## Progress
 - 2026-11-26: plan written on branch `feat/field-names-confirmed-from-panel`.
 - 2026-11-26: T1 done (route: delegated direct, single writer). Badge and note only for private_api/browser_automation without verifiedAt. Checks: panel test 387 passed; pnpm -r typecheck clean. Commit: see git log (`fix(panel): warn about unconfirmed field names only for undocumented sources`).
+- 2026-11-26: T2 done (route: delegated direct, single writer). `pontix capture --json` added (refuses `--write`); panel runs it after a passing check or browser login for private_api/browser_automation modules without verifiedAt, stores the outcome in `confirmations.json` (PONTIX_CONFIRMATIONS_FILE, atomic write), and the card renders four states. No record when capture proves nothing (unreadable, or every tool empty). Checks: panel test 404 passed; cli test 275 passed; pnpm -r typecheck clean. Commit: `feat(panel): confirm a connector's field names with the person's own account`.

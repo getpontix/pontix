@@ -64,6 +64,9 @@ async function main(): Promise<void> {
         process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
       // The same file `pontix serve` reads for each primary account's name.
       accountsFile: process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()),
+      // What each connector's own account said about its field names.
+      confirmationsFile:
+        process.env["PONTIX_CONFIRMATIONS_FILE"] ?? join(homedir(), ".config", "pontix", "confirmations.json"),
     },
     // `off` skips every registry request. Anything else leaves the check on.
     ...(process.env["PONTIX_PANEL_UPDATE_CHECK"]?.trim().toLowerCase() === "off"

@@ -62,8 +62,8 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
     (update === undefined
       ? ""
       : `<span class="upd">${esc(fmt(t.updateAvailable, { a: module.version ?? "", b: update.latest }))}</span>`) +
-    (guessesFieldNames(module)
-      ? `<span class="unconfirmed" title="${esc(t.unverifiedWhy)}">${esc(t.unverified)}</span> `
+    (fieldNames(module, t).badge
+      ? `<span class="unconfirmed" title="${esc(fieldNames(module, t).text)}">${esc(t.unverified)}</span> `
       : "") +
     `<span class="lamp ${status.cls}"></span>${esc(status.text)}</span>` +
     `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: module.id }))}">` +
@@ -87,22 +87,42 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
 }
 
 /**
- * Whether this connector's field names can be guesses.
+ * What to say about a connector's field names, and whether to flag it.
  *
  * Only an undocumented API (private, or driven through a browser) publishes no
  * schema; an official API or an export the person made themselves does, so
- * there is nothing to confirm and the warning would be false.
+ * there is nothing to confirm and the warning would be false. For the others,
+ * the person's own account is the evidence: a passing run settles it, a failing
+ * one names what broke, and until an account is connected nothing can be said,
+ * so the note stays mild instead of asking for something that cannot be done.
  */
-function guessesFieldNames(module: PanelModule): boolean {
-  return (
-    module.verifiedAt === undefined &&
-    (module.sourceKind === "private_api" || module.sourceKind === "browser_automation")
+function fieldNames(
+  module: PanelModule,
+  t: Strings,
+): { readonly kind: "sub" | "note" | "none"; readonly badge: boolean; readonly text: string } {
+  if (module.verifiedAt !== undefined) {
+    return { kind: "sub", badge: false, text: fmt(t.verified, { a: module.verifiedAt }) };
+  }
+  if (module.sourceKind !== "private_api" && module.sourceKind !== "browser_automation") {
+    return { kind: "none", badge: false, text: "" };
+  }
+  const found = module.confirmation;
+  if (found?.ok === true) return { kind: "sub", badge: false, text: fmt(t.confirmedLocal, { a: found.at }) };
+  if (found !== undefined) {
+    const what = (found.failed ?? []).map((item) => `${item.tool} (${item.problem})`).join("; ");
+    return { kind: "note", badge: true, text: fmt(t.confirmFailed, { a: what === "" ? "?" : what }) };
+  }
+  const connected = module.accounts.some((account) =>
+    account.credentials.every((field) => !field.required || field.set),
   );
+  return connected
+    ? { kind: "note", badge: true, text: t.unverifiedWhy }
+    : { kind: "sub", badge: true, text: t.confirmedOnConnect };
 }
 
 function fieldNamesNote(module: PanelModule, t: Strings): string {
-  if (module.verifiedAt !== undefined) return `<p class="sub">${esc(fmt(t.verified, { a: module.verifiedAt }))}</p>`;
-  return guessesFieldNames(module) ? `<p class="note">${esc(t.unverifiedWhy)}</p>` : "";
+  const { kind, text } = fieldNames(module, t);
+  return kind === "none" ? "" : `<p class="${kind}">${esc(text)}</p>`;
 }
 
 /** The newer release of a module, when npm named one and it is ahead of ours. */

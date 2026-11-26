@@ -3,7 +3,8 @@ import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type Sec
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { accountArgs, checkModule, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
+import { needsConfirmation, type FieldConfirmation } from "./confirmations.js";
+import { accountArgs, checkModule, confirmFieldNames, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
@@ -157,6 +158,29 @@ function buildAuth(options: PanelOptions): PanelAuth {
     throw new Error("A panel with a front door needs a passphrase.");
   }
   return new PanelAuth(options.passphrase, options.sessionKeyPath);
+}
+
+/**
+ * What a passing check or sign-in adds to its answer: whether the connector's
+ * field names held against this person's account. Only a connector whose names
+ * can be guesses is asked, and only once something has just worked.
+ */
+async function confirmationFor(
+  options: PanelOptions,
+  id: string,
+  account: string | undefined,
+): Promise<{ confirmation?: FieldConfirmation }> {
+  if (options.sources.confirmationsFile === undefined) return {};
+  try {
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined || !needsConfirmation(module)) return {};
+    const found = await confirmFieldNames(id, options.sources, account);
+    return found === undefined ? {} : { confirmation: found };
+  } catch {
+    return {};
+  }
 }
 
 async function handle(
@@ -637,7 +661,8 @@ async function handle(
         return;
       }
     }
-    send(response, 200, await checkModule(id, options.sources, asked));
+    const verdict = await checkModule(id, options.sources, asked);
+    send(response, 200, verdict.ok ? { ...verdict, ...(await confirmationFor(options, id, asked)) } : verdict);
     return;
   }
 
@@ -685,7 +710,8 @@ async function handle(
     }
     loginsInFlight.add(key);
     try {
-      send(response, 200, await loginModule(id, options.sources, asked));
+      const outcome = await loginModule(id, options.sources, asked);
+      send(response, 200, outcome.ok ? { ...outcome, ...(await confirmationFor(options, id, asked)) } : outcome);
     } finally {
       loginsInFlight.delete(key);
     }

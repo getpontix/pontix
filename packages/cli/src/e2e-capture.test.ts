@@ -98,6 +98,25 @@ describe("pontix capture, as a process", () => {
     expect(result.stderr).toContain("Missing required credentials: PONTIX_CAPTURE_PROBE_PASSWORD");
   });
 
+  it("prints the report as JSON with --json, and refuses to combine it with --write", async () => {
+    const json = await run(["capture", fixture.id, "--json", "--secrets-file", join(dir, "absent.json")], {
+      PONTIX_CAPTURE_PROBE_PASSWORD: "env-value",
+    });
+
+    expect(json.code).toBe(0);
+    const report = JSON.parse(json.stdout) as { module: string; login: { ok: boolean }; tools: unknown[] };
+    expect(report.module).toBe("capture-probe");
+    expect(report.login.ok).toBe(true);
+    expect(report.tools).toEqual([]);
+    expect(json.stdout + json.stderr).not.toContain("env-value");
+
+    const both = await run(["capture", fixture.id, "--json", "--write", "--secrets-file", join(dir, "absent.json")], {
+      PONTIX_CAPTURE_PROBE_PASSWORD: "env-value",
+    });
+    expect(both.code).toBe(1);
+    expect(both.stderr).toContain("cannot be combined with --write");
+  });
+
   it("leaves a mappers file alone, and says so, when there was nothing to collapse", async () => {
     const mappers = join(dir, "mappers.json");
     const compact = '{ "customer": { "kind": "object", "describe": "d", "fields": { "id": { "from": ["id"], "as": "text" } } } }\n';

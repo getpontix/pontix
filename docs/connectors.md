@@ -11,7 +11,15 @@ unconfirmed connector has plausible field names and no evidence, and answers a
 first call with `upstream_changed` about as often as not.
 
 One `pontix capture <module>` run against a real account settles it, and the
-connector declares the date. Absent means nobody has run it.
+connector declares the date. Absent means the maintainer has not published one.
+
+You do not need the terminal to settle it for your own install. For a connector
+without a published date, the panel runs the same read-only capture when your
+account passes **Test the connection** (or signs in from the browser) and keeps
+the outcome on your machine: the card then says the field names were confirmed
+with your account, or names the tool that did not match. That is a fact about
+your install; it never changes what the connector itself declares. Sources that
+publish a schema (an official API, an export you made yourself) are not flagged.
 
 ## Installed
 

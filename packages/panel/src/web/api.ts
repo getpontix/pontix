@@ -1,3 +1,4 @@
+import type { FieldConfirmation } from "../confirmations.js";
 import type { ActivityReport, CatalogEntry, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
 
 export type { LoginEvent };
@@ -214,6 +215,8 @@ function accountPost(token: string | null, account: string | undefined): Request
 /** What one connection test answered. */
 export interface CheckResult {
   readonly ok: boolean;
+  /** Present when the check also confirmed (or failed to confirm) the connector's field names. */
+  readonly confirmation?: FieldConfirmation;
   readonly code?: string;
   readonly problem?: string;
   readonly stage?: "credentials" | "login";

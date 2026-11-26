@@ -12,6 +12,13 @@ import {
   readAccounts,
 } from "@pontix/core";
 import { ID, type PanelConfig } from "./config.js";
+import {
+  needsConfirmation,
+  readConfirmations,
+  recordConfirmation,
+  runCapture,
+  type FieldConfirmation,
+} from "./confirmations.js";
 import { OFFICIAL_PACKAGE } from "./updates.js";
 
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -87,6 +94,12 @@ export interface PanelModule {
   readonly country?: string;
   /** Absent when no live account has confirmed this connector's field names. */
   readonly verifiedAt?: string;
+  /**
+   * What a read-only capture against this install's own account found, when one
+   * ran. Separate from `verifiedAt`: that is the maintainer's claim about the
+   * connector, this is a fact about this install.
+   */
+  readonly confirmation?: FieldConfirmation;
   /**
    * How a browser signs in to this connector, when it can.
    *
@@ -174,6 +187,11 @@ export interface Sources {
    * every primary is `default` and nothing can be renamed.
    */
   readonly accountsFile?: string;
+  /**
+   * Where the outcome of each module's field-name confirmation is kept. Absent:
+   * the panel confirms nothing and shows no local confirmation.
+   */
+  readonly confirmationsFile?: string;
 }
 
 /** What the panel needs of the store to list accounts. */
@@ -221,6 +239,7 @@ export async function listModules(
   const { stdout } = await run(sources.cli, ["inspect"], { timeout: 15_000 });
   const parsed = JSON.parse(stdout) as InspectOutput;
   const present = readPresentKeys(sources.envFile);
+  const confirmations = sources.confirmationsFile === undefined ? {} : readConfirmations(sources.confirmationsFile);
   const enabled = new Set(config.enabled);
   // Discovery reads values, and the panel only knows which variables are set.
   const presentEnv = Object.fromEntries([...present].map((key) => [key, "set"]));
@@ -278,6 +297,9 @@ export async function listModules(
           : {}),
         ...(module.country === undefined ? {} : { country: module.country }),
         ...(module.verifiedAt === undefined ? {} : { verifiedAt: module.verifiedAt }),
+        ...(confirmations[module.id] === undefined || !needsConfirmation(module)
+          ? {}
+          : { confirmation: confirmations[module.id] as FieldConfirmation }),
         ...(module.oauth === undefined ? {} : { oauth: module.oauth }),
         ...(module.interactiveLogin === true ? { interactiveLogin: true as const } : {}),
         enabled: enabled.has(module.id),
@@ -338,6 +360,31 @@ export async function checkModule(id: string, sources: Sources, account?: string
       problem: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Confirms a connector's field names against the person's own account.
+ *
+ * Runs a read-only capture through the CLI, with the same environment file and
+ * account flags as a check, and records what it found. Nothing is recorded when
+ * the capture proved nothing (it could not run, or every tool came back empty),
+ * so a missing answer never reads as a confirmation or as a failure.
+ */
+export async function confirmFieldNames(
+  id: string,
+  sources: Sources,
+  account?: string,
+): Promise<FieldConfirmation | undefined> {
+  if (sources.confirmationsFile === undefined) return undefined;
+  const args = [id, "--env-file", sources.envFile, ...accountArgs(sources, id, account)];
+  const found = await runCapture(sources.cli, args, account ?? primaryNameOf(sources, id));
+  if (found === undefined) return undefined;
+  try {
+    recordConfirmation(sources.confirmationsFile, id, found);
+  } catch {
+    // The answer is still true for this reply; it just will not outlast it.
+  }
+  return found;
 }
 
 /** What one browser login came to: stored, or why it was not. */

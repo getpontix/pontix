@@ -148,6 +148,9 @@ export interface Strings {
   readonly verified: string;
   readonly unverified: string;
   readonly unverifiedWhy: string;
+  readonly confirmedLocal: string;
+  readonly confirmedOnConnect: string;
+  readonly confirmFailed: string;
   readonly updateAvailable: string;
   readonly updateCheckout: string;
   readonly updateContainer: string;
@@ -360,7 +363,11 @@ export const STRINGS: Record<Locale, Strings> = {
     verified: "field names confirmed {a}",
     unverified: "field names unconfirmed",
     unverifiedWhy:
-      "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Run: pontix capture <module>",
+      "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Use Test the connection to confirm them with your account.",
+    confirmedLocal: "Field names confirmed with your account on {a}",
+    confirmedOnConnect: "Field names are confirmed when you connect an account",
+    confirmFailed:
+      "Your account did not confirm this connector's field names: {a}. The connector may need an update.",
     updateAvailable: "Update available: v{a} → v{b}",
     updateCheckout: "Update from the repository:",
     updateContainer: "This panel runs in a container. Rebuild the image and recreate the container to update.",
@@ -561,7 +568,11 @@ export const STRINGS: Record<Locale, Strings> = {
     verified: "nombres de campo confirmados el {a}",
     unverified: "nombres de campo sin confirmar",
     unverifiedWhy:
-      "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Ejecuta: pontix capture <módulo>",
+      "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Usa Probar la conexión para confirmarlos con tu cuenta.",
+    confirmedLocal: "Nombres de campo confirmados con tu cuenta el {a}",
+    confirmedOnConnect: "Los nombres de campo se confirman al conectar una cuenta",
+    confirmFailed:
+      "Tu cuenta no confirmó los nombres de campo de este conector: {a}. Puede que el conector necesite una actualización.",
     updateAvailable: "Actualización disponible: v{a} → v{b}",
     updateCheckout: "Actualiza desde el repositorio:",
     updateContainer: "Este panel corre en un contenedor. Reconstruye la imagen y recrea el contenedor para actualizar.",

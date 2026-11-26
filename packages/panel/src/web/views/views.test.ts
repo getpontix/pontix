@@ -141,8 +141,75 @@ describe("the modules pane", () => {
     const html = modulesView(state({ modules: [MERCADONA, { ...PLAYTOMIC, enabled: true }] }));
 
     expect(html).toContain("field names unconfirmed");
-    expect(html).toContain("pontix capture");
     expect(html).toContain("field names confirmed 2026-09-08");
+    // Never a terminal command: a person clears this from the panel.
+    expect(html).not.toContain("pontix capture");
+  });
+
+  describe("field names of a connector nobody has published a check for", () => {
+    const connected = (over: Partial<PanelModule> = {}): PanelModule =>
+      single({
+        ...MERCADONA,
+        credentials: MERCADONA.credentials.map((field) => ({ ...field, set: true })),
+        ...over,
+      });
+
+    it("promises a confirmation, mildly, while no account is connected", () => {
+      const html = modulesView(state({ modules: [MERCADONA] }));
+
+      expect(html).toContain('<p class="sub">Field names are confirmed when you connect an account</p>');
+      expect(html).not.toContain("a first call may answer");
+      expect(html).not.toContain("pontix capture");
+    });
+
+    it("asks for the check once an account is connected, in the panel's own words", () => {
+      const html = modulesView(state({ modules: [connected()] }));
+
+      expect(html).toContain("a first call may answer that the service changed shape");
+      expect(html).toContain("Use Test the connection to confirm them with your account.");
+      expect(html).toContain("field names unconfirmed");
+      expect(html).not.toContain("pontix capture");
+    });
+
+    it("drops the warning and dates the confirmation when this account confirmed them", () => {
+      const html = modulesView(
+        state({ modules: [connected({ confirmation: { at: "2026-11-26", account: "default", ok: true } })] }),
+      );
+
+      expect(html).toContain("Field names confirmed with your account on 2026-11-26");
+      expect(html).not.toContain("field names unconfirmed");
+      expect(html).not.toContain("a first call may answer");
+    });
+
+    it("names what failed and says the connector may need an update", () => {
+      const html = modulesView(
+        state({
+          modules: [
+            connected({
+              confirmation: {
+                at: "2026-11-26",
+                account: "default",
+                ok: false,
+                failed: [{ tool: "mercadona_list_recipients", problem: "no field matched" }],
+              },
+            }),
+          ],
+        }),
+      );
+
+      expect(html).toContain("field names unconfirmed");
+      expect(html).toContain("mercadona_list_recipients (no field matched)");
+      expect(html).toContain("may need an update");
+      expect(html).not.toContain("pontix capture");
+    });
+
+    it("says it in Spanish too, without a terminal command", () => {
+      const html = modulesView(state({ locale: "es", modules: [MERCADONA, connected({ id: "otro" })] }));
+
+      expect(html).toContain("Los nombres de campo se confirman al conectar una cuenta");
+      expect(html).toContain("Usa Probar la conexión para confirmarlos con tu cuenta.");
+      expect(html).not.toContain("pontix capture");
+    });
   });
 
   it("does not warn about field names where the source publishes a schema", () => {

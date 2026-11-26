@@ -339,9 +339,19 @@ async function check(id: string, account: string, button: HTMLButtonElement): Pr
 
   try {
     const result = await checkModule(id, state.token, wireAccount(id, account));
-    if (verdict !== null) {
-      verdict.className = `verdict ${result.ok ? "ok" : "bad"}`;
-      verdict.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${checkVerdict(result, t)}`;
+    const show = (target: HTMLElement | null): void => {
+      if (target === null) return;
+      target.className = `verdict ${result.ok ? "ok" : "bad"}`;
+      target.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${checkVerdict(result, t)}`;
+    };
+    show(verdict);
+    // A passing check may have confirmed the connector's field names against
+    // this account. Redrawing replaces the verdict, so it is written again.
+    if (result.confirmation !== undefined) {
+      const confirmation = result.confirmation;
+      state.modules = state.modules.map((module) => (module.id === id ? { ...module, confirmation } : module));
+      redrawKeepingOpen(id);
+      show(document.querySelector<HTMLElement>(`[data-verdict="${id}"][data-account="${account}"]`));
     }
   } catch {
     if (verdict !== null) {

@@ -31,7 +31,7 @@ import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } 
 const USAGE = `pontix — MCP connectors for services without an official API
 
 Usage:
-  pontix capture <module> [--account <name>] [--write] [--mappers <path>]
+  pontix capture <module> [--account <name>] [--write | --json] [--mappers <path>]
                   [--env-file <path>] [--secrets-file <path>]
                   [--secret-key-file <path>] [--accounts-file <path>]
   pontix serve [<module>...] [--allow-writes[=<name>[,<name>...]]]
@@ -359,6 +359,13 @@ async function runCapture(named: readonly string[], flags: readonly string[]): P
   const adapter = await loadAdapter(id);
   const store = openCredentialStore(flags);
   const report = await capture(adapter, process.env, logLevel, store, resolveAccountFlag(flags, id).slot, store);
+  if (flags.includes("--json")) {
+    // The panel's read-only confirmation: one JSON document, and never a file
+    // written, so a machine reader cannot be handed a mappers rewrite.
+    if (flags.includes("--write")) throw new Error("--json only reports; it cannot be combined with --write.");
+    process.stdout.write(`${JSON.stringify(report)}\n`);
+    return;
+  }
   process.stdout.write(`${formatReport(report)}\n`);
 
   if (!flags.includes("--write")) return;
