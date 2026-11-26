@@ -25,7 +25,7 @@ The panel also mislabelled the failure as "the service did not respond": the ada
 
 ## Tasks
 - [x] T1 — refresh-token auth in the adapter (route: delegated direct; commit 55e127e)
-- [ ] T2 — browser sign-in that captures a response field (route: delegated direct)
+- [x] T2 — browser sign-in that captures a response field (route: delegated direct; commit cf11710)
 - [ ] T3 — live check (route: inline, owner-driven)
 
 ## Acceptance criteria
@@ -45,3 +45,4 @@ Mode: off (no project/session setting); ordinary functional checks per task. Run
 ## Progress
 - 2026-11-26: plan written on branch `feat/mercadona-browser-login` (stacked on `feat/field-names-confirmed-from-panel`).
 - 2026-11-26 T1 done (55e127e). Credential `refreshToken` (setBy login, env PONTIX_MERCADONA_REFRESH_TOKEN) replaces email/password; `login` posts `{refresh_token}` to `/auth/tokens/`, single-flight, rotated token saved via `persistCredential` (wallapop pattern); 400/401 -> `SessionRefused` (`auth_required`). `token` mapper collapsed to confirmed names plus `refresh`. Checks observed: adapter 35 tests, core 316, cli 275 (after `pnpm -r build`; e2e runs the built dist), panel 404, `pnpm -r typecheck` clean.
+- 2026-11-26 T2 done (cf11710). Core: `Adapter.browserLogin` (`BrowserLoginSpec`: `startUrl` + `capture {method, path, field, into}`), `validateBrowserLoginSpec` and `matchesBrowserLoginResponse` (same origin, exact path, 2xx). CLI: `pontix login` runs it through the existing interactive-login store path (so `--account`, `--io=json`, env-shadow refusal, all-or-nothing apply); `captureFieldWithBrowser` only listens to responses. `inspect` reports `interactiveLogin: true` for it, which is all the panel needs: Mercadona is login-only with the Connect button. Checks observed: adapter 36, core 338, cli 297, panel 406 tests, `pnpm -r typecheck` clean (after `pnpm -r build`). Gap: the panel's Connect flow does not auto-run the field-name confirmation; it still runs on Test the connection, as before.
