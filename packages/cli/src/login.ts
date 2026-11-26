@@ -1,10 +1,13 @@
 import {
   accountEnvName,
   assertPersistable,
+  matchesBrowserLoginResponse,
   performLogin,
   resolveClientId,
+  validateBrowserLoginSpec,
   type Adapter,
   type AdapterSession,
+  type BrowserLoginSpec,
   type LoginCapture,
   type LoginIO,
   type SecretStore,
@@ -29,6 +32,11 @@ export interface RunLoginDeps {
   readonly openStore?: () => SecretStore | undefined;
   /** Replaces the browser; tests inject one. */
   readonly capture?: (redirectUri: string) => Promise<LoginCapture>;
+  /**
+   * Replaces the browser of a `browserLogin` connector: resolves with the value
+   * of the declared response field, or rejects. Tests inject one.
+   */
+  readonly captureField?: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>;
   readonly io?: LoginIo;
   /** Another account of the connector; absent for the primary one. Already resolved by the caller. */
   readonly account?: string;
@@ -170,7 +178,7 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     return 1;
   }
 
-  if (session !== undefined && adapter.interactiveLogin === undefined) {
+  if (session !== undefined && adapter.interactiveLogin === undefined && adapter.browserLogin === undefined) {
     io.err(`${id} has no interactive login, so --io=json has nothing to drive.`);
     return 1;
   }
@@ -179,6 +187,26 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
   const forAccount = account === undefined ? "" : ` (account ${account})`;
   if (adapter.interactiveLogin !== undefined) {
     return runInteractiveLogin(adapter, adapter.interactiveLogin.bind(adapter), account, deps, io, session);
+  }
+  if (adapter.browserLogin !== undefined) {
+    const declared = adapter.browserLogin;
+    try {
+      validateBrowserLoginSpec(declared, adapter.credentials);
+    } catch (error) {
+      io.err(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+    // Stored by the same path as any interactive login, so the same checks run:
+    // declared field, non-empty value, the environment never shadowed, and all
+    // or nothing. The browser step is the only thing that differs.
+    return runInteractiveLogin(
+      adapter,
+      browserSignIn(declared, deps.captureField ?? browserCaptureField),
+      account,
+      deps,
+      io,
+      session,
+    );
   }
   const spec = adapter.oauth;
   if (spec === undefined || spec.redirectUri === undefined) {
@@ -396,12 +424,37 @@ async function runInteractiveLogin(
   return 0;
 }
 
+/**
+ * The interactive step of a connector that signs in on its own website: say what
+ * is about to happen, wait for the one declared response, and hand back the one
+ * declared field. What it returns is never printed.
+ */
+function browserSignIn(
+  spec: BrowserLoginSpec,
+  captureField: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>,
+): NonNullable<Adapter<AdapterSession>["interactiveLogin"]> {
+  return async (io) => {
+    const host = new URL(spec.startUrl).host;
+    io.say(
+      io.locale.toLowerCase().startsWith("es")
+        ? `Se abrirá una ventana del navegador en ${host}. Inicia sesión allí; la ventana se cerrará sola cuando termines.`
+        : `A browser window will open on ${host}. Sign in there; the window closes by itself when you are done.`,
+    );
+    return { [spec.capture.into]: await captureField(spec, io.signal) };
+  };
+}
+
 /** Minimal shapes of what is used from Playwright, so no type package is needed. */
 interface PwRequest {
   url(): string;
+  method(): string;
 }
 interface PwResponse {
   headers(): Record<string, string>;
+  url(): string;
+  status(): number;
+  request(): PwRequest;
+  text(): Promise<string>;
 }
 interface PwPage {
   on(event: "response", handler: (response: PwResponse) => void): void;
@@ -469,13 +522,10 @@ export function matchesRedirect(url: string, redirectUri: string): boolean {
   return rest === "" || rest[0] === "?" || rest[0] === "#" || rest[0] === "/";
 }
 
-export async function captureWithBrowser(
-  pw: PwModule,
-  authorizationUrl: string,
-  redirectUri: string,
-): Promise<{ code: string; state: string }> {
+/** Starts the person's visible browser; the window is theirs to sign in with. */
+async function launchBrowser(pw: PwModule): Promise<PwBrowser> {
   const executable = process.env["PONTIX_LOGIN_BROWSER"];
-  const browser = await pw.chromium
+  return await pw.chromium
     .launch(
       executable === undefined || executable === ""
         ? { headless: false, channel: "chrome" }
@@ -491,6 +541,14 @@ export async function captureWithBrowser(
           `Chrome executable. (${cause})`,
       );
     });
+}
+
+export async function captureWithBrowser(
+  pw: PwModule,
+  authorizationUrl: string,
+  redirectUri: string,
+): Promise<{ code: string; state: string }> {
+  const browser = await launchBrowser(pw);
 
   try {
     const page = await browser.newPage();
@@ -527,4 +585,101 @@ export async function captureWithBrowser(
   } finally {
     await browser.close().catch(() => undefined);
   }
+}
+
+/** Real capture for a `browserLogin` connector: Playwright, built lazily like the OAuth one. */
+async function browserCaptureField(spec: BrowserLoginSpec, signal: AbortSignal): Promise<string> {
+  const pw = await loadPlaywright();
+  return captureFieldWithBrowser(pw, spec, signal);
+}
+
+/**
+ * Opens a visible browser on the declared start page and resolves with the one
+ * declared field of the one declared response.
+ *
+ * It only listens. It never clicks, types or runs script in the page, reads no
+ * request body, cookie or local storage, and reads a response only when
+ * `matchesBrowserLoginResponse` says it is the one declared. A wrong password
+ * answers 4xx and is not matched, so the wait goes on and the person tries
+ * again. A match without the field fails at once, since the service changed.
+ * The value is returned to the caller and goes nowhere else: it is in no
+ * message, log line or error here.
+ */
+export async function captureFieldWithBrowser(
+  pw: PwModule,
+  spec: BrowserLoginSpec,
+  signal: AbortSignal,
+): Promise<string> {
+  if (signal.aborted) throw new Error("Login aborted.");
+  const browser = await launchBrowser(pw);
+
+  try {
+    const page = await browser.newPage();
+    const captured = new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error("Timed out waiting for the sign-in.")), LOGIN_TIMEOUT_MS);
+      const finish = (outcome: string | Error): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        if (typeof outcome === "string") resolve(outcome);
+        else reject(outcome);
+      };
+      const onAbort = (): void => finish(new Error("Login aborted."));
+      signal.addEventListener("abort", onAbort, { once: true });
+
+      page.on("response", (response) => {
+        // Method, URL and status are cheap and say whether this is the one; the
+        // body is read only after that.
+        if (settled) return;
+        let hit: boolean;
+        try {
+          hit = matchesBrowserLoginResponse(spec, {
+            method: response.request().method(),
+            url: response.url(),
+            status: response.status(),
+          });
+        } catch {
+          return;
+        }
+        if (!hit) return;
+        void response
+          .text()
+          .then((body) => {
+            const value = readField(body, spec.capture.field);
+            finish(
+              value ??
+                new Error(
+                  `The sign-in answered, but its response had no "${spec.capture.field}" field, so nothing was stored. ` +
+                    `The service may have changed.`,
+                ),
+            );
+          })
+          .catch(() => {
+            // A body that cannot be read (a redirect, a closed page) is not the
+            // answer; the wait goes on.
+          });
+      });
+      page.on("close", () => finish(new Error("The browser window was closed before the sign-in finished.")));
+    });
+    void page.goto(spec.startUrl).catch(() => undefined);
+    return await captured;
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+/** A top-level string field of a JSON object body; anything else is nothing. */
+function readField(body: string, field: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  if (!Object.hasOwn(parsed, field)) return undefined;
+  const value = (parsed as Record<string, unknown>)[field];
+  return typeof value === "string" && value !== "" ? value : undefined;
 }

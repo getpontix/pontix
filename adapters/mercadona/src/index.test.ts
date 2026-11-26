@@ -67,6 +67,16 @@ describe("Mercadona adapter session", () => {
     expect(names).not.toContain("password");
   });
 
+  it("declares the browser sign-in as data, capturing the refresh token into its own credential", () => {
+    expect(adapter.browserLogin).toEqual({
+      startUrl: "https://tienda.mercadona.es/",
+      capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+    });
+    // The same route the adapter refreshes against, on the same origin it talks to.
+    expect(adapter.browserLogin?.capture.path).toBe("/api/auth/tokens/");
+    expect(adapter.credentials.fields.map((field) => field.name)).toContain(adapter.browserLogin?.capture.into);
+  });
+
   it("keeps both tools read-only, so the write gate never has to save us", () => {
     expect(adapter.tools.every((tool) => tool.readOnly)).toBe(true);
     expect(adapter.sourceKind).toBe("private_api");

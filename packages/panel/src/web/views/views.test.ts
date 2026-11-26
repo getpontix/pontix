@@ -736,6 +736,47 @@ describe("update notices", () => {
   });
 });
 
+describe("Mercadona, which signs in through a browser", () => {
+  // What `pontix inspect` reports for it: a single secret refresh token that
+  // only signing in can set, and a login `pontix login --io=json` can run.
+  const token = (set: boolean) => ({
+    name: "refreshToken",
+    env: "PONTIX_MERCADONA_REFRESH_TOKEN",
+    required: true,
+    secret: true,
+    setBy: "login" as const,
+    set,
+  });
+  const merca = (set: boolean): PanelModule => ({
+    ...MERCADONA,
+    interactiveLogin: true,
+    credentials: [token(set)],
+    accounts: [{ name: "default", primary: true, credentials: [token(set)] }],
+  });
+
+  it("offers the sign-in button and no input, with only a state line", () => {
+    const html = modulesView(state({ canStore: true, modules: [merca(false)] }));
+
+    expect(html).toContain('class="primary narrow" data-connect="mercadona"');
+    expect(html).toContain('data-steps="mercadona"');
+    expect(html).toContain('class="login-state unset">Not connected<');
+    // The module's own switch and the add-account box are inputs; no credential box is.
+    expect(html).not.toContain('class="cred"');
+    expect(html).not.toContain("data-field=");
+    expect(html).not.toContain("data-save=");
+    expect(html).not.toContain("PONTIX_MERCADONA_REFRESH_TOKEN");
+    expect(html).not.toContain("PONTIX_MERCADONA_EMAIL");
+    expect(html).not.toContain("PONTIX_MERCADONA_PASSWORD");
+  });
+
+  it("says it is connected once the token is stored, and offers to sign in again", () => {
+    const es = modulesView(state({ canStore: true, modules: [merca(true)], locale: "es" }));
+
+    expect(es).toContain('class="login-state set">Conectado<');
+    expect(es).toContain('data-connect="mercadona" data-account="default">Volver a conectar<');
+  });
+});
+
 describe("a connector with an interactive login", () => {
   const field = (name: string, setBy?: "login") => ({
     name,

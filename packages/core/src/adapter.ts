@@ -48,6 +48,23 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly oauth?: OAuthSpec;
   /**
+   * How a person signs in on the service's own website, when what Pontix needs
+   * is one field of a response that site's sign-in produces.
+   *
+   * For a service whose sign-in cannot be driven from a server (a reCAPTCHA, a
+   * code sent by SMS) but whose session can be kept alive with a token the site
+   * hands the browser. `pontix login <module>` opens a visible browser at
+   * `startUrl`; the person signs in themselves; Pontix watches for the one
+   * response named by `capture`, reads the one JSON field it names, stores it
+   * in the declared credential and closes the browser.
+   *
+   * Optional, and absent means the connector has no such sign-in. Declared as
+   * data, never as a function, for the same reason as `oauth`: no adapter code
+   * ever runs in or near the browser. See `BrowserLoginSpec`. `interactiveLogin`
+   * wins when a connector declares both.
+   */
+  readonly browserLogin?: BrowserLoginSpec;
+  /**
    * Whether the service allows only one live connection per account.
    *
    * Declared by a connector whose upstream kills a session that is used from
@@ -135,6 +152,48 @@ export interface LoginIO {
    * a tool's `descriptions`, where a missing locale falls back to the plain text.
    */
   readonly locale: string;
+}
+
+/**
+ * A sign-in done by the person in a browser, and the one response field Pontix
+ * keeps from it. A description and nothing that performs one.
+ *
+ * **This is the whole contract:**
+ *
+ * - The browser opens `startUrl` and Pontix only listens: it never clicks,
+ *   types or injects script, so a CAPTCHA is solved by the person and never
+ *   by Pontix.
+ * - A response is captured when its request method is `capture.method`, its URL
+ *   is on the **same origin as `startUrl`**, its path **equals** `capture.path`
+ *   (a query string is ignored) and its status is 2xx. Anything else is
+ *   ignored, and the wait goes on (a wrong password answers 400 and the person
+ *   tries again).
+ * - The body must be a JSON object; `capture.field` is a top-level key and its
+ *   value a non-empty string. A matching response without it ends the login
+ *   with an error, because the service changed and waiting would not help.
+ *   Only that field is read from the response; request bodies, cookies, local
+ *   storage and every other field are never read, stored or logged.
+ * - The value is written to the credential named by `capture.into`, which must
+ *   be a declared field. The value is never printed.
+ * - The wait ends when the response is captured, the person closes the window,
+ *   or the login times out.
+ *
+ * `startUrl` must be https, and `validateBrowserLoginSpec` (in `@pontix/core`)
+ * enforces the rest before a browser opens.
+ */
+export interface BrowserLoginSpec {
+  /** Where the browser opens: an https URL. Its origin is the only one a response is captured from. */
+  readonly startUrl: string;
+  readonly capture: {
+    /** The HTTP method of the request whose response is captured, uppercase: `"POST"`. */
+    readonly method: string;
+    /** The request's path on the start URL's origin, exactly, starting with `/`: `"/api/auth/tokens/"`. */
+    readonly path: string;
+    /** The top-level key of the JSON response to keep: `"refresh_token"`. */
+    readonly field: string;
+    /** The declared credential field it is stored into: `"refreshToken"`. */
+    readonly into: string;
+  };
 }
 
 /**

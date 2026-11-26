@@ -318,6 +318,43 @@ to the page (a `qr` payload becomes an image served from the panel, never text)
 and the page's answers back to stdin. Nothing about it is connector-specific,
 so the same declaration is all a connector needs.
 
+### When the person signs in on the service's own website
+
+Some sign-ins cannot be driven from a server at all: Mercadona's login sends a
+reCAPTCHA token only a browser mints, and Pontix never mints one. If the website
+hands the browser a token you can keep (a refresh token in a sign-in response),
+declare it as **data** with `browserLogin`, and no adapter code runs near the
+browser:
+
+```ts
+browserLogin: {
+  startUrl: "https://tienda.mercadona.es/",
+  capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+},
+```
+
+`pontix login <module>` opens a visible browser at `startUrl`; the person signs
+in themselves. Pontix only listens: a response is captured when its method is
+`capture.method`, its URL is on the **same origin as `startUrl`**, its path
+**equals** `capture.path` and its status is 2xx. A wrong password answers 4xx,
+so the wait goes on. The body must be a JSON object and `capture.field` a
+top-level, non-empty string in it; a matching response without it ends the login
+with an error. Nothing else is read: no request body, no cookie, no local
+storage, no other field. The value goes into the declared credential `into`
+(mark it `setBy: "login"`) through the same store path and checks as
+`interactiveLogin` (declared field, non-empty, a field set by the environment is
+refused, all or nothing), and it is never printed. The window closes after the
+capture; closing it earlier, Ctrl-C or the five-minute timeout stops the login
+with nothing stored.
+
+`pontix inspect` reports `interactiveLogin: true` for such a connector, so the
+panel offers **Connect** and runs `pontix login <module> --io=json` exactly as
+for an interactive login; it is a login-only account when every field is
+`setBy: "login"`. `validateBrowserLoginSpec` refuses a non-https start URL, a
+path with a query, and a target that is not a declared field before a browser
+opens. A connector that declares `interactiveLogin` as well gets that one.
+Mercadona's `refreshToken` is the reference.
+
 ### When the service allows one connection per account
 
 Some upstreams kill a session that is used from two connections at once:

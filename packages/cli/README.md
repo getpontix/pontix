@@ -107,6 +107,11 @@ either, because serving connectors must never carry a browser. Install
 or set `PONTIX_LOGIN_BROWSER` to the path of a Chromium or Chrome executable.
 A connector that declares no custom-scheme sign-in says so and exits.
 
+A connector that signs in on its own website (`mercadona`) uses the same
+browser: it opens the site, you sign in there yourself (reCAPTCHA included),
+and Pontix stores the one response field the connector declares, then closes
+the window. It reads no cookie or local storage and never prints the value.
+
 ## More
 
 - [Project README](https://github.com/getpontix/pontix#readme)

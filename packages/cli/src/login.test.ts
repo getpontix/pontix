@@ -2,6 +2,7 @@ import { PassThrough, Writable } from "node:stream";
 import {
   defineAdapter,
   type Adapter,
+  type BrowserLoginSpec,
   type AdapterSession,
   type LoginIO,
   type OAuthSpec,
@@ -9,7 +10,7 @@ import {
 } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createJsonLogin } from "./login-io.js";
-import { captureWithBrowser, matchesRedirect, parseRedirect, runLogin } from "./login.js";
+import { captureFieldWithBrowser, captureWithBrowser, matchesRedirect, parseRedirect, runLogin } from "./login.js";
 
 const REDIRECT = "com.example.app://callback";
 
@@ -928,5 +929,410 @@ describe("runLogin --io=json", () => {
       expect(code).toBe(0);
       expect(t.locale).toBe("es");
     });
+  });
+});
+
+describe("pontix login: a sign-in on the service's own website", () => {
+  const SIGN_IN: BrowserLoginSpec = {
+    startUrl: "https://shop.example.test/",
+    capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+  };
+  const FIELDS = [
+    { name: "refreshToken", env: "PONTIX_PROBE_REFRESH_TOKEN", description: "t", secret: true, required: true, setBy: "login" as const },
+  ];
+  const SECRET = "refresh-value-8c1f";
+
+  function browserAdapter(browserLogin: BrowserLoginSpec | null = SIGN_IN): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "supermarket",
+      credentials: { fields: FIELDS },
+      ...(browserLogin === null ? {} : { browserLogin }),
+      tools: [],
+      async createSession() {
+        return { async close() {} } as unknown as AdapterSession;
+      },
+    });
+  }
+
+  function terminal(locale = "en") {
+    const controller = new AbortController();
+    const said: string[] = [];
+    return {
+      said,
+      controller,
+      make: () => ({
+        io: {
+          say: (text: string) => void said.push(text),
+          ask: async () => "",
+          confirm: async () => true,
+          showQr: () => undefined,
+          signal: controller.signal,
+          locale,
+        },
+        abort: () => controller.abort(),
+        close: () => undefined,
+      }),
+    };
+  }
+
+  function recordingStore() {
+    const writes: [string, string, string, string | undefined][] = [];
+    const store = {
+      get: () => undefined,
+      set: (module: string, field: string, value: string, account?: string) =>
+        void writes.push([module, field, value, account]),
+    } as unknown as SecretStore;
+    return { store, writes };
+  }
+
+  it("stores the captured field in the declared credential, and prints only its name", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const t = terminal();
+    const captureField = vi.fn(async () => SECRET);
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: t.make,
+      captureField,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(0);
+    expect(captureField).toHaveBeenCalledWith(SIGN_IN, t.controller.signal);
+    expect(writes).toEqual([["probe", "refreshToken", SECRET, undefined]]);
+    expect(h.out.join("\n")).toContain("Stored refreshToken for probe");
+    expect([...h.out, ...h.err, ...t.said].join("\n")).not.toContain(SECRET);
+    expect(t.said.join("\n")).toContain("shop.example.test");
+  });
+
+  it("speaks Spanish to a person who reads it", async () => {
+    const t = terminal("es");
+    await runLogin(["probe"], [], {
+      io: harness().io,
+      isTty: true,
+      env: {},
+      terminal: t.make,
+      captureField: async () => SECRET,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => recordingStore().store,
+    });
+
+    expect(t.said.join("\n")).toContain("Inicia sesión");
+  });
+
+  it("stores into the account's slot", async () => {
+    const { store, writes } = recordingStore();
+    const h = harness();
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      account: "maria",
+      terminal: terminal().make,
+      captureField: async () => SECRET,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "refreshToken", SECRET, "maria"]]);
+    expect(h.out.join("\n")).toContain("(account maria)");
+  });
+
+  it("refuses a declaration that names a credential the connector did not declare, before any browser opens", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const captureField = vi.fn(async () => SECRET);
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      captureField,
+      loadAdapter: async () => browserAdapter({ ...SIGN_IN, capture: { ...SIGN_IN.capture, into: "session" } }),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain('"session" is not a declared credential field');
+    expect(captureField).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it("stores nothing, and says why, when the browser step fails", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: terminal().make,
+      captureField: async () => {
+        throw new Error("The browser window was closed before the sign-in finished.");
+      },
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("window was closed");
+    expect(writes).toEqual([]);
+  });
+
+  it("exits aborted when the person presses Ctrl-C", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+    const t = terminal();
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: {},
+      terminal: t.make,
+      captureField: async (_spec, signal) => {
+        t.controller.abort();
+        expect(signal.aborted).toBe(true);
+        throw new Error("Login aborted.");
+      },
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(130);
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses a value the environment would shadow, rather than storing one that never takes effect", async () => {
+    const h = harness();
+    const { store, writes } = recordingStore();
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_PROBE_REFRESH_TOKEN: "from-the-environment" },
+      terminal: terminal().make,
+      captureField: async () => SECRET,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("PONTIX_PROBE_REFRESH_TOKEN");
+    expect(writes).toEqual([]);
+  });
+
+  it("runs over JSON lines for the panel, with no terminal, and never emits the value", async () => {
+    const input = new PassThrough();
+    const lines: string[] = [];
+    const output = new Writable({
+      write(chunk, _e, done) {
+        lines.push(...String(chunk).split("\n").filter((line) => line !== ""));
+        done();
+      },
+    });
+    const { store, writes } = recordingStore();
+
+    const code = await runLogin(["probe"], ["--io=json"], {
+      isTty: false,
+      env: {},
+      jsonLogin: () => createJsonLogin({ input, output }),
+      captureField: async () => SECRET,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(code).toBe(0);
+    expect(writes).toEqual([["probe", "refreshToken", SECRET, undefined]]);
+    const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(events[0]).toMatchObject({ type: "say" });
+    expect(events.at(-1)).toEqual({ type: "done", ok: true, message: "Signed in. Stored refreshToken for probe." });
+    expect(lines.join("\n")).not.toContain(SECRET);
+  });
+
+  it("still says a connector with neither kind of sign-in has nothing to drive", async () => {
+    const lines: string[] = [];
+    const output = new Writable({
+      write(chunk, _e, done) {
+        lines.push(...String(chunk).split("\n").filter((line) => line !== ""));
+        done();
+      },
+    });
+
+    const code = await runLogin(["probe"], ["--io=json"], {
+      jsonLogin: () => createJsonLogin({ input: new PassThrough(), output }),
+      loadAdapter: async () => browserAdapter(null),
+      openStore: () => recordingStore().store,
+    });
+
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain("has no interactive login");
+  });
+});
+
+describe("captureFieldWithBrowser", () => {
+  type Handler = (arg?: unknown) => void;
+
+  const SPEC: BrowserLoginSpec = {
+    startUrl: "https://shop.example.test/",
+    capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+  };
+  const TOKENS = "https://shop.example.test/api/auth/tokens/";
+
+  class FakePage {
+    readonly handlers: Record<string, Handler[]> = {};
+    visited: string[] = [];
+    on(event: string, handler: Handler): void {
+      (this.handlers[event] ??= []).push(handler);
+    }
+    emit(event: string, arg?: unknown): void {
+      for (const handler of this.handlers[event] ?? []) handler(arg);
+    }
+    async goto(url: string): Promise<unknown> {
+      this.visited.push(url);
+      return undefined;
+    }
+  }
+
+  /** A response with no request body to read: `postData` does not exist, so reading it would throw. */
+  function response(method: string, url: string, status: number, body: string) {
+    return {
+      request: () => ({ method: () => method, url: () => url }),
+      url: () => url,
+      status: () => status,
+      headers: () => ({}),
+      text: vi.fn(async () => body),
+    };
+  }
+
+  function start(signal: AbortSignal = new AbortController().signal) {
+    const page = new FakePage();
+    const closed = vi.fn(async () => undefined);
+    const pw = {
+      chromium: { launch: async () => ({ newPage: async () => page, close: closed }) },
+    } as unknown as Parameters<typeof captureFieldWithBrowser>[0];
+    const result = captureFieldWithBrowser(pw, SPEC, signal);
+    // Settled early on purpose when it is going to reject, so no rejection is unhandled.
+    const settled = result.then(
+      (value) => ({ value }),
+      (error: Error) => ({ error }),
+    );
+    return { page, closed, settled };
+  }
+
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("opens the start page, visible, and resolves with the declared field of the declared response", async () => {
+    const { page, closed, settled } = start();
+    await tick();
+
+    page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "R1", access_token: "A1" })));
+
+    expect(await settled).toEqual({ value: "R1" });
+    expect(page.visited).toEqual(["https://shop.example.test/"]);
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("keeps waiting through responses that are not the one, without reading their bodies", async () => {
+    const { page, settled } = start();
+    await tick();
+    const ignored = [
+      response("GET", TOKENS, 200, JSON.stringify({ refresh_token: "GET" })),
+      response("POST", "https://shop.example.test/api/other/", 200, JSON.stringify({ refresh_token: "PATH" })),
+      response("POST", "https://evil.test/api/auth/tokens/", 200, JSON.stringify({ refresh_token: "ORIGIN" })),
+      // A wrong password: the person tries again.
+      response("POST", TOKENS, 400, JSON.stringify({ errors: [{ code: "invalid" }] })),
+      response("POST", TOKENS, 302, ""),
+    ];
+
+    for (const each of ignored) page.emit("response", each);
+    await tick();
+    for (const each of ignored) expect(each.text).not.toHaveBeenCalled();
+
+    page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "GOOD" })));
+    expect(await settled).toEqual({ value: "GOOD" });
+  });
+
+  it.each([
+    ["has no such field", JSON.stringify({ access_token: "A" })],
+    ["carries it empty", JSON.stringify({ refresh_token: "" })],
+    ["carries it as a number", JSON.stringify({ refresh_token: 7 })],
+    ["carries it nested", JSON.stringify({ data: { refresh_token: "R" } })],
+    ["is not an object", JSON.stringify(["refresh_token"])],
+    ["is not JSON", "<html>no</html>"],
+  ])("fails clearly when the matching response %s, naming nothing from the body", async (_label, body) => {
+    const { page, closed, settled } = start();
+    await tick();
+
+    page.emit("response", response("POST", TOKENS, 200, body));
+
+    const outcome = (await settled) as { error?: Error };
+    expect(outcome.error?.message).toContain('had no "refresh_token" field');
+    expect(outcome.error?.message).not.toContain("A");
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("keeps waiting when a matching response's body cannot be read", async () => {
+    const { page, settled } = start();
+    await tick();
+    const broken = response("POST", TOKENS, 200, "");
+    broken.text.mockRejectedValueOnce(new Error("body unavailable"));
+
+    page.emit("response", broken);
+    await tick();
+    page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "AFTER" })));
+
+    expect(await settled).toEqual({ value: "AFTER" });
+  });
+
+  it("rejects when the window is closed before the sign-in finishes", async () => {
+    const { page, settled } = start();
+    await tick();
+
+    page.emit("close");
+
+    expect(((await settled) as { error: Error }).error.message).toMatch(/closed/);
+  });
+
+  it("rejects, and closes the browser, when the login is aborted", async () => {
+    const controller = new AbortController();
+    const { closed, settled } = start(controller.signal);
+    await tick();
+
+    controller.abort();
+
+    expect(((await settled) as { error: Error }).error.message).toMatch(/aborted/);
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("never opens a browser for a login that was already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const launch = vi.fn();
+
+    await expect(
+      captureFieldWithBrowser({ chromium: { launch } } as unknown as Parameters<typeof captureFieldWithBrowser>[0], SPEC, controller.signal),
+    ).rejects.toThrow(/aborted/);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("ignores a second matching response once one has settled it", async () => {
+    const { page, settled } = start();
+    await tick();
+
+    page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "FIRST" })));
+    page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "SECOND" })));
+
+    expect(await settled).toEqual({ value: "FIRST" });
   });
 });

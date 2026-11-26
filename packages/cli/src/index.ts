@@ -539,8 +539,10 @@ async function describeModule(id: string) {
     // runs the flow from it without ever loading the adapter.
     ...(adapter.oauth === undefined ? {} : { oauth: adapter.oauth }),
     // Whether `pontix login --io=json` has something to run: a panel offers a
-    // Connect button from this without loading the adapter.
-    ...(adapter.interactiveLogin === undefined ? {} : { interactiveLogin: true }),
+    // Connect button from this without loading the adapter. A browser sign-in
+    // declared as data counts: `pontix login` runs it the same way, and the
+    // panel needs to know nothing of the difference.
+    ...(adapter.interactiveLogin === undefined && adapter.browserLogin === undefined ? {} : { interactiveLogin: true }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

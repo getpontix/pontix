@@ -47,6 +47,15 @@ export default defineAdapter<MercadonaSession>({
       },
     ],
   },
+  // The password login needs a reCAPTCHA token only a browser can mint, so the
+  // person signs in on the storefront themselves and Pontix keeps the one field
+  // it needs from the answer: the refresh token the web client itself receives
+  // from `POST /api/auth/tokens/` (web bundle v10255, 2026-11-26). Data, not
+  // code: nothing of this adapter runs in the browser.
+  browserLogin: {
+    startUrl: "https://tienda.mercadona.es/",
+    capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+  },
   tools: [getCustomer, listOrders],
   createSession,
 });
