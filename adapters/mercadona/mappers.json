@@ -133,73 +133,28 @@
   },
   "token": {
     "kind": "object",
-    "describe": "The login response",
-    "$comment": "The login is a payload with unconfirmed field names like any other, so it lives here rather than as constant arrays in src/auth.ts. That is not tidiness: here `pontix capture` observes which candidate hit and collapses the list, and a rename can be corrected without releasing a package. Taken from the login script known to work against this endpoint; the envelope was never pinned down, so the `data` wrapper is a fallback rather than a guess baked into code.",
+    "describe": "The token response",
+    "$comment": "Confirmed from the storefront's web bundle (v10255, 2026-11-26): the same call maps the response to { uuid: customer_id, token: access_token, refreshToken: refresh_token }. The route is POST /auth/tokens/. With {username, password} it also needs a reCAPTCHA token that only a browser can mint, which Pontix never mints; with { refresh_token } it needs none, and that is the call this connector makes. The refresh token is not required here: a response without a rotated one simply keeps the saved one.",
     "fields": {
       "access": {
         "from": [
-          "access_token",
-          "accessToken",
-          "token"
+          "access_token"
         ],
         "as": "text",
-        "required": true,
-        "or": {
-          "in": [
-            [
-              "data"
-            ]
-          ],
-          "from": [
-            "access_token",
-            "accessToken",
-            "token"
-          ],
-          "as": "text"
-        }
+        "required": true
       },
       "customerId": {
         "from": [
-          "customer_id",
-          "customerId"
+          "customer_id"
         ],
         "as": "text",
-        "required": true,
-        "or": {
-          "in": [
-            [
-              "user"
-            ]
-          ],
-          "from": [
-            "customer_id",
-            "customerId"
-          ],
-          "as": "text",
-          "or": {
-            "in": [
-              [
-                "customer"
-              ]
-            ],
-            "from": [
-              "id"
-            ],
-            "as": "text",
-            "or": {
-              "in": [
-                [
-                  "data"
-                ]
-              ],
-              "from": [
-                "customer_id",
-                "customerId"
-              ],
-              "as": "text"
-            }
-          }
-        }
+        "required": true
+      },
+      "refresh": {
+        "from": [
+          "refresh_token"
+        ],
+        "as": "text"
       }
     }
   }

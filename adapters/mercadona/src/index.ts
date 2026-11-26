@@ -25,18 +25,14 @@ export default defineAdapter<MercadonaSession>({
   credentials: {
     fields: [
       {
-        name: "email",
-        env: "PONTIX_MERCADONA_EMAIL",
-        description: "Email of your own Mercadona account",
-        secret: false,
-        required: true,
-      },
-      {
-        name: "password",
-        env: "PONTIX_MERCADONA_PASSWORD",
-        description: "Password of your own Mercadona account",
+        name: "refreshToken",
+        env: "PONTIX_MERCADONA_REFRESH_TOKEN",
+        description:
+          "Session of your own Mercadona account. Obtain it by signing in with the browser: `pontix login mercadona`.",
         secret: true,
         required: true,
+        // Signing in stores it; the panel offers no box to paste one into.
+        setBy: "login",
       },
       {
         // Declared rather than read from process.env, because an adapter must

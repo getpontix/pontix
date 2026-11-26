@@ -1,8 +1,8 @@
 # @pontix/adapter-mercadona
 
-Status: **field names unconfirmed.** The login flow came from a captured request
-that ran, so authentication works. The mappers have never met a response: both
-fixtures are `*.hypothesis.json` and every field still carries a list of
+Status: **data field names unconfirmed.** The token response's field names are
+confirmed from the storefront's web bundle. The data mappers have never met a
+response: both fixtures are `*.hypothesis.json` and every field still carries a list of
 candidate spellings, because nobody knows which one is real.
 
 One `pontix capture mercadona --env-file <path>` run against a real account
@@ -17,11 +17,23 @@ value, so it is safe to point at your own account.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `PONTIX_MERCADONA_EMAIL` | yes | Your own account |
-| `PONTIX_MERCADONA_PASSWORD` | yes | Stays in your environment, never in the repo |
-| `PONTIX_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your credentials are sent to. Leave it unset unless you are pointing the connector at a stub you control. |
+| `PONTIX_MERCADONA_REFRESH_TOKEN` | yes | Set by signing in with the browser; never typed or pasted. Stays in the credential store, never in the repo |
+| `PONTIX_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your session is sent to. Leave it unset unless you are pointing the connector at a stub you control. |
 
-Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_EMAIL__MARIA`); see the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service).
+There is no email or password. Mercadona's password login sends a reCAPTCHA
+token that only a browser can mint, and Pontix never mints one.
+
+## How to connect
+
+Press **Sign in with the browser** on Mercadona's card in the panel (or run
+`pontix login mercadona`). A Chrome window opens on tienda.mercadona.es: sign in
+there yourself, reCAPTCHA included. Pontix reads one field of the sign-in
+response (`refresh_token`), stores it, and closes the window. It reads no
+cookie, no local storage and nothing else from the page, and it never prints
+the value. The login needs Playwright and Chrome; see the
+[CLI README](../../packages/cli/README.md).
+
+Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFRESH_TOKEN__MARIA`); see the [CLI README](../../packages/cli/README.md#several-accounts-of-one-service).
 
 ## Tools
 
@@ -32,20 +44,25 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_EMAI
 
 ## Authentication
 
-`POST /auth/tokens/` with `{ username, password }` returns an access token and
-a customer id; every data path is scoped by that id, so both travel together as
-the session token.
+`POST /auth/tokens/` with `{ refresh_token }` returns an access token, a customer
+id and, when the service rotates it, a new refresh token. Every data path is
+scoped by that customer id, so both travel together as the session token. A
+rotated refresh token is saved back to the credential store, so a restart
+keeps the session.
 
-Mercadona publishes no expiry and no refresh endpoint, so this adapter is the
-**reactive** case: `renew` is deliberately absent, a rejected token is recovered
-with a full login, and a rejected login is terminal (`auth_required`) rather
-than retried forever. All of that lives in `@pontix/core`; see
-`docs/architecture.md`.
+The field names come from the storefront's web bundle (v10255, 2026-11-26).
+There is no expiry and no separate refresh route, so this adapter is the
+**reactive** case: `renew` is deliberately absent, and a rejected access token
+is recovered by running the same call again.
+
+Mercadona answers a refresh token it no longer accepts with a 400 or a 401.
+Both surface as `auth_required` ("Mercadona did not accept the saved session;
+sign in again"), never as a service outage. See `docs/architecture.md`.
 
 ## Before you trust the output
 
 The collection this adapter was built from recorded **requests but not
-responses**. The login envelope and every field name in `mappers.json` are
+responses**. Every data field name in `mappers.json` is
 therefore best guesses, tolerant of several naming variants rather than pinned
 to one.
 

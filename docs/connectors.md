@@ -41,10 +41,14 @@ the evidence before the guesses.
 | `get_customer` | your name, email, postal code | — |
 | `list_orders` | order id, date, status, total, item count | — |
 
-Credentials: `PONTIX_MERCADONA_EMAIL`, `PONTIX_MERCADONA_PASSWORD`, and
-`PONTIX_MERCADONA_BASE_URL` (optional).
+Credentials: `PONTIX_MERCADONA_REFRESH_TOKEN` and
+`PONTIX_MERCADONA_BASE_URL` (optional). There is no email or password: the
+storefront's password login sends a reCAPTCHA token only a browser can mint, so
+the session is a refresh token obtained by signing in once in a browser, and
+`POST /auth/tokens/ { refresh_token }` keeps it alive (field names confirmed
+from the storefront's web bundle, v10255, 2026-11-26).
 
-The login flow works — it came from a captured request that ran. The **mappers
+The token endpoint's field names are confirmed; the **data mappers
 have never met a response**: both fixtures are `*.hypothesis.json`, and each
 field still carries a list of candidate spellings because nobody knows which one
 is real.

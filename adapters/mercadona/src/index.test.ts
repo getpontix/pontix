@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("Mercadona adapter session", () => {
-  const CREDENTIALS = { email: "me@example.test", password: "hunter2" };
+  const CREDENTIALS = { refreshToken: "saved-refresh" };
 
   it("talks to the real storefront when no override is declared", async () => {
     const fetchMock = stubLogin();
@@ -54,6 +54,17 @@ describe("Mercadona adapter session", () => {
     await session.auth.token();
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://127.0.0.1:9/api/auth/tokens/");
+  });
+
+  it("keeps the session in one secret refresh token that only signing in can set", () => {
+    const [field, ...rest] = adapter.credentials.fields.filter((candidate) => candidate.name !== "baseUrl");
+
+    expect(rest).toEqual([]);
+    expect(field).toMatchObject({ name: "refreshToken", secret: true, required: true, setBy: "login" });
+    // The password login needs a reCAPTCHA token Pontix never mints.
+    const names = adapter.credentials.fields.map((candidate) => candidate.name);
+    expect(names).not.toContain("email");
+    expect(names).not.toContain("password");
   });
 
   it("keeps both tools read-only, so the write gate never has to save us", () => {

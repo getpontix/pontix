@@ -91,7 +91,7 @@ describe("pontix inspect", () => {
     expect(telegram?.interactiveLogin).toBe(true);
     expect(telegram?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
     expect(byId.get("mercadona")).not.toHaveProperty("interactiveLogin");
-    expect(byId.get("mercadona")?.credentials.some((f) => "setBy" in f)).toBe(false);
+    expect(byId.get("mercadona")?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["refreshToken"]);
   });
 
   it("reports a connector's browser sign-in declaration, and omits it where there is none", async () => {

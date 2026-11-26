@@ -92,8 +92,7 @@ async function serveEverything(
 }
 
 const MERCADONA = {
-  PONTIX_MERCADONA_EMAIL: "me@example.test",
-  PONTIX_MERCADONA_PASSWORD: "hunter2",
+  PONTIX_MERCADONA_REFRESH_TOKEN: "stub-refresh",
 } as const;
 
 beforeEach(startUpstream);

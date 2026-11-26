@@ -25,7 +25,7 @@ let client: Client | undefined;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "pontix-cli-accounts-"));
-  // The login hands out a token that names whoever logged in, and the customer
+  // The refresh hands out a token that names whoever's refresh token it was, and the customer
   // endpoint answers with it, so each account's answer proves whose it was.
   upstream = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -37,7 +37,7 @@ beforeEach(async () => {
       let raw = "";
       request.on("data", (chunk: Buffer) => (raw += chunk.toString()));
       request.on("end", () => {
-        const who = (JSON.parse(raw) as { username: string }).username;
+        const who = (JSON.parse(raw) as { refresh_token: string }).refresh_token;
         send(200, { access_token: `tok-${who}`, customer_id: "7" });
       });
       return;
@@ -68,10 +68,8 @@ const baseEnv = () => ({
   PATH: process.env["PATH"] ?? "",
   PONTIX_MERCADONA_BASE_URL: baseUrl,
   PONTIX_RATE_LIMIT_RPM: "600",
-  PONTIX_MERCADONA_EMAIL: "personal@example.test",
-  PONTIX_MERCADONA_PASSWORD: "p1",
-  PONTIX_MERCADONA_EMAIL__WORK: "work@example.test",
-  PONTIX_MERCADONA_PASSWORD__WORK: "p2",
+  PONTIX_MERCADONA_REFRESH_TOKEN: "personal@example.test",
+  PONTIX_MERCADONA_REFRESH_TOKEN__WORK: "work@example.test",
   // Every declared field is per account, the base URL included: without its
   // own, the second account would talk to the real service.
   PONTIX_MERCADONA_BASE_URL__WORK: baseUrl,
@@ -117,7 +115,7 @@ describe("pontix check --account", () => {
 
     const work = await pontix(["check", "mercadona", "--account", "work"], {
       ...baseEnv(),
-      PONTIX_MERCADONA_PASSWORD__WORK: "",
+      PONTIX_MERCADONA_REFRESH_TOKEN__WORK: "",
     });
     expect(work.code).toBe(1);
     expect(JSON.parse(work.stdout)).toMatchObject({ module: "mercadona", account: "work", ok: false, stage: "credentials" });
