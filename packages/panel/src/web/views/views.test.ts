@@ -145,6 +145,22 @@ describe("the modules pane", () => {
     expect(html).toContain("field names confirmed 2026-09-08");
   });
 
+  it("does not warn about field names where the source publishes a schema", () => {
+    const official = single({ ...MERCADONA, id: "telegram", sourceKind: "official_api" });
+    const exported = single({ ...MERCADONA, id: "takeout", sourceKind: "authorized_export" });
+    const html = modulesView(state({ modules: [official, exported] }));
+
+    expect(html).not.toContain("field names unconfirmed");
+    expect(html).not.toContain("No live account has confirmed");
+    expect(html).not.toContain("field names confirmed");
+  });
+
+  it("still warns about a browser-driven connector nobody has confirmed", () => {
+    const html = modulesView(state({ modules: [single({ ...MERCADONA, sourceKind: "browser_automation" })] }));
+
+    expect(html).toContain("field names unconfirmed");
+  });
+
   it("names the tool a third-party warning is about, not the table it sits under", () => {
     // The note goes below the whole table, so with no name it reads as a
     // property of every row in it — one true warning about

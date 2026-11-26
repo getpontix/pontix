@@ -62,7 +62,7 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
     (update === undefined
       ? ""
       : `<span class="upd">${esc(fmt(t.updateAvailable, { a: module.version ?? "", b: update.latest }))}</span>`) +
-    (module.verifiedAt === undefined
+    (guessesFieldNames(module)
       ? `<span class="unconfirmed" title="${esc(t.unverifiedWhy)}">${esc(t.unverified)}</span> `
       : "") +
     `<span class="lamp ${status.cls}"></span>${esc(status.text)}</span>` +
@@ -78,18 +78,31 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
           fmt(t.notConfigured, { a: missing.map((field) => field.env).join(", ") }),
         )}</p>`
       : "") +
-    `<p class="${module.verifiedAt === undefined ? "note" : "sub"}">` +
-    esc(
-      module.verifiedAt === undefined
-        ? t.unverifiedWhy
-        : fmt(t.verified, { a: module.verifiedAt }),
-    ) +
-    `</p>` +
+    fieldNamesNote(module, t) +
     (update === undefined ? "" : updateNotice(module, update.latest, state, t)) +
     accounts(module, state, t) +
     tools(module, state, t) +
     `</div></article>`
   );
+}
+
+/**
+ * Whether this connector's field names can be guesses.
+ *
+ * Only an undocumented API (private, or driven through a browser) publishes no
+ * schema; an official API or an export the person made themselves does, so
+ * there is nothing to confirm and the warning would be false.
+ */
+function guessesFieldNames(module: PanelModule): boolean {
+  return (
+    module.verifiedAt === undefined &&
+    (module.sourceKind === "private_api" || module.sourceKind === "browser_automation")
+  );
+}
+
+function fieldNamesNote(module: PanelModule, t: Strings): string {
+  if (module.verifiedAt !== undefined) return `<p class="sub">${esc(fmt(t.verified, { a: module.verifiedAt }))}</p>`;
+  return guessesFieldNames(module) ? `<p class="note">${esc(t.unverifiedWhy)}</p>` : "";
 }
 
 /** The newer release of a module, when npm named one and it is ahead of ours. */
