@@ -326,7 +326,7 @@ export const STRINGS: Record<Locale, Strings> = {
       apiHash: "API hash",
       session: "Session",
     },
-    reconnectButton: "Connect again",
+    reconnectButton: "Sign in again with {a}",
     checkWhy: {
       auth_failed: "the service rejected these credentials",
       auth_required: "a required field is still empty",
@@ -529,7 +529,7 @@ export const STRINGS: Record<Locale, Strings> = {
       apiHash: "API hash",
       session: "Sesión",
     },
-    reconnectButton: "Volver a conectar",
+    reconnectButton: "Volver a iniciar sesión con {a}",
     checkWhy: {
       auth_failed: "el servicio rechazó estas credenciales",
       auth_required: "falta un campo obligatorio",

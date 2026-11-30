@@ -773,7 +773,7 @@ describe("Mercadona, which signs in through a browser", () => {
     const es = modulesView(state({ canStore: true, modules: [merca(true)], locale: "es" }));
 
     expect(es).toContain('class="login-state set">Conectado<');
-    expect(es).toContain('data-connect="mercadona" data-account="default">Volver a conectar<');
+    expect(es).toContain('data-connect="mercadona" data-account="default">Volver a iniciar sesión con Mercadona<');
   });
 });
 
@@ -863,7 +863,7 @@ describe("a connector with an interactive login", () => {
     const live: PanelModule = { ...only, credentials: done, accounts: [{ name: "personal", primary: true, credentials: done }] };
     const es = modulesView(state({ canStore: true, modules: [live], locale: "es" }));
     expect(es).toContain('class="login-state set">Conectado<');
-    expect(es).toContain('class="quiet narrow" data-connect="telegram" data-account="personal">Volver a conectar<');
+    expect(es).toContain('class="quiet narrow" data-connect="telegram" data-account="personal">Volver a iniciar sesión con Telegram<');
 
     const draft = modulesView(state({ canStore: true, modules: [only], drafts: { telegram: ["work"] } }));
     expect(draft).toContain("The account exists once it is connected.");

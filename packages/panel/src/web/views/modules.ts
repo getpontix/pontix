@@ -308,7 +308,7 @@ function accountSection(
         // button that appeared later would say nothing.
         (module.interactiveLogin === true
           ? `<button class="${loginOnly && !connected ? "primary" : "quiet"} narrow" data-connect="${id}" data-account="${name}">` +
-            `${esc(loginOnly && connected ? t.reconnectButton : fmt(t.signInWith, { a: module.displayName }))}</button>` +
+            `${esc(fmt(loginOnly && connected ? t.reconnectButton : t.signInWith, { a: module.displayName }))}</button>` +
             `<span class="verdict" data-connect-note="${id}" data-account="${name}"></span>` +
             `<div class="steps hidden" data-steps="${id}" data-account="${name}"></div>`
           : "") +

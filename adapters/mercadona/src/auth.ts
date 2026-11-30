@@ -29,8 +29,8 @@ export class SessionRefused extends PontixError {
   constructor(options: { adapterId?: string; cause?: unknown } = {}) {
     super(
       "auth_required",
-      "Mercadona did not accept the saved session; sign in again. Use Sign in with the browser for " +
-        "Mercadona in the panel (or `pontix login mercadona`) to store a new one.",
+      "Mercadona did not accept the saved session; sign in again. Use Sign in with Mercadona (Sign in again with Mercadona " +
+        "once connected) in the panel (or `pontix login mercadona`) to store a new one.",
       options,
     );
     this.name = "SessionRefused";

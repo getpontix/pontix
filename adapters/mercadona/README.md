@@ -17,7 +17,7 @@ value, so it is safe to point at your own account.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `PONTIX_MERCADONA_REFRESH_TOKEN` | yes | Set by signing in with the browser; never typed or pasted. Stays in the credential store, never in the repo |
+| `PONTIX_MERCADONA_REFRESH_TOKEN` | yes | Set by signing in with Mercadona in a browser; never typed or pasted. Stays in the credential store, never in the repo |
 | `PONTIX_MERCADONA_BASE_URL` | no | **Testing only.** Overrides the API host — which is the host your session is sent to. Leave it unset unless you are pointing the connector at a stub you control. |
 
 There is no email or password. Mercadona's password login sends a reCAPTCHA
@@ -25,7 +25,7 @@ token that only a browser can mint, and Pontix never mints one.
 
 ## How to connect
 
-Press **Sign in with the browser** on Mercadona's card in the panel (or run
+Press **Sign in with Mercadona** (**Sign in again with Mercadona** once connected) on Mercadona's card in the panel (or run
 `pontix login mercadona`). A Chrome window opens on tienda.mercadona.es: sign in
 there yourself, reCAPTCHA included. Pontix reads one field of the sign-in
 response (`refresh_token`), stores it, and closes the window. It reads no
