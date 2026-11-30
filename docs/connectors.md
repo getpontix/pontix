@@ -43,6 +43,7 @@ the evidence before the guesses.
 | `search_products` | products of your warehouse: id, name, packaging, prices, availability | — |
 | `get_cart` | your cart: lines, quantities, total | — |
 | `add_to_cart` | **writes**: sets one product's line in your cart to an exact quantity; never orders or pays | `--allow-writes` |
+| `remove_from_cart` | **writes**: removes one product's line from your cart; never orders or pays | `--allow-writes` |
 
 Credentials: `PONTIX_MERCADONA_REFRESH_TOKEN` and
 `PONTIX_MERCADONA_BASE_URL` (optional). There is no email or password: the

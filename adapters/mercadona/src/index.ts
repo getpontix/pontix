@@ -5,6 +5,7 @@ import { addToCart } from "./tools/add-to-cart.js";
 import { getCart } from "./tools/get-cart.js";
 import { getCustomer } from "./tools/get-customer.js";
 import { listOrders } from "./tools/list-orders.js";
+import { removeFromCart } from "./tools/remove-from-cart.js";
 import { searchProducts } from "./tools/search-products.js";
 
 /**
@@ -59,6 +60,6 @@ export default defineAdapter<MercadonaSession>({
     startUrl: "https://tienda.mercadona.es/",
     capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
   },
-  tools: [getCustomer, listOrders, searchProducts, getCart, addToCart],
+  tools: [getCustomer, listOrders, searchProducts, getCart, addToCart, removeFromCart],
   createSession,
 });

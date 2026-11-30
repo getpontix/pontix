@@ -77,8 +77,8 @@ describe("Mercadona adapter session", () => {
     expect(adapter.credentials.fields.map((field) => field.name)).toContain(adapter.browserLogin?.capture.into);
   });
 
-  it("has exactly one write tool, so the write gate has a single thing to hold back", () => {
-    expect(adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual(["add_to_cart"]);
+  it("has exactly two write tools, each of which the write gate can hold back by name", () => {
+    expect(adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual(["add_to_cart", "remove_from_cart"]);
     expect(adapter.sourceKind).toBe("private_api");
   });
 });

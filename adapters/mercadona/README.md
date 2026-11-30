@@ -10,7 +10,7 @@ settles it, and `--write` collapses the lists. It reports key names and never a
 value, so it is safe to point at your own account.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
-- Access: your own account credentials, rate limited. Read-only except `mercadona_add_to_cart`, which is off until you allow writes.
+- Access: your own account credentials, rate limited. Read-only except `mercadona_add_to_cart` and `mercadona_remove_from_cart`, which are off until you allow writes.
 - Base URL: `https://tienda.mercadona.es/api`
 
 ## Credentials
@@ -44,22 +44,26 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | `mercadona_search_products` | yes | 5 min |
 | `mercadona_get_cart` | yes | none |
 | `mercadona_add_to_cart` | **no, writes** | none |
+| `mercadona_remove_from_cart` | **no, writes** | none |
 
 ### Cart
 
 `mercadona_get_cart` reads the cart. `mercadona_add_to_cart` **writes** to it: it
 sets one product's line to exactly the quantity given (an absolute amount, so
 repeating a call changes nothing more) and creates the line when the product is
-not there yet. It never places an order or pays; checkout and removing a line
-are not implemented. Like every write tool it is **not registered** until the
-operator allows it:
+not there yet. `mercadona_remove_from_cart` **writes** too: it removes one
+product's line entirely, and does nothing (no write is sent) when the product is
+not in the cart, so repeating it is harmless. Neither places an order or pays;
+checkout is not implemented. Like every write tool they are **not registered**
+until the operator allows them, one by one or both together:
 
 ```sh
 pontix serve mercadona --allow-writes=mercadona_add_to_cart
+pontix serve mercadona --allow-writes=mercadona_remove_from_cart
+pontix serve mercadona --allow-writes=mercadona_add_to_cart,mercadona_remove_from_cart
 ```
 
-(`--allow-writes=mercadona` allows every write tool of the connector, which today
-is this one.) The cart is replaced as a whole upstream, so the tool reads it,
+(`--allow-writes=mercadona` allows both write tools of the connector.) The cart is replaced as a whole upstream, so the tool reads it,
 changes one line and sends every line back with its version; if the cart changed
 in between (another tab, the app) it reads again and retries once, then reports.
 What a stale version is answered with has not been observed yet: the tool treats
@@ -112,6 +116,6 @@ To finish the adapter:
 
 ## Not implemented on purpose
 
-Removing a line, checkout, `Change Postal Code` and `Payment Cards` exist
-upstream and are write-capable. They stay out; only the cart edit above is
+Checkout, `Change Postal Code` and `Payment Cards` exist
+upstream and are write-capable. They stay out; only the cart edits above are
 implemented, and it needs `--allow-writes`.
