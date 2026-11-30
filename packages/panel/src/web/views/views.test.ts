@@ -795,13 +795,13 @@ describe("a connector with an interactive login", () => {
     accounts: [{ name: "personal", primary: true, credentials: [field("apiId"), field("session", "login")] }],
   };
 
-  it("offers Connect, in either language, with a place for its steps", () => {
+  it("offers to sign in with the service, in either language, with a place for its steps", () => {
     const en = modulesView(state({ canStore: true, modules: [TG], locale: "en" }));
     const es = modulesView(state({ canStore: true, modules: [TG], locale: "es" }));
 
     expect(en).toContain('data-connect="telegram"');
-    expect(en).toContain(">Connect<");
-    expect(es).toContain(">Conectar<");
+    expect(en).toContain(">Sign in with Telegram<");
+    expect(es).toContain(">Iniciar sesión con Telegram<");
     expect(en).toContain('data-steps="telegram"');
   });
 
