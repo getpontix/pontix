@@ -54,7 +54,7 @@ export interface CaptureReport {
    * with the report they belonged in.
    */
   readonly login: { readonly ok: boolean; readonly problem?: string };
-  readonly tools: readonly { name: string; ok: boolean; empty?: boolean; problem?: string }[];
+  readonly tools: readonly { name: string; ok: boolean; empty?: boolean; needsInput?: boolean; problem?: string }[];
   readonly fields: readonly FieldReport[];
 }
 
@@ -90,7 +90,7 @@ export async function capture(
   };
 
   const session = await adapter.createSession(context);
-  const tools: { name: string; ok: boolean; problem?: string }[] = [];
+  const tools: CaptureReport["tools"][number][] = [];
   const seen = new Map<string, FieldReport>();
 
   try {
@@ -133,7 +133,15 @@ export async function capture(
       // Whatever the schema's own defaults are — the first page, the default
       // size. Asking for anything else would be guessing on the operator's
       // behalf.
-      const input = tool.input.parse({});
+      // A tool that cannot run without the person's own words — a search needs
+      // a query — is skipped, never handed an invented one: Pontix would be
+      // searching on somebody's account for something they never asked about.
+      const defaults = tool.input.safeParse({});
+      if (!defaults.success) {
+        tools.push({ name: tool.name, ok: true, empty: true, needsInput: true });
+        continue;
+      }
+      const input = defaults.data;
       // The failure comes back from the one call, never from a second one. An
       // earlier version re-ran the tool just to name what went wrong, which
       // called a live service twice for every tool — a wasted request against
@@ -272,7 +280,9 @@ export function formatReport(report: CaptureReport): string {
     const state = !tool.ok ? "FAIL" : tool.empty === true ? "none" : "ok  ";
     const note = !tool.ok
       ? `  — ${tool.problem ?? "unknown"}`
-      : tool.empty === true
+      : tool.needsInput === true
+        ? "  — skipped: it needs input from a person (a search needs a query)"
+        : tool.empty === true
         ? "  — returned nothing to learn from; run again when the account has data"
         : "";
     lines.push(`  ${state} ${tool.name}${note}`);

@@ -278,6 +278,30 @@ describe("what a capture run is allowed to touch", () => {
     expect(report.tools.map((tool) => tool.name)).toEqual(["read_thing"]);
   });
 
+  it("skips a tool that needs a person's input instead of inventing it or failing the run", async () => {
+    // A search needs a query. Making one up would search somebody's account
+    // for something they never asked about; throwing ended the whole run.
+    const ran: string[] = [];
+    const search = defineTool<AdapterSession, z.ZodObject<{ query: z.ZodString }>>({
+      name: "search_thing",
+      description: "search_thing",
+      input: z.object({ query: z.string() }),
+      readOnly: true,
+      async execute() {
+        ran.push("search_thing");
+        return {};
+      },
+    });
+    const base = adapterWith(ran);
+    const adapter = defineAdapter<AdapterSession>({ ...base, tools: [search, ...base.tools] });
+
+    const report = await capture(adapter, {}, "warn");
+
+    expect(ran).toEqual(["read_thing"]);
+    expect(report.tools[0]).toEqual({ name: "search_thing", ok: true, empty: true, needsInput: true });
+    expect(formatReport(report)).toContain("skipped: it needs input from a person");
+  });
+
   it("closes the session even when a tool throws", async () => {
     let closed = false;
     const adapter = defineAdapter<AdapterSession>({
