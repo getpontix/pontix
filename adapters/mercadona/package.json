@@ -1,7 +1,6 @@
 {
   "name": "@pontix/adapter-mercadona",
   "version": "0.1.0",
-  "private": true,
   "description": "Pontix connector for Mercadona: reads your supermarket account and orders with your own credentials (field names unconfirmed).",
   "keywords": [
     "pontix",
@@ -10,7 +9,7 @@
     "mercadona",
     "supermarket"
   ],
-  "homepage": "https://github.com/getpontix/pontix/tree/main/adapters/mercadona#readme",
+  "homepage": "https://pontix.dev",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/getpontix/pontix.git",

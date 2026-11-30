@@ -21,6 +21,9 @@ export default defineAdapter<MercadonaSession>({
   displayName: "Mercadona",
   homepage: "https://tienda.mercadona.es",
   sourceKind: "private_api",
+  // Confirmed with a capture run and live calls (search, cart read and write)
+  // against the maintainer's own account.
+  verifiedAt: "2026-11-30",
   category: "supermarket",
   // Mercadona sells in Spain and Portugal, but the Portuguese business runs on
   // its own storefront and its own accounts; these endpoints are the Spanish

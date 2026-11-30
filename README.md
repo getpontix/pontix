@@ -13,17 +13,13 @@ bridge from a square, a service with an API of its own, to a circle, the one
 standard every assistant speaks.
 
 > Status: **early.** The contract, the runtime and the authentication
-> lifecycle are in place and tested. Google Calendar has been confirmed against
-> a live account, checked on 2026-11-11 — the only connector that writes, and
-> the one whose create and delete have each been run against a real calendar.
+> lifecycle are in place and tested, and the packages are published to npm
+> under `@pontix`. Every connector listed below has been run against a live
+> account; the date next to each is when its field names were last confirmed.
+> Write tools exist in Google Calendar, Duin, Wallapop and Mercadona, and each
+> stays off until it is allowed with `--allow-writes`.
 > Playtomic is parked under `adapters/_parked`: its API now requires device
 > attestation, so Pontix can no longer authenticate against it.
-> The other two have not: Mercadona's names are guesses, and Wallapop has
-> nothing implemented behind its tools.
->
-> **Nothing is published to npm yet.** A connector runs from a checkout of this
-> repository; the `pnpm add` below is how installing one is designed to work,
-> not how it works today.
 
 ## Why this exists
 
@@ -51,10 +47,10 @@ packages/cli           `pontix serve` / `pontix inspect`
 adapters/_template     Starting point for a new connector
 adapters/_parked       Connectors kept but blocked upstream (see its README)
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
-adapters/mercadona     Supermarket account and orders — field names UNCONFIRMED
-adapters/wallapop      Profile, search, listing detail and favourites (private API)
+adapters/mercadona     Supermarket orders, product search and cart (private API) — field names confirmed 2026-11-30
+adapters/wallapop      Profile, search, listing detail and favourites (private API) — field names confirmed 2026-11-18
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
-adapters/telegram      Your own chats, read-only (MTProto user API) — personal use, own risk, not yet run live
+adapters/telegram      Your own chats, read-only (MTProto user API) — personal use, own risk, run live 2026-11-25
 ```
 
 **[docs/connectors.md](docs/connectors.md) is the inventory**: what each
