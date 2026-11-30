@@ -24,9 +24,10 @@ drawn deliberately.
 - Sharing or pooling credentials between users.
 - Working around access controls, paywalls, or bot protection.
 - Creating, modifying, or deleting anything on your behalf without explicit
-  opt-in (`--allow-writes`, off by default). One tool writes today,
-  `gcal_create_event`, and it can be granted by itself, by its module, or along
-  with every other write tool.
+  opt-in (`--allow-writes`, off by default). Each write tool (for example
+  `gcal_create_event` or `mercadona_add_to_cart`) can be granted by itself, by
+  its module, or along with every other write tool. No tool places an order or
+  makes a payment.
 
 ## Personal use is the line, and it is a legal line
 
