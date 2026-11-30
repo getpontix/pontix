@@ -37,6 +37,7 @@ The connector only reads (`get_customer`, `list_orders`). There is no way to fin
 - [x] T1 — search_products (route: delegated direct)
 - [x] T2 — get_cart (route: delegated direct)
 - [x] T3 — add_to_cart (route: delegated direct)
+- [x] T4 — remove_from_cart (route: delegated direct; commit 1069cff). Added 2026-11-30 at the owner's request after a live add they wanted undone.
 
 ## Acceptance criteria
 - Searching "leche" returns products of the owner's warehouse with prices.
@@ -63,3 +64,4 @@ Forecast ~600 authored lines across T1–T3; strategy `ask-on-risk`. Branch `fea
 - 2026-11-30 parent fixes: `fff3da5` capture skips a tool whose input has required fields (reported `needsInput`), instead of crashing the whole run on `search_products`; `4a3e9fb` e2e children get an isolated HOME (the MCP transport passes HOME through, and a real store wins over env, so a connected owner account broke 3 e2e tests). Checks: cli 298/298, `pnpm -r typecheck` clean.
 - 2026-11-30 live (read-only, owner account): `pontix capture mercadona --json` → login ok, get_customer ok, list_orders ok, get_cart ok (cart fields id/version/total/products_count confirmed), search_products skipped (needs input). `mercadona_search_products {query:"leche", limit:3}` through `pontix serve` returned real products with unit and per-litre prices for warehouse from `x-customer-wh`. Pending: live `add_to_cart` (needs the owner's OK; modifies the real cart).
 - 2026-11-30 live write (owner approved): `mercadona_add_to_cart {productId:"10379", quantity:1}` under `--allow-writes=mercadona_add_to_cart` → cart version 2, 1 line, 5.76 EUR; repeated → version 3, quantity still 1 (absolute set confirmed). Bearer + accept + content-type were enough; no `x-version` needed. Without the flag the tool is absent ("Tool mercadona_add_to_cart not found"). Stale-version answer still unobserved.
+- 2026-11-30 T4 done (route: delegated direct): `mercadona_remove_from_cart` (readOnly false; leaves the line out of the full list; product absent -> no PUT, current cart returned; one retry on 409/412). Shared read -> rebuild -> PUT -> retry path extracted to `writeCart` in `cart.ts`, add_to_cart behaviour unchanged. Checks: adapter-mercadona test 72 pass; `pnpm -r typecheck` clean; `pnpm -r build` ok; cli test 298/298. Live remove not yet run (needs the owner's OK).
