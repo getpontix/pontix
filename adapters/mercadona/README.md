@@ -42,6 +42,7 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | `mercadona_get_customer` | yes | 5 min |
 | `mercadona_list_orders` | yes | 2 min |
 | `mercadona_search_products` | yes | 5 min |
+| `mercadona_get_cart` | yes | none |
 
 ### Search
 

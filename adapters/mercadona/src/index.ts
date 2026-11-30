@@ -1,6 +1,7 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type MercadonaSession } from "./session.js";
+import { getCart } from "./tools/get-cart.js";
 import { getCustomer } from "./tools/get-customer.js";
 import { listOrders } from "./tools/list-orders.js";
 import { searchProducts } from "./tools/search-products.js";
@@ -57,6 +58,6 @@ export default defineAdapter<MercadonaSession>({
     startUrl: "https://tienda.mercadona.es/",
     capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
   },
-  tools: [getCustomer, listOrders, searchProducts],
+  tools: [getCustomer, listOrders, searchProducts, getCart],
   createSession,
 });

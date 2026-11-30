@@ -59,3 +59,25 @@ export const searchResult = z.object({
 
 export type Product = z.infer<typeof product>;
 export type SearchResult = z.infer<typeof searchResult>;
+
+export const cartLine = z.object({
+  productId: z.string(),
+  name: z.string().nullable(),
+  packaging: z.string().nullable(),
+  /** Bulk products carry up to two decimals (kilos). */
+  quantity: z.number(),
+  unitPrice: z.number().nullable(),
+  thumbnail: z.string().nullable(),
+});
+
+export const cart = z.object({
+  id: z.string(),
+  /** Changes with every write; sent back to say which cart the change is made on. */
+  version: z.number().nullable(),
+  totalEur: z.number().nullable(),
+  /** Number of different products, as the store counts them. */
+  count: z.number().nullable(),
+  lines: z.array(cartLine),
+});
+
+export type Cart = z.infer<typeof cart>;

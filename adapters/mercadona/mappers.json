@@ -281,5 +281,122 @@
         "as": "number"
       }
     }
+  },
+  "cartLine": {
+    "kind": "object",
+    "describe": "A line of the cart",
+    "$comment": "Observed in browser traffic (2026-11-30). The quantity sits on the line; everything about the product sits under `product`.",
+    "fields": {
+      "productId": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ],
+        "required": true
+      },
+      "name": {
+        "from": [
+          "display_name"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "packaging": {
+        "from": [
+          "packaging"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "quantity": {
+        "from": [
+          "quantity"
+        ],
+        "as": "number",
+        "required": true
+      },
+      "unitPrice": {
+        "from": [
+          "unit_price"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "product"
+          ],
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "thumbnail": {
+        "from": [
+          "thumbnail"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      }
+    }
+  },
+  "cart": {
+    "kind": "page",
+    "describe": "The cart response",
+    "$comment": "Observed in browser traffic (2026-11-30): { id, version, lines, open_order_id, summary: { total }, products_count }.",
+    "rows": {
+      "from": [
+        "lines"
+      ],
+      "of": "cartLine",
+      "into": "lines"
+    },
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "version": {
+        "from": [
+          "version"
+        ],
+        "as": "number"
+      },
+      "total": {
+        "from": [
+          "total"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "summary"
+          ]
+        ]
+      },
+      "count": {
+        "from": [
+          "products_count"
+        ],
+        "as": "number"
+      }
+    }
   }
 }

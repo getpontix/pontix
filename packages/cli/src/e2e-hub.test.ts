@@ -120,6 +120,7 @@ describe("pontix serve — one entry, every module", () => {
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "mercadona_get_cart",
       "mercadona_get_customer",
       "mercadona_list_orders",
       "mercadona_search_products",
@@ -153,6 +154,7 @@ describe("pontix serve — one entry, every module", () => {
     const { tools } = await connected.listTools();
 
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "mercadona_get_cart",
       "mercadona_get_customer",
       "mercadona_list_orders",
       "mercadona_search_products",

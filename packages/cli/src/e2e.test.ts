@@ -167,6 +167,7 @@ describe("pontix serve mercadona", () => {
     // pontix_status always rides along: with tolerant startup, it is how you
     // find out which modules came up and which did not.
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "mercadona_get_cart",
       "mercadona_get_customer",
       "mercadona_list_orders",
       "mercadona_search_products",
@@ -237,6 +238,7 @@ describe("pontix serve mercadona", () => {
 
     const { tools } = await connected.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "mercadona_get_cart",
       "mercadona_get_customer",
       "mercadona_list_orders",
       "mercadona_search_products",

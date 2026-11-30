@@ -1,0 +1,53 @@
+{
+  "id": "3f0c6a52-0000-4000-8000-000000000001",
+  "version": 7,
+  "lines": [
+    {
+      "quantity": 2.0,
+      "sources": [
+        "+SA"
+      ],
+      "version": 3,
+      "product": {
+        "id": "10379",
+        "display_name": "Leche entera Hacendado",
+        "packaging": "Brick 1 L",
+        "thumbnail": "https://prod-mercadona.imgix.net/images/10379.jpg",
+        "share_url": "https://tienda.mercadona.es/product/10379/x",
+        "categories": [],
+        "price_instructions": {
+          "unit_price": "0.89",
+          "reference_price": "0.89",
+          "reference_format": "L"
+        },
+        "details": {}
+      }
+    },
+    {
+      "quantity": 0.75,
+      "sources": [
+        "+SA"
+      ],
+      "version": 1,
+      "product": {
+        "id": "4241",
+        "display_name": "Plátano",
+        "packaging": "Al peso",
+        "thumbnail": "https://prod-mercadona.imgix.net/images/4241.jpg",
+        "share_url": "https://tienda.mercadona.es/product/4241/x",
+        "categories": [],
+        "price_instructions": {
+          "unit_price": "1.99",
+          "reference_price": "1.99",
+          "reference_format": "L"
+        },
+        "details": {}
+      }
+    }
+  ],
+  "open_order_id": null,
+  "summary": {
+    "total": "3.75"
+  },
+  "products_count": 2
+}
