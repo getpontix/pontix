@@ -36,7 +36,7 @@ The connector only reads (`get_customer`, `list_orders`). There is no way to fin
 - [x] T0 — capture real traffic (route: inline, owner-driven via Proxyman)
 - [x] T1 — search_products (route: delegated direct)
 - [x] T2 — get_cart (route: delegated direct)
-- [ ] T3 — add_to_cart (route: delegated direct)
+- [x] T3 — add_to_cart (route: delegated direct)
 
 ## Acceptance criteria
 - Searching "leche" returns products of the owner's warehouse with prices.
@@ -59,3 +59,4 @@ Forecast ~600 authored lines across T1–T3; strategy `ask-on-risk`. Branch `fea
 - 2026-11-30 T0 done: owner searched, added, changed quantity and removed in the browser under Proxyman; findings in "Observed traffic". System proxy switched back off afterwards.
 - 2026-11-30 T1 done (route: delegated direct): `mercadona_search_products` + session warehouse helper (`x-customer-wh`, cached, retried after failure) + `flag` mapper coercion in core. Checks: adapter-mercadona test 49 pass; `pnpm -r typecheck` clean; core test 340 pass; cli test 294 pass / 3 fail, the same 3 that fail on the base branch (e2e-accounts, two e2e credential tests; environmental, owner's stored credentials). Commit: see git log.
 - 2026-11-30 T2 done (route: delegated direct): `mercadona_get_cart` (uncached) with `cart`/`cartLine` mappers, `src/cart.ts` shared with T3, observed-shape fixture. Checks: adapter-mercadona test 54 pass; `pnpm -r typecheck` clean; cli test 294 pass / 3 fail (same 3 as base).
+- 2026-11-30 T3 done (route: delegated direct): `mercadona_add_to_cart` (readOnly false; absolute set; GET, rebuild all lines, PUT with `safeToRepeat`; one re-read + retry on 409/412). No `x-version` or other extra header added: unproven, left for the live check. Checks: adapter-mercadona test 65 pass; `pnpm -r typecheck` clean; cli test 294 pass / 3 fail (same 3 as base).

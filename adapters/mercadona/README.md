@@ -10,7 +10,7 @@ settles it, and `--write` collapses the lists. It reports key names and never a
 value, so it is safe to point at your own account.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
-- Access: read-only, with your own account credentials, rate limited.
+- Access: your own account credentials, rate limited. Read-only except `mercadona_add_to_cart`, which is off until you allow writes.
 - Base URL: `https://tienda.mercadona.es/api`
 
 ## Credentials
@@ -43,6 +43,27 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | `mercadona_list_orders` | yes | 2 min |
 | `mercadona_search_products` | yes | 5 min |
 | `mercadona_get_cart` | yes | none |
+| `mercadona_add_to_cart` | **no, writes** | none |
+
+### Cart
+
+`mercadona_get_cart` reads the cart. `mercadona_add_to_cart` **writes** to it: it
+sets one product's line to exactly the quantity given (an absolute amount, so
+repeating a call changes nothing more) and creates the line when the product is
+not there yet. It never places an order or pays; checkout and removing a line
+are not implemented. Like every write tool it is **not registered** until the
+operator allows it:
+
+```sh
+pontix serve mercadona --allow-writes=mercadona_add_to_cart
+```
+
+(`--allow-writes=mercadona` allows every write tool of the connector, which today
+is this one.) The cart is replaced as a whole upstream, so the tool reads it,
+changes one line and sends every line back with its version; if the cart changed
+in between (another tab, the app) it reads again and retries once, then reports.
+What a stale version is answered with has not been observed yet: the tool treats
+409 and 412 as stale.
 
 ### Search
 
@@ -91,6 +112,6 @@ To finish the adapter:
 
 ## Not implemented on purpose
 
-`Cart`, `Change Postal Code` and `Payment Cards` exist upstream and are all
-write-capable. They stay out until the read paths are proven, and would need
-`--allow-writes` even then.
+Removing a line, checkout, `Change Postal Code` and `Payment Cards` exist
+upstream and are write-capable. They stay out; only the cart edit above is
+implemented, and it needs `--allow-writes`.

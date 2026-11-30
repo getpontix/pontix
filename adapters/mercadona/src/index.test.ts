@@ -77,8 +77,8 @@ describe("Mercadona adapter session", () => {
     expect(adapter.credentials.fields.map((field) => field.name)).toContain(adapter.browserLogin?.capture.into);
   });
 
-  it("keeps both tools read-only, so the write gate never has to save us", () => {
-    expect(adapter.tools.every((tool) => tool.readOnly)).toBe(true);
+  it("has exactly one write tool, so the write gate has a single thing to hold back", () => {
+    expect(adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual(["add_to_cart"]);
     expect(adapter.sourceKind).toBe("private_api");
   });
 });
