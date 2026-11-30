@@ -66,6 +66,9 @@ afterEach(async () => {
 
 const baseEnv = () => ({
   PATH: process.env["PATH"] ?? "",
+  // Never the real home: a store there wins over these variables, so a machine
+  // with a connected account would answer with its owner's credentials.
+  HOME: dir,
   PONTIX_MERCADONA_BASE_URL: baseUrl,
   PONTIX_RATE_LIMIT_RPM: "600",
   PONTIX_MERCADONA_REFRESH_TOKEN: "personal@example.test",

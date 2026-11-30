@@ -100,6 +100,14 @@ interface ServeOptions {
   readonly onlyEnv?: Record<string, string>;
 }
 
+/**
+ * An empty home for every child. The MCP transport passes HOME through by
+ * default, and the store a real home holds wins over the environment, so a
+ * machine with a connected account would answer these tests with its owner's
+ * credentials instead of the stub's.
+ */
+const ISOLATED_HOME = mkdtempSync(`${tmpdir()}/pontix-e2e-home-`);
+
 async function serve(options: ServeOptions = {}): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -108,12 +116,15 @@ async function serve(options: ServeOptions = {}): Promise<Client> {
     // Piped so a startup failure can be asserted on its reason, not just on
     // the fact that something went wrong.
     stderr: "pipe",
-    env: options.onlyEnv ?? {
-      PONTIX_MERCADONA_REFRESH_TOKEN: "stub-refresh",
-      PONTIX_MERCADONA_BASE_URL: baseUrl,
-      // The stub is local; the politeness budget is for real upstreams.
-      PONTIX_RATE_LIMIT_RPM: "600",
-      ...options.env,
+    env: {
+      HOME: ISOLATED_HOME,
+      ...(options.onlyEnv ?? {
+        PONTIX_MERCADONA_REFRESH_TOKEN: "stub-refresh",
+        PONTIX_MERCADONA_BASE_URL: baseUrl,
+        // The stub is local; the politeness budget is for real upstreams.
+        PONTIX_RATE_LIMIT_RPM: "600",
+        ...options.env,
+      }),
     },
   });
 
