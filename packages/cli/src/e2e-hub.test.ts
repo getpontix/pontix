@@ -122,6 +122,7 @@ describe("pontix serve — one entry, every module", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "mercadona_search_products",
       "pontix_status",
     ]);
   });
@@ -154,6 +155,7 @@ describe("pontix serve — one entry, every module", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "mercadona_search_products",
       "pontix_status",
     ]);
   });

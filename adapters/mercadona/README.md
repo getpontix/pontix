@@ -41,6 +41,16 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | --- | --- | --- |
 | `mercadona_get_customer` | yes | 5 min |
 | `mercadona_list_orders` | yes | 2 min |
+| `mercadona_search_products` | yes | 5 min |
+
+### Search
+
+`mercadona_search_products` asks `tornillos.mercadona.es/search`, the host the
+storefront itself uses, which needs no session. It needs the account's
+warehouse (prices and stock are per warehouse), which Mercadona reports in the
+`x-customer-wh` header of every signed-in answer; the connector reads it once
+per session from the cart response. Hit fields were observed in real traffic
+(2026-11-30); the envelope keys are still candidates in `mappers.json`.
 
 ## Authentication
 

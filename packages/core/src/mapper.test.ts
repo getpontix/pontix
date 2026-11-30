@@ -57,6 +57,23 @@ describe("resolving a field from candidate keys", () => {
   });
 });
 
+describe("reading a flag", () => {
+  const FLAGS: MapperSet = {
+    thing: { kind: "object", describe: "A thing", fields: { on: { from: ["on"], as: "flag" } } },
+  };
+  const flag = (payload: unknown) => applyMapper(FLAGS, "thing", payload, "test")["on"];
+
+  it("keeps a false as false, which `present` would call true", () => {
+    expect(flag({ on: true })).toBe(true);
+    expect(flag({ on: false })).toBe(false);
+  });
+
+  it("reports anything that is not a boolean as null rather than guessing", () => {
+    expect(flag({ on: "true" })).toBeNull();
+    expect(flag({})).toBeNull();
+  });
+});
+
 describe("a required field that is gone is drift", () => {
   it("fails with the code that means the service changed", () => {
     let thrown: unknown;

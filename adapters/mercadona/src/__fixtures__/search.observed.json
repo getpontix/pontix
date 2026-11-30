@@ -1,0 +1,131 @@
+{
+  "nbHits": 3,
+  "hits": [
+    {
+      "id": "10379",
+      "ean": "0000000000000",
+      "slug": "leche-entera-hacendado",
+      "display_name": "Leche entera Hacendado",
+      "packaging": "Brick 1 L",
+      "published": true,
+      "thumbnail": "https://prod-mercadona.imgix.net/images/10379.jpg",
+      "share_url": "https://tienda.mercadona.es/product/10379/leche-entera-hacendado",
+      "categories": [
+        {
+          "id": 72,
+          "name": "Leche y bebidas vegetales"
+        }
+      ],
+      "is_bulk": false,
+      "is_variable_weight": false,
+      "unavailable_from": null,
+      "limit": 999,
+      "price_instructions": {
+        "unit_price": "0.89",
+        "bulk_price": "0.89",
+        "reference_price": "0.89",
+        "reference_format": "L",
+        "unit_name": "ud.",
+        "unit_size": 1.0,
+        "size_format": "L",
+        "total_units": 1,
+        "is_pack": false,
+        "selling_method": 0,
+        "min_bunch_amount": 1,
+        "increment_bunch_amount": 1,
+        "price_decreased": false,
+        "previous_unit_price": null
+      },
+      "details": {
+        "description": "omitted in the fixture"
+      },
+      "photos": [],
+      "translations": {},
+      "nutrition_information": {}
+    },
+    {
+      "id": "10380",
+      "ean": "0000000000000",
+      "slug": "leche-semidesnatada-hacendado",
+      "display_name": "Leche semidesnatada Hacendado",
+      "packaging": "Pack 6 bricks x 1 L",
+      "published": true,
+      "thumbnail": "https://prod-mercadona.imgix.net/images/10380.jpg",
+      "share_url": "https://tienda.mercadona.es/product/10380/leche-semidesnatada-hacendado",
+      "categories": [
+        {
+          "id": 72,
+          "name": "Leche y bebidas vegetales"
+        }
+      ],
+      "is_bulk": false,
+      "is_variable_weight": false,
+      "unavailable_from": null,
+      "limit": 999,
+      "price_instructions": {
+        "unit_price": "5.34",
+        "bulk_price": "0.89",
+        "reference_price": "0.89",
+        "reference_format": "L",
+        "unit_name": "pack",
+        "unit_size": 1.0,
+        "size_format": "L",
+        "total_units": 1,
+        "is_pack": false,
+        "selling_method": 0,
+        "min_bunch_amount": 1,
+        "increment_bunch_amount": 1,
+        "price_decreased": false,
+        "previous_unit_price": null
+      },
+      "details": {
+        "description": "omitted in the fixture"
+      },
+      "photos": [],
+      "translations": {},
+      "nutrition_information": {}
+    },
+    {
+      "id": "10381",
+      "ean": "0000000000000",
+      "slug": "leche-desnatada-hacendado",
+      "display_name": "Leche desnatada Hacendado",
+      "packaging": "Brick 1 L",
+      "published": true,
+      "thumbnail": "https://prod-mercadona.imgix.net/images/10381.jpg",
+      "share_url": "https://tienda.mercadona.es/product/10381/leche-desnatada-hacendado",
+      "categories": [
+        {
+          "id": 72,
+          "name": "Leche y bebidas vegetales"
+        }
+      ],
+      "is_bulk": false,
+      "is_variable_weight": false,
+      "unavailable_from": "2026-11-01T00:00:00Z",
+      "limit": 999,
+      "price_instructions": {
+        "unit_price": "0.91",
+        "bulk_price": "0.91",
+        "reference_price": "0.91",
+        "reference_format": "L",
+        "unit_name": "ud.",
+        "unit_size": 1.0,
+        "size_format": "L",
+        "total_units": 1,
+        "is_pack": false,
+        "selling_method": 0,
+        "min_bunch_amount": 1,
+        "increment_bunch_amount": 1,
+        "price_decreased": false,
+        "previous_unit_price": null
+      },
+      "details": {
+        "description": "omitted in the fixture"
+      },
+      "photos": [],
+      "translations": {},
+      "nutrition_information": {}
+    }
+  ]
+}

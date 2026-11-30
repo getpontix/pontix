@@ -169,6 +169,7 @@ describe("pontix serve mercadona", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "mercadona_search_products",
       "pontix_status",
     ]);
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
@@ -238,6 +239,7 @@ describe("pontix serve mercadona", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "mercadona_get_customer",
       "mercadona_list_orders",
+      "mercadona_search_products",
       "pontix_status",
     ]);
   });

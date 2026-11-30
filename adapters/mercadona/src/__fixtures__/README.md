@@ -12,3 +12,16 @@ rename it to drop `.hypothesis`, and collapse the candidate key lists in
 as `upstream_changed` naming the keys the upstream really sent.
 
 Scrub before committing: names, addresses, payment details and tokens.
+
+## Observed fixtures
+
+`*.observed.json` files are the opposite: their **shape** was seen in real
+traffic (Proxyman, the owner's own browser session, 2026-11-30), then rebuilt
+with synthetic values: no customer id, address or token. Product data such as
+"Leche entera Hacendado" is public catalog. The heavy parts the adapter drops
+(`details`, `photos`, `translations`, `nutrition_information`) are kept as
+empty stubs, to show that dropping them is deliberate.
+
+The envelope keys that are **not** confirmed by that traffic are listed in
+`../../mappers.json` as candidates, and a fixture that depends on one says so
+in its test.

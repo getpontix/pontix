@@ -157,5 +157,129 @@
         "as": "text"
       }
     }
+  },
+  "product": {
+    "kind": "object",
+    "describe": "A product in the search response",
+    "$comment": "Observed in browser traffic (2026-11-30, POST tornillos.mercadona.es/search). Only the fields kept are listed; details, photos, translations and nutrition_information are dropped on purpose. `published` and `unavailable_from` together decide availability and are combined in code.",
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "from": [
+          "display_name"
+        ],
+        "as": "text"
+      },
+      "packaging": {
+        "from": [
+          "packaging"
+        ],
+        "as": "text"
+      },
+      "unitPrice": {
+        "from": [
+          "unit_price"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "referencePrice": {
+        "from": [
+          "reference_price"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "referenceFormat": {
+        "from": [
+          "reference_format"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "unitName": {
+        "from": [
+          "unit_name"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "isBulk": {
+        "from": [
+          "is_bulk"
+        ],
+        "as": "flag"
+      },
+      "published": {
+        "from": [
+          "published"
+        ],
+        "as": "flag"
+      },
+      "unavailableFrom": {
+        "from": [
+          "unavailable_from"
+        ],
+        "as": "present"
+      },
+      "thumbnail": {
+        "from": [
+          "thumbnail"
+        ],
+        "as": "text"
+      },
+      "url": {
+        "from": [
+          "share_url"
+        ],
+        "as": "text"
+      }
+    }
+  },
+  "searchPage": {
+    "kind": "page",
+    "describe": "The search response",
+    "$comment": "The envelope key is the one field of this response not yet seen verbatim in the captured notes; the candidates are Algolia-style names. One live call collapses them.",
+    "rows": {
+      "from": [
+        "hits",
+        "results",
+        "products"
+      ],
+      "of": "product",
+      "into": "hits"
+    },
+    "fields": {
+      "total": {
+        "from": [
+          "nbHits",
+          "total",
+          "count"
+        ],
+        "as": "number"
+      }
+    }
   }
 }

@@ -464,7 +464,7 @@ Notes that matter:
 - **`from` is a list of candidates, not one name.** These APIs are undocumented,
   so listing the plausible spellings means a rename you could have survived does
   not break you. One real call collapses each list to the name that hit.
-- **`as` is a closed set** — `text`, `number`, `money`, `count`, `present`. A
+- **`as` is a closed set** — `text`, `number`, `money`, `count`, `flag`, `present`. A
   definition cannot carry an expression, because an expression in a data file is
   a program, and a program that could arrive over the wire is a different
   project. `number` and `money` differ only on grouped values: `money` reads

@@ -34,7 +34,7 @@ The connector only reads (`get_customer`, `list_orders`). There is no way to fin
 
 ## Tasks
 - [x] T0 — capture real traffic (route: inline, owner-driven via Proxyman)
-- [ ] T1 — search_products (route: delegated direct)
+- [x] T1 — search_products (route: delegated direct)
 - [ ] T2 — get_cart (route: delegated direct)
 - [ ] T3 — add_to_cart (route: delegated direct)
 
@@ -57,3 +57,4 @@ Forecast ~600 authored lines across T1–T3; strategy `ask-on-risk`. Branch `fea
 ## Progress
 - 2026-11-30: plan written; bundle mapped by an exploration worker.
 - 2026-11-30 T0 done: owner searched, added, changed quantity and removed in the browser under Proxyman; findings in "Observed traffic". System proxy switched back off afterwards.
+- 2026-11-30 T1 done (route: delegated direct): `mercadona_search_products` + session warehouse helper (`x-customer-wh`, cached, retried after failure) + `flag` mapper coercion in core. Checks: adapter-mercadona test 49 pass; `pnpm -r typecheck` clean; core test 340 pass; cli test 294 pass / 3 fail, the same 3 that fail on the base branch (e2e-accounts, two e2e credential tests; environmental, owner's stored credentials). Commit: see git log.

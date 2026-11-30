@@ -33,3 +33,29 @@ export const orderPage = z.object({
 export type Customer = z.infer<typeof customer>;
 export type Order = z.infer<typeof order>;
 export type OrderPage = z.infer<typeof orderPage>;
+
+/** A catalog product, cut down to what choosing and adding it needs. */
+export const product = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  packaging: z.string().nullable(),
+  unitPrice: z.number().nullable(),
+  /** Price per litre, kilo or other reference unit, with `referenceFormat` naming it. */
+  referencePrice: z.number().nullable(),
+  referenceFormat: z.string().nullable(),
+  unitName: z.string().nullable(),
+  isBulk: z.boolean(),
+  /** Published and not marked unavailable: can it be put in the cart now. */
+  available: z.boolean(),
+  thumbnail: z.string().nullable(),
+  url: z.string().nullable(),
+});
+
+export const searchResult = z.object({
+  /** Hits the service found; may exceed `products.length`, which honours the limit. */
+  total: z.number().int(),
+  products: z.array(product),
+});
+
+export type Product = z.infer<typeof product>;
+export type SearchResult = z.infer<typeof searchResult>;

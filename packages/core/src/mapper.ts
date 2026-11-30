@@ -21,7 +21,7 @@ import { asUtcInstant } from "./instant.js";
  * arbitrary expression in a definition file is a program, and a program that
  * arrives over the wire is a different kind of project.
  */
-export type Coercion = "text" | "instant" | "number" | "money" | "count" | "present";
+export type Coercion = "text" | "instant" | "number" | "money" | "count" | "flag" | "present";
 
 export interface FieldRule {
   /**
@@ -235,6 +235,10 @@ function coerce(rule: FieldRule, raw: unknown): unknown {
       return money(raw);
     case "count":
       return count(raw);
+    case "flag":
+      // A true or false the service sends as such. `present` cannot say it: a
+      // `false` is a value, so it would read as "there".
+      return typeof raw === "boolean" ? raw : null;
     case "present":
       // A pagination cursor is meaningful by existing, not by its value.
       return raw !== undefined;
