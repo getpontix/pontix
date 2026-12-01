@@ -793,7 +793,7 @@ async function handle(
       owner,
       // The sign-in stored a credential, so the field names can be confirmed
       // now rather than at the person's next Check.
-      () => void confirmationFor(options, registry.confirming, id, asked),
+      () => registry.confirming.track(confirmationFor(options, registry.confirming, id, asked)),
     );
     if ("error" in started) {
       send(response, started.error === "login_in_progress" ? 409 : 429, started);
@@ -1016,7 +1016,7 @@ async function finishSignIn(
     options.secrets.set(module.id, spec.refreshTokenField, refreshToken, account);
     // Started before the page answers and not waited for: the tab says
     // "connected" at once, and the panel shows the confirmation when it lands.
-    void confirmationFor(options, confirming, module.id, account);
+    confirming.track(confirmationFor(options, confirming, module.id, account));
     sendPage(
       response,
       200,

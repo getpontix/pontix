@@ -9,6 +9,7 @@
  */
 export class BackgroundConfirmations {
   readonly #runs = new Map<string, Promise<void>>();
+  readonly #deciding = new Set<Promise<void>>();
 
   /**
    * Starts `task` unless this key already has one running. Never rejects: a
@@ -35,8 +36,23 @@ export class BackgroundConfirmations {
     return false;
   }
 
+  /**
+   * Holds on to work that decides whether to `start` but has not reached it
+   * yet, such as reading the module list first. Without this, `idle` called
+   * right after a sign-in answered could resolve before the run even began.
+   */
+  track(deciding: Promise<unknown>): void {
+    const held = deciding.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#deciding.add(held);
+    void held.finally(() => this.#deciding.delete(held));
+  }
+
   /** Resolves once everything running now has finished; for tests and for shutdown. */
   async idle(): Promise<void> {
+    await Promise.all([...this.#deciding]);
     await Promise.all([...this.#runs.values()]);
   }
 }

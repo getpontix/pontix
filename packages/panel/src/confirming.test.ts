@@ -40,4 +40,33 @@ describe("BackgroundConfirmations", () => {
     expect((seen[0] as Error).message).toBe("boom");
     expect(runs.isRunning("shop")).toBe(false);
   });
+
+  it("waits in idle for a run that is still deciding whether to start", async () => {
+    const runs = new BackgroundConfirmations();
+    let finished = false;
+
+    // The run starts only after an await, as a sign-in's does after reading the modules list.
+    runs.track(
+      (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        runs.start(
+          "shop@",
+          async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            finished = true;
+          },
+          () => undefined,
+        );
+      })(),
+    );
+    await runs.idle();
+
+    expect(finished).toBe(true);
+  });
+
+  it("keeps idle resolving when the deciding work fails", async () => {
+    const runs = new BackgroundConfirmations();
+    runs.track(Promise.reject(new Error("could not read the modules")));
+    await expect(runs.idle()).resolves.toBeUndefined();
+  });
 });

@@ -686,7 +686,14 @@ function watchConfirming(id: string, afterRedraw?: () => void): void {
     try {
       for (let polls = 0; polls < CONFIRM_POLL_MAX; polls += 1) {
         await new Promise((resolve) => setTimeout(resolve, CONFIRM_POLL_MS));
-        await reloadKeepingOpen(id);
+        // One failed refresh (the panel restarting, a dropped connection) is
+        // not a reason to stop following, and must never surface as an
+        // unhandled rejection: the next poll tries again.
+        try {
+          await reloadKeepingOpen(id);
+        } catch {
+          continue;
+        }
         afterRedraw?.();
         if (state.modules.find((module) => module.id === id)?.confirming !== true) return;
       }
