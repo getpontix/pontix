@@ -28,6 +28,13 @@ export const createShoppingList = defineTool<MercadonaSession, typeof createShop
       query,
       body: { name: input.name },
     });
-    return fetchShoppingList(session, createdListId(created));
+    const id = createdListId(created);
+    try {
+      return await fetchShoppingList(session, id);
+    } catch {
+      // The list exists now. Failing here would invite a retry that makes a second one, so
+      // answer with what is known: a new list is empty (observed on 2026-12-01).
+      return { id, name: input.name, productCount: 0, items: [] };
+    }
   },
 });

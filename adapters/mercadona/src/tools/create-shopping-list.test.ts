@@ -57,6 +57,37 @@ describe("create_shopping_list", () => {
     expect(requestJson).toHaveBeenCalledTimes(1);
   });
 
+  it("still answers with the new id when reading the new list back fails, so a retry cannot duplicate it", async () => {
+    const requestJson = vi.fn(async (_path: string, options?: { method?: string }) => {
+      if (options?.method === "POST") return { id: NEW_ID };
+      throw new Error("read-back failed");
+    });
+    const session = {
+      auth: { token: async () => ({ access: "t", customerId: "42" }) },
+      http: { requestJson },
+      warehouse: async () => "4045",
+    } as unknown as MercadonaSession;
+
+    const list = await createShoppingList.execute(session, { name: "Mensual" }, {} as never);
+
+    expect(list).toEqual({ id: NEW_ID, name: "Mensual", productCount: 0, items: [] });
+    expect(requestJson).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects when the POST itself fails, without reading anything back", async () => {
+    const requestJson = vi.fn(async () => {
+      throw new Error("403");
+    });
+    const session = {
+      auth: { token: async () => ({ access: "t", customerId: "42" }) },
+      http: { requestJson },
+      warehouse: async () => "4045",
+    } as unknown as MercadonaSession;
+
+    await expect(createShoppingList.execute(session, { name: "Mensual" }, {} as never)).rejects.toThrow("403");
+    expect(requestJson).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an empty or very long name", () => {
     expect(() => createShoppingListInput.parse({ name: "   " })).toThrow();
     expect(() => createShoppingListInput.parse({ name: "x".repeat(101) })).toThrow();
