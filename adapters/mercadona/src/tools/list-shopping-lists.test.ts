@@ -3,13 +3,13 @@ import type { MercadonaSession } from "../session.js";
 import { toShoppingListIndex } from "../shopping-lists.js";
 import type { ShoppingListIndex } from "../shapes.js";
 import { listShoppingLists } from "./list-shopping-lists.js";
-import indexFixture from "../__fixtures__/shopping-lists.hypothesis.json" with { type: "json" };
+import indexFixture from "../__fixtures__/shopping-lists.observed.json" with { type: "json" };
 
 describe("toShoppingListIndex", () => {
   it("maps each list into id, name and product count", () => {
     expect(toShoppingListIndex(indexFixture)).toEqual({
       lists: [
-        { id: "3f0c6a52-0000-4000-8000-0000000000a1", name: "Mensual", productCount: 1 },
+        { id: "3f0c6a52-0000-4000-8000-0000000000a1", name: "Pontix prueba", productCount: 1 },
         { id: "3f0c6a52-0000-4000-8000-0000000000a2", name: "Fiesta", productCount: 0 },
       ],
     });
@@ -54,6 +54,6 @@ describe("list_shopping_lists", () => {
     const result = (await listShoppingLists.execute(session, {}, {} as never)) as ShoppingListIndex;
 
     expect(requestJson).toHaveBeenCalledWith("/customers/42/shopping-lists/", { query: { lang: "es", wh: "4045" } });
-    expect(result.lists.map((list) => list.name)).toEqual(["Mensual", "Fiesta"]);
+    expect(result.lists.map((list) => list.name)).toEqual(["Pontix prueba", "Fiesta"]);
   });
 });

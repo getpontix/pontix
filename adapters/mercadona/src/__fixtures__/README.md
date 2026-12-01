@@ -29,7 +29,8 @@ in its test.
 ## Shopping lists
 
 `shopping-list-detail.observed.json` is a list detail (`GET shopping-lists/{id}/`)
-observed 2026-12-01, with a synthetic list id and the product's `categories`
-stubbed out. `shopping-lists.hypothesis.json` is the **index**: only its envelope
-key (`shopping_lists`) was seen, on an empty account, so the entry shape
-(`{ id, name, products_quantity }`) is a guess modelled on the detail's header.
+with the products wrapped under `items`, as the web shop sends it (with its
+`x-version` header). `shopping-list-detail-products.observed.json` is the same
+list as the API answers without that header: the products flat under
+`products`. `shopping-lists.observed.json` is the index. All observed
+2026-12-01, with synthetic list ids and the product's `categories` stubbed out.

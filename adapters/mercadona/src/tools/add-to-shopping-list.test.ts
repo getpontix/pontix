@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { MercadonaSession } from "../session.js";
 import type { ShoppingList } from "../shapes.js";
 import { addToShoppingList, addToShoppingListInput } from "./add-to-shopping-list.js";
+import flatFixture from "../__fixtures__/shopping-list-detail-products.observed.json" with { type: "json" };
 import detailFixture from "../__fixtures__/shopping-list-detail.observed.json" with { type: "json" };
 
 const LIST_ID = "3f0c6a52-0000-4000-8000-0000000000a1";
 
-function fakeSession() {
+function fakeSession(detail: unknown = detailFixture) {
   const order: string[] = [];
   // The write answers 201 with an empty body: a response whose `json()` would throw.
   const request = vi.fn(async (path: string, options?: { method?: string }) => {
@@ -15,7 +16,7 @@ function fakeSession() {
   });
   const requestJson = vi.fn(async (path: string) => {
     order.push(`GET ${path}`);
-    return detailFixture;
+    return detail;
   });
   const session = {
     auth: { token: async () => ({ access: "t", customerId: "42" }) },
@@ -51,6 +52,14 @@ describe("add_to_shopping_list", () => {
       `GET /customers/42/shopping-lists/${LIST_ID}/`,
     ]);
     expect(list.items.map((item) => item.productId)).toEqual(["5024"]);
+  });
+
+  it("returns the list read back in the flat shape the API sends without a web version", async () => {
+    const { session } = fakeSession(flatFixture);
+
+    const list = (await addToShoppingList.execute(session, { listId: LIST_ID, productId: "5024" }, {} as never)) as ShoppingList;
+
+    expect(list.items).toMatchObject([{ productId: "5024", name: "Arroz redondo SOS", recommendedQuantity: null }]);
   });
 
   it("rejects ids that could change the request, at the schema and again at execute, sending nothing", async () => {

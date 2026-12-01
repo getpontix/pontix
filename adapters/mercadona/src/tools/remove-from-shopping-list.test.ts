@@ -6,8 +6,9 @@ import detailFixture from "../__fixtures__/shopping-list-detail.observed.json" w
 
 const LIST_ID = "3f0c6a52-0000-4000-8000-0000000000a1";
 const emptied = { ...detailFixture, products_quantity: 0, items: [] };
+const emptiedFlat = { id: LIST_ID, name: "Pontix prueba", products_quantity: 0, products: [] };
 
-function fakeSession() {
+function fakeSession(detail: unknown = emptied) {
   const order: string[] = [];
   // The write answers 200 with an empty body: a response whose `json()` would throw.
   const request = vi.fn(async (path: string, options?: { method?: string }) => {
@@ -16,7 +17,7 @@ function fakeSession() {
   });
   const requestJson = vi.fn(async (path: string) => {
     order.push(`GET ${path}`);
-    return emptied;
+    return detail;
   });
   const session = {
     auth: { token: async () => ({ access: "t", customerId: "42" }) },
@@ -49,6 +50,14 @@ describe("remove_from_shopping_list", () => {
       `DELETE /customers/42/shopping-lists/${LIST_ID}/products/5024/`,
       `GET /customers/42/shopping-lists/${LIST_ID}/`,
     ]);
+    expect(list).toMatchObject({ productCount: 0, items: [] });
+  });
+
+  it("returns the list read back in the flat shape the API sends without a web version", async () => {
+    const { session } = fakeSession(emptiedFlat);
+
+    const list = (await removeFromShoppingList.execute(session, { listId: LIST_ID, productId: "5024" }, {} as never)) as ShoppingList;
+
     expect(list).toMatchObject({ productCount: 0, items: [] });
   });
 

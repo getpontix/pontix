@@ -1,0 +1,18 @@
+{
+  "shopping_lists": [
+    {
+      "id": "3f0c6a52-0000-4000-8000-0000000000a1",
+      "name": "Pontix prueba",
+      "thumbnail_images": [
+        "https://prod-mercadona.imgix.net/images/95643b8b2525811fbf5df382be9a9075.jpg?fit=crop&h=300&w=300"
+      ],
+      "products_quantity": 1
+    },
+    {
+      "id": "3f0c6a52-0000-4000-8000-0000000000a2",
+      "name": "Fiesta",
+      "thumbnail_images": [],
+      "products_quantity": 0
+    }
+  ]
+}

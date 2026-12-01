@@ -44,12 +44,12 @@ export function assertProductId(productId: string): void {
   }
 }
 
-/** The shopping lists index, mapped. The entry shape is a hypothesis; a mismatch raises `upstream_changed`. */
+/** The shopping lists index, mapped. An entry that does not match raises `upstream_changed`. */
 export function toShoppingListIndex(payload: unknown): ShoppingListIndex {
   return shoppingListIndex.parse(applyMapper(MAPPERS, "shoppingListIndex", payload, ADAPTER_ID));
 }
 
-/** One list with its products, mapped. */
+/** One list with its products, mapped. Reads both shapes the detail comes in: wrapped `items` and flat `products`. */
 export function toShoppingList(payload: unknown): ShoppingList {
   const mapped = applyMapper(MAPPERS, "shoppingList", payload, ADAPTER_ID);
   const rows = Array.isArray(mapped["items"]) ? (mapped["items"] as Record<string, unknown>[]) : [];
@@ -69,7 +69,7 @@ export function toShoppingList(payload: unknown): ShoppingList {
         recommendedQuantity: row["recommendedQuantity"],
         // Both conditions, as the store applies them: shown, and not marked
         // unavailable from some date on.
-        available: row["published"] === true && row["unavailableFrom"] !== true,
+        available: row["published"] === true && row["unavailableFrom"] === null,
         url: row["url"],
       }),
     ),

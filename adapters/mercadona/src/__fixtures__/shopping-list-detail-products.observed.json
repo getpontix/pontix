@@ -1,0 +1,50 @@
+{
+  "id": "3f0c6a52-0000-4000-8000-0000000000a1",
+  "name": "Pontix prueba",
+  "products_quantity": 1,
+  "products": [
+    {
+      "id": "5024",
+      "slug": "arroz-redondo-sos-paquete",
+      "limit": 999,
+      "badges": {
+        "is_water": false,
+        "requires_age_check": false
+      },
+      "status": null,
+      "packaging": "Paquete",
+      "published": true,
+      "share_url": "https://tienda.mercadona.es/product/5024/arroz-redondo-sos-paquete",
+      "thumbnail": "https://prod-mercadona.imgix.net/images/95643b8b2525811fbf5df382be9a9075.jpg?fit=crop&h=300&w=300",
+      "categories": [],
+      "display_name": "Arroz redondo SOS",
+      "unavailable_from": null,
+      "price_instructions": {
+        "iva": 4,
+        "is_new": false,
+        "is_pack": false,
+        "pack_size": null,
+        "unit_name": null,
+        "unit_size": 1,
+        "bulk_price": "1.88",
+        "unit_price": "1.88",
+        "approx_size": false,
+        "size_format": "kg",
+        "total_units": null,
+        "unit_selector": true,
+        "bunch_selector": false,
+        "drained_weight": null,
+        "selling_method": 0,
+        "price_decreased": false,
+        "reference_price": "1.880",
+        "min_bunch_amount": 1,
+        "reference_format": "kg",
+        "previous_unit_price": null,
+        "increment_bunch_amount": 1
+      },
+      "unavailable_weekdays": [],
+      "availability_restrictions": null,
+      "color_variants": null
+    }
+  ]
+}

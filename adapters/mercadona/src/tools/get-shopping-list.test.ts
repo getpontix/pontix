@@ -4,6 +4,7 @@ import { toShoppingList } from "../shopping-lists.js";
 import type { ShoppingList } from "../shapes.js";
 import { getShoppingList, getShoppingListInput } from "./get-shopping-list.js";
 import detailFixture from "../__fixtures__/shopping-list-detail.observed.json" with { type: "json" };
+import flatFixture from "../__fixtures__/shopping-list-detail-products.observed.json" with { type: "json" };
 
 const LIST_ID = "3f0c6a52-0000-4000-8000-0000000000a1";
 
@@ -29,6 +30,31 @@ describe("toShoppingList", () => {
     });
   });
 
+  it("maps the flat shape the API sends without a web version, with no suggested quantity", () => {
+    const [wrapped] = toShoppingList(detailFixture).items;
+
+    expect(toShoppingList(flatFixture)).toEqual({
+      id: LIST_ID,
+      name: "Pontix prueba",
+      productCount: 1,
+      items: [{ ...wrapped, recommendedQuantity: null }],
+    });
+  });
+
+  it("marks a flat product as unavailable when it is unpublished or has an unavailable date", () => {
+    const flat = (product: Record<string, unknown>) => ({ id: "1", ...product });
+    const result = toShoppingList({
+      id: "l",
+      products: [
+        flat({ published: false, unavailable_from: null }),
+        flat({ published: true, unavailable_from: "2026-12-05T00:00:00Z" }),
+        flat({ published: true, unavailable_from: null }),
+      ],
+    });
+
+    expect(result.items.map((entry) => entry.available)).toEqual([false, false, true]);
+  });
+
   it("maps an empty list", () => {
     expect(toShoppingList({ id: "l", name: "Vacía", products_quantity: 0, items: [] })).toEqual({
       id: "l",
@@ -52,7 +78,7 @@ describe("toShoppingList", () => {
   });
 
   it("fails loudly, naming keys only, when the products are gone", () => {
-    expect(() => toShoppingList({ id: "l", products: [] })).toThrowError(/Keys received: id, products/);
+    expect(() => toShoppingList({ id: "l", stuff: [] })).toThrowError(/Keys received: id, stuff/);
   });
 });
 

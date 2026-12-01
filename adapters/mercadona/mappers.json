@@ -402,7 +402,7 @@
   "shoppingListEntry": {
     "kind": "object",
     "describe": "A shopping list in the index response",
-    "$comment": "HYPOTHESIS: the index was only ever observed empty, so the entry shape is assumed to match the detail's own header ({ id, name, products_quantity }). A mismatch raises upstream_changed naming the keys sent.",
+    "$comment": "Confirmed live (2026-12-01): { id, name, thumbnail_images, products_quantity }. The thumbnails are dropped on purpose.",
     "fields": {
       "id": {
         "from": [
@@ -440,7 +440,7 @@
   "shoppingListItem": {
     "kind": "object",
     "describe": "A product in a shopping list",
-    "$comment": "Observed in browser traffic (2026-12-01). The suggested amount sits on the item; everything about the product sits under `product`. Details, photos, categories and badges are dropped on purpose.",
+    "$comment": "Confirmed live (2026-12-01). A wrapped row (`items`) keeps the product under `product` next to `recommended_quantity`; a flat row (`products`) is the product itself and has no suggested quantity. Each product field reads the wrapped place first and falls back to the flat one. Details, photos, categories and badges are dropped on purpose.",
     "fields": {
       "productId": {
         "from": [
@@ -452,7 +452,13 @@
             "product"
           ]
         ],
-        "required": true
+        "required": true,
+        "or": {
+          "from": [
+            "id"
+          ],
+          "as": "text"
+        }
       },
       "name": {
         "from": [
@@ -463,7 +469,13 @@
           [
             "product"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "display_name"
+          ],
+          "as": "text"
+        }
       },
       "packaging": {
         "from": [
@@ -474,7 +486,13 @@
           [
             "product"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "packaging"
+          ],
+          "as": "text"
+        }
       },
       "unitPrice": {
         "from": [
@@ -488,7 +506,18 @@
           [
             "price_instructions"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "unit_price"
+          ],
+          "as": "money",
+          "in": [
+            [
+              "price_instructions"
+            ]
+          ]
+        }
       },
       "referencePrice": {
         "from": [
@@ -502,7 +531,18 @@
           [
             "price_instructions"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "reference_price"
+          ],
+          "as": "money",
+          "in": [
+            [
+              "price_instructions"
+            ]
+          ]
+        }
       },
       "referenceFormat": {
         "from": [
@@ -516,7 +556,18 @@
           [
             "price_instructions"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "reference_format"
+          ],
+          "as": "text",
+          "in": [
+            [
+              "price_instructions"
+            ]
+          ]
+        }
       },
       "recommendedQuantity": {
         "from": [
@@ -533,18 +584,30 @@
           [
             "product"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "published"
+          ],
+          "as": "flag"
+        }
       },
       "unavailableFrom": {
         "from": [
           "unavailable_from"
         ],
-        "as": "present",
+        "as": "text",
         "in": [
           [
             "product"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "unavailable_from"
+          ],
+          "as": "text"
+        }
       },
       "url": {
         "from": [
@@ -555,17 +618,24 @@
           [
             "product"
           ]
-        ]
+        ],
+        "or": {
+          "from": [
+            "share_url"
+          ],
+          "as": "text"
+        }
       }
     }
   },
   "shoppingList": {
     "kind": "page",
     "describe": "The shopping list response",
-    "$comment": "Observed in browser traffic (2026-12-01): { id, name, products_quantity, items }.",
+    "$comment": "Confirmed live (2026-12-01). The shape depends on a request header the connector does not send: without the web's `x-version` the products come flat under `products`; with it they come wrapped under `items` as { product, recommended_quantity, source }. Both are read, so pinning a web build is not needed.",
     "rows": {
       "from": [
-        "items"
+        "items",
+        "products"
       ],
       "of": "shoppingListItem",
       "into": "items"

@@ -85,13 +85,14 @@ available. Neither is cached, because a list changes whenever the person edits
 it. Like the cart, they are scoped by customer id and send the account's
 warehouse.
 
-The detail shape was observed in real traffic (2026-12-01). The **index** was
-only seen on an account with no lists (`{ "shopping_lists": [] }`), so its
-envelope key is confirmed and the shape of an entry is a hypothesis
-(`{ id, name, products_quantity }`, in `mappers.json` as `shoppingListEntry`,
-fixture `shopping-lists.hypothesis.json`). If an entry looks different, the
-call raises `upstream_changed` naming the keys that were sent, and one live
-call with a non-empty account settles it.
+Both shapes were confirmed against a live account (2026-12-01). An index entry
+is `{ id, name, thumbnail_images, products_quantity }`. The detail comes in two
+shapes depending on a request header: with the web's `x-version` the products
+are wrapped under `items` (`{ product, recommended_quantity, source }`), without
+it they come flat under `products`, with no suggested quantity. The connector
+does not send `x-version`, since pinning a web build would be fragile, and the
+mapper reads both, so `recommendedQuantity` is `null` in the flat shape. A
+detail with neither key raises `upstream_changed` naming the keys that were sent.
 
 Four tools **write** to the lists, and none touches the cart or places an order:
 
