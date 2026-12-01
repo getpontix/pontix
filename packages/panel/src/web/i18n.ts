@@ -150,6 +150,7 @@ export interface Strings {
   readonly confirmedLocal: string;
   readonly confirmedOnConnect: string;
   readonly confirmFailed: string;
+  readonly confirming: string;
   readonly updateAvailable: string;
   readonly updateCheckout: string;
   readonly updateContainer: string;
@@ -364,6 +365,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "No live account has confirmed this connector's field names, so a first call may answer that the service changed shape. Use Test the connection to confirm them with your account.",
     confirmedLocal: "Field names confirmed with your account on {a}",
     confirmedOnConnect: "Field names are confirmed when you connect an account",
+    confirming: "Confirming field names…",
     confirmFailed:
       "Your account did not confirm this connector's field names: {a}. The connector may need an update.",
     updateAvailable: "Update available: v{a} → v{b}",
@@ -568,6 +570,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "Ninguna cuenta real ha confirmado los nombres de campo de este conector, así que una primera llamada puede responder que el servicio cambió de forma. Usa Probar la conexión para confirmarlos con tu cuenta.",
     confirmedLocal: "Nombres de campo confirmados con tu cuenta el {a}",
     confirmedOnConnect: "Los nombres de campo se confirman al conectar una cuenta",
+    confirming: "Confirmando los nombres de campo…",
     confirmFailed:
       "Tu cuenta no confirmó los nombres de campo de este conector: {a}. Puede que el conector necesite una actualización.",
     updateAvailable: "Actualización disponible: v{a} → v{b}",

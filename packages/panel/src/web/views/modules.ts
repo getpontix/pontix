@@ -106,6 +106,8 @@ function fieldNames(
   if (module.sourceKind !== "private_api" && module.sourceKind !== "browser_automation") {
     return { kind: "none", badge: false, text: "" };
   }
+  // Wins over an older answer: a run in flight is about to replace it.
+  if (module.confirming === true) return { kind: "sub", badge: false, text: t.confirming };
   const found = module.confirmation;
   if (found?.ok === true) return { kind: "sub", badge: false, text: fmt(t.confirmedLocal, { a: found.at }) };
   if (found !== undefined) {

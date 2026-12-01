@@ -203,6 +203,23 @@ describe("the modules pane", () => {
       expect(html).not.toContain("pontix capture");
     });
 
+    it("says it is confirming while a run is in flight, in place of an older answer", () => {
+      const html = modulesView(
+        state({
+          modules: [
+            connected({ confirming: true, confirmation: { at: "2026-11-26", account: "default", ok: false } }),
+          ],
+        }),
+      );
+
+      expect(html).toContain("Confirming field names…");
+      expect(html).not.toContain("did not confirm");
+      expect(html).not.toContain("a first call may answer");
+      expect(modulesView(state({ locale: "es", modules: [connected({ confirming: true })] }))).toContain(
+        "Confirmando los nombres de campo…",
+      );
+    });
+
     it("says it in Spanish too, without a terminal command", () => {
       const html = modulesView(state({ locale: "es", modules: [MERCADONA, connected({ id: "otro" })] }));
 

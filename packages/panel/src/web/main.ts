@@ -353,6 +353,14 @@ async function check(id: string, account: string, button: HTMLButtonElement): Pr
       redrawKeepingOpen(id);
       show(document.querySelector<HTMLElement>(`[data-verdict="${id}"][data-account="${account}"]`));
     }
+    // The capture runs in the background: mark the row now, and let the watch
+    // pick up the outcome. The verdict is written again after every redraw.
+    if (result.ok && result.confirming === true) {
+      state.modules = state.modules.map((module) => (module.id === id ? { ...module, confirming: true as const } : module));
+      redrawKeepingOpen(id);
+      show(document.querySelector<HTMLElement>(`[data-verdict="${id}"][data-account="${account}"]`));
+      watchConfirming(id, () => show(document.querySelector<HTMLElement>(`[data-verdict="${id}"][data-account="${account}"]`)));
+    }
   } catch {
     if (verdict !== null) {
       verdict.className = "verdict bad";
@@ -661,6 +669,33 @@ async function toggle(id: string, enabled: boolean): Promise<void> {
   }
 }
 
+/** Every two seconds, for about a minute: a capture is given 60 s, so this outlasts it by a little. */
+const CONFIRM_POLL_MS = 2_000;
+const CONFIRM_POLL_MAX = 35;
+const watching = new Set<string>();
+
+/**
+ * Follows a background confirmation until the panel says it ended, then stops.
+ * Bounded, so a run the server lost track of cannot keep the page polling for
+ * ever; one watch per connector, so a redraw or a second check adds none.
+ */
+function watchConfirming(id: string, afterRedraw?: () => void): void {
+  if (watching.has(id)) return;
+  watching.add(id);
+  void (async () => {
+    try {
+      for (let polls = 0; polls < CONFIRM_POLL_MAX; polls += 1) {
+        await new Promise((resolve) => setTimeout(resolve, CONFIRM_POLL_MS));
+        await reloadKeepingOpen(id);
+        afterRedraw?.();
+        if (state.modules.find((module) => module.id === id)?.confirming !== true) return;
+      }
+    } finally {
+      watching.delete(id);
+    }
+  })();
+}
+
 async function load(): Promise<void> {
   try {
     const loaded = await loadAll();
@@ -679,6 +714,8 @@ async function load(): Promise<void> {
     show("shell");
     redraw();
     void refreshUpdates();
+    // A page opened (or reloaded) while a confirmation runs picks it up.
+    for (const module of state.modules) if (module.confirming === true) watchConfirming(module.id);
   } catch {
     toast(stringsFor(state).cannotRead);
   }

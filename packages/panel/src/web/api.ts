@@ -217,6 +217,8 @@ export interface CheckResult {
   readonly ok: boolean;
   /** Present when the check also confirmed (or failed to confirm) the connector's field names. */
   readonly confirmation?: FieldConfirmation;
+  /** A confirmation was started in the background; the modules list says when it ends. */
+  readonly confirming?: boolean;
   readonly code?: string;
   readonly problem?: string;
   readonly stage?: "credentials" | "login";

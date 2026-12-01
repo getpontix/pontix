@@ -101,6 +101,12 @@ export interface PanelModule {
    */
   readonly confirmation?: FieldConfirmation;
   /**
+   * A confirmation is running right now. Set by the server from what it holds in
+   * memory, never by `listModules`, so a list read in a test or a script is
+   * about what is on disk and nothing else.
+   */
+  readonly confirming?: true;
+  /**
    * How a browser signs in to this connector, when it can.
    *
    * Absent means the connector authenticates with something the operator

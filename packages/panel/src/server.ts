@@ -3,8 +3,9 @@ import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type Sec
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
-import { needsConfirmation, type FieldConfirmation } from "./confirmations.js";
-import { accountArgs, checkModule, confirmFieldNames, listModules, loginModule, primaryNameOf, type Sources } from "./modules.js";
+import { BackgroundConfirmations } from "./confirming.js";
+import { needsConfirmation } from "./confirmations.js";
+import { accountArgs, checkModule, confirmFieldNames, listModules, loginModule, primaryNameOf, type PanelModule, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
@@ -106,6 +107,8 @@ interface OAuthFlow {
 export function createPanel(options: PanelOptions): {
   server: Server;
   listen: () => Promise<{ host: string; port: number }>;
+  /** Resolves when no background confirmation is running; tests await it instead of sleeping. */
+  confirmationsIdle: () => Promise<void>;
 } {
   const auth = options.openAccess === true ? undefined : buildAuth(options);
   const host = options.host ?? "127.0.0.1";
@@ -114,6 +117,7 @@ export function createPanel(options: PanelOptions): {
   // on the host, so a double-click, a reload mid-login or a second tab must not
   // spawn a second one. Held here so it is shared across requests.
   const loginsInFlight = new Set<string>();
+  const confirming = new BackgroundConfirmations();
   const loginSessions = new LoginSessions(options.loginSessions);
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
@@ -125,7 +129,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater, loginSessions }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater, loginSessions, confirming }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -136,6 +140,7 @@ export function createPanel(options: PanelOptions): {
 
   return {
     server,
+    confirmationsIdle: () => confirming.idle(),
     listen: () =>
       new Promise((ready) => {
         server.listen(options.port ?? 7801, host, () => {
@@ -161,26 +166,40 @@ function buildAuth(options: PanelOptions): PanelAuth {
 }
 
 /**
- * What a passing check or sign-in adds to its answer: whether the connector's
- * field names held against this person's account. Only a connector whose names
- * can be guesses is asked, and only once something has just worked.
+ * Starts the confirmation of a connector's field names against this person's
+ * account, without waiting for it, and says so: `confirming: true` in the answer,
+ * and the modules list keeps saying it until the run ends. Only a connector
+ * whose names can be guesses is asked, and only once something has just worked.
  */
 async function confirmationFor(
   options: PanelOptions,
+  confirming: BackgroundConfirmations,
   id: string,
   account: string | undefined,
-): Promise<{ confirmation?: FieldConfirmation }> {
+): Promise<{ confirming?: true }> {
   if (options.sources.confirmationsFile === undefined) return {};
   try {
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
       (candidate) => candidate.id === id,
     );
     if (module === undefined || !needsConfirmation(module)) return {};
-    const found = await confirmFieldNames(id, options.sources, account);
-    return found === undefined ? {} : { confirmation: found };
+    const slot = accountSlot(account, primaryNameOf(options.sources, id));
+    confirming.start(
+      `${id}@${slot ?? ""}`,
+      () => confirmFieldNames(id, options.sources, account),
+      // Never an unhandled rejection: a capture that blew up leaves the stored
+      // answer as it was, and the log is where somebody looks for why.
+      (error) => console.error(`pontix-panel: confirming ${id}: ${error instanceof Error ? error.message : String(error)}`),
+    );
+    return { confirming: true };
   } catch {
     return {};
   }
+}
+
+/** The modules list as the page sees it: which connectors have a confirmation running. */
+function marked(modules: PanelModule[], confirming: BackgroundConfirmations): PanelModule[] {
+  return modules.map((module) => (confirming.isRunning(module.id) ? { ...module, confirming: true as const } : module));
 }
 
 async function handle(
@@ -195,6 +214,7 @@ async function handle(
     readonly container: boolean;
     readonly updater: Updater;
     readonly loginSessions: LoginSessions;
+    readonly confirming: BackgroundConfirmations;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -335,7 +355,7 @@ async function handle(
   if (request.method === "GET" && url.pathname === "/api/modules") {
     const config = readConfig(options.configPath);
     send(response, 200, {
-      modules: await listModules(config, options.sources, options.secrets),
+      modules: marked(await listModules(config, options.sources, options.secrets), registry.confirming),
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
@@ -443,7 +463,10 @@ async function handle(
     // Field names, never values, and never an echo of what was just saved.
     send(response, 200, {
       saved: written.sort(),
-      modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
+      modules: marked(
+        await listModules(readConfig(options.configPath), options.sources, options.secrets),
+        registry.confirming,
+      ),
       canStore: true,
     });
     return;
@@ -546,7 +569,10 @@ async function handle(
     }
     send(response, 200, {
       ok: true,
-      modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
+      modules: marked(
+        await listModules(readConfig(options.configPath), options.sources, options.secrets),
+        registry.confirming,
+      ),
       canStore: true,
     });
     return;
@@ -662,7 +688,7 @@ async function handle(
       }
     }
     const verdict = await checkModule(id, options.sources, asked);
-    send(response, 200, verdict.ok ? { ...verdict, ...(await confirmationFor(options, id, asked)) } : verdict);
+    send(response, 200, verdict.ok ? { ...verdict, ...(await confirmationFor(options, registry.confirming, id, asked)) } : verdict);
     return;
   }
 
@@ -711,7 +737,7 @@ async function handle(
     loginsInFlight.add(key);
     try {
       const outcome = await loginModule(id, options.sources, asked);
-      send(response, 200, outcome.ok ? { ...outcome, ...(await confirmationFor(options, id, asked)) } : outcome);
+      send(response, 200, outcome.ok ? { ...outcome, ...(await confirmationFor(options, registry.confirming, id, asked)) } : outcome);
     } finally {
       loginsInFlight.delete(key);
     }

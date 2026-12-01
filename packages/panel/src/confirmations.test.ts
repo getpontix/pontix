@@ -200,7 +200,13 @@ describe("a passing check on the panel", () => {
       ],
     });
 
-  async function panel(sourceKind: string, captureOutput = report()): Promise<{ base: string; seen: string; stop: () => Promise<void> }> {
+  /** `held` makes the capture wait until the returned `release` is called, so a test can look at it mid-run. */
+  async function panel(
+    sourceKind: string,
+    captureOutput = report(),
+    held = false,
+  ): Promise<{ base: string; seen: string; release: () => void; idle: () => Promise<void>; stop: () => Promise<void> }> {
+    const gate = join(dir, "gate");
     const seen = join(dir, "argv");
     const cli = join(dir, "fake-pontix");
     writeFileSync(
@@ -213,7 +219,8 @@ ${modules(sourceKind)}
 JSON
   ;;
   check) echo '{"module":"shop","ok":true}' ;;
-  capture) cat <<'JSON'
+  capture) ${held ? `while [ ! -f "${gate}" ]; do sleep 0.05; done` : ":"}
+  cat <<'JSON'
 ${captureOutput}
 JSON
   ;;
@@ -222,7 +229,7 @@ esac
     );
     chmodSync(cli, 0o755);
     writeFileSync(join(dir, "pontix.env"), "PONTIX_SHOP_EMAIL=me@example.test\n");
-    const { server, listen } = createPanel({
+    const { server, listen, confirmationsIdle } = createPanel({
       configPath: join(dir, "panel.json"),
       openAccess: true,
       sources: {
@@ -235,25 +242,58 @@ esac
       port: 0,
     });
     const address = await listen();
-    return { base: `http://127.0.0.1:${address.port}`, seen, stop: () => new Promise((done) => server.close(() => done())) };
+    return {
+      base: `http://127.0.0.1:${address.port}`,
+      seen,
+      release: () => writeFileSync(gate, ""),
+      idle: confirmationsIdle,
+      // Waits for a capture still running, so no child outlives the test.
+      stop: async () => {
+        writeFileSync(gate, "");
+        await confirmationsIdle();
+        await new Promise<void>((done) => server.close(() => done()));
+      },
+    };
   }
 
-  it("confirms the field names, keeps the outcome, and lists it with the module", async () => {
-    const { base, stop } = await panel("private_api");
+  type Listed = { modules: { id: string; confirming?: boolean; confirmation?: { ok: boolean } }[] };
+  const post = async (base: string): Promise<{ ok: boolean; confirming?: boolean; confirmation?: unknown }> =>
+    (await (await fetch(`${base}/api/modules/shop/check`, { method: "POST" })).json()) as never;
+  const list = async (base: string): Promise<Listed["modules"][number] | undefined> =>
+    ((await (await fetch(`${base}/api/modules`)).json()) as Listed).modules.find((module) => module.id === "shop");
+
+  it("answers at once, says it is confirming, and lists the outcome when the run ends", async () => {
+    const { base, release, idle, stop } = await panel("private_api", report(), true);
     try {
-      const answer = (await (await fetch(`${base}/api/modules/shop/check`, { method: "POST" })).json()) as {
-        ok: boolean;
-        confirmation?: { ok: boolean; account: string; at: string };
-      };
+      const answer = await post(base);
 
-      expect(answer.ok).toBe(true);
-      expect(answer.confirmation).toMatchObject({ ok: true, account: "default" });
-      expect(answer.confirmation?.at).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      // The capture is still held: the answer did not wait for it.
+      expect(answer).toMatchObject({ ok: true, confirming: true });
+      expect(answer.confirmation).toBeUndefined();
+      expect(await list(base)).toMatchObject({ confirming: true });
+      expect((await list(base))?.confirmation).toBeUndefined();
 
-      const listed = (await (await fetch(`${base}/api/modules`)).json()) as {
-        modules: { id: string; confirmation?: { ok: boolean } }[];
-      };
-      expect(listed.modules.find((module) => module.id === "shop")?.confirmation?.ok).toBe(true);
+      release();
+      await idle();
+
+      const done = await list(base);
+      expect(done?.confirmation?.ok).toBe(true);
+      expect(done?.confirming).toBeUndefined();
+    } finally {
+      await stop();
+    }
+  });
+
+  it("starts one capture per module and account, however often it is asked", async () => {
+    const { base, seen, release, idle, stop } = await panel("private_api", report(), true);
+    try {
+      await post(base);
+      await post(base);
+      expect((await post(base)).confirming).toBe(true);
+      release();
+      await idle();
+
+      expect(readFileSync(seen, "utf8").split("\n").filter((line) => line === "capture")).toHaveLength(1);
     } finally {
       await stop();
     }
@@ -276,13 +316,29 @@ esac
   it("reports which tool failed to confirm", async () => {
     const failing = await panel("private_api", report({ tools: [{ name: "shop_orders", ok: false, problem: "no field matched" }] }));
     try {
-      const answer = (await (await fetch(`${failing.base}/api/modules/shop/check`, { method: "POST" })).json()) as {
-        confirmation?: { ok: boolean; failed?: { tool: string }[] };
-      };
-      expect(answer.confirmation?.ok).toBe(false);
-      expect(answer.confirmation?.failed?.[0]?.tool).toBe("shop_orders");
+      await post(failing.base);
+      await failing.idle();
+
+      const found = await list(failing.base);
+      expect(found?.confirmation?.ok).toBe(false);
+      expect((found?.confirmation as { failed?: { tool: string }[] } | undefined)?.failed?.[0]?.tool).toBe("shop_orders");
     } finally {
       await failing.stop();
+    }
+  });
+
+  it("leaves the stored answer alone when the capture only hit a transient failure", async () => {
+    const flaky = await panel(
+      "private_api",
+      report({ tools: [{ name: "shop_orders", ok: false, problem: "503", code: "upstream_unavailable" }] }),
+    );
+    try {
+      await post(flaky.base);
+      await flaky.idle();
+
+      expect((await list(flaky.base))?.confirmation).toBeUndefined();
+    } finally {
+      await flaky.stop();
     }
   });
 });
