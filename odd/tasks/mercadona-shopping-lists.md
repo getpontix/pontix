@@ -40,7 +40,7 @@ Out of scope: moving a list into the cart in one call (the AI can use `add_to_ca
 
 ## Tasks
 - [x] T1 — read tools: list index (hypothesis mapper) + list detail (confirmed fixture), tests, README (route: delegated direct, writer trigger: tools + mappers + shapes + fixtures + tests)
-- [ ] T2 — write tools: create, add product, remove product, delete list; each returns the resulting state; tests; README (route: delegated direct, same writer)
+- [x] T2 — write tools: create, add product, remove product, delete list; each returns the resulting state; tests; README (route: delegated direct, same writer)
 - [ ] T3 — live check on the owner's account: read tools; writes only with the owner's OK (route: inline)
 
 ## Acceptance criteria
@@ -61,3 +61,4 @@ Forecast ~500 authored lines across T1–T2; strategy `single-pr` (the owner ask
 ## Progress
 - 2026-12-01 Upstream contract captured (owner created "Mensual", added 5024, removed it, deleted the list). Document created.
 - 2026-12-01 T1 done (route: delegated direct, one writer): `mercadona_list_shopping_lists` + `mercadona_get_shopping_list`, index mapper as hypothesis, detail fixture observed. `pnpm -r build` ok, `pnpm -r typecheck` ok, adapter-mercadona test 85 passed, cli test 300 passed (e2e tool lists updated).
+- 2026-12-01 T2 done (route: delegated direct, same writer): create, add, remove and delete shopping list tools; each write returns the resulting list (GET after), empty 201/200 bodies read via `http.request`, write tools marked non-read-only. `pnpm -r build` ok, `pnpm -r typecheck` ok, adapter-mercadona test 99 passed, cli test 300 passed. T1 commit e7a0288.

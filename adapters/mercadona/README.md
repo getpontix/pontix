@@ -10,7 +10,7 @@ settles it, and `--write` collapses the lists. It reports key names and never a
 value, so it is safe to point at your own account.
 
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
-- Access: your own account credentials, rate limited. Read-only except `mercadona_add_to_cart` and `mercadona_remove_from_cart`, which are off until you allow writes.
+- Access: your own account credentials, rate limited. Read-only except the cart and shopping list writes (`mercadona_add_to_cart`, `mercadona_remove_from_cart` and the four `*_shopping_list` writes below), which are off until you allow writes.
 - Base URL: `https://tienda.mercadona.es/api`
 
 ## Credentials
@@ -47,6 +47,10 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | `mercadona_get_shopping_list` | yes | none |
 | `mercadona_add_to_cart` | **no, writes** | none |
 | `mercadona_remove_from_cart` | **no, writes** | none |
+| `mercadona_create_shopping_list` | **no, writes** | none |
+| `mercadona_add_to_shopping_list` | **no, writes** | none |
+| `mercadona_remove_from_shopping_list` | **no, writes** | none |
+| `mercadona_delete_shopping_list` | **no, writes** | none |
 
 ### Cart
 
@@ -88,6 +92,29 @@ envelope key is confirmed and the shape of an entry is a hypothesis
 fixture `shopping-lists.hypothesis.json`). If an entry looks different, the
 call raises `upstream_changed` naming the keys that were sent, and one live
 call with a non-empty account settles it.
+
+Four tools **write** to the lists, and none touches the cart or places an order:
+
+- `mercadona_create_shopping_list` creates an empty list by name and returns it.
+  Calling it twice creates two lists, and the request is never repeated
+  automatically.
+- `mercadona_add_to_shopping_list` adds a product to a list (`{"merca_code": id}`).
+- `mercadona_remove_from_shopping_list` removes a product from a list.
+- `mercadona_delete_shopping_list` deletes a list with its products, which
+  cannot be undone, and returns `{ deleted: true, listId }`.
+
+Add and remove return the list after the change, read back with a second call,
+because Mercadona answers those writes with an empty body. Like the cart
+writes, they are **not registered** until the operator allows them:
+
+```sh
+pontix serve mercadona --allow-writes=mercadona_create_shopping_list,mercadona_add_to_shopping_list
+```
+
+(`--allow-writes=mercadona` allows every write tool of the connector.) The
+write paths and bodies were captured on 2026-12-01 from the web shop; a product
+added from a list reaches the cart tagged `+SL` there, which this connector
+does not do: to buy a list, read it and use `mercadona_add_to_cart`.
 
 ### Search
 

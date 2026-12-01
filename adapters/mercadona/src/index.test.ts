@@ -77,8 +77,15 @@ describe("Mercadona adapter session", () => {
     expect(adapter.credentials.fields.map((field) => field.name)).toContain(adapter.browserLogin?.capture.into);
   });
 
-  it("has exactly two write tools, each of which the write gate can hold back by name", () => {
-    expect(adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual(["add_to_cart", "remove_from_cart"]);
+  it("has exactly these write tools, each of which the write gate can hold back by name", () => {
+    expect(adapter.tools.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
+      "add_to_cart",
+      "remove_from_cart",
+      "create_shopping_list",
+      "add_to_shopping_list",
+      "remove_from_shopping_list",
+      "delete_shopping_list",
+    ]);
     expect(adapter.sourceKind).toBe("private_api");
   });
 });

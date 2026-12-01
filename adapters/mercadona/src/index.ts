@@ -2,12 +2,16 @@ import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type MercadonaSession } from "./session.js";
 import { addToCart } from "./tools/add-to-cart.js";
+import { addToShoppingList } from "./tools/add-to-shopping-list.js";
+import { createShoppingList } from "./tools/create-shopping-list.js";
+import { deleteShoppingList } from "./tools/delete-shopping-list.js";
 import { getCart } from "./tools/get-cart.js";
 import { getCustomer } from "./tools/get-customer.js";
 import { getShoppingList } from "./tools/get-shopping-list.js";
 import { listOrders } from "./tools/list-orders.js";
 import { listShoppingLists } from "./tools/list-shopping-lists.js";
 import { removeFromCart } from "./tools/remove-from-cart.js";
+import { removeFromShoppingList } from "./tools/remove-from-shopping-list.js";
 import { searchProducts } from "./tools/search-products.js";
 
 /**
@@ -65,6 +69,6 @@ export default defineAdapter<MercadonaSession>({
     startUrl: "https://tienda.mercadona.es/",
     capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
   },
-  tools: [getCustomer, listOrders, searchProducts, getCart, addToCart, removeFromCart, listShoppingLists, getShoppingList],
+  tools: [getCustomer, listOrders, searchProducts, getCart, addToCart, removeFromCart, listShoppingLists, getShoppingList, createShoppingList, addToShoppingList, removeFromShoppingList, deleteShoppingList],
   createSession,
 });
