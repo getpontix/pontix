@@ -59,3 +59,9 @@ Mostly repository settings; any file fix goes on a small branch and PR. Strategy
   - Check that npm Trusted Publishing still accepts `getpontix/pontix` on the next release.
   - Turn on "Keep my email addresses private" and "Block command line pushes that expose my email" in GitHub settings.
   - Delete the archive repository when no longer needed.
+- 2026-12-01: cleanup and hardening.
+  - Removed the 13 local branches that held the old history; their work is in `main`. The `feat/x-adapter` standby commit survives only in the backup bundle.
+  - Removed the rewrite mirror and the audit scratch files. Ran `git gc --prune=now`: local objects now have 0 gmail.
+  - Enabled on GitHub: secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting.
+  - Repo metadata: homepage `https://pontix.dev`, plus topics.
+  - Added `SECURITY.md` through a PR.
