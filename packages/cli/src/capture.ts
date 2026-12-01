@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import {
+  PontixError,
   RateLimiter,
   createLogger,
   recordMapping,
@@ -53,8 +54,21 @@ export interface CaptureReport {
    * candidate hit, what the payload actually had — were being discarded along
    * with the report they belonged in.
    */
-  readonly login: { readonly ok: boolean; readonly problem?: string };
-  readonly tools: readonly { name: string; ok: boolean; empty?: boolean; needsInput?: boolean; problem?: string }[];
+  readonly login: { readonly ok: boolean; readonly problem?: string; readonly code?: string };
+  /**
+   * `code` is the failure's `PontixError` code, when it has one. The free-text
+   * problem cannot say whether a failure is about the connector's field names or
+   * just a bad moment (a 5xx, a rate limit), and a reader deciding what to record
+   * must not guess that from prose.
+   */
+  readonly tools: readonly {
+    name: string;
+    ok: boolean;
+    empty?: boolean;
+    needsInput?: boolean;
+    problem?: string;
+    code?: string;
+  }[];
   readonly fields: readonly FieldReport[];
 }
 
@@ -119,7 +133,7 @@ export async function capture(
       return {
         module: adapter.id,
         ...(account === undefined ? {} : { account }),
-        login: { ok: false, problem: describe(refused) },
+        login: { ok: false, problem: describe(refused), ...codeOf(refused) },
         tools,
         fields: [...seen.values()],
       };
@@ -166,7 +180,7 @@ export async function capture(
         name: tool.name,
         ok: problem === undefined,
         ...(problem === undefined && observed.length === 0 ? { empty: true } : {}),
-        ...(problem === undefined ? {} : { problem }),
+        ...(problem === undefined ? {} : { problem, ...codeOf(thrown) }),
       });
 
       for (const observation of observed) merge(seen, observation);
@@ -176,6 +190,11 @@ export async function capture(
   }
 
   return { module: adapter.id, ...(account === undefined ? {} : { account }), login: { ok: true }, tools, fields: [...seen.values()] };
+}
+
+/** The `PontixError` code of whatever was thrown; a plain error has none. */
+function codeOf(thrown: unknown): { code?: string } {
+  return thrown instanceof PontixError ? { code: thrown.code } : {};
 }
 
 /** Whatever was thrown, as something a person can read. */

@@ -73,6 +73,43 @@ describe("interpretCapture", () => {
     expect(interpretCapture("not json", "default")).toBeUndefined();
   });
 
+  it("records nothing when every failure is transient", () => {
+    const transient = report({
+      login: { ok: false, problem: "503", code: "upstream_unavailable" },
+      tools: [{ name: "a", ok: false, problem: "slow down", code: "rate_limited" }],
+    });
+    const expired = report({
+      tools: [{ name: "a", ok: false, problem: "session expired", code: "auth_required" }, { name: "b", ok: true }],
+    });
+
+    expect(interpretCapture(transient, "default")).toBeUndefined();
+    expect(interpretCapture(expired, "default")).toBeUndefined();
+  });
+
+  it("records a failure about the field names, with or without a code", () => {
+    const coded = report({ tools: [{ name: "a", ok: false, problem: "shape", code: "upstream_changed" }] });
+    const plain = report({ tools: [{ name: "a", ok: false, problem: "schema said no" }] });
+
+    expect(interpretCapture(coded, "default", "2026-11-26")?.failed).toEqual([{ tool: "a", problem: "shape" }]);
+    expect(interpretCapture(plain, "default", "2026-11-26")?.failed).toEqual([{ tool: "a", problem: "schema said no" }]);
+  });
+
+  it("lists only the real failures when transient ones mix in", () => {
+    const mixed = report({
+      tools: [
+        { name: "a", ok: false, problem: "shape", code: "upstream_changed" },
+        { name: "b", ok: false, problem: "slow down", code: "rate_limited" },
+      ],
+    });
+
+    expect(interpretCapture(mixed, "default", "2026-11-26")).toEqual({
+      at: "2026-11-26",
+      account: "default",
+      ok: false,
+      failed: [{ tool: "a", problem: "shape" }],
+    });
+  });
+
   it("counts a mix of empty and answered tools as confirmed", () => {
     const mixed = report({ tools: [{ name: "a", ok: true, empty: true }, { name: "b", ok: true }] });
 

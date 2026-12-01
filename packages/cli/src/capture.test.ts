@@ -2,6 +2,7 @@ import {
   applyMapper,
   defineAdapter,
   defineTool,
+  PontixError,
   type Adapter,
   type AdapterSession,
   type MapperSet,
@@ -338,6 +339,63 @@ describe("what a capture run is allowed to touch", () => {
     expect(closed).toBe(true);
     expect(report.tools[0]?.ok).toBe(false);
     expect(report.tools[0]?.problem).toContain("upstream said no");
+  });
+
+  it("carries the PontixError code of a failure, and none for a plain error", async () => {
+    const failing = (name: string, error: Error) =>
+      defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+        name,
+        description: "read",
+        input: z.object({}),
+        readOnly: true,
+        async execute() {
+          throw error;
+        },
+      });
+    const adapter = defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      tools: [
+        failing("limited", new PontixError("rate_limited", "slow down")),
+        failing("plain", new Error("schema said no")),
+      ],
+      async createSession() {
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+
+    const report = await capture(adapter, {}, "warn");
+
+    expect(report.tools[0]).toMatchObject({ name: "limited", ok: false, code: "rate_limited" });
+    expect(report.tools[1]?.code).toBeUndefined();
+  });
+
+  it("carries the code of a login that was refused", async () => {
+    const adapter = defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      tools: [],
+      async createSession() {
+        return {
+          async healthcheck() {
+            throw new PontixError("upstream_unavailable", "503");
+          },
+          async close() {},
+        };
+      },
+    });
+
+    const report = await capture(adapter, {}, "warn");
+
+    expect(report.login).toMatchObject({ ok: false, code: "upstream_unavailable" });
   });
 });
 

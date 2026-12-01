@@ -36,6 +36,28 @@ export function needsConfirmation(module: { verifiedAt?: string | undefined; sou
   );
 }
 
+/**
+ * Failures that say how the service or the session was at that moment, not what
+ * its responses look like. A capture that failed only like this proved nothing
+ * about the field names, so recording it would put "could not confirm" on a
+ * connector that works.
+ *
+ * A failure with no code is not here on purpose: a mapping failure is coded
+ * `upstream_changed` (core `mapper.ts`), but a tool whose output fails its own
+ * schema throws a plain error, and that one is about the shape of the response.
+ */
+const TRANSIENT = new Set([
+  "upstream_unavailable",
+  "rate_limited",
+  "auth_required",
+  "auth_failed",
+  "outcome_unknown",
+]);
+
+function isTransient(code: unknown): boolean {
+  return typeof code === "string" && TRANSIENT.has(code);
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PROBLEM_MAX = 200;
 
@@ -92,16 +114,17 @@ export function recordConfirmation(path: string, id: string, confirmation: Field
 /**
  * Reads a capture report and decides what it proves.
  *
- * Undefined when it proves nothing: an unreadable answer, or a run in which
- * every tool came back empty, since an empty answer says nothing about the
- * names of its fields.
+ * Undefined when it proves nothing: an unreadable answer, a run in which
+ * every tool came back empty (an empty answer says nothing about the names of
+ * its fields), or one whose only failures are transient. When transient and real
+ * failures mix, the real ones are recorded and the transient ones left out.
  */
 export function interpretCapture(
   stdout: string,
   account: string,
   today: string = new Date().toISOString().slice(0, 10),
 ): FieldConfirmation | undefined {
-  let report: { login?: { ok?: unknown; problem?: unknown }; tools?: unknown };
+  let report: { login?: { ok?: unknown; problem?: unknown; code?: unknown }; tools?: unknown };
   try {
     report = JSON.parse(stdout) as typeof report;
   } catch {
@@ -110,7 +133,10 @@ export function interpretCapture(
   if (typeof report.login !== "object" || report.login === null || !Array.isArray(report.tools)) return undefined;
 
   const failed: FailedTool[] = [];
-  if (report.login.ok !== true) {
+  let transient = 0;
+  if (report.login.ok !== true && isTransient(report.login.code)) {
+    transient += 1;
+  } else if (report.login.ok !== true) {
     failed.push({
       tool: "login",
       problem: clip(typeof report.login.problem === "string" ? report.login.problem : "no answer"),
@@ -119,8 +145,12 @@ export function interpretCapture(
   let answered = 0;
   let empty = 0;
   for (const item of report.tools as unknown[]) {
-    const tool = (item ?? {}) as { name?: unknown; ok?: unknown; empty?: unknown; problem?: unknown };
+    const tool = (item ?? {}) as { name?: unknown; ok?: unknown; empty?: unknown; problem?: unknown; code?: unknown };
     if (typeof tool.name !== "string") continue;
+    if (tool.ok !== true && isTransient(tool.code)) {
+      transient += 1;
+      continue;
+    }
     if (tool.ok !== true) {
       failed.push({
         tool: clip(tool.name),
@@ -132,6 +162,7 @@ export function interpretCapture(
     if (tool.empty === true) empty += 1;
   }
 
+  if (failed.length === 0 && transient > 0) return undefined;
   if (failed.length === 0 && answered > 0 && empty === answered) return undefined;
   return { at: today, account, ok: failed.length === 0, ...(failed.length > 0 ? { failed } : {}) };
 }
