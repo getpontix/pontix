@@ -27,7 +27,7 @@ Out of scope: confirming after a form-field Connect (that still happens on the f
 ## Tasks
 - [x] T1 — capture report carries error codes; transient failures are not recorded (route: delegated direct, writer trigger: capture.ts + confirmations.ts + tests)
 - [x] T2 — background confirmation: non-blocking routes, in-flight state in the modules list, client "confirming" state with bounded refresh (route: delegated direct, writer trigger: server.ts + web/main.ts + i18n + views + tests)
-- [ ] T3 — start the confirmation after a successful OAuth callback and interactive login (route: delegated direct, same writer as T2)
+- [x] T3 — start the confirmation after a successful OAuth callback and interactive login (route: delegated direct, same writer as T2)
 
 ## Acceptance criteria
 - A capture that fails only with a transient code leaves the stored confirmation unchanged.
@@ -48,3 +48,4 @@ Forecast ~450 authored lines across T1–T3; strategy `ask-on-risk`. Branch `fea
 - 2026-12-01 Document created after mapping.
 - 2026-12-01 T1 done. Classification: a failure with NO code is recordable, not transient. Evidence: mapping failures are coded `upstream_changed` (`packages/core/src/mapper.ts:316,354`, `upstream_changed` in `http.ts:124`), HTTP/network failures are coded (`http.ts:160-270`), but a tool whose output fails its own zod schema (e.g. `adapters/*/src/tools/*.ts` `.parse(applyMapper(...))`) throws a plain ZodError with no code, and that is about the response shape. Checks: build ok, typecheck ok, cli 300 passed, panel 409 passed. Commit: see git log (`feat(panel): ...`).
 - 2026-12-01 T2 done. `BackgroundConfirmations` (`packages/panel/src/confirming.ts`) keyed `${id}@${slot}`; `confirmationFor` starts the run and answers `confirming: true`; `GET /api/modules` and the credentials save mark a running module `confirming: true`; the client shows "Confirming field names…" and polls every 2 s up to 35 times (`watchConfirming`), keeping the open row. `createPanel` exposes `confirmationsIdle()` for tests. Errors in the run are logged to stderr, never rejected. Checks: build ok, typecheck ok, cli 300 passed, panel 414 passed. Commit: see git log.
+- 2026-12-01 T3 done. `finishSignIn` starts the background confirmation after `secrets.set`; `LoginSessions.start` takes an `onSuccess` hook fired when the CLI login's `done` event is ok, which the interactive-login route uses. Neither fires on a refused or failed sign-in. Tests in `packages/panel/src/confirm-after-sign-in.test.ts`. Open: the page only learns of an OAuth-callback run when it next loads the modules list (the callback happens in another tab); the page-side watch then follows it. Checks: build ok, typecheck ok, cli 300 passed, panel 418 passed. Commit: see git log.

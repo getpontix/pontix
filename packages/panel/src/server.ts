@@ -337,7 +337,7 @@ async function handle(
   // this route would reject every real sign-in. Its protection is `state`
   // instead — see `PendingAuthorizations`.
   if (request.method === "GET" && url.pathname === CALLBACK_PATH) {
-    await finishSignIn(url, response, options, flow);
+    await finishSignIn(url, response, options, flow, registry.confirming);
     return;
   }
 
@@ -791,6 +791,9 @@ async function handle(
       ["login", id, "--io=json", ...(locale === undefined ? [] : ["--lang", locale]), ...accountArgs(options.sources, id, asked)],
       `${id}@${slot ?? ""}`,
       owner,
+      // The sign-in stored a credential, so the field names can be confirmed
+      // now rather than at the person's next Check.
+      () => void confirmationFor(options, registry.confirming, id, asked),
     );
     if ("error" in started) {
       send(response, started.error === "login_in_progress" ? 409 : 429, started);
@@ -934,6 +937,7 @@ async function finishSignIn(
   response: ServerResponse,
   options: PanelOptions,
   flow: OAuthFlow,
+  confirming: BackgroundConfirmations,
 ): Promise<void> {
   if (flow.bound === undefined) {
     sendPage(response, 503, "The panel is still starting", "Wait a moment and sign in again from the panel.");
@@ -1010,6 +1014,9 @@ async function finishSignIn(
       redirectUri: redirectUriFor(flow.bound),
     });
     options.secrets.set(module.id, spec.refreshTokenField, refreshToken, account);
+    // Started before the page answers and not waited for: the tab says
+    // "connected" at once, and the panel shows the confirmation when it lands.
+    void confirmationFor(options, confirming, module.id, account);
     sendPage(
       response,
       200,

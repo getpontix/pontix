@@ -69,6 +69,8 @@ interface Session {
   pending: { readonly id: string; readonly kind: "ask" | "confirm" } | undefined;
   done: boolean;
   timers: NodeJS.Timeout[];
+  /** Runs once if the login ends with a stored credential, never otherwise. */
+  readonly onSuccess: (() => void) | undefined;
 }
 
 /** Every live child of every manager, so one exit handler can reap them all. */
@@ -130,6 +132,7 @@ export class LoginSessions {
     args: readonly string[],
     key: string,
     owner: string,
+    onSuccess?: () => void,
   ): { session: string } | { error: "login_in_progress"; session?: string } | { error: "too_many_sessions" } {
     for (const [existing, session] of this.sessions) {
       if (session.key === key && !session.done) {
@@ -146,7 +149,7 @@ export class LoginSessions {
     // 128 bits of randomness: the id is the only thing that names a session
     // besides the signed-in cookie, so it must not be guessable.
     const id = randomBytes(16).toString("hex");
-    const session: Session = { key, owner, child, events: [], payloads: new Map(), pending: undefined, done: false, timers: [] };
+    const session: Session = { key, owner, child, events: [], payloads: new Map(), pending: undefined, done: false, timers: [], onSuccess };
     this.sessions.set(id, session);
 
     child.stderr?.resume();
@@ -310,6 +313,13 @@ export class LoginSessions {
     // A QR token is spent once the login is over.
     session.payloads.clear();
     session.events.push({ seq: session.events.length + 1, type: "done", ok, message });
+    if (ok) {
+      try {
+        session.onSuccess?.();
+      } catch {
+        // What follows a login is a convenience; it must not undo the login.
+      }
+    }
     const drop = setTimeout(() => this.sessions.delete(id), this.limits.retainMs);
     drop.unref();
   }
