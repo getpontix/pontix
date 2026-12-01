@@ -43,6 +43,8 @@ Extra accounts use the `__NAME` suffix on every variable (`PONTIX_MERCADONA_REFR
 | `mercadona_list_orders` | yes | 2 min |
 | `mercadona_search_products` | yes | 5 min |
 | `mercadona_get_cart` | yes | none |
+| `mercadona_list_shopping_lists` | yes | none |
+| `mercadona_get_shopping_list` | yes | none |
 | `mercadona_add_to_cart` | **no, writes** | none |
 | `mercadona_remove_from_cart` | **no, writes** | none |
 
@@ -68,6 +70,24 @@ changes one line and sends every line back with its version; if the cart changed
 in between (another tab, the app) it reads again and retries once, then reports.
 What a stale version is answered with has not been observed yet: the tool treats
 409 and 412 as stale.
+
+### Shopping lists
+
+`mercadona_list_shopping_lists` reads the saved lists ("Mis listas") of the
+account: id, name and number of products. `mercadona_get_shopping_list` reads
+one by id: per product its id, name, packaging, unit price, reference price
+(per litre or kilo), the quantity the store suggests and whether it is
+available. Neither is cached, because a list changes whenever the person edits
+it. Like the cart, they are scoped by customer id and send the account's
+warehouse.
+
+The detail shape was observed in real traffic (2026-12-01). The **index** was
+only seen on an account with no lists (`{ "shopping_lists": [] }`), so its
+envelope key is confirmed and the shape of an entry is a hypothesis
+(`{ id, name, products_quantity }`, in `mappers.json` as `shoppingListEntry`,
+fixture `shopping-lists.hypothesis.json`). If an entry looks different, the
+call raises `upstream_changed` naming the keys that were sent, and one live
+call with a non-empty account settles it.
 
 ### Search
 

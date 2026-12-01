@@ -81,3 +81,41 @@ export const cart = z.object({
 });
 
 export type Cart = z.infer<typeof cart>;
+
+/** A saved shopping list as the index shows it: no products, only how many. */
+export const shoppingListSummary = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  productCount: z.number().nullable(),
+});
+
+export const shoppingListIndex = z.object({
+  lists: z.array(shoppingListSummary),
+});
+
+/** A product in a shopping list: the catalog fields search returns, plus the suggested amount. */
+export const shoppingListItem = z.object({
+  productId: z.string(),
+  name: z.string().nullable(),
+  packaging: z.string().nullable(),
+  unitPrice: z.number().nullable(),
+  referencePrice: z.number().nullable(),
+  referenceFormat: z.string().nullable(),
+  /** What the store proposes to buy when the list goes into the cart. */
+  recommendedQuantity: z.number().nullable(),
+  /** Published and not marked unavailable: can it be put in the cart now. */
+  available: z.boolean(),
+  url: z.string().nullable(),
+});
+
+export const shoppingList = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  productCount: z.number().nullable(),
+  items: z.array(shoppingListItem),
+});
+
+export type ShoppingListSummary = z.infer<typeof shoppingListSummary>;
+export type ShoppingListIndex = z.infer<typeof shoppingListIndex>;
+export type ShoppingListItem = z.infer<typeof shoppingListItem>;
+export type ShoppingList = z.infer<typeof shoppingList>;

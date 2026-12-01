@@ -398,5 +398,198 @@
         "as": "number"
       }
     }
+  },
+  "shoppingListEntry": {
+    "kind": "object",
+    "describe": "A shopping list in the index response",
+    "$comment": "HYPOTHESIS: the index was only ever observed empty, so the entry shape is assumed to match the detail's own header ({ id, name, products_quantity }). A mismatch raises upstream_changed naming the keys sent.",
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "from": [
+          "name"
+        ],
+        "as": "text"
+      },
+      "productCount": {
+        "from": [
+          "products_quantity"
+        ],
+        "as": "number"
+      }
+    }
+  },
+  "shoppingListIndex": {
+    "kind": "page",
+    "describe": "The shopping lists response",
+    "$comment": "Observed in browser traffic (2026-12-01): an empty account answers { shopping_lists: [] }, so the envelope key is confirmed and the entry shape (shoppingListEntry) is not.",
+    "rows": {
+      "from": [
+        "shopping_lists"
+      ],
+      "of": "shoppingListEntry",
+      "into": "lists"
+    }
+  },
+  "shoppingListItem": {
+    "kind": "object",
+    "describe": "A product in a shopping list",
+    "$comment": "Observed in browser traffic (2026-12-01). The suggested amount sits on the item; everything about the product sits under `product`. Details, photos, categories and badges are dropped on purpose.",
+    "fields": {
+      "productId": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ],
+        "required": true
+      },
+      "name": {
+        "from": [
+          "display_name"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "packaging": {
+        "from": [
+          "packaging"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "unitPrice": {
+        "from": [
+          "unit_price"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "product"
+          ],
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "referencePrice": {
+        "from": [
+          "reference_price"
+        ],
+        "as": "money",
+        "in": [
+          [
+            "product"
+          ],
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "referenceFormat": {
+        "from": [
+          "reference_format"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ],
+          [
+            "price_instructions"
+          ]
+        ]
+      },
+      "recommendedQuantity": {
+        "from": [
+          "recommended_quantity"
+        ],
+        "as": "number"
+      },
+      "published": {
+        "from": [
+          "published"
+        ],
+        "as": "flag",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "unavailableFrom": {
+        "from": [
+          "unavailable_from"
+        ],
+        "as": "present",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      },
+      "url": {
+        "from": [
+          "share_url"
+        ],
+        "as": "text",
+        "in": [
+          [
+            "product"
+          ]
+        ]
+      }
+    }
+  },
+  "shoppingList": {
+    "kind": "page",
+    "describe": "The shopping list response",
+    "$comment": "Observed in browser traffic (2026-12-01): { id, name, products_quantity, items }.",
+    "rows": {
+      "from": [
+        "items"
+      ],
+      "of": "shoppingListItem",
+      "into": "items"
+    },
+    "fields": {
+      "id": {
+        "from": [
+          "id"
+        ],
+        "as": "text",
+        "required": true
+      },
+      "name": {
+        "from": [
+          "name"
+        ],
+        "as": "text"
+      },
+      "productCount": {
+        "from": [
+          "products_quantity"
+        ],
+        "as": "number"
+      }
+    }
   }
 }

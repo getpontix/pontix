@@ -1,0 +1,6 @@
+{
+  "shopping_lists": [
+    { "id": "3f0c6a52-0000-4000-8000-0000000000a1", "name": "Mensual", "products_quantity": 1 },
+    { "id": "3f0c6a52-0000-4000-8000-0000000000a2", "name": "Fiesta", "products_quantity": 0 }
+  ]
+}
