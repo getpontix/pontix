@@ -29,8 +29,8 @@ pnpm typecheck
 pnpm test
 ```
 
-CI runs exactly these four commands on every push and pull request
-(`.woodpecker/ci.yaml`), in `node:22-bookworm-slim` with no secrets. Tests run
+CI runs exactly these four commands on every push to `main` and every pull
+request (`.github/workflows/ci.yml`), on Node 20 and 24, with no secrets. Tests run
 offline against each adapter's recorded responses in `__fixtures__`, so a
 connector's tests must pass without an account or a network.
 
