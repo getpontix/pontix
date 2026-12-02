@@ -1,0 +1,23 @@
+# The build context is the whole repository, so everything a build must not see
+# is listed here rather than relied on to be absent from the checkout.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+odd
+docs/research
+.codegraph
+.atl
+# Credentials never belong in an image layer.
+.env
+.env.*
+**/.env
+**/.env.*
+credentials.json
+*.session.json
+*.key
+secrets.json
+dev-panel.sh
+.conduit

@@ -161,6 +161,26 @@ already found. Installing a package means running a package manager and then
 loading third-party code into the process that holds your credentials, so the
 panel does not do it — `pnpm add` is a terminal command.
 
+## Docker
+
+The root `compose.yaml` runs the panel (7801) and `pontix serve --http` (7800)
+from one image, with one volume at `/data`:
+
+```sh
+PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+```
+
+- `/data/secrets` holds the credential store, `/data/key` the key that opens it
+  (`secret.key`) and the MCP bearer token (`http-token`), `/data/state` the
+  panel's own files. All three are mode 0700 and the key never sits beside the
+  store. The key and the token are generated on first start; the token is never
+  logged, and its path reaches the panel as `PONTIX_HTTP_TOKEN_FILE`.
+- Both ports are published on `127.0.0.1` only, and the panel's port is the same
+  on both sides because the Google Calendar sign-in redirects to
+  `http://127.0.0.1:<port>/oauth/callback`.
+- Migrating a volume from the old panel-only image: see the root README's
+  rename notes.
+
 ## Credentials, typed here instead of in a file
 
 Set one variable and manage the rest through the panel:

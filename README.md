@@ -405,9 +405,16 @@ docker volume inspect conduit_conduit-data
 docker volume create pontix_pontix-data
 docker run --rm \
   -v conduit_conduit-data:/from:ro -v pontix_pontix-data:/to alpine \
-  sh -c 'cp -a /from/. /to/ && { [ ! -e /to/conduit.env ] || mv /to/conduit.env /to/pontix.env; }'
-docker run --rm -v pontix_pontix-data:/d alpine ls -la /d
+  sh -c 'mkdir -p /to/state && cp -a /from/. /to/state/ \
+    && { [ ! -e /to/state/conduit.env ] || mv /to/state/conduit.env /to/state/pontix.env; } \
+    && chown -R 1000:1000 /to'
+docker run --rm -v pontix_pontix-data:/d alpine ls -la /d/state
 ```
+
+The image keeps its data in three directories of the one volume (`secrets/`,
+`key/` and `state/`), so the old files go under `state/`, and `chown` hands them
+to the unprivileged `node` user (uid 1000) the container runs as. The one image
+now also runs the MCP server and generates the secret key on first start.
 
 Then start the panel with `PONTIX_PANEL_PASSPHRASE` and
 `PONTIX_PANEL_SECURE_COOKIES` set (`true` behind a TLS proxy, `false` on
@@ -416,7 +423,7 @@ loopback). The cookie switch has no default any more: a leftover
 cookie without the `Secure` attribute, so Compose and `pontix-panel` run
 directly both refuse to start until the new name is set to `true` or `false`. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
-copy. The same commands are in `packages/panel/docker-compose.yml`. Connector
+copy. Connector
 icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),
 and step 2 already moved them.
 

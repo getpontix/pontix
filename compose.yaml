@@ -1,0 +1,61 @@
+# One image, one volume: the panel on 7801 and the MCP server on 7800.
+#   PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+#
+# Without this, Compose names the project after the directory holding the file.
+name: pontix
+services:
+  pontix:
+    image: ghcr.io/getpontix/pontix:latest
+    build: .
+    # Loopback only by default. Publishing either port beyond the host means
+    # putting TLS in front of it and setting PONTIX_PANEL_SECURE_COOKIES=true,
+    # because the passphrase and the MCP token then guard someone's real accounts.
+    # The panel's port is the same on both sides on purpose: the Google Calendar
+    # sign-in redirects to http://127.0.0.1:<the panel's bound port>/oauth/callback.
+    # The MCP server answers only to Host names carrying its own port, so if you
+    # remap 7800 also set PONTIX_HTTP_ALLOWED_HOSTS to the host:port clients use.
+    ports:
+      - "127.0.0.1:7801:7801"
+      - "127.0.0.1:7800:7800"
+    environment:
+      PONTIX_PANEL_PASSPHRASE: ${PONTIX_PANEL_PASSPHRASE:?set a passphrase of at least 12 characters}
+      # No default, on purpose. A default of `false` would silently choose the
+      # insecure option for an operator behind a TLS proxy, and the session
+      # cookie would then lack the Secure attribute. Set it to `true` behind
+      # TLS, or to `false` for plain loopback use.
+      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:?set to true behind TLS, or false on loopback}
+      PONTIX_PANEL_ICONS: /icons
+      # Reaching the server by a name other than localhost? List it here.
+      # PONTIX_HTTP_ALLOWED_HOSTS: pontix.example.com
+      # Bring your own MCP token; otherwise one is generated into /data/key/http-token.
+      # PONTIX_HTTP_TOKEN: ...
+      # T2 (browser sidecar) adds PONTIX_LOGIN_CDP_URL here.
+    volumes:
+      # /data/secrets, /data/key and /data/state: credentials, the key that
+      # opens them, and which modules are enabled. Back up secrets/ and key/
+      # separately; together they are the credentials in the clear.
+      - pontix-data:/data
+      # Connector artwork belongs to whoever runs the panel, so it stays on the
+      # host. Without this the panel falls back to generated marks. Read-only:
+      # the panel only reads them.
+      - ${PONTIX_ICON_DIR:-~/.config/pontix/icons}:/icons:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7800/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+  # --- T2: browser sidecar goes here (Chromium with a browser-viewable desktop,
+  # reached over CDP for the Mercadona and Wallapop sign-ins). Not implemented yet.
+
+volumes:
+  pontix-data:

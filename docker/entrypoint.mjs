@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Starts the MCP server and the panel in one container and keeps them together.
+//
+// Why one entrypoint and not two services: the panel switches modules on and
+// off and stores credentials, and `pontix serve` hot-reloads both from the same
+// files. They only work as a pair when they share one volume and one key, so
+// this script is what makes `docker compose up` enough on a fresh volume.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const data = process.env.PONTIX_DATA_DIR ?? "/data";
+const secretsDir = join(data, "secrets");
+const keyDir = join(data, "key");
+const stateDir = join(data, "state");
+
+// Separate directories because the store refuses a key file that sits beside
+// it: a key in the directory that is backed up with the secrets protects nothing.
+for (const dir of [secretsDir, keyDir, stateDir]) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // mkdir leaves an existing directory's mode alone, and a volume created by an
+  // older run may be looser.
+  chmodSync(dir, 0o700);
+}
+
+/** Reads a generated secret, or creates it. `wx` so two starts never overwrite a key that already protects data. */
+function ensureSecret(path, generate) {
+  try {
+    const existing = readFileSync(path, "utf8").trim();
+    if (existing !== "") return existing;
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  const value = generate();
+  writeFileSync(path, `${value}\n`, { mode: 0o600, flag: "w" });
+  chmodSync(path, 0o600);
+  return value;
+}
+
+const keyFile = process.env.PONTIX_SECRET_KEY_FILE ?? join(keyDir, "secret.key");
+const tokenFile = join(keyDir, "http-token");
+
+// Same format the READMEs tell people to create: `openssl rand -hex 32`. Skipped
+// when the operator brings their own key through the environment.
+if ((process.env.PONTIX_SECRET_KEY ?? "").trim() === "") {
+  ensureSecret(keyFile, () => randomBytes(32).toString("hex"));
+}
+
+// Honour a token the operator set; otherwise keep one on the volume so clients
+// do not have to be reconfigured at every restart.
+const token = (process.env.PONTIX_HTTP_TOKEN ?? "").trim() || ensureSecret(tokenFile, () => randomBytes(32).toString("hex"));
+
+const paths = {
+  PONTIX_PANEL_CONFIG: join(stateDir, "panel.json"),
+  PONTIX_ENV_FILE: join(stateDir, "pontix.env"),
+  PONTIX_SECRETS_FILE: join(secretsDir, "secrets.json"),
+  PONTIX_ACCOUNTS_FILE: join(stateDir, "accounts.json"),
+  PONTIX_STATUS_FILE: join(stateDir, "status.json"),
+  PONTIX_CONFIRMATIONS_FILE: join(stateDir, "confirmations.json"),
+  PONTIX_LOCKS_DIR: join(stateDir, "locks"),
+  PONTIX_HTTP_TOKEN_FILE: tokenFile,
+};
+if ((process.env.PONTIX_SECRET_KEY ?? "").trim() === "") paths.PONTIX_SECRET_KEY_FILE = keyFile;
+
+// With no panel file `pontix serve` runs every installed module, and on a fresh
+// volume none has credentials, so it exits with "No module could start". An
+// explicit empty choice keeps it up with `pontix_status` alone until the panel
+// switches a module on. `wx` so an existing choice is never overwritten.
+try {
+  writeFileSync(paths.PONTIX_PANEL_CONFIG, '{ "enabled": [] }\n', { mode: 0o600, flag: "wx" });
+} catch (error) {
+  if (error?.code !== "EEXIST") throw error;
+}
+
+const base = { ...process.env, ...paths };
+delete base.PONTIX_HTTP_TOKEN;
+
+// The server never needs the panel's passphrase, and the panel never needs the
+// token in its environment (it reads the file when it has to show it), so each
+// process gets only its own secret.
+const serverEnv = { ...base, PONTIX_HTTP_TOKEN: token };
+delete serverEnv.PONTIX_PANEL_PASSPHRASE;
+const panelEnv = base;
+
+const children = [
+  ["pontix serve", spawn(process.execPath, ["/app/packages/cli/dist/index.js", "serve", "--http", "--http-host", "0.0.0.0", "--http-port", "7800"], { env: serverEnv, stdio: "inherit" })],
+  ["panel", spawn(process.execPath, ["/app/packages/panel/dist/index.js"], { env: panelEnv, stdio: "inherit" })],
+];
+for (const [name, child] of children) console.log(`pontix-entrypoint: started ${name} (pid ${child.pid})`);
+
+let stopping = false;
+let exitCode = 0;
+
+function stopAll(signal) {
+  stopping = true;
+  for (const [, child] of children) if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+}
+
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopAll(signal));
+
+let remaining = children.length;
+for (const [name, child] of children) {
+  child.on("exit", (code, signal) => {
+    if (!stopping) {
+      // One half without the other is a broken install, not a degraded one:
+      // exit so the restart policy brings both back.
+      console.error(`pontix-entrypoint: ${name} exited (${signal ?? code}); stopping the other`);
+      exitCode = 1;
+      stopAll("SIGTERM");
+    } else if (code !== 0 && code !== null && exitCode === 0 && signal === null) {
+      exitCode = code;
+    }
+    if (--remaining === 0) process.exit(exitCode);
+  });
+  child.on("error", (error) => {
+    console.error(`pontix-entrypoint: could not start ${name}: ${error.message}`);
+    exitCode = 1;
+    stopAll("SIGTERM");
+  });
+}
