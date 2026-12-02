@@ -40,7 +40,8 @@ jobs:
               | tr '[:upper:]' '[:lower:]')
             # grep reads all of its input (no -q), so pipefail never sees a
             # SIGPIPE from an early exit.
-            if printf '%s\n' "$signoffs" | grep -xF "$author" >/dev/null; then
+            # An empty author email would match an empty line, so it never passes.
+            if [ -n "$author" ] && printf '%s\n' "$signoffs" | grep -xF "$author" >/dev/null; then
               continue
             fi
             echo "::error::Missing or mismatched Signed-off-by: $(git log -1 --format='%h %s' "$sha")"
