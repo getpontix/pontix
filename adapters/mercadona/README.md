@@ -167,3 +167,56 @@ To finish the adapter:
 Checkout, `Change Postal Code` and `Payment Cards` exist
 upstream and are write-capable. They stay out; only the cart edits above are
 implemented, and it needs `--allow-writes`.
+
+## Upstream API notes
+
+Facts a contributor needs when an endpoint changes. Observed means seen in real
+web-shop traffic (2026-11 and 2026-12); the web build's `x-version` was v10255 in
+the bundle and v10272 in later traffic. Nothing here is documented by Mercadona.
+
+| Purpose | Request | Notes |
+| --- | --- | --- |
+| Token | `POST tienda.mercadona.es/api/auth/tokens/` `{ refresh_token }` | Returns access token, customer id and a new refresh token. Password login adds a reCAPTCHA token and is not usable server side |
+| Customer | `GET /api/customers/{id}/` | Also the healthcheck |
+| Orders | `GET /api/customers/{id}/orders/` | Paged (`next` is a full URL). Shape is still a hypothesis |
+| Cart read | `GET /api/customers/{id}/cart/` | `{ id, version, lines: [{ quantity, sources, version, product }], open_order_id, summary: { total }, products_count }`. `quantity` is a float |
+| Cart write | `PUT /api/customers/{id}/cart/?lang=es&wh=<wh>` | See below |
+| Lists | `GET`, `POST /api/customers/{id}/shopping-lists/` (+ `?lang=es&wh=<wh>`) | `POST { name }` answers 201 `{ id }` |
+| List detail | `GET .../shopping-lists/{listId}/` | Shape depends on `x-version`, see the Shopping lists section |
+| List add | `POST .../shopping-lists/{listId}/products/` `{ "merca_code": "<id>" }` | 201, empty body |
+| List remove | `DELETE .../shopping-lists/{listId}/products/{productId}/` | 200, empty body |
+| List delete | `DELETE .../shopping-lists/{listId}/` | 200, empty body |
+| Search | `POST tornillos.mercadona.es/search` `{ query, wh, lang }` | No auth, no cookies, CORS `*`. About 450 KB for a common word |
+
+- **Headers.** Bearer token, `accept` and `content-type` were enough for every
+  call here, including the writes. The web also sends `x-version`,
+  `x-customer-device-id`, page-load ids and cookies; none was needed (observed).
+  Search is sent with `origin: https://tienda.mercadona.es`.
+- **Warehouse.** A numeric string such as `<wh>` (not a code like `mad1`). Every
+  signed-in `/api` answer carries `x-customer-wh` and `x-customer-pc`; the web
+  appends `?lang=es&wh=<wh>` to its calls. Search prices and stock are per warehouse.
+- **Cart write.** The body is the whole cart: `{ id, version, lines: [{ quantity,
+  version?, product_id, sources: ["+SA"] }] }`. Existing lines keep their `version`,
+  a new line has none, and removing a line means leaving it out (an emptied cart
+  is `{ id, lines: [] }`). The answer is the full cart with the next `version`.
+  `+SA` marks a line added from search and `+SL` one added from a list.
+  Bulk products step by `min_bunch_amount` / `increment_bunch_amount`
+  (unconfirmed for writes).
+- **Search hit** (observed): `id` (string), `ean`, `slug`, `display_name`,
+  `packaging`, `published`, `thumbnail`, `share_url`, `categories`, `is_bulk`,
+  `is_variable_weight`, `unavailable_from`, `limit`, and `price_instructions`
+  `{ unit_price, bulk_price, reference_price, reference_format, unit_name,
+  unit_size, size_format, total_units, is_pack, selling_method, min_bunch_amount,
+  increment_bunch_amount, price_decreased, previous_unit_price }`, plus heavy
+  `details`, `photos`, `translations` and `nutrition_information` that the
+  connector drops. The storefront also has an Algolia fallback (public search-only
+  key in the bundle); it was never seen called.
+- **Refresh token rotation** (probed 2026-12): every exchange returns a new
+  refresh token, but the old one is not revoked. Reusing an already-exchanged
+  token still returned 200, so two processes holding the same token do not race.
+  Revisit if a refresh starts answering 400/401 right after another process rotated.
+- **Sign-in capture.** The browser login watches `POST /api/auth/tokens/` and
+  keeps only `refresh_token`.
+- **Unconfirmed.** The answer to a stale cart `version` (the connector treats 409
+  and 412 as stale); the order list shape; `suggested-products/` (404 on an empty
+  list) and `search/product-suggestions/` (202) exist but are not used.
