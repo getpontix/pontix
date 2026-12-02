@@ -8,14 +8,16 @@ Please report it privately.
 
 Use GitHub's private reporting: **Security → Report a vulnerability** on
 [getpontix/pontix](https://github.com/getpontix/pontix/security/advisories/new).
-Only the maintainer sees the report.
+The report stays private between you and the repository's maintainers until an
+advisory is published.
 
 Do not open a public issue, pull request or discussion for a vulnerability.
 
 Please include:
 
-- what an attacker can do, and what they need first (local access, a malicious
-  adapter, a crafted upstream response, a page open in the same browser);
+- what an attacker can do, and what they need first (another user account on
+  the same machine, a malicious adapter, a crafted upstream response, a page
+  open in the same browser);
 - the affected package and version (`@pontix/cli`, `@pontix/core`, an adapter…);
 - steps or a proof of concept. Do not include real credentials, tokens or
   anyone's account data: use your own test account, or redact.
@@ -26,7 +28,7 @@ the issue is confirmed. You are credited unless you prefer not to be.
 ## Supported versions
 
 Only the latest published version of each `@pontix/*` package receives fixes.
-Every package is still `0.x`.
+Older versions are not patched; upgrade to get a fix.
 
 ## In scope
 
@@ -43,4 +45,5 @@ Every package is still `0.x`.
 - An upstream service's own security. Report that to the service.
 - An adapter breaking because its service changed its responses. That is a
   normal bug: open an issue.
-- Attacks that need control of the operator's machine or user account already.
+- Attacks that need control of the operator's own user account already. Another
+  account on the same machine reading the operator's data is in scope.

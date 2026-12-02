@@ -61,7 +61,15 @@ Mostly repository settings; any file fix goes on a small branch and PR. Strategy
   - Delete the archive repository when no longer needed.
 - 2026-12-01: cleanup and hardening.
   - Removed the 13 local branches that held the old history; their work is in `main`. The `feat/x-adapter` standby commit survives only in the backup bundle.
-  - Removed the rewrite mirror and the audit scratch files. Ran `git gc --prune=now`: local objects now have 0 gmail.
+  - Removed the rewrite mirror and the audit scratch files. Ran `git gc --prune=now`: no commit or blob left in the local clone contains the owner's gmail address.
   - Enabled on GitHub: secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting.
   - Repo metadata: homepage `https://pontix.dev`, plus topics.
   - Added `SECURITY.md` through a PR.
+- 2026-12-02: pre-launch exposure check, read-only.
+  - Anonymous mirror clone of the public repository (336 commits, every ref): no real secret and no real Wallapop data. Gitleaks flags 14 hits, all dummy test constants.
+  - One finding: the merge commit GitHub generated for PR #1 (`refs/pull/1/merge`) had the owner's gmail as author, because it was created before "Keep my email addresses private" was turned on. Fixed by pushing to the PR branch, which regenerates that ref.
+  - All 36 published npm tarballs: no fixtures, no personal data, gitleaks clean.
+  - `pontix.dev` (Cloudflare Pages, output `site/`) serves only the landing; unknown paths fall back to the home page.
+  - GitHub: no Actions or environment secrets, no deploy keys, single collaborator, secret scanning and push protection on, no alerts, workflow token read-only.
+  - Local store: `secrets.json` and the key file are `600`; all 14 values are AES-256-GCM sealed. The backup bundles were `644` and are now `600`.
+  - Pending (owner): confirm 2FA on the GitHub account.
