@@ -68,8 +68,11 @@ const paths = {
   PONTIX_STATUS_FILE: join(stateDir, "status.json"),
   PONTIX_CONFIRMATIONS_FILE: join(stateDir, "confirmations.json"),
   PONTIX_LOCKS_DIR: join(stateDir, "locks"),
-  PONTIX_HTTP_TOKEN_FILE: tokenFile,
 };
+// The panel shows the token from this file. When the operator set their own
+// token, a file left by an earlier run holds one the server no longer accepts,
+// so the panel is not pointed at it and shows a placeholder instead.
+if ((process.env.PONTIX_HTTP_TOKEN ?? "").trim() === "") paths.PONTIX_HTTP_TOKEN_FILE = tokenFile;
 if ((process.env.PONTIX_SECRET_KEY ?? "").trim() === "") paths.PONTIX_SECRET_KEY_FILE = keyFile;
 
 // The panel-only image this one replaces kept its two files at the top of the
