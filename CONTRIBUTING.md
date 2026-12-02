@@ -69,7 +69,7 @@ free, connectors included. No feature is withheld and nothing is sold.
 - Pull requests are **squash-merged**, and the PR title becomes the commit
   message, so write it as a [Conventional Commit](https://www.conventionalcommits.org/).
 - An automated **DCO check** fails any pull request with a commit that lacks a
-  matching `Signed-off-by:` line; see the sign-off steps below.
+  matching `Signed-off-by:` line; see [Before your first pull request](#before-your-first-pull-request).
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
