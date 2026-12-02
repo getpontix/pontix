@@ -295,42 +295,28 @@
       <div class="wrap">
         <div class="section-head">
           <p class="eyebrow">Inicio rápido</p>
-          <h2 id="start-title">Ejecútalo desde una copia del repositorio.</h2>
+          <h2 id="start-title">Ejecútalo con Docker.</h2>
         </div>
-        <p class="start-note"><strong>Todavía no hay nada publicado en npm.</strong> Un conector se ejecuta desde una copia del repositorio. La instalación con <code>pnpm add @pontix/adapter-&lt;id&gt;</code> es cómo está diseñado el proceso de añadir uno, no cómo funciona hoy.</p>
+        <p class="start-note"><strong>Solo necesitas Docker.</strong> Sin copia del repositorio y sin compilar. La imagen se publica a mano, así que hasta la primera publicación usa <code>docker compose up -d --build</code> desde un clon. ¿Prefieres npm o una copia del repositorio? Mira <a href="https://github.com/getpontix/pontix/blob/main/README.md#without-docker">Without Docker</a> en el README (en inglés).</p>
 
         <div class="start-grid">
           <div>
-            <h3>1. Compilar y servir</h3>
+            <h3>1. Arráncalo</h3>
             <figure class="term">
               <div class="term-bar"><span>terminal</span></div>
-<pre><span class="p">$ </span>pnpm install
-<span class="p">$ </span>pnpm build
-
-<span class="p">$ </span>cp .env.example pontix.env   <span class="c"># rellena solo los módulos que uses</span>
-<span class="p">$ </span>pontix inspect               <span class="c"># qué está instalado y qué necesita cada uno</span>
-<span class="p">$ </span>pontix serve --env-file pontix.env</pre>
+<pre><span class="p">$ </span>curl -O https://raw.githubusercontent.com/getpontix/pontix/main/compose.yaml
+<span class="p">$ </span>PONTIX_PANEL_PASSPHRASE='una-frase-larga' \
+  PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d</pre>
             </figure>
           </div>
           <div>
-            <h3>2. Apunta tu cliente MCP a Pontix: una entrada, todos los módulos</h3>
-            <figure class="term">
-              <div class="term-bar"><span>configuración del cliente MCP</span><span>json</span></div>
-<pre>{
-  <span class="k">"mcpServers"</span>: {
-    <span class="k">"pontix"</span>: {
-      <span class="k">"command"</span>: "pontix",
-      <span class="k">"args"</span>: ["serve", "--env-file", "/absolute/path/pontix.env"]
-    }
-  }
-}</pre>
-            </figure>
+            <h3>2. Abre el panel y conecta tu cliente</h3>
+            <p class="small">Entra en <code>http://localhost:7801</code>, inicia sesión con la frase, activa los módulos que quieras e inicia sesión en cada servicio. Después abre <strong>Connect</strong> y copia el fragmento de tu cliente: Claude Code, Codex, VS Code, Cursor, o Claude Desktop mediante <code>mcp-remote</code>.</p>
           </div>
         </div>
 
-        <p class="small">No hay bloque <code>env</code>, así que las credenciales nunca entran en un archivo sincronizado, y el archivo de entorno debe indicarse de forma explícita. Un módulo que no hayas configurado queda no disponible por sí solo y los demás siguen funcionando. Indica módulos concretos para acotarlo, por ejemplo <code>pontix serve mercadona</code>, al depurar uno.</p>
-        <p class="small">¿Necesitas un cliente que no sea un proceso hijo local? <code>pontix serve --http</code> escucha en loopback sin token, y cualquier otra interfaz exige uno. Los detalles están en el <a href="https://github.com/getpontix/pontix/blob/main/README.md#over-http-for-clients-that-are-not-a-local-child-process">README</a>.</p>
-      </div>
+        <p class="small">Para actualizar, ejecuta <code>docker compose pull &amp;&amp; docker compose up -d</code>. Los conectores web de Claude.ai y ChatGPT se ejecutan en la nube del proveedor y no llegan a localhost. Los pasos completos, también sin Docker, están en el <a href="https://github.com/getpontix/pontix/blob/main/README.md#quick-start">Quick start del README</a> (en inglés).</p>
+              </div>
     </section>
   </main>
 

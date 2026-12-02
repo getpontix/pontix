@@ -295,42 +295,28 @@
       <div class="wrap">
         <div class="section-head">
           <p class="eyebrow">Quick start</p>
-          <h2 id="start-title">Run it from a checkout.</h2>
+          <h2 id="start-title">Run it with Docker.</h2>
         </div>
-        <p class="start-note"><strong>Nothing is published to npm yet.</strong> A connector runs from a checkout of the repository. The <code>pnpm add @pontix/adapter-&lt;id&gt;</code> install is how adding one is designed to work, not how it works today.</p>
+        <p class="start-note"><strong>Only Docker needed.</strong> No checkout, no build. The image is published by hand, so until the first publish use <code>docker compose up -d --build</code> from a clone. Prefer npm or a checkout? See <a href="https://github.com/getpontix/pontix/blob/main/README.md#without-docker">Without Docker</a>.</p>
 
         <div class="start-grid">
           <div>
-            <h3>1. Build and serve</h3>
+            <h3>1. Start it</h3>
             <figure class="term">
               <div class="term-bar"><span>shell</span></div>
-<pre><span class="p">$ </span>pnpm install
-<span class="p">$ </span>pnpm build
-
-<span class="p">$ </span>cp .env.example pontix.env   <span class="c"># fill in only the modules you use</span>
-<span class="p">$ </span>pontix inspect               <span class="c"># what is installed, and what each one needs</span>
-<span class="p">$ </span>pontix serve --env-file pontix.env</pre>
+<pre><span class="p">$ </span>curl -O https://raw.githubusercontent.com/getpontix/pontix/main/compose.yaml
+<span class="p">$ </span>PONTIX_PANEL_PASSPHRASE='a-long-passphrase' \
+  PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d</pre>
             </figure>
           </div>
           <div>
-            <h3>2. Point your MCP client at Pontix: one entry, every module</h3>
-            <figure class="term">
-              <div class="term-bar"><span>MCP client config</span><span>json</span></div>
-<pre>{
-  <span class="k">"mcpServers"</span>: {
-    <span class="k">"pontix"</span>: {
-      <span class="k">"command"</span>: "pontix",
-      <span class="k">"args"</span>: ["serve", "--env-file", "/absolute/path/pontix.env"]
-    }
-  }
-}</pre>
-            </figure>
+            <h3>2. Open the panel and connect your client</h3>
+            <p class="small">Go to <code>http://localhost:7801</code>, sign in with the passphrase, switch on the modules you want and sign in to each service. Then open <strong>Connect</strong> and copy the snippet for your client: Claude Code, Codex, VS Code, Cursor, or Claude Desktop through <code>mcp-remote</code>.</p>
           </div>
         </div>
 
-        <p class="small">There is no <code>env</code> block, so credentials never enter a synced file, and the env file must be named. A module you have not configured goes unavailable on its own and the rest keep serving. Name modules to narrow it, for example <code>pontix serve mercadona</code>, when debugging one.</p>
-        <p class="small">Need a client that is not a local child process? <code>pontix serve --http</code> listens on loopback with no token, and anything that is not loopback requires one. Details in the <a href="https://github.com/getpontix/pontix/blob/main/README.md#over-http-for-clients-that-are-not-a-local-child-process">README</a>.</p>
-      </div>
+        <p class="small">Update with <code>docker compose pull &amp;&amp; docker compose up -d</code>. Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot reach localhost. The full steps, including running without Docker, are in the <a href="https://github.com/getpontix/pontix/blob/main/README.md#quick-start">README Quick start</a>.</p>
+              </div>
     </section>
   </main>
 
