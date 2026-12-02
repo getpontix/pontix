@@ -23,6 +23,8 @@ export interface AppState {
   icons: readonly string[];
   /** Whether credentials can be written here at all. */
   canStore: boolean;
+  /** Where the browser a sign-in runs in can be watched; null when it opens on the panel's own screen. */
+  loginViewUrl: string | null;
   /** Newer versions npm reports, by module id. Empty until (and unless) known. */
   updates: Readonly<Record<string, ModuleUpdate>>;
   /** Whether the panel runs in a container, where an update means a rebuild. */
@@ -46,6 +48,7 @@ export function emptyState(locale: Locale): AppState {
     activity: { reported: false, events: [], drift: [] },
     icons: [],
     canStore: false,
+    loginViewUrl: null,
     updates: {},
     container: false,
     drafts: {},

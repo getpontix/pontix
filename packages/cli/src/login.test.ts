@@ -8,9 +8,16 @@ import {
   type OAuthSpec,
   type SecretStore,
 } from "@pontix/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJsonLogin } from "./login-io.js";
-import { captureFieldWithBrowser, captureWithBrowser, matchesRedirect, parseRedirect, runLogin } from "./login.js";
+import {
+  captureFieldWithBrowser,
+  captureWithBrowser,
+  matchesRedirect,
+  parseRedirect,
+  resolveCdpEndpoint,
+  runLogin,
+} from "./login.js";
 
 const REDIRECT = "com.example.app://callback";
 
@@ -54,8 +61,15 @@ function harness() {
   return { out, err, io: { out: (l: string) => void out.push(l), err: (l: string) => void err.push(l) } };
 }
 
+// A developer's own sidecar settings must not turn these into remote-browser tests.
+beforeEach(() => {
+  vi.stubEnv("PONTIX_LOGIN_CDP_URL", "");
+  vi.stubEnv("PONTIX_LOGIN_VIEW_URL", "");
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("pontix login", () => {
@@ -1013,6 +1027,25 @@ describe("pontix login: a sign-in on the service's own website", () => {
     expect(t.said.join("\n")).toContain("shop.example.test");
   });
 
+  it("points at the sign-in browser instead of a local window when one is configured", async () => {
+    const h = harness();
+    const { store } = recordingStore();
+    const t = terminal();
+
+    await runLogin(["probe"], [], {
+      io: h.io,
+      isTty: true,
+      env: { PONTIX_LOGIN_CDP_URL: "http://browser:9223", PONTIX_LOGIN_VIEW_URL: "http://localhost:3000" },
+      terminal: t.make,
+      captureField: async () => SECRET,
+      loadAdapter: async () => browserAdapter(),
+      openStore: () => store,
+    });
+
+    expect(t.said.join("\n")).toContain("http://localhost:3000");
+    expect(t.said.join("\n")).not.toContain("A browser window will open");
+  });
+
   it("speaks Spanish to a person who reads it", async () => {
     const t = terminal("es");
     await runLogin(["probe"], [], {
@@ -1334,5 +1367,195 @@ describe("captureFieldWithBrowser", () => {
     page.emit("response", response("POST", TOKENS, 200, JSON.stringify({ refresh_token: "SECOND" })));
 
     expect(await settled).toEqual({ value: "FIRST" });
+  });
+});
+
+describe("sign-in through a remote browser (PONTIX_LOGIN_CDP_URL)", () => {
+  type Handler = (arg?: unknown) => void;
+
+  class FakePage {
+    readonly handlers: Record<string, Handler[]> = {};
+    on(event: string, handler: Handler): void {
+      (this.handlers[event] ??= []).push(handler);
+    }
+    emit(event: string, arg?: unknown): void {
+      for (const handler of this.handlers[event] ?? []) handler(arg);
+    }
+    async goto(): Promise<unknown> {
+      this.emit("response", { headers: () => ({ location: `${REDIRECT}?code=C&state=S` }) });
+      return undefined;
+    }
+  }
+
+  function fakePlaywright(options: { connect?: () => Promise<unknown> } = {}) {
+    const calls: string[] = [];
+    const page = new FakePage();
+    const context = {
+      newPage: async () => page,
+      close: vi.fn(async () => void calls.push("context.close")),
+    };
+    const browser = {
+      newContext: vi.fn(async () => context),
+      newPage: vi.fn(),
+      close: vi.fn(async () => void calls.push("browser.close")),
+    };
+    const launch = vi.fn();
+    const connectOverCDP = vi.fn(options.connect ?? (async () => browser));
+    const pw = { chromium: { launch, connectOverCDP } } as unknown as Parameters<typeof captureWithBrowser>[0];
+    return { pw, launch, connectOverCDP, browser, context, calls };
+  }
+
+  it("connects instead of launching, signs in on a fresh context and puts away only what it opened", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+    const { pw, launch, connectOverCDP, browser, context, calls } = fakePlaywright();
+
+    await expect(captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT)).resolves.toEqual({
+      code: "C",
+      state: "S",
+    });
+
+    expect(connectOverCDP).toHaveBeenCalledWith("http://127.0.0.1:9223");
+    expect(launch).not.toHaveBeenCalled();
+    // A new context, never the remote browser's own default one with its tabs.
+    expect(browser.newContext).toHaveBeenCalledOnce();
+    expect(browser.newPage).not.toHaveBeenCalled();
+    // The context goes first, so the sign-in's cookies are discarded; the browser
+    // call only ends our connection to a process that is not ours.
+    expect(calls).toEqual(["context.close", "browser.close"]);
+    expect(context.close).toHaveBeenCalledOnce();
+  });
+
+  it("works the same for a browserLogin connector", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+    const spec: BrowserLoginSpec = {
+      startUrl: "https://shop.example.test/",
+      capture: { method: "POST", path: "/api/auth/tokens/", field: "refresh_token", into: "refreshToken" },
+    };
+    const { pw, launch, connectOverCDP, calls } = fakePlaywright();
+    const page = new FakePage();
+    page.goto = async () => {
+      page.emit("response", {
+        request: () => ({ method: () => "POST", url: () => "https://shop.example.test/api/auth/tokens/" }),
+        url: () => "https://shop.example.test/api/auth/tokens/",
+        status: () => 200,
+        headers: () => ({}),
+        text: async () => JSON.stringify({ refresh_token: "R1" }),
+      });
+      return undefined;
+    };
+    const remote = pw as unknown as { chromium: { connectOverCDP: ReturnType<typeof vi.fn> } };
+    remote.chromium.connectOverCDP.mockResolvedValueOnce({
+      newContext: async () => ({
+        newPage: async () => page,
+        close: async () => void calls.push("context.close"),
+      }),
+      close: async () => void calls.push("browser.close"),
+    });
+
+    await expect(captureFieldWithBrowser(pw, spec, new AbortController().signal)).resolves.toBe("R1");
+    expect(connectOverCDP).toHaveBeenCalledOnce();
+    expect(launch).not.toHaveBeenCalled();
+    expect(calls).toEqual(["context.close", "browser.close"]);
+  });
+
+  it("launches a local browser when the variable is unset", async () => {
+    const launch = vi.fn(async () => ({
+      newPage: async () => {
+        const page = new FakePage();
+        return page;
+      },
+      close: async () => undefined,
+    }));
+    const connectOverCDP = vi.fn();
+    const pw = { chromium: { launch, connectOverCDP } } as unknown as Parameters<typeof captureWithBrowser>[0];
+
+    await captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT);
+
+    expect(launch).toHaveBeenCalledOnce();
+    expect(connectOverCDP).not.toHaveBeenCalled();
+  });
+
+  it("says the sign-in browser cannot be reached, naming where but not the path", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://user:pw@127.0.0.1:9223/secret-path");
+    const { pw, launch } = fakePlaywright({
+      connect: async () => {
+        throw new Error("connect ECONNREFUSED 127.0.0.1:9223\n  extra detail");
+      },
+    });
+
+    const failure = captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT);
+    await expect(failure).rejects.toThrow(/Could not reach the sign-in browser at http:\/\/127\.0\.0\.1:9223/);
+    await expect(failure).rejects.toThrow(/ECONNREFUSED/);
+    await expect(failure).rejects.not.toThrow(/secret-path|extra detail|pw@/);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a value that is not a URL", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "not a url");
+    const { pw, connectOverCDP } = fakePlaywright();
+
+    await expect(captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT)).rejects.toThrow(
+      /PONTIX_LOGIN_CDP_URL is not a valid URL/,
+    );
+    expect(connectOverCDP).not.toHaveBeenCalled();
+  });
+
+  it("disconnects when the context cannot be created", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+    const { pw, browser } = fakePlaywright();
+    browser.newContext.mockRejectedValueOnce(new Error("no context"));
+
+    await expect(captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT)).rejects.toThrow("no context");
+    expect(browser.close).toHaveBeenCalledOnce();
+  });
+
+  it("tells the person where the browser is, in their language", async () => {
+    vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://browser:9223");
+    vi.stubEnv("PONTIX_LOGIN_VIEW_URL", "http://localhost:3000");
+    for (const [lang, expected] of [
+      ["en", /open it at http:\/\/localhost:3000/],
+      ["es", /ábrelo en http:\/\/localhost:3000/],
+    ] as const) {
+      const h = harness();
+      await runLogin(["probe"], ["--lang", lang], {
+        io: h.io,
+        loadAdapter: async () => adapterWith(SPEC),
+        openStore: () => fakeStore({ "probe.clientId": "id" }),
+        capture: async () => {
+          throw new Error("stop here");
+        },
+      });
+      expect(h.out.join("\n")).toMatch(expected);
+    }
+  });
+});
+
+describe("resolveCdpEndpoint", () => {
+  const resolver = (address: string, family = 4) => vi.fn(async () => ({ address, family }));
+
+  it("leaves an IP address or localhost alone, with no lookup", async () => {
+    const resolve = resolver("10.0.0.9");
+    for (const url of ["http://127.0.0.1:9223", "http://localhost:9222", "http://[::1]:9222", "ws://10.1.2.3:9223/devtools/browser/x"]) {
+      await expect(resolveCdpEndpoint(url, resolve)).resolves.toBe(url);
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("swaps a service name for its address because Chromium refuses a DevTools Host that is not an IP", async () => {
+    const resolve = resolver("172.18.0.3");
+    await expect(resolveCdpEndpoint("http://browser:9223", resolve)).resolves.toBe("http://172.18.0.3:9223");
+    await expect(resolveCdpEndpoint("ws://browser:9223/devtools/browser/abc", resolve)).resolves.toBe(
+      "ws://172.18.0.3:9223/devtools/browser/abc",
+    );
+    expect(resolve).toHaveBeenCalledWith("browser");
+  });
+
+  it("brackets an IPv6 answer", async () => {
+    await expect(resolveCdpEndpoint("http://browser:9223", resolver("fd00::2", 6))).resolves.toBe("http://[fd00::2]:9223");
+  });
+
+  it("refuses what is not a browser address", async () => {
+    await expect(resolveCdpEndpoint("browser:9223")).rejects.toThrow(/must start with|not a valid URL/);
+    await expect(resolveCdpEndpoint("file:///etc/passwd")).rejects.toThrow(/must start with/);
   });
 });

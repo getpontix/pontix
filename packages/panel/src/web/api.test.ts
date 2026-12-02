@@ -83,6 +83,25 @@ describe("loading everything the panel knows", () => {
     expect(loaded === SIGNED_OUT ? null : loaded.token).toBe("csrf-1");
   });
 
+  it("keeps the address of the sign-in browser when the panel names one, and null when it does not", async () => {
+    for (const [body, expected] of [
+      [{ modules: [], canStore: true, loginViewUrl: "http://localhost:3000/" }, "http://localhost:3000/"],
+      [{ modules: [], canStore: true }, null],
+    ] as const) {
+      serve({
+        "/api/session": { body: { signedIn: true, token: "csrf-1" } },
+        "/api/catalog": { body: { connectors: [] } },
+        "/api/modules": { body },
+        "/api/activity": { body: { reported: false, events: [], drift: [] } },
+        "/api/icons": { body: { ids: [] } },
+      });
+
+      const loaded = await loadAll();
+
+      expect(loaded === SIGNED_OUT ? undefined : loaded.loginViewUrl).toBe(expected);
+    }
+  });
+
   it("carries on without activity rather than failing the whole load", async () => {
     // A panel that has never had a server run is the common case, and it must
     // still show what is installed.

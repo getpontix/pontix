@@ -24,6 +24,8 @@ export interface Loaded {
   readonly catalog: readonly CatalogEntry[];
   readonly modules: readonly PanelModule[];
   readonly canStore: boolean;
+  /** Where the sign-in browser can be watched, when it is not on this machine's own screen. */
+  readonly loginViewUrl: string | null;
   readonly activity: ActivityReport;
   readonly icons: readonly string[];
 }
@@ -52,7 +54,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   const [session, catalog, modules, activity] = await Promise.all([
     readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
     readOrNull<{ connectors: readonly CatalogEntry[] }>("/api/catalog"),
-    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean }>("/api/modules"),
+    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; loginViewUrl?: string }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
   ]);
 
@@ -71,6 +73,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     catalog: known,
     modules: modules.modules,
     canStore: modules.canStore === true,
+    loginViewUrl: typeof modules.loginViewUrl === "string" ? modules.loginViewUrl : null,
     activity: activity ?? { reported: false, events: [], drift: [] },
     icons: artwork === null ? [] : artwork.ids,
   };

@@ -97,6 +97,9 @@ export interface Strings {
   readonly connectBusy: string;
   readonly connectLost: string;
   readonly connectAnswerFailed: string;
+  /** Docker: the sign-in browser runs beside the panel, so the page says where to look. */
+  readonly loginViewHint: string;
+  readonly loginViewOpen: string;
   readonly setByConnect: string;
   readonly setBySignIn: string;
   readonly connected: string;
@@ -304,6 +307,8 @@ export const STRINGS: Record<Locale, Strings> = {
     connectBusy: "A connection for this account is already running.",
     connectLost: "The connection is no longer running.",
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
+    loginViewHint: "The sign-in opens in its own browser. Complete it there:",
+    loginViewOpen: "Open the sign-in browser",
     setByConnect: "Set by Connect",
     setBySignIn: "Set by signing in with {a}",
     connected: "Connected",
@@ -508,6 +513,8 @@ export const STRINGS: Record<Locale, Strings> = {
     connectBusy: "Ya hay una conexión en curso para esta cuenta.",
     connectLost: "La conexión ya no está en curso.",
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
+    loginViewHint: "El inicio de sesión se abre en su propio navegador. Complétalo allí:",
+    loginViewOpen: "Abrir el navegador de inicio de sesión",
     setByConnect: "Se establece con Conectar",
     setBySignIn: "Se establece al iniciar sesión con {a}",
     connected: "Conectado",

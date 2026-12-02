@@ -29,7 +29,13 @@ services:
       # PONTIX_HTTP_ALLOWED_HOSTS: pontix.example.com
       # Bring your own MCP token; otherwise one is generated into /data/key/http-token.
       # PONTIX_HTTP_TOKEN: ...
-      # T2 (browser sidecar) adds PONTIX_LOGIN_CDP_URL here.
+      # Mercadona and Wallapop sign in through a real browser, and this container
+      # has none: the CLI drives the `browser` service below over CDP instead.
+      # Unset both to sign in some other way (a terminal on the host).
+      PONTIX_LOGIN_CDP_URL: http://browser:9223
+      # Where *you* watch that browser, from the machine running Docker. The panel
+      # links to it while a sign-in is running. Change it with PONTIX_BROWSER_PORT.
+      PONTIX_LOGIN_VIEW_URL: ${PONTIX_LOGIN_VIEW_URL:-http://localhost:${PONTIX_BROWSER_PORT:-3000}}
     volumes:
       # /data/secrets, /data/key and /data/state: credentials, the key that
       # opens them, and which modules are enabled. Back up secrets/ and key/
@@ -54,8 +60,91 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # --- T2: browser sidecar goes here (Chromium with a browser-viewable desktop,
-  # reached over CDP for the Mercadona and Wallapop sign-ins). Not implemented yet.
+  # A Chromium with a desktop you open in a tab, so you can solve the sign-in
+  # (including a reCAPTCHA) by hand. Pontix drives it over CDP but never clicks,
+  # types or solves anything: it only listens for the one response it was told to
+  # wait for.
+  #
+  # Two ports, two exposures:
+  #  - 3000, the desktop you look at, is published on 127.0.0.1 only. It has no
+  #    password of its own: anyone who can open it can use the browser while a
+  #    sign-in is open, so keep it on loopback or put TLS and authentication in
+  #    front before publishing it.
+  #  - 9223, DevTools, is not published at all. Whoever reaches it controls the
+  #    browser, so only the compose network can (see the proxy below).
+  browser:
+    # Pinned by tag and digest: the tag says what it is, the digest says it cannot
+    # change underneath you. Bump both together.
+    image: lscr.io/linuxserver/chromium:b8f70cfa-ls65@sha256:03e51eb010a4c3ff93ae0440c5b5d22ff5ae0a3c2898e292cf4d0bcd1ef9088e
+    ports:
+      - "127.0.0.1:${PONTIX_BROWSER_PORT:-3000}:3000"
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TITLE: Pontix sign-in browser
+      # Chromium only listens for DevTools on 127.0.0.1 inside its container and
+      # ignores --remote-debugging-address, so the proxy below is what makes it
+      # reachable. The page it starts on is blank; sign-ins open in their own window.
+      CHROME_CLI: --remote-debugging-port=9222 about:blank
+    # Chromium crashes with the 64 MB default of /dev/shm.
+    shm_size: 1gb
+    # The profile is memory-only. Sign-ins run in a fresh browser context that is
+    # discarded when the login ends, and this keeps Chromium's own profile, cache
+    # and the desktop's settings from surviving a restart either.
+    tmpfs:
+      - /config:size=512m,uid=1000,gid=1000
+    configs:
+      - source: cdp-forward
+        target: /custom-services.d/cdp-forward
+        mode: 0755
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+configs:
+  # An s6 service the image supervises. A bind mount would tie this file to a
+  # checkout; inlining keeps compose.yaml usable on its own.
+  # Forwards the compose network's 9223 to Chromium's 127.0.0.1:9222. Chromium
+  # also refuses DevTools requests whose Host is not an IP address, which is why
+  # the CLI resolves the `browser` name before it connects.
+  cdp-forward:
+    content: |
+      #!/usr/bin/with-contenv bash
+      exec python3 -u - <<'PY'
+      import asyncio
+
+
+      async def pipe(reader, writer):
+          try:
+              while data := await reader.read(65536):
+                  writer.write(data)
+                  await writer.drain()
+          except Exception:
+              pass
+          finally:
+              writer.close()
+
+
+      async def handle(client_reader, client_writer):
+          try:
+              upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", 9222)
+          except OSError:
+              client_writer.close()
+              return
+          await asyncio.gather(
+              pipe(client_reader, upstream_writer),
+              pipe(upstream_reader, client_writer),
+          )
+
+
+      async def main():
+          server = await asyncio.start_server(handle, "0.0.0.0", 9223)
+          async with server:
+              await server.serve_forever()
+
+
+      asyncio.run(main())
+      PY
 
 volumes:
   pontix-data:

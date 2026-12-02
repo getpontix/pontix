@@ -178,8 +178,36 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
 - Both ports are published on `127.0.0.1` only, and the panel's port is the same
   on both sides because the Google Calendar sign-in redirects to
   `http://127.0.0.1:<port>/oauth/callback`.
+- Mercadona and Wallapop sign in through a real browser, and the image has none:
+  see "Browser sign-in in Docker" below.
 - Migrating a volume from the old panel-only image: see the root README's
   rename notes.
+
+### Browser sign-in in Docker
+
+`compose.yaml` starts a second container, `browser`: a Chromium with a desktop
+you open in a tab (http://localhost:3000). When you press Connect on Mercadona
+or Wallapop, the panel shows an "Open the sign-in browser" link; open it and
+sign in there. Solving the reCAPTCHA is yours to do, by hand, in that window:
+pontix only listens for the one response it was told to wait for, and never
+clicks, types or solves anything.
+
+- The CLI reaches the browser over CDP (`PONTIX_LOGIN_CDP_URL`, set to
+  `http://browser:9223` in the compose file) and opens a fresh, empty browser
+  context for each sign-in. Closing the context discards its cookies and storage,
+  so what you sign in with is not left in the sidecar. Chromium's own profile and
+  the desktop's settings live in a memory-only `/config`, so nothing survives a
+  restart of the container either. What is kept is the credential pontix stores,
+  in `/data` of the `pontix` container, as for any other sign-in.
+- The DevTools port (9223) is not published; only the compose network reaches it,
+  and whoever reaches it controls the browser. The desktop (3000) is published on
+  `127.0.0.1` only and has no password of its own, so anyone who can open it can
+  use the browser while a sign-in is open. Put TLS and authentication in front
+  before publishing it beyond the host.
+- Different host port: set `PONTIX_BROWSER_PORT`. A different address for the
+  link (a reverse proxy, say): set `PONTIX_LOGIN_VIEW_URL`.
+- Without the sidecar, unset `PONTIX_LOGIN_CDP_URL` and the CLI launches Chrome on
+  its own machine, as outside Docker.
 
 ## Credentials, typed here instead of in a file
 

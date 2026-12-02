@@ -11,9 +11,17 @@ COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
 COPY packages ./packages
 COPY adapters ./adapters
 RUN pnpm install --frozen-lockfile && pnpm -r build
+# `pontix login` loads playwright-core through a dynamic import and deliberately
+# declares it nowhere, so that npm installs of the CLI never carry a browser
+# library. In this image the browser is the sidecar, driven over CDP, which needs
+# only the library (no browser download, no dependencies of its own). The version
+# in the lockfile is kept as a plain copy across the production prune below, so
+# the image uses exactly the one the tests ran against and needs no second pin.
+RUN cp -rL node_modules/playwright-core /opt/playwright-core
 # Drops devDependencies in place. Copying only `dist` into a fresh stage would
 # lose the workspace symlinks the CLI uses to find `adapters/<id>`.
-RUN pnpm install --frozen-lockfile --prod
+RUN pnpm install --frozen-lockfile --prod \
+    && cp -r /opt/playwright-core node_modules/playwright-core
 
 FROM node:22-bookworm-slim
 WORKDIR /app

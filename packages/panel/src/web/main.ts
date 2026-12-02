@@ -464,6 +464,24 @@ async function connect(id: string, account: string, button: HTMLButtonElement): 
 }
 
 /**
+ * A link to the browser a sign-in runs in, when it is not on this machine's own
+ * screen (the Docker sidecar). Built with DOM APIs from an address the server
+ * already limited to http(s); the check here is the second line, since it ends
+ * up in an `href`.
+ */
+function appendViewLink(into: HTMLElement, t: Strings): void {
+  const url = state.loginViewUrl;
+  if (url === null || !/^https?:\/\//i.test(url)) return;
+  if (into.textContent !== "") into.append(" ");
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = t.loginViewOpen;
+  into.append(link);
+}
+
+/**
  * Runs the CLI browser login on the panel host and waits for it to end.
  *
  * The request blocks for as long as the person takes in the browser, so the
@@ -479,6 +497,7 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   button.textContent = t.signInStarting;
   note.className = "verdict";
   note.textContent = t.loginRunning;
+  appendViewLink(note, t);
 
   let stored = false;
   try {
@@ -553,6 +572,10 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     }
   }
   note.textContent = "";
+  if (state.loginViewUrl !== null) {
+    note.append(`${t.loginViewHint} `);
+    appendViewLink(note, t);
+  }
   startRun({
     id,
     account,
@@ -716,6 +739,7 @@ async function load(): Promise<void> {
     state.catalog = loaded.catalog;
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
+    state.loginViewUrl = loaded.loginViewUrl;
     state.activity = loaded.activity;
     state.icons = loaded.icons;
     show("shell");

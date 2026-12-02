@@ -478,6 +478,32 @@ describe("panel front door, forgiving where it costs nothing", () => {
   });
 });
 
+describe("sign-in browser view address", () => {
+  async function modulesWith(loginViewUrl?: string): Promise<{ loginViewUrl?: string }> {
+    const { server, listen } = createPanel({
+      openAccess: true,
+      configPath: join(dir, "view.json"),
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    });
+    const address = await listen();
+    try {
+      return (await (await fetch(`http://127.0.0.1:${address.port}/api/modules`)).json()) as { loginViewUrl?: string };
+    } finally {
+      await new Promise((done) => server.close(() => done(undefined)));
+    }
+  }
+
+  it("hands the page the address of the sign-in browser when one is configured", async () => {
+    expect((await modulesWith("http://localhost:3000/")).loginViewUrl).toBe("http://localhost:3000/");
+  });
+
+  it("says nothing about one when none is configured", async () => {
+    expect(await modulesWith()).not.toHaveProperty("loginViewUrl");
+  });
+});
+
 describe("panel with no front door", () => {
   let openBase: string;
   let closeOpen: () => Promise<void>;

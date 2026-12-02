@@ -85,6 +85,12 @@ export interface PanelOptions {
   readonly container?: boolean;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
+  /**
+   * Where the browser a sign-in runs in can be watched, when it is not on the
+   * operator's own screen (the Docker sidecar). The page links to it while a
+   * sign-in is running. Absent: the browser opens on the panel's own host.
+   */
+  readonly loginViewUrl?: string;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -359,6 +365,7 @@ async function handle(
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
+      ...(options.loginViewUrl === undefined ? {} : { loginViewUrl: options.loginViewUrl }),
     });
     return;
   }
