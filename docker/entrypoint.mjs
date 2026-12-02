@@ -7,7 +7,7 @@
 // this script is what makes `docker compose up` enough on a fresh volume.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const data = process.env.PONTIX_DATA_DIR ?? "/data";
@@ -72,6 +72,19 @@ const paths = {
 };
 if ((process.env.PONTIX_SECRET_KEY ?? "").trim() === "") paths.PONTIX_SECRET_KEY_FILE = keyFile;
 
+// The panel-only image this one replaces kept its two files at the top of the
+// volume. Move them into state/ once, so an upgrade keeps the enabled modules
+// and the credential file instead of starting empty. Never overwrite: if state/
+// already has the file, the old copy is left where it is for the operator.
+for (const name of ["panel.json", "pontix.env"]) {
+  const legacy = join(data, name);
+  const current = join(stateDir, name);
+  if (existsSync(legacy) && !existsSync(current)) {
+    renameSync(legacy, current);
+    console.log(`pontix-entrypoint: moved ${name} into ${stateDir}`);
+  }
+}
+
 // With no panel file `pontix serve` runs every installed module, and on a fresh
 // volume none has credentials, so it exits with "No module could start". An
 // explicit empty choice keeps it up with `pontix_status` alone until the panel
@@ -109,6 +122,13 @@ function stopAll(signal) {
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stopAll(signal));
 
 let remaining = children.length;
+const settled = new Set();
+/** Counts a child as finished once, whether it exited or never started. */
+function settle(child) {
+  if (settled.has(child)) return;
+  settled.add(child);
+  if (--remaining === 0) process.exit(exitCode);
+}
 for (const [name, child] of children) {
   child.on("exit", (code, signal) => {
     if (!stopping) {
@@ -120,11 +140,14 @@ for (const [name, child] of children) {
     } else if (code !== 0 && code !== null && exitCode === 0 && signal === null) {
       exitCode = code;
     }
-    if (--remaining === 0) process.exit(exitCode);
+    settle(child);
   });
   child.on("error", (error) => {
     console.error(`pontix-entrypoint: could not start ${name}: ${error.message}`);
     exitCode = 1;
     stopAll("SIGTERM");
+    // A child that failed to spawn emits no "exit", so count it here or the
+    // container would wait forever instead of exiting for its restart policy.
+    if (child.pid === undefined) settle(child);
   });
 }
