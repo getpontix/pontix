@@ -15,11 +15,17 @@ name: docker
 
 on:
   pull_request:
+    # The image builds every package, so a change to any of them can break it.
     paths:
       - Dockerfile
       - .dockerignore
       - docker/**
       - compose.yaml
+      - packages/**
+      - adapters/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - .github/workflows/docker.yml
   workflow_dispatch:
     inputs:
@@ -87,8 +93,11 @@ jobs:
           push: ${{ !inputs.dry_run }}
           provenance: mode=max
           sbom: true
+          # The version and latest tags move if a version is published again;
+          # the sha tag never does, so an exact image can always be pinned.
           tags: |
             ghcr.io/getpontix/pontix:${{ steps.version.outputs.cli }}
+            ghcr.io/getpontix/pontix:sha-${{ github.sha }}
             ghcr.io/getpontix/pontix:latest
           labels: |
             org.opencontainers.image.source=https://github.com/getpontix/pontix
