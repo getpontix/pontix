@@ -658,7 +658,7 @@ describe("the sidebar", () => {
     // The rule this pins: a connector is drawn from lettering and colours
     // sampled off a real asset, never from artwork traced by hand. Three SVGs
     // is the whole nav; a fourth means somebody drew a logo from memory.
-    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(3);
+    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(4);
     for (const pane of [modulesView(state()), catalogView(state())]) {
       expect(pane).not.toContain("<svg");
     }

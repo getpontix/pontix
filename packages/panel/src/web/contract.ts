@@ -45,4 +45,10 @@ export function serverState(activity: ActivityReport): ServerState {
 }
 
 /** Which pane is showing. */
-export type Section = "modules" | "activity" | "catalog";
+export type Section = "modules" | "activity" | "catalog" | "connect";
+
+/**
+ * What `GET /api/connect` answers. Only the available shape carries the token,
+ * and only that route ever does.
+ */
+export type { ConnectAnswer } from "../connect-info.js";

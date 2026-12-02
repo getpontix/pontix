@@ -19,7 +19,7 @@ export interface Strings {
   readonly title: string;
   /** How this language names itself, for the picker. Never translated. */
   readonly nativeName: string;
-  readonly nav: { readonly modules: string; readonly activity: string; readonly catalog: string };
+  readonly nav: { readonly modules: string; readonly activity: string; readonly catalog: string; readonly connect: string };
   readonly language: string;
   readonly licence: string;
   readonly source: string;
@@ -172,6 +172,32 @@ export interface Strings {
   readonly switchedOff: string;
   readonly switchFailed: string;
 
+  // Connect a client
+  readonly connectTitle: string;
+  readonly connectSub: string;
+  readonly connectLoading: string;
+  readonly connectUnreadable: string;
+  /** Panel running outside Docker: how to start the HTTP server instead. */
+  readonly connectStandalone: string;
+  readonly connectStandaloneHow: string;
+  /** The server's token is not stored where the panel can read it. */
+  readonly connectNoToken: string;
+  readonly connectEndpoint: string;
+  readonly connectToken: string;
+  readonly connectShow: string;
+  readonly connectHide: string;
+  readonly connectCopy: string;
+  readonly connectCopied: string;
+  readonly connectCopyFailed: string;
+  readonly connectMasked: string;
+  readonly connectClients: string;
+  readonly connectTerminal: string;
+  /** `{a}` is a file path. */
+  readonly connectFile: string;
+  readonly connectCodexEnv: string;
+  readonly connectDesktopNode: string;
+  readonly connectCloud: string;
+
   // Activity
   readonly activityTitle: string;
   readonly activitySub: string;
@@ -237,7 +263,7 @@ export const STRINGS: Record<Locale, Strings> = {
   en: {
     title: "Pontix Switchboard",
     nativeName: "English",
-    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog" },
+    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect" },
     language: "Language",
     licence: "AGPL-3.0",
     source: "Source code",
@@ -392,6 +418,31 @@ export const STRINGS: Record<Locale, Strings> = {
     switchedOff: "{a} disabled — restart pontix to apply",
     switchFailed: "Could not save. Reloading.",
 
+    connectTitle: "Connect a client",
+    connectSub: "point your AI app at this pontix",
+    connectLoading: "Loading…",
+    connectUnreadable: "Could not read the connection details.",
+    connectStandalone: "This panel is not running next to an HTTP server, so there is no address or token to show.",
+    connectStandaloneHow:
+      "To serve MCP over HTTP, set PONTIX_HTTP_TOKEN to at least 24 characters and run pontix serve --http. It listens on http://127.0.0.1:7800/mcp. Or run the Docker image, which does this for you.",
+    connectNoToken:
+      "The server's token is not stored where the panel can read it, which happens when you set PONTIX_HTTP_TOKEN yourself. Use that value in place of <your token> below.",
+    connectEndpoint: "Address",
+    connectToken: "Token",
+    connectShow: "Show",
+    connectHide: "Hide",
+    connectCopy: "Copy",
+    connectCopied: "Copied",
+    connectCopyFailed: "Could not copy. Show the token and select it by hand.",
+    connectMasked: "The token is hidden here. Copy puts the real one on your clipboard.",
+    connectClients: "Client",
+    connectTerminal: "Run in a terminal",
+    connectFile: "Add to {a}",
+    connectCodexEnv: "Codex reads the token from this environment variable, so set it in the shell that starts Codex.",
+    connectDesktopNode: "Claude Desktop reaches HTTP servers through mcp-remote, which needs Node.js installed.",
+    connectCloud:
+      "Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot reach localhost, so they cannot use this address.",
+
     activityTitle: "Activity",
     activitySub: "what the last server run recorded",
     callsOne: "{n} call",
@@ -443,7 +494,7 @@ export const STRINGS: Record<Locale, Strings> = {
   es: {
     title: "Panel de control Pontix",
     nativeName: "Español",
-    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo" },
+    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar" },
     language: "Idioma",
     licence: "AGPL-3.0",
     source: "Código fuente",
@@ -598,6 +649,31 @@ export const STRINGS: Record<Locale, Strings> = {
     switchedOn: "{a} activado — reinicia pontix para aplicar",
     switchedOff: "{a} desactivado — reinicia pontix para aplicar",
     switchFailed: "No se pudo guardar. Recargando.",
+
+    connectTitle: "Conectar un cliente",
+    connectSub: "apunta tu app de IA a este pontix",
+    connectLoading: "Cargando…",
+    connectUnreadable: "No se pudieron leer los datos de conexión.",
+    connectStandalone: "Este panel no se está ejecutando junto a un servidor HTTP, así que no hay dirección ni token que mostrar.",
+    connectStandaloneHow:
+      "Para servir MCP por HTTP, define PONTIX_HTTP_TOKEN con al menos 24 caracteres y ejecuta pontix serve --http. Escucha en http://127.0.0.1:7800/mcp. O usa la imagen de Docker, que lo hace por ti.",
+    connectNoToken:
+      "El token del servidor no está guardado donde el panel pueda leerlo, algo que ocurre cuando defines PONTIX_HTTP_TOKEN tú mismo. Usa ese valor en lugar de <your token> más abajo.",
+    connectEndpoint: "Dirección",
+    connectToken: "Token",
+    connectShow: "Mostrar",
+    connectHide: "Ocultar",
+    connectCopy: "Copiar",
+    connectCopied: "Copiado",
+    connectCopyFailed: "No se pudo copiar. Muestra el token y selecciónalo a mano.",
+    connectMasked: "El token está oculto aquí. Copiar pone el real en tu portapapeles.",
+    connectClients: "Cliente",
+    connectTerminal: "Ejecuta en una terminal",
+    connectFile: "Añade a {a}",
+    connectCodexEnv: "Codex lee el token de esta variable de entorno, así que defínela en la shell que inicia Codex.",
+    connectDesktopNode: "Claude Desktop llega a los servidores HTTP mediante mcp-remote, que necesita Node.js instalado.",
+    connectCloud:
+      "Los conectores web de Claude.ai y ChatGPT se ejecutan en la nube del proveedor y no pueden llegar a localhost, así que no pueden usar esta dirección.",
 
     activityTitle: "Actividad",
     activitySub: "lo que registró la última ejecución del servidor",

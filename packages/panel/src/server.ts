@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
@@ -91,6 +92,13 @@ export interface PanelOptions {
    * sign-in is running. Absent: the browser opens on the panel's own host.
    */
   readonly loginViewUrl?: string;
+  /**
+   * How an MCP client reaches the server this panel sits beside (the Docker
+   * image). `url` is the address as the operator's machine sees it, which the
+   * panel cannot work out for itself behind a port mapping. Absent: the panel
+   * runs on its own and the page explains how to start the HTTP server.
+   */
+  readonly mcp?: McpConnection;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -399,6 +407,14 @@ async function handle(
       updates,
     };
     send(response, 200, answer);
+    return;
+  }
+
+  // The one route that returns the MCP token. It sits behind the session like
+  // every read here, is never cached, and nothing else (module list, logs, the
+  // page) carries the value: the panel reads the file only when asked.
+  if (request.method === "GET" && url.pathname === "/api/connect") {
+    send(response, 200, readConnect(options.mcp));
     return;
   }
 

@@ -17,17 +17,17 @@ import { createPanel } from "./server.js";
  * `href`, so only an http(s) address is accepted: a typo stops the panel at
  * start rather than putting a `javascript:` link on the page.
  */
-function readViewUrl(raw: string | undefined): string | undefined {
+function readViewUrl(raw: string | undefined, name = "PONTIX_LOGIN_VIEW_URL"): string | undefined {
   const value = raw?.trim() ?? "";
   if (value === "") return undefined;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error("PONTIX_LOGIN_VIEW_URL is not a URL. Expected something like http://localhost:3000.");
+    throw new Error(`${name} is not a URL. Expected something like http://localhost:3000.`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("PONTIX_LOGIN_VIEW_URL must start with http:// or https://.");
+    throw new Error(`${name} must start with http:// or https://.`);
   }
   return url.toString();
 }
@@ -61,6 +61,10 @@ async function main(): Promise<void> {
   const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   const loginViewUrl = readViewUrl(process.env["PONTIX_LOGIN_VIEW_URL"]);
+  // Where clients reach the MCP server, and the file holding its token. Both
+  // come from the image's entrypoint; run the panel alone and neither is set.
+  const mcpUrl = readViewUrl(process.env["PONTIX_MCP_PUBLIC_URL"], "PONTIX_MCP_PUBLIC_URL");
+  const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
   const { listen } = createPanel({
@@ -94,6 +98,9 @@ async function main(): Promise<void> {
       ? { updates: null }
       : {}),
     ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    ...(mcpUrl === undefined && mcpTokenFile === undefined
+      ? {}
+      : { mcp: { ...(mcpUrl === undefined ? {} : { url: mcpUrl }), ...(mcpTokenFile === undefined ? {} : { tokenFile: mcpTokenFile }) } }),
     host,
     port,
     // Behind a proxy that terminates TLS, the session cookie should refuse to

@@ -3,6 +3,7 @@ import {
   addAccount,
   checkModule,
   loadAll,
+  loadConnect,
   loadUpdates,
   loginModule,
   startInteractiveLogin,
@@ -25,6 +26,8 @@ import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale }
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
 import { catalogView } from "./views/catalog.js";
+import { connectView, partToCopy, urlFor } from "./views/connect.js";
+import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
@@ -42,9 +45,70 @@ function renderNav(): void {
   el("nav").innerHTML = navMarkup(state);
   for (const button of document.querySelectorAll<HTMLElement>("[data-go]")) {
     button.addEventListener("click", () => {
-      state.section = (button.getAttribute("data-go") ?? "modules") as Section;
-      renderNav();
+      goTo((button.getAttribute("data-go") ?? "modules") as Section);
+    });
+  }
+}
+
+/**
+ * Changes pane. The connection details, token included, are fetched on entering
+ * Connect and dropped on leaving it, so the page holds the token only while it
+ * is being looked at.
+ */
+function goTo(section: Section): void {
+  if (state.section === "connect" && section !== "connect") forgetConnect();
+  state.section = section;
+  renderNav();
+  renderView();
+  if (section !== "connect") return;
+  void loadConnect().then((answer) => {
+    // Left again before the answer came back: do not keep what nobody asked for.
+    if (state.section !== "connect") return;
+    state.connect = answer;
+    if (answer === null) toast(stringsFor(state).connectUnreadable);
+    renderView();
+  });
+}
+
+function forgetConnect(): void {
+  state.connect = null;
+  state.revealed = false;
+}
+
+/** Puts text on the clipboard. It can fail (no permission, or a page that is not a secure context), and the person is told. */
+async function copyToClipboard(text: string | undefined): Promise<void> {
+  const t = stringsFor(state);
+  try {
+    if (text === undefined) throw new Error("nothing to copy");
+    await navigator.clipboard.writeText(text);
+    toast(t.connectCopied);
+  } catch {
+    toast(t.connectCopyFailed);
+  }
+}
+
+function wireConnect(view: HTMLElement): void {
+  view.querySelector("[data-reveal]")?.addEventListener("click", () => {
+    state.revealed = !state.revealed;
+    renderView();
+  });
+  view.querySelector("[data-copy-url]")?.addEventListener("click", () => {
+    void copyToClipboard(urlFor(state) ?? undefined);
+  });
+  view.querySelector("[data-copy-token]")?.addEventListener("click", () => {
+    void copyToClipboard(state.connect?.available === true ? state.connect.token : undefined);
+  });
+  for (const button of view.querySelectorAll<HTMLElement>("[data-client]")) {
+    button.addEventListener("click", () => {
+      const chosen = button.getAttribute("data-client") as ClientId;
+      if (!CLIENTS.includes(chosen)) return;
+      state.client = chosen;
       renderView();
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-copy-part]")) {
+    button.addEventListener("click", () => {
+      void copyToClipboard(partToCopy(state, Number(button.getAttribute("data-copy-part"))));
     });
   }
 }
@@ -56,7 +120,9 @@ function renderView(): void {
       ? modulesView(state)
       : state.section === "activity"
         ? activityView(state)
-        : catalogView(state);
+        : state.section === "connect"
+          ? connectView(state)
+          : catalogView(state);
   // A login running in a row survives the redraw: its state is not in the DOM.
   // Other panes have no rows, and the login keeps running until the operator
   // comes back or presses Cancel.
@@ -113,6 +179,11 @@ function renderView(): void {
     box.addEventListener("input", () => {
       box.dataset["touched"] = "1";
     });
+  }
+
+  if (state.section === "connect") {
+    wireConnect(view);
+    return;
   }
 
   if (state.section === "catalog") {
@@ -797,6 +868,7 @@ el("lang").addEventListener("change", (event) => {
 el("out").addEventListener("click", () => {
   void signOut(state.token).then(() => {
     state.token = null;
+    forgetConnect();
     show("gate");
   });
 });

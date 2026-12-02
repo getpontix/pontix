@@ -91,6 +91,8 @@ decorative, and the panel no longer needs it.
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request; the panel then never shows "update available". See below. |
+| `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
+| `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
 | `PONTIX_CONFIRMATIONS_FILE` | `~/.config/pontix/confirmations.json` | What a read-only `pontix capture` against your own account found, per connector. Written by the panel after a passing check or sign-in; never contains a credential. |
 
@@ -182,6 +184,28 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
   see "Browser sign-in in Docker" below.
 - Migrating a volume from the old panel-only image: see the root README's
   rename notes.
+
+### Connect a client
+
+The **Connect** pane shows the MCP address and token and a snippet to paste into
+Claude Code, Codex CLI, VS Code, Cursor and Claude Desktop (through
+`mcp-remote`), each with a Copy button. The token is masked until you press
+Show, and Copy always puts the real one on the clipboard.
+
+- `GET /api/connect` is the only route that returns the token. It sits behind
+  the session like every read, is sent `Cache-Control: no-store`, and the page
+  asks for it only when the pane opens and drops it when you leave. The token
+  appears in no other response, in the page HTML, or in any log line.
+- It reads the token from the file in `PONTIX_HTTP_TOKEN_FILE` (set by the
+  image's entrypoint) and the address from `PONTIX_MCP_PUBLIC_URL` (default
+  `http://localhost:7800/mcp`). Remap 7800 or reach the server by another name?
+  Set the variable, and `PONTIX_HTTP_ALLOWED_HOSTS` on the server.
+- If you bring your own token with `PONTIX_HTTP_TOKEN`, no file exists, so the
+  pane shows the snippets with a `<your token>` placeholder.
+- Run the panel outside Docker and neither variable is set: the pane explains
+  how to start `pontix serve --http` and shows no token.
+- Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot
+  reach localhost, so they cannot use this address.
 
 ### Browser sign-in in Docker
 

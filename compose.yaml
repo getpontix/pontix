@@ -27,6 +27,9 @@ services:
       PONTIX_PANEL_ICONS: /icons
       # Reaching the server by a name other than localhost? List it here.
       # PONTIX_HTTP_ALLOWED_HOSTS: pontix.example.com
+      # The address your MCP clients use, shown in the panel's "Connect a client"
+      # section. Set it if you remap 7800 or reach the server by another name.
+      PONTIX_MCP_PUBLIC_URL: ${PONTIX_MCP_PUBLIC_URL:-http://localhost:7800/mcp}
       # Bring your own MCP token; otherwise one is generated into /data/key/http-token.
       # PONTIX_HTTP_TOKEN: ...
       # Mercadona and Wallapop sign in through a real browser, and this container

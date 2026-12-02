@@ -1,6 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
-import type { ActivityReport, CatalogEntry, ModuleUpdate, PanelModule, Section } from "./contract.js";
+import type { ClientId } from "./client-snippets.js";
+import type { ActivityReport, CatalogEntry, ConnectAnswer, ModuleUpdate, PanelModule, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -35,6 +36,15 @@ export interface AppState {
    * form here and nothing on the server.
    */
   drafts: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How to reach the MCP server. Null until the Connect pane is opened, and put
+   * back to null when it is left: the token is only held while it is on screen.
+   */
+  connect: ConnectAnswer | null;
+  /** Which client's snippet is showing. */
+  client: ClientId;
+  /** Whether the token is shown in the clear. Always starts masked. */
+  revealed: boolean;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -52,6 +62,9 @@ export function emptyState(locale: Locale): AppState {
     updates: {},
     container: false,
     drafts: {},
+    connect: null,
+    client: "claude-code",
+    revealed: false,
   };
 }
 
