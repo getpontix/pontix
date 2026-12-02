@@ -59,6 +59,20 @@ Issues, bug reports and suggestions need no sign-off, and are just as useful.
 **Know what you are contributing to.** Every line here is AGPL-3.0 and stays
 free, connectors included. No feature is withheld and nothing is sold.
 
+## Where things go
+
+- **Discussions** for questions, ideas and connector brainstorming:
+  <https://github.com/getpontix/pontix/discussions>.
+- **Issues** for actionable work, through the forms: bug report, connector
+  request or feature request. Blank issues are disabled.
+- **Pull requests** link to an issue (`Closes #123`) and follow the template.
+- Pull requests are **squash-merged**, and the PR title becomes the commit
+  message, so write it as a [Conventional Commit](https://www.conventionalcommits.org/).
+- An automated **DCO check** fails any pull request with a commit that lacks a
+  matching `Signed-off-by:` line; see the sign-off steps below.
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Pull requests
 
 - One connector or one concern per PR.
