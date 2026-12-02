@@ -21,11 +21,12 @@ on:
 permissions:
   contents: read
 
+# A pull request shares one group, so a newer push cancels its older run. Every
+# other run (each commit on main, a manual run) gets a group of its own, so it
+# is never queued behind, replaced by or cancelled by another run.
 concurrency:
-  group: ci-${{ github.ref }}
-  # A newer push to a pull request replaces its older run; every commit on main
-  # keeps its own result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}-{1}', github.run_id, github.sha) }}
+  cancel-in-progress: true
 
 jobs:
   test:
