@@ -33,7 +33,16 @@ function ensureSecret(path, generate) {
     if (error?.code !== "ENOENT") throw error;
   }
   const value = generate();
-  writeFileSync(path, `${value}\n`, { mode: 0o600, flag: "w" });
+  try {
+    writeFileSync(path, `${value}\n`, { mode: 0o600, flag: "wx" });
+  } catch (error) {
+    // Another start created it between the read and the write: keep theirs,
+    // never replace a key that may already protect data.
+    if (error?.code !== "EEXIST") throw error;
+    const existing = readFileSync(path, "utf8").trim();
+    if (existing === "") throw new Error(`${path} exists but is empty; remove it only if nothing was stored with it`);
+    return existing;
+  }
   chmodSync(path, 0o600);
   return value;
 }
