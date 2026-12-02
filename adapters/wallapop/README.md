@@ -78,3 +78,52 @@ instead of returning silent garbage. A tool is only written from a captured requ
 The one exception is the boolean flags
 (`reserved`, shipping), which a mapper cannot coerce and the
 tools read directly.
+
+## Upstream API notes
+
+Captured from the web app and the iOS app (2026-11-16 to 2026-11-19). Nothing
+here is documented by Wallapop.
+
+| Purpose | Request | Notes |
+| --- | --- | --- |
+| Authorize | `accounts.wallapop.com/realms/wallapop-internal/protocol/openid-connect/auth` | Keycloak, Authorization Code + PKCE, client `ios`, scopes `openid offline_access`. Accepted only with `redirect_uri=com.wallapop://callback`; a loopback redirect is refused (403). Also needs an `authContext` parameter, see below |
+| Token | `POST .../openid-connect/token`, form `grant_type=refresh_token&client_id=ios&refresh_token=...` | Returns an access token (about 5 minutes). A dead token answers `400 invalid_grant`, with no captcha or attestation |
+| Profile | `GET api.wallapop.com/api/v3/users/me` | Bearer. Also the healthcheck |
+| Search | `GET /api/v3/search/section` | Anonymous works |
+| Item | `GET /api/v3/items/{id}` | Anonymous works |
+| Favourites | `GET /api/v3/user/items/favorited?query=&order_by=newest` | Bearer. `{ data: [item...], meta: { search_enabled } }`; no next-page marker was seen |
+| Favourite | `PUT /api/v3/items/{id}/favorite` `{ "favorited": true \| false }` | Bearer. 204, no body. The same call adds and removes |
+
+- **`authContext`.** The realm refuses an authorize request without it
+  (`custom_validation_error`). The check is on well-formedness, not identity: a
+  synthetic blob with random device and session ids is accepted, so the connector
+  generates one per login. The app-version fields in it are a frozen floor and are
+  the likeliest thing to go stale.
+- **Refresh token.** With `offline_access` it does not expire, and the realm does
+  not revoke it on use (a stored token was reused across checks). The token
+  response may still carry a rotated one, which the connector saves.
+- **Anonymous reads** send `accept`, `x-deviceos: 0`, `origin` and `referer` of
+  `https://es.wallapop.com`. They never spend the refresh token.
+- **Search query** (observed): `keywords`, `latitude`, `longitude`, `order_by`
+  (`most_relevance` or `closest`), `search_country=ES`,
+  `search_section=organic_search_results`, `section_type=keyword_search`,
+  `source=search_box`; `min_sale_price` and `max_sale_price` (euros) filter on the
+  server. Response `{ data: { section: { items[] } }, meta: { next_page } }`;
+  `next_page` is an opaque cursor that only works with the same query. The last
+  page's shape (no `next_page`) is assumed, not observed. `closest` mixes in loose
+  keyword matches.
+- **Search item keys**: `id`, `user_id`, `title`, `description`, `category_id`,
+  `price { amount, currency }`, `images[]`, `location { latitude, longitude,
+  postal_code, city, region, region2, country_code }`, `reserved { flag }`,
+  `shipping { item_is_shippable, user_allows_shipping }`, `web_slug`,
+  `created_at`, `modified_at`, `has_warranty`, `is_refurbished`.
+- **Item detail**: `title { original }`, `description { original }` (may be
+  absent), `price { cash { amount, currency } }`, `location` (with an
+  `approximated` flag), `shipping`, `user`, `share_url`, `slug`,
+  `characteristics`, `counters`, `modified_date`.
+- **Favourite item** rows carry `id`, `title`, `description`, `user_id`,
+  `category_id`, `slug`, `images`, `price { amount, currency }`, `shipping`,
+  `has_warranty`, `is_top_profile`, `is_refurbished` and a nested `user`
+  `{ id, user_name, image, slug, average_score, total_reviews }`.
+- **Unconfirmed.** A reserved listing was never seen live. Favourite lists
+  (`/api/v3/favorite-lists`) and saved searches exist upstream and are not used.

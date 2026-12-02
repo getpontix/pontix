@@ -97,3 +97,52 @@ loudly instead of returning silent garbage.
 - Record real responses as fixtures under `src/__fixtures__/` with real key
   names and invented values: workout history is health data. See that
   directory's README for what is scrubbed.
+
+## Upstream API notes
+
+From live captures of the My DUIN iOS app (2026-11-17 to 2026-11-19). The two
+sign-in responses come from earlier capture notes. Nothing here is documented.
+
+**Sign-in, two hosts.**
+
+1. `POST <netpulse>/np/exerciser/login`, form `username` + `password`, with
+   `x-np-api-version: 1.5`, `x-np-app-version: 4.1` and a `MyDuetSports/4.1` user
+   agent. The answer carries the exerciser `uuid` and `homeClubUuid` (the gym
+   location every eGym read takes) and sets a `JSESSIONID` cookie.
+2. `GET <netpulse>/np/micro-web-app/v1.0/exercisers/{uuid}/tokens/FLS` with that
+   cookie returns the eGym bearer. `FLS` is the token kind the app asks for;
+   nothing explains the name.
+3. Data calls go to `mwa-api.int.api.egym.com` with `Authorization: Bearer`. The
+   service publishes no expiry (about 20 minutes was seen once); an expired token
+   answers 401 and the connector signs in again.
+4. The `baggage: client_id=egym` header the app sends is not needed (login and the
+   token route worked without it).
+
+**eGym endpoints** (all under `/mwa/api`):
+
+| Purpose | Request | Notes |
+| --- | --- | --- |
+| Healthcheck | `GET /users/v1.0/opt-ins` | Left unparsed |
+| Plans | `GET /workouts/v1.1/available-plans?gymLocationId&measurementSystem=METRIC&locale` | Bare array, about 1.3 MB. v1.0 is stale. Entry: `id`, `name`, `groupType`, `editable`, `deletable`, `exerciseValueSource`, `gym`, `imageUrl`, `labels`, `plannedExercises[]`, `type`. `editable` and `deletable` carry signal: `true` for your own plans, `false` for the gym's |
+| Activities | `GET /workouts/v2.0/activities?gymLocationId&locale&name&category&page&pageSize` | Envelope `{ count, page, nextPageToken, categories[], items[] }`; item `{ activityId, name (locale dict), category, difficulty, met (nullable) }`. The `category` filter was only exercised empty or with `STRENGTH` |
+| Workouts | `GET /workouts/v1.0/workouts?completedAfter&completedBefore&gymLocationId&measurementSystem&locale` | Bare array; entry `{ completedAt (local ISO), timezone, templateGroupId?, workoutPlanName?, workoutPlanImageUrl?, workoutPlanGroupType?, exercises[] }`; no id |
+| Plan save | `POST /workouts/v1.0/personal-plans/{planId}?measurementSystem=METRIC` | See below |
+
+- **Instant format.** `completedBefore` and `completedAfter` take whole seconds
+  (`2026-11-22T23:00:00Z`). A millisecond fraction is refused with 400
+  `completedBefore-wrongFormat`.
+- **Plan save** is one full replace: body `{ name, exercises[] }`, each exercise
+  `{ id, activityId, sets[] }`, answered `200` with an empty body. An existing
+  exercise keeps its `plannedExercise` id and a new one carries a client-made id (the
+  app uses a millisecond timestamp). Sets are `REP_BASED` (`setType`,
+  `numberOfReps`, `weight`, `sideMode`, ...) or `TIME_BASED` (`setType`,
+  `duration` in seconds); unused fields are sent as null. Removing an exercise means
+  sending the list without it; no PUT, PATCH or DELETE was seen.
+- **Weight.** A strength set read without weight comes back `weight: null`, but a
+  null is refused on save (400 `exercises[n].sets[n].weight-empty`). The app sends
+  `0`, and the service reads it back as null.
+- **Latency.** A plans read took about 30 seconds in the live check, so one edit
+  (read, save, read) takes about a minute.
+- **Unconfirmed.** Distance, speed and incline units; the NetPulse login and eGym
+  token response shapes were not re-captured; behaviour of a save over a plan that
+  changed in between.

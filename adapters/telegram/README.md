@@ -91,3 +91,27 @@ This is the one connector allowed a dependency beyond `@pontix/core`: [`@mtcute/
 pinned to an exact version (`0.32.8`), because MTProto cannot be spoken without a protocol library.
 The exception is declared in `packages/cli/src/adapter-contract.ts` with its reason. Only
 `MemoryStorage` is used; the library's default SQLite file is never created.
+
+## Upstream API notes
+
+This connector speaks MTProto through `@mtcute/node` (0.32.8), not HTTP. Facts
+below were probed against that version.
+
+- **Session string.** It holds only the primary data centre's auth key. The
+  library may refresh it while running, so the connector saves it on shutdown when
+  it changed. Telegram revokes a session used from two connections at once.
+- **QR login** needs updates enabled on the signing-in client. The serving
+  client runs with updates disabled.
+- **Flood waits.** mtcute normalizes `FLOOD_WAIT_42` to `FLOOD_WAIT_%d` with the
+  number in `.seconds`; it sleeps by itself up to 10 seconds. Only `*_WAIT_%d`
+  errors carry seconds (`*_MIGRATE_%d` carries `newDc`).
+- **Device name.** The session appears in Telegram's device list under the name
+  passed in `initConnectionOptions` (set on both clients), otherwise as "mtcute on
+  nodejs".
+- **Forum topics.** Topics are listed with `iterForumTopics`; `getHistory` has no
+  thread option, so a topic's messages come from `searchMessages` with an empty
+  query and `threadId`. The General topic is id 1 and a forum message with no topic
+  header reports `topicId: 1`. Paging with `beforeId` inside a topic returns strictly
+  older messages of that topic (observed). A thread id is not a topic name:
+  verify it with `telegram_list_topics` before reading.
+- **Service messages** are skipped in reads.
