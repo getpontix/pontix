@@ -28,3 +28,6 @@ credentials.json
 
 # Local launcher: holds the credential-store key.
 dev-panel.sh
+
+# Internal task tracking (kept locally and in Engram, not published)
+odd/
