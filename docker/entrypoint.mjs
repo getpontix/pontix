@@ -110,6 +110,15 @@ try {
   if (error?.code !== "EEXIST") throw error;
 }
 
+// The panel runs `pontix check --env-file <this>`, and a missing file fails
+// every connection check before it starts. Credentials live in the store; this
+// file only exists for values an operator chooses to keep as variables.
+try {
+  writeFileSync(paths.PONTIX_ENV_FILE, "", { mode: 0o600, flag: "wx" });
+} catch (error) {
+  if (error?.code !== "EEXIST") throw error;
+}
+
 const base = { ...process.env, ...paths };
 delete base.PONTIX_HTTP_TOKEN;
 
