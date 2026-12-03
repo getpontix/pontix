@@ -1394,20 +1394,22 @@ describe("sign-in through a remote browser (PONTIX_LOGIN_CDP_URL)", () => {
       newPage: async () => page,
       close: vi.fn(async () => void calls.push("context.close")),
     };
+    const ownTab = { goto: vi.fn(async (_url: string) => void calls.push("ownTab.goto")) };
     const browser = {
       newContext: vi.fn(async () => context),
+      contexts: () => [{ pages: () => [ownTab] }],
       newPage: vi.fn(),
       close: vi.fn(async () => void calls.push("browser.close")),
     };
     const launch = vi.fn();
     const connectOverCDP = vi.fn(options.connect ?? (async () => browser));
     const pw = { chromium: { launch, connectOverCDP } } as unknown as Parameters<typeof captureWithBrowser>[0];
-    return { pw, launch, connectOverCDP, browser, context, calls };
+    return { pw, launch, connectOverCDP, browser, context, ownTab, calls };
   }
 
   it("connects instead of launching, signs in on a fresh context and puts away only what it opened", async () => {
     vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
-    const { pw, launch, connectOverCDP, browser, context, calls } = fakePlaywright();
+    const { pw, launch, connectOverCDP, browser, context, ownTab, calls } = fakePlaywright();
 
     await expect(captureWithBrowser(pw, "https://accounts.example/auth", REDIRECT)).resolves.toEqual({
       code: "C",
@@ -1421,8 +1423,10 @@ describe("sign-in through a remote browser (PONTIX_LOGIN_CDP_URL)", () => {
     expect(browser.newPage).not.toHaveBeenCalled();
     // The context goes first, so the sign-in's cookies are discarded; the browser
     // call only ends our connection to a process that is not ours.
-    expect(calls).toEqual(["context.close", "browser.close"]);
+    // The browser's own tab is told the sign-in is over instead of staying blank.
+    expect(calls).toEqual(["context.close", "ownTab.goto", "browser.close"]);
     expect(context.close).toHaveBeenCalledOnce();
+    expect(String(ownTab.goto.mock.calls[0]?.[0])).toMatch(/^data:text\/html/);
   });
 
   it("works the same for a browserLogin connector", async () => {

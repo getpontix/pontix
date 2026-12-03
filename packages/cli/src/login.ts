@@ -492,8 +492,23 @@ interface PwContext {
 interface PwBrowser {
   newPage(): Promise<PwPage>;
   newContext(): Promise<PwContext>;
+  /** A connected browser's own contexts; the first is its default window. */
+  contexts?(): Array<{ pages(): PwPage[] }>;
   close(): Promise<void>;
 }
+
+/**
+ * What the remote browser's own window shows once a sign-in is over. Its tab
+ * cannot be closed (it is the browser the viewer shows), and a blank one left
+ * people unsure whether anything had happened.
+ */
+const SIGN_IN_OVER_PAGE =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(
+    '<!doctype html><title>Pontix</title><body style="font:16px system-ui;margin:3rem;max-width:36rem">' +
+      "<h1>The sign-in window is closed</h1>" +
+      "<p>Go back to the Pontix panel to see whether it worked. You can leave this tab open.</p></body>",
+  );
 interface PwModule {
   chromium: {
     launch(options: Record<string, unknown>): Promise<PwBrowser>;
@@ -667,6 +682,9 @@ async function openLoginPage(pw: PwModule, env: NodeJS.ProcessEnv = process.env)
       page: await context.newPage(),
       close: async () => {
         await context.close().catch(() => undefined);
+        for (const page of browser.contexts?.()[0]?.pages() ?? []) {
+          await page.goto(SIGN_IN_OVER_PAGE).catch(() => undefined);
+        }
         await browser.close().catch(() => undefined);
       },
     };
