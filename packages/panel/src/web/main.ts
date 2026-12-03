@@ -530,7 +530,6 @@ async function connect(id: string, account: string, button: HTMLButtonElement): 
       note.textContent = t.signInFailed;
     }
   } finally {
-    closeLoginView();
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
   }
@@ -586,6 +585,8 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
     note.className = "verdict bad";
     note.textContent = t.loginFailed;
   } finally {
+    // The sign-in browser is done either way, so its view has nothing left to show.
+    closeLoginView();
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
   }
