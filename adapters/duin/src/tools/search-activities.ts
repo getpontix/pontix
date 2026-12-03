@@ -112,7 +112,7 @@ export const searchActivities = defineTool<DuinSession, typeof searchActivitiesI
     es:
       "Busca en el catálogo de ejercicios de eGym, una página por llamada: sirve para encontrar una actividad y su identificador por nombre o tipo. " +
       "Cada resultado trae identificador, nombre, categoría, dificultad y valor met. " +
-      "IMPORTANTE: es todo el catálogo de eGym, no el inventario del gimnasio. Incluye máquinas inteligentes que este gimnasio no tiene, " +
+      "Importante: es todo el catálogo de eGym, no el inventario del gimnasio. Incluye máquinas inteligentes que este gimnasio no tiene, " +
       "así que nunca le digas al socio que su gimnasio tiene una actividad solo porque aparece aquí. " +
       "El filtro `category` (STRENGTH, COORDINATION, MOBILITY, FITNESS_CLASS) no es el campo `category` de cada resultado " +
       "(FREE_WEIGHTS, EGYM_MACHINE, TREADMILL, ...): son dos vocabularios distintos, así que una búsqueda STRENGTH que devuelve filas FREE_WEIGHTS indica que el filtro funcionó; no vuelvas a filtrar por tu cuenta. " +

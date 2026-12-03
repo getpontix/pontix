@@ -3,6 +3,7 @@ import {
   addAccount,
   checkModule,
   loadAll,
+  loadConnect,
   loadUpdates,
   loginModule,
   startInteractiveLogin,
@@ -25,9 +26,12 @@ import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale }
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
 import { catalogView } from "./views/catalog.js";
+import { connectView, partToCopy, urlFor } from "./views/connect.js";
+import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
+import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
 
 /**
  * The panel, assembled.
@@ -42,9 +46,70 @@ function renderNav(): void {
   el("nav").innerHTML = navMarkup(state);
   for (const button of document.querySelectorAll<HTMLElement>("[data-go]")) {
     button.addEventListener("click", () => {
-      state.section = (button.getAttribute("data-go") ?? "modules") as Section;
-      renderNav();
+      goTo((button.getAttribute("data-go") ?? "modules") as Section);
+    });
+  }
+}
+
+/**
+ * Changes pane. The connection details, token included, are fetched on entering
+ * Connect and dropped on leaving it, so the page holds the token only while it
+ * is being looked at.
+ */
+function goTo(section: Section): void {
+  if (state.section === "connect" && section !== "connect") forgetConnect();
+  state.section = section;
+  renderNav();
+  renderView();
+  if (section !== "connect") return;
+  void loadConnect().then((answer) => {
+    // Left again before the answer came back: do not keep what nobody asked for.
+    if (state.section !== "connect") return;
+    state.connect = answer;
+    if (answer === null) toast(stringsFor(state).connectUnreadable);
+    renderView();
+  });
+}
+
+function forgetConnect(): void {
+  state.connect = null;
+  state.revealed = false;
+}
+
+/** Puts text on the clipboard. It can fail (no permission, or a page that is not a secure context), and the person is told. */
+async function copyToClipboard(text: string | undefined): Promise<void> {
+  const t = stringsFor(state);
+  try {
+    if (text === undefined) throw new Error("nothing to copy");
+    await navigator.clipboard.writeText(text);
+    toast(t.connectCopied);
+  } catch {
+    toast(t.connectCopyFailed);
+  }
+}
+
+function wireConnect(view: HTMLElement): void {
+  view.querySelector("[data-reveal]")?.addEventListener("click", () => {
+    state.revealed = !state.revealed;
+    renderView();
+  });
+  view.querySelector("[data-copy-url]")?.addEventListener("click", () => {
+    void copyToClipboard(urlFor(state) ?? undefined);
+  });
+  view.querySelector("[data-copy-token]")?.addEventListener("click", () => {
+    void copyToClipboard(state.connect?.available === true ? state.connect.token : undefined);
+  });
+  for (const button of view.querySelectorAll<HTMLElement>("[data-client]")) {
+    button.addEventListener("click", () => {
+      const chosen = button.getAttribute("data-client") as ClientId;
+      if (!CLIENTS.includes(chosen)) return;
+      state.client = chosen;
       renderView();
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-copy-part]")) {
+    button.addEventListener("click", () => {
+      void copyToClipboard(partToCopy(state, Number(button.getAttribute("data-copy-part"))));
     });
   }
 }
@@ -56,7 +121,9 @@ function renderView(): void {
       ? modulesView(state)
       : state.section === "activity"
         ? activityView(state)
-        : catalogView(state);
+        : state.section === "connect"
+          ? connectView(state)
+          : catalogView(state);
   // A login running in a row survives the redraw: its state is not in the DOM.
   // Other panes have no rows, and the login keeps running until the operator
   // comes back or presses Cancel.
@@ -113,6 +180,11 @@ function renderView(): void {
     box.addEventListener("input", () => {
       box.dataset["touched"] = "1";
     });
+  }
+
+  if (state.section === "connect") {
+    wireConnect(view);
+    return;
   }
 
   if (state.section === "catalog") {
@@ -464,6 +536,25 @@ async function connect(id: string, account: string, button: HTMLButtonElement): 
 }
 
 /**
+ * A link to the browser a sign-in runs in, when it is not on this machine's own
+ * screen (the Docker sidecar). Built with DOM APIs from an address the server
+ * already limited to http(s); the check here is the second line, since it ends
+ * up in an `href`.
+ */
+function appendViewLink(into: HTMLElement, t: Strings): void {
+  const url = state.loginViewUrl;
+  if (url === null || !/^https?:\/\//i.test(url)) return;
+  if (into.textContent !== "") into.append(" ");
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = t.loginViewOpen;
+  routeThroughLoginView(link);
+  into.append(link);
+}
+
+/**
  * Runs the CLI browser login on the panel host and waits for it to end.
  *
  * The request blocks for as long as the person takes in the browser, so the
@@ -479,6 +570,21 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   button.textContent = t.signInStarting;
   note.className = "verdict";
   note.textContent = t.loginRunning;
+  // Opened here, before the first await, while the click still counts as the
+  // operator's gesture: later, a popup blocker would stop it.
+  if (state.loginViewUrl !== null && /^https?:\/\//i.test(state.loginViewUrl)) openLoginView(state.loginViewUrl);
+  // A link next to a window that is already open is one step too many. It
+  // appears only when there is no window: blocked now, or closed before the
+  // sign-in ended, which would otherwise leave the operator waiting it out.
+  let linked = false;
+  const offerLink = (): void => {
+    if (linked || isLoginViewOpen()) return;
+    linked = true;
+    appendViewLink(note, t);
+  };
+  if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
+  offerLink();
+  const watch = state.loginViewUrl === null ? undefined : window.setInterval(offerLink, 1000);
 
   let stored = false;
   try {
@@ -489,13 +595,24 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
       note.className = "verdict bad";
       note.textContent = result.message ?? t.loginFailed;
     }
-  } catch {
+  } catch (error) {
     note.className = "verdict bad";
+    // 409: an earlier sign-in for this account is still waiting, often from
+    // before a page reload. It is not a failure, and its browser view is
+    // exactly where the operator should go, so keep the link and the view.
+    if (error instanceof Error && error.message === "409") {
+      note.textContent = t.loginBusy;
+      appendViewLink(note, t);
+      return;
+    }
     note.textContent = t.loginFailed;
   } finally {
+    window.clearInterval(watch);
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
   }
+  // The sign-in browser is done, so its view has nothing left to show.
+  closeLoginView();
 
   if (!stored) return;
   await reloadKeepingOpen(id);
@@ -536,6 +653,13 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
   button.disabled = true;
   note.className = "verdict";
   note.textContent = t.connectStarting;
+  // A sign-in that runs in the browser opens it with this click, before the
+  // first await, while a popup blocker still counts it as the operator's own.
+  const inBrowser =
+    state.modules.find((module) => module.id === id)?.browserLogin === true &&
+    state.loginViewUrl !== null &&
+    /^https?:\/\//i.test(state.loginViewUrl);
+  if (inBrowser && state.loginViewUrl !== null) openLoginView(state.loginViewUrl);
   let session: string;
   try {
     session = (await startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale)).session;
@@ -548,11 +672,30 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     } else {
       note.className = "verdict bad";
       note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
+      // Nothing started, so the window opened for it has nothing to show.
+      if (inBrowser) closeLoginView();
       button.disabled = false;
       return;
     }
   }
   note.textContent = "";
+  // The link only when there is no window to look at: blocked, or closed
+  // before the sign-in ended. A QR or code login never needs the browser.
+  let watch: number | undefined;
+  if (inBrowser) {
+    let linked = false;
+    const offerLink = (): void => {
+      if (linked || isLoginViewOpen()) return;
+      linked = true;
+      const current = document.querySelector<HTMLElement>(connectSelector("note", id, account));
+      if (current === null) return;
+      current.textContent = `${t.loginViewHint} `;
+      appendViewLink(current, t);
+    };
+    if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
+    offerLink();
+    watch = window.setInterval(offerLink, 1000);
+  }
   startRun({
     id,
     account,
@@ -561,6 +704,8 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     t,
     // Looked up now, not captured: the row has most likely been redrawn since.
     onDone: (ok, message, cancelled) => {
+      window.clearInterval(watch);
+      closeLoginView();
       const noteNow = document.querySelector<HTMLElement>(connectSelector("note", id, account));
       const buttonNow = document.querySelector<HTMLButtonElement>(connectSelector("button", id, account));
       if (buttonNow !== null) buttonNow.disabled = false;
@@ -716,6 +861,8 @@ async function load(): Promise<void> {
     state.catalog = loaded.catalog;
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
+    state.loginViewUrl = loaded.loginViewUrl;
+    setLoginViewUrl(loaded.loginViewUrl);
     state.activity = loaded.activity;
     state.icons = loaded.icons;
     show("shell");
@@ -773,6 +920,7 @@ el("lang").addEventListener("change", (event) => {
 el("out").addEventListener("click", () => {
   void signOut(state.token).then(() => {
     state.token = null;
+    forgetConnect();
     show("gate");
   });
 });

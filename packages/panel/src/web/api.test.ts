@@ -9,6 +9,7 @@ import {
   startInteractiveLogin,
   checkModule,
   loadAll,
+  loadConnect,
   loginModule,
   removeAccount,
   renamePrimary,
@@ -81,6 +82,25 @@ describe("loading everything the panel knows", () => {
     // The CSRF value travels with the load, so a session restored from a
     // cookie can write without signing in again.
     expect(loaded === SIGNED_OUT ? null : loaded.token).toBe("csrf-1");
+  });
+
+  it("keeps the address of the sign-in browser when the panel names one, and null when it does not", async () => {
+    for (const [body, expected] of [
+      [{ modules: [], canStore: true, loginViewUrl: "http://localhost:3000/" }, "http://localhost:3000/"],
+      [{ modules: [], canStore: true }, null],
+    ] as const) {
+      serve({
+        "/api/session": { body: { signedIn: true, token: "csrf-1" } },
+        "/api/catalog": { body: { connectors: [] } },
+        "/api/modules": { body },
+        "/api/activity": { body: { reported: false, events: [], drift: [] } },
+        "/api/icons": { body: { ids: [] } },
+      });
+
+      const loaded = await loadAll();
+
+      expect(loaded === SIGNED_OUT ? undefined : loaded.loginViewUrl).toBe(expected);
+    }
   });
 
   it("carries on without activity rather than failing the whole load", async () => {
@@ -359,5 +379,33 @@ describe("an interactive login", () => {
     await cancelLogin("sid", "tok");
     expect(calls[0]?.path).toBe("/api/login-sessions/sid/cancel");
     expect(calls[0]?.init?.method).toBe("POST");
+  });
+});
+
+describe("loadConnect", () => {
+  it("returns what the panel answered", async () => {
+    const { asked } = serve({ "/api/connect": { body: { available: true, url: "http://x/mcp", token: "abc" } } });
+
+    expect(await loadConnect()).toEqual({ available: true, url: "http://x/mcp", token: "abc" });
+    expect(asked).toEqual(["/api/connect"]);
+  });
+
+  it("is null without a session and on a failure, never an exception", async () => {
+    serve({ "/api/connect": { status: 401 } });
+    expect(await loadConnect()).toBeNull();
+    serve({ "/api/connect": { status: 500 } });
+    expect(await loadConnect()).toBeNull();
+  });
+
+  it("is not asked for by loadAll, so the token is not fetched until the pane opens", async () => {
+    const { asked } = serve({
+      "/api/session": { body: { signedIn: true } },
+      "/api/catalog": { body: { connectors: [] } },
+      "/api/modules": { body: { modules: [] } },
+      "/api/activity": { body: { reported: false, events: [], drift: [] } },
+      "/api/icons": { body: { ids: [] } },
+    });
+    await loadAll();
+    expect(asked).not.toContain("/api/connect");
   });
 });

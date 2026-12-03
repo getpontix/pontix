@@ -21,7 +21,7 @@ export const removeFromCart = defineTool<MercadonaSession, typeof removeFromCart
     "an order or pays: it only edits the cart. Returns the updated cart, in the same shape as mercadona_get_cart.",
   descriptions: {
     es:
-      "ESCRIBE en tu carrito de Mercadona: elimina por completo la línea de un producto. Si el producto no está en el " +
+      "Escribe en tu carrito de Mercadona: elimina por completo la línea de un producto. Si el producto no está en el " +
       "carrito no se cambia nada, así que repetir la llamada es inofensivo. Recibe el identificador del producto (el de " +
       "mercadona_get_cart). Nunca realiza un pedido ni paga: solo edita el carrito. Devuelve el carrito actualizado, con " +
       "la misma forma que mercadona_get_cart.",

@@ -1,5 +1,5 @@
 import type { FieldConfirmation } from "../confirmations.js";
-import type { ActivityReport, CatalogEntry, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
+import type { ActivityReport, CatalogEntry, ConnectAnswer, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -24,6 +24,8 @@ export interface Loaded {
   readonly catalog: readonly CatalogEntry[];
   readonly modules: readonly PanelModule[];
   readonly canStore: boolean;
+  /** Where the sign-in browser can be watched, when it is not on this machine's own screen. */
+  readonly loginViewUrl: string | null;
   readonly activity: ActivityReport;
   readonly icons: readonly string[];
 }
@@ -52,7 +54,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   const [session, catalog, modules, activity] = await Promise.all([
     readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
     readOrNull<{ connectors: readonly CatalogEntry[] }>("/api/catalog"),
-    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean }>("/api/modules"),
+    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; loginViewUrl?: string }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
   ]);
 
@@ -71,6 +73,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     catalog: known,
     modules: modules.modules,
     canStore: modules.canStore === true,
+    loginViewUrl: typeof modules.loginViewUrl === "string" ? modules.loginViewUrl : null,
     activity: activity ?? { reported: false, events: [], drift: [] },
     icons: artwork === null ? [] : artwork.ids,
   };
@@ -86,6 +89,22 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
 export async function loadUpdates(): Promise<UpdatesAnswer | null> {
   try {
     return await readOrNull<UpdatesAnswer>("/api/updates");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How to reach the MCP server, and its token when the panel has it.
+ *
+ * Asked only when the Connect pane opens and never by `loadAll`: the token is
+ * the one value here that grants access to the user's accounts, so it is not
+ * fetched, or held, until somebody goes looking for it. Null when the session
+ * is gone or the answer cannot be read.
+ */
+export async function loadConnect(): Promise<ConnectAnswer | null> {
+  try {
+    return await readOrNull<ConnectAnswer>("/api/connect");
   } catch {
     return null;
   }

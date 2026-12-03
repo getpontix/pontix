@@ -14,7 +14,7 @@ export const createShoppingList = defineTool<MercadonaSession, typeof createShop
     "the cart. Returns the new list, in the same shape as mercadona_get_shopping_list.",
   descriptions: {
     es:
-      "ESCRIBE en tus listas de la compra de Mercadona: crea una lista nueva y vacía con el nombre indicado. Llamarla dos " +
+      "Escribe en tus listas de la compra de Mercadona: crea una lista nueva y vacía con el nombre indicado. Llamarla dos " +
       "veces crea dos listas, así que consulta antes mercadona_list_shopping_lists. Nunca realiza un pedido ni paga, y no " +
       "toca el carrito. Devuelve la lista nueva, con la misma forma que mercadona_get_shopping_list.",
   },

@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
@@ -85,6 +86,19 @@ export interface PanelOptions {
   readonly container?: boolean;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
+  /**
+   * Where the browser a sign-in runs in can be watched, when it is not on the
+   * operator's own screen (the Docker sidecar). The page links to it while a
+   * sign-in is running. Absent: the browser opens on the panel's own host.
+   */
+  readonly loginViewUrl?: string;
+  /**
+   * How an MCP client reaches the server this panel sits beside (the Docker
+   * image). `url` is the address as the operator's machine sees it, which the
+   * panel cannot work out for itself behind a port mapping. Absent: the panel
+   * runs on its own and the page explains how to start the HTTP server.
+   */
+  readonly mcp?: McpConnection;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -359,6 +373,7 @@ async function handle(
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
+      ...(options.loginViewUrl === undefined ? {} : { loginViewUrl: options.loginViewUrl }),
     });
     return;
   }
@@ -392,6 +407,14 @@ async function handle(
       updates,
     };
     send(response, 200, answer);
+    return;
+  }
+
+  // The one route that returns the MCP token. It sits behind the session like
+  // every read here, is never cached, and nothing else (module list, logs, the
+  // page) carries the value: the panel reads the file only when asked.
+  if (request.method === "GET" && url.pathname === "/api/connect") {
+    send(response, 200, readConnect(options.mcp));
     return;
   }
 

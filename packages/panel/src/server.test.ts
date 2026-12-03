@@ -478,6 +478,32 @@ describe("panel front door, forgiving where it costs nothing", () => {
   });
 });
 
+describe("sign-in browser view address", () => {
+  async function modulesWith(loginViewUrl?: string): Promise<{ loginViewUrl?: string }> {
+    const { server, listen } = createPanel({
+      openAccess: true,
+      configPath: join(dir, "view.json"),
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    });
+    const address = await listen();
+    try {
+      return (await (await fetch(`http://127.0.0.1:${address.port}/api/modules`)).json()) as { loginViewUrl?: string };
+    } finally {
+      await new Promise((done) => server.close(() => done(undefined)));
+    }
+  }
+
+  it("hands the page the address of the sign-in browser when one is configured", async () => {
+    expect((await modulesWith("http://localhost:3000/")).loginViewUrl).toBe("http://localhost:3000/");
+  });
+
+  it("says nothing about one when none is configured", async () => {
+    expect(await modulesWith()).not.toHaveProperty("loginViewUrl");
+  });
+});
+
 describe("panel with no front door", () => {
   let openBase: string;
   let closeOpen: () => Promise<void>;
@@ -1691,5 +1717,91 @@ describe("GET /api/updates", () => {
     // The default panel of this file has a front door and the default checker,
     // which is never reached: the gate answers first.
     expect((await fetch(`${base}/api/updates`)).status).toBe(401);
+  });
+});
+
+describe("GET /api/connect", () => {
+  async function connectWith(mcp: { url?: string; tokenFile?: string } | undefined, signedIn = true): Promise<Response> {
+    const { server, listen } = createPanel({
+      passphrase: PASSPHRASE,
+      configPath: join(dir, "connect.json"),
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      ...(mcp === undefined ? {} : { mcp }),
+    });
+    const address = await listen();
+    const origin = `http://127.0.0.1:${address.port}`;
+    try {
+      let cookie = "";
+      if (signedIn) {
+        const login = await fetch(`${origin}/api/login`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ passphrase: PASSPHRASE }),
+        });
+        cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] as string;
+      }
+      return await fetch(`${origin}/api/connect`, { headers: cookie === "" ? {} : { cookie } });
+    } finally {
+      await new Promise((done) => server.close(() => done(undefined)));
+    }
+  }
+
+  function tokenFile(contents: string): string {
+    const path = join(dir, "http-token");
+    writeFileSync(path, contents);
+    return path;
+  }
+
+  it("refuses without a session", async () => {
+    const response = await connectWith({ url: "http://localhost:7800/mcp", tokenFile: tokenFile("secret-token-value\n") }, false);
+
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain("secret-token-value");
+  });
+
+  it("gives the address and the token from the file, uncached", async () => {
+    const response = await connectWith({ url: "http://localhost:9900/mcp", tokenFile: tokenFile("secret-token-value\n") });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({ available: true, url: "http://localhost:9900/mcp", token: "secret-token-value" });
+  });
+
+  it("defaults the address when only the token file is known", async () => {
+    const body = (await (await connectWith({ tokenFile: tokenFile("secret-token-value") })).json()) as { url?: string };
+
+    expect(body.url).toBe("http://localhost:7800/mcp");
+  });
+
+  it("says the token is unavailable, and sends none, when the file is missing or empty", async () => {
+    for (const path of [join(dir, "absent"), tokenFile("  \n")]) {
+      const body = await (await connectWith({ url: "http://localhost:7800/mcp", tokenFile: path })).json();
+
+      expect(body).toEqual({ available: false, reason: "token_unavailable", url: "http://localhost:7800/mcp" });
+    }
+  });
+
+  it("says it is not configured when the panel runs on its own", async () => {
+    expect(await (await connectWith(undefined)).json()).toEqual({ available: false, reason: "not_configured" });
+  });
+
+  it("puts the token in no other answer", async () => {
+    const mcp = { url: "http://localhost:7800/mcp", tokenFile: tokenFile("secret-token-value") };
+    const { server, listen } = createPanel({
+      openAccess: true,
+      configPath: join(dir, "other.json"),
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      mcp,
+    });
+    const address = await listen();
+    try {
+      for (const path of ["/", "/api/modules", "/api/session", "/api/activity"]) {
+        expect(await (await fetch(`http://127.0.0.1:${address.port}${path}`)).text(), path).not.toContain("secret-token-value");
+      }
+    } finally {
+      await new Promise((done) => server.close(() => done(undefined)));
+    }
   });
 });

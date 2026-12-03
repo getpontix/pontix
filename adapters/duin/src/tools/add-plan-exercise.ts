@@ -29,8 +29,8 @@ export const addPlanExercise = defineTool<DuinSession, typeof addPlanExerciseInp
     "Returns the plan as `duin_get_plan` does, read again after the change.",
   descriptions: {
     es:
-      "ESCRIBE en tu cuenta de DUIN: añade un ejercicio (una actividad del catálogo) con las series indicadas al final de uno de tus planes de entrenamiento. " +
-      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se REESCRIBE con el ejercicio nuevo al final; los demás ejercicios y series se reenvían tal como se leyeron. " +
+      "Escribe en tu cuenta de DUIN: añade un ejercicio (una actividad del catálogo) con las series indicadas al final de uno de tus planes de entrenamiento. " +
+      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se reescribe con el ejercicio nuevo al final; los demás ejercicios y series se reenvían tal como se leyeron. " +
       "Se rechaza, sin enviar nada, si el plan no es editable (los de un entrenador o del gimnasio). Las series son { reps, weightKg? } o { durationSeconds }. " +
       "Devuelve el plan como `duin_get_plan`, leído de nuevo tras el cambio.",
   },

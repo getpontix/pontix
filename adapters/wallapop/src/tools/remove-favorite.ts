@@ -10,7 +10,7 @@ export const removeFavorite = defineTool<WallapopSession, typeof favoriteChangeI
     "Returns { itemId, favorited: false }.",
   descriptions: {
     es:
-      "ESCRIBE en tu cuenta de Wallapop: quita un anuncio de tus favoritos. " +
+      "Escribe en tu cuenta de Wallapop: quita un anuncio de tus favoritos. " +
       "Recibe el id del anuncio (el de wallapop_list_favorites). Quitar uno que no está guardado no cambia nada. " +
       "Devuelve { itemId, favorited: false }.",
   },

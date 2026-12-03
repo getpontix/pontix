@@ -183,6 +183,25 @@ npm whoami
 `--access public` is required on the first publish of a scoped package; each
 manifest also sets `publishConfig.access`.
 
+## Publishing the Docker image
+
+The image `ghcr.io/getpontix/pontix` (the panel and `pontix serve --http`, every
+official connector baked in) is published by `.github/workflows/docker.yml`, by
+hand, and only from `main`.
+
+1. GitHub, Actions, **docker**, **Run workflow** on `main`. `dry_run` is on by
+   default: it builds linux/amd64 and linux/arm64 and pushes nothing. Run it
+   first.
+2. Run it again with `dry_run` off. The job waits for approval of the
+   `npm-release` environment, the same gate as the npm packages. It pushes the
+   `@pontix/cli` version and `latest`, with provenance and an SBOM.
+3. After the **first** push only, make the package public: the organisation's
+   Packages settings, `pontix`, Package settings, Change visibility. GHCR creates
+   it private, and until it is public `docker compose pull` fails for everyone.
+
+A pull request that touches the Dockerfile, `docker/`, `compose.yaml` or the
+workflow builds the image without pushing it.
+
 ## What ships
 
 Each tarball holds `dist/`, `mappers.json` (adapters only), `README.md`,

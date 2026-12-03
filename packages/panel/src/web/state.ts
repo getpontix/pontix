@@ -1,6 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
-import type { ActivityReport, CatalogEntry, ModuleUpdate, PanelModule, Section } from "./contract.js";
+import type { ClientId } from "./client-snippets.js";
+import type { ActivityReport, CatalogEntry, ConnectAnswer, ModuleUpdate, PanelModule, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -23,6 +24,8 @@ export interface AppState {
   icons: readonly string[];
   /** Whether credentials can be written here at all. */
   canStore: boolean;
+  /** Where the browser a sign-in runs in can be watched; null when it opens on the panel's own screen. */
+  loginViewUrl: string | null;
   /** Newer versions npm reports, by module id. Empty until (and unless) known. */
   updates: Readonly<Record<string, ModuleUpdate>>;
   /** Whether the panel runs in a container, where an update means a rebuild. */
@@ -33,6 +36,15 @@ export interface AppState {
    * form here and nothing on the server.
    */
   drafts: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How to reach the MCP server. Null until the Connect pane is opened, and put
+   * back to null when it is left: the token is only held while it is on screen.
+   */
+  connect: ConnectAnswer | null;
+  /** Which client's snippet is showing. */
+  client: ClientId;
+  /** Whether the token is shown in the clear. Always starts masked. */
+  revealed: boolean;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -46,9 +58,13 @@ export function emptyState(locale: Locale): AppState {
     activity: { reported: false, events: [], drift: [] },
     icons: [],
     canStore: false,
+    loginViewUrl: null,
     updates: {},
     container: false,
     drafts: {},
+    connect: null,
+    client: "claude-code",
+    revealed: false,
   };
 }
 

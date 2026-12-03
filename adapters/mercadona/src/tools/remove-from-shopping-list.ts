@@ -19,7 +19,7 @@ export const removeFromShoppingList = defineTool<MercadonaSession, typeof remove
     "and never places an order or pays. Returns the list after the change, in the same shape as mercadona_get_shopping_list.",
   descriptions: {
     es:
-      "ESCRIBE en tus listas de la compra de Mercadona: quita un producto de una lista guardada. Recibe el identificador " +
+      "Escribe en tus listas de la compra de Mercadona: quita un producto de una lista guardada. Recibe el identificador " +
       "de la lista (el de mercadona_list_shopping_lists) y el del producto (el de mercadona_get_shopping_list). No toca el " +
       "carrito y nunca realiza un pedido ni paga. Devuelve la lista tras el cambio, con la misma forma que mercadona_get_shopping_list.",
   },

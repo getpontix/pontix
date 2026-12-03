@@ -543,6 +543,9 @@ async function describeModule(id: string) {
     // declared as data counts: `pontix login` runs it the same way, and the
     // panel needs to know nothing of the difference.
     ...(adapter.interactiveLogin === undefined && adapter.browserLogin === undefined ? {} : { interactiveLogin: true }),
+    // Which of those runs in a browser: the panel opens the sign-in browser for
+    // these with the click that starts them, and never for a QR or a code.
+    ...(adapter.browserLogin === undefined ? {} : { browserLogin: true }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

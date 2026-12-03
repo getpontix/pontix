@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import {
   accountEnvName,
   assertPersistable,
@@ -60,6 +62,14 @@ const INSTALL_HINT =
   "The browser login needs Playwright, which pontix does not install. Install it where pontix can find it " +
   "(for example: npm install -g playwright-core) and have Google Chrome available, or set PONTIX_LOGIN_BROWSER " +
   "to the path of a Chromium or Chrome executable.";
+
+/**
+ * Where a browser that is already running can be driven from, for installs with
+ * no display of their own (the Docker sidecar). Unset, a Chrome is launched here.
+ */
+const CDP_URL = "PONTIX_LOGIN_CDP_URL";
+/** Where the person watches that browser; only used to say so. */
+const VIEW_URL = "PONTIX_LOGIN_VIEW_URL";
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 /** Exit status of a process ended by SIGINT, by shell convention. */
@@ -201,7 +211,7 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     // or nothing. The browser step is the only thing that differs.
     return runInteractiveLogin(
       adapter,
-      browserSignIn(declared, deps.captureField ?? browserCaptureField),
+      browserSignIn(declared, deps.captureField ?? browserCaptureField, deps.env ?? process.env),
       account,
       deps,
       io,
@@ -234,6 +244,11 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     io.err("No credential store to write the refresh token to. Create one with the panel, or pass --secrets-file.");
     return 1;
   }
+
+  // Said before the browser step, which waits for the person: with a sidecar
+  // the window is somewhere they have to be told to look.
+  const remote = remoteBrowserNotice(deps.env ?? process.env, (deps.locale ?? "en").toLowerCase().startsWith("es"));
+  if (remote !== undefined) io.out(remote);
 
   let capture: LoginCapture;
   try {
@@ -432,13 +447,21 @@ async function runInteractiveLogin(
 function browserSignIn(
   spec: BrowserLoginSpec,
   captureField: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>,
+  env: NodeJS.ProcessEnv,
 ): NonNullable<Adapter<AdapterSession>["interactiveLogin"]> {
   return async (io) => {
     const host = new URL(spec.startUrl).host;
+    const es = io.locale.toLowerCase().startsWith("es");
+    // With a sidecar the window is not on this machine, so "a window will open"
+    // would send the person looking in the wrong place. The panel shows the
+    // view address as a link; a terminal user gets it from this line.
+    const view = remoteBrowserNotice(env, es);
     io.say(
-      io.locale.toLowerCase().startsWith("es")
-        ? `Se abrirá una ventana del navegador en ${host}. Inicia sesión allí; la ventana se cerrará sola cuando termines.`
-        : `A browser window will open on ${host}. Sign in there; the window closes by itself when you are done.`,
+      view !== undefined
+        ? view
+        : es
+          ? `Se abrirá una ventana del navegador en ${host}. Inicia sesión allí; la ventana se cerrará sola cuando termines.`
+          : `A browser window will open on ${host}. Sign in there; the window closes by itself when you are done.`,
     );
     return { [spec.capture.into]: await captureField(spec, io.signal) };
   };
@@ -462,12 +485,55 @@ interface PwPage {
   on(event: "close", handler: () => void): void;
   goto(url: string): Promise<unknown>;
 }
-interface PwBrowser {
+interface PwContext {
   newPage(): Promise<PwPage>;
   close(): Promise<void>;
 }
+interface PwBrowser {
+  newPage(): Promise<PwPage>;
+  newContext(options?: { viewport?: null }): Promise<PwContext>;
+  /** A connected browser's own contexts; the first is its default window. */
+  contexts?(): Array<{ pages(): PwPage[] }>;
+  close(): Promise<void>;
+}
+
+/**
+ * What the remote browser's own window shows once a sign-in is over. Its tab
+ * cannot be closed (it is the browser the viewer shows), and a blank one left
+ * people unsure whether anything had happened.
+ */
+const SIGN_IN_OVER_PAGE =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(
+    '<!doctype html><title>Pontix</title><body style="font:16px system-ui;margin:3rem;max-width:36rem">' +
+      "<h1>The sign-in window is closed</h1>" +
+      "<p>Go back to the Pontix panel to see whether it worked. You can leave this tab open.</p></body>",
+  );
 interface PwModule {
-  chromium: { launch(options: Record<string, unknown>): Promise<PwBrowser> };
+  chromium: {
+    launch(options: Record<string, unknown>): Promise<PwBrowser>;
+    connectOverCDP(endpoint: string): Promise<PwBrowser>;
+  };
+}
+
+/** A page to sign in on, and how to put away exactly what was opened for it. */
+interface LoginPage {
+  readonly page: PwPage;
+  close(): Promise<void>;
+}
+
+/** The sentence that tells a person where the remote sign-in browser is, or nothing when none is configured. */
+function remoteBrowserNotice(env: NodeJS.ProcessEnv, es: boolean): string | undefined {
+  if ((env[CDP_URL] ?? "").trim() === "") return undefined;
+  const view = (env[VIEW_URL] ?? "").trim();
+  if (es) {
+    return view === ""
+      ? "El inicio de sesión se abre en el navegador de inicio de sesión. Complétalo allí; la ventana se cerrará sola cuando termines."
+      : `El inicio de sesión se abre en el navegador de inicio de sesión: ábrelo en ${view} y complétalo allí. La ventana se cerrará sola cuando termines.`;
+  }
+  return view === ""
+    ? "The sign-in opens in the sign-in browser. Complete it there; the window closes by itself when you are done."
+    : `The sign-in opens in the sign-in browser: open it at ${view} and complete it there. The window closes by itself when you are done.`;
 }
 
 /** Loads Playwright if it is there. Non-literal specifier: nothing resolves or installs it. */
@@ -543,15 +609,102 @@ async function launchBrowser(pw: PwModule): Promise<PwBrowser> {
     });
 }
 
+/**
+ * The address to hand to Playwright for a remote browser.
+ *
+ * Chromium answers DevTools HTTP requests only when the Host header is an IP
+ * address or `localhost`, so a compose service name such as `browser` is
+ * refused. Resolving the name here makes the Host header an IP and keeps the
+ * configured value a readable service name. Only the host is replaced: scheme,
+ * port and path are the operator's.
+ */
+export async function resolveCdpEndpoint(
+  raw: string,
+  resolve: (host: string) => Promise<{ address: string; family: number }> = (host) => lookup(host),
+): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
+  }
+  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) {
+    throw new Error(`${CDP_URL} must start with http://, https://, ws:// or wss://.`);
+  }
+  // `hostname` keeps the brackets of an IPv6 literal.
+  const bare = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(bare) !== 0 || bare === "localhost") return raw;
+  const found = await resolve(bare);
+  url.hostname = found.family === 6 ? `[${found.address}]` : found.address;
+  return url.toString().replace(/\/$/, "");
+}
+
+/**
+ * Opens a page to sign in on: in a browser started here, or, when
+ * `PONTIX_LOGIN_CDP_URL` is set, in one that is already running.
+ *
+ * The remote browser is somebody else's process and outlives this login, so it
+ * is never closed. What is opened in it is a fresh context (no cookies, no
+ * storage, shared with nothing), and closing that context discards everything
+ * the sign-in left behind; disconnecting then only ends our connection.
+ */
+async function openLoginPage(pw: PwModule, env: NodeJS.ProcessEnv = process.env): Promise<LoginPage> {
+  const configured = (env[CDP_URL] ?? "").trim();
+  if (configured === "") {
+    const browser = await launchBrowser(pw);
+    try {
+      return { page: await browser.newPage(), close: () => browser.close().catch(() => undefined) };
+    } catch (error) {
+      await browser.close().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  let origin: string;
+  try {
+    origin = new URL(configured).origin;
+  } catch {
+    // Reported without the value: it may carry credentials.
+    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
+  }
+  let browser: PwBrowser;
+  try {
+    browser = await pw.chromium.connectOverCDP(await resolveCdpEndpoint(configured));
+  } catch (error) {
+    const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    throw new Error(
+      `Could not reach the sign-in browser at ${origin}. Is the browser service running and on the same network? (${cause})`,
+    );
+  }
+  try {
+    // `viewport: null` so the page takes the window's real size. Playwright
+    // otherwise pins every page at 1280x720, and in a viewer window smaller
+    // than that the sign-in form is drawn off the right edge.
+    const context = await browser.newContext({ viewport: null });
+    return {
+      page: await context.newPage(),
+      close: async () => {
+        await context.close().catch(() => undefined);
+        for (const page of browser.contexts?.()[0]?.pages() ?? []) {
+          await page.goto(SIGN_IN_OVER_PAGE).catch(() => undefined);
+        }
+        await browser.close().catch(() => undefined);
+      },
+    };
+  } catch (error) {
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function captureWithBrowser(
   pw: PwModule,
   authorizationUrl: string,
   redirectUri: string,
 ): Promise<{ code: string; state: string }> {
-  const browser = await launchBrowser(pw);
+  const { page, close } = await openLoginPage(pw);
 
   try {
-    const page = await browser.newPage();
     const captured = new Promise<{ code: string; state: string }>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Timed out waiting for the sign-in.")), LOGIN_TIMEOUT_MS);
       const finish = (raw: string): void => {
@@ -583,7 +736,7 @@ export async function captureWithBrowser(
     void page.goto(authorizationUrl).catch(() => undefined);
     return await captured;
   } finally {
-    await browser.close().catch(() => undefined);
+    await close();
   }
 }
 
@@ -611,10 +764,9 @@ export async function captureFieldWithBrowser(
   signal: AbortSignal,
 ): Promise<string> {
   if (signal.aborted) throw new Error("Login aborted.");
-  const browser = await launchBrowser(pw);
+  const { page, close } = await openLoginPage(pw);
 
   try {
-    const page = await browser.newPage();
     const captured = new Promise<string>((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => finish(new Error("Timed out waiting for the sign-in.")), LOGIN_TIMEOUT_MS);
@@ -666,7 +818,7 @@ export async function captureFieldWithBrowser(
     void page.goto(spec.startUrl).catch(() => undefined);
     return await captured;
   } finally {
-    await browser.close().catch(() => undefined);
+    await close();
   }
 }
 

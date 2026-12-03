@@ -91,6 +91,8 @@ decorative, and the panel no longer needs it.
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request; the panel then never shows "update available". See below. |
+| `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
+| `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
 | `PONTIX_CONFIRMATIONS_FILE` | `~/.config/pontix/confirmations.json` | What a read-only `pontix capture` against your own account found, per connector. Written by the panel after a passing check or sign-in; never contains a credential. |
 
@@ -160,6 +162,76 @@ listed there: two sources describing one connector can disagree.
 already found. Installing a package means running a package manager and then
 loading third-party code into the process that holds your credentials, so the
 panel does not do it — `pnpm add` is a terminal command.
+
+## Docker
+
+The root `compose.yaml` runs the panel (7801) and `pontix serve --http` (7800)
+from one image, with one volume at `/data`:
+
+```sh
+PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+```
+
+- `/data/secrets` holds the credential store, `/data/key` the key that opens it
+  (`secret.key`) and the MCP bearer token (`http-token`), `/data/state` the
+  panel's own files. All three are mode 0700 and the key never sits beside the
+  store. The key and the token are generated on first start; the token is never
+  logged, and its path reaches the panel as `PONTIX_HTTP_TOKEN_FILE`.
+- Both ports are published on `127.0.0.1` only, and the panel's port is the same
+  on both sides because the Google Calendar sign-in redirects to
+  `http://127.0.0.1:<port>/oauth/callback`.
+- Mercadona and Wallapop sign in through a real browser, and the image has none:
+  see "Browser sign-in in Docker" below.
+- Migrating a volume from the old panel-only image: see the root README's
+  rename notes.
+
+### Connect a client
+
+The **Connect** pane shows the MCP address and token and a snippet to paste into
+Claude Code, Codex CLI, VS Code, Cursor and Claude Desktop (through
+`mcp-remote`), each with a Copy button. The token is masked until you press
+Show, and Copy always puts the real one on the clipboard.
+
+- `GET /api/connect` is the only route that returns the token. It sits behind
+  the session like every read, is sent `Cache-Control: no-store`, and the page
+  asks for it only when the pane opens and drops it when you leave. The token
+  appears in no other response, in the page HTML, or in any log line.
+- It reads the token from the file in `PONTIX_HTTP_TOKEN_FILE` (set by the
+  image's entrypoint) and the address from `PONTIX_MCP_PUBLIC_URL` (default
+  `http://localhost:7800/mcp`). Remap 7800 or reach the server by another name?
+  Set the variable, and `PONTIX_HTTP_ALLOWED_HOSTS` on the server.
+- If you bring your own token with `PONTIX_HTTP_TOKEN`, no file exists, so the
+  pane shows the snippets with a `<your token>` placeholder.
+- Run the panel outside Docker and neither variable is set: the pane explains
+  how to start `pontix serve --http` and shows no token.
+- Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot
+  reach localhost, so they cannot use this address.
+
+### Browser sign-in in Docker
+
+`compose.yaml` starts a second container, `browser`: a Chromium with a desktop
+you open in a tab (http://localhost:3000). When you press Connect on Mercadona
+or Wallapop, the panel shows an "Open the sign-in browser" link; open it and
+sign in there. Solving the reCAPTCHA is yours to do, by hand, in that window:
+pontix only listens for the one response it was told to wait for, and never
+clicks, types or solves anything.
+
+- The CLI reaches the browser over CDP (`PONTIX_LOGIN_CDP_URL`, set to
+  `http://browser:9223` in the compose file) and opens a fresh, empty browser
+  context for each sign-in. Closing the context discards its cookies and storage,
+  so what you sign in with is not left in the sidecar. Chromium's own profile and
+  the desktop's settings live in a memory-only `/config`, so nothing survives a
+  restart of the container either. What is kept is the credential pontix stores,
+  in `/data` of the `pontix` container, as for any other sign-in.
+- The DevTools port (9223) is not published; only the compose network reaches it,
+  and whoever reaches it controls the browser. The desktop (3000) is published on
+  `127.0.0.1` only and has no password of its own, so anyone who can open it can
+  use the browser while a sign-in is open. Put TLS and authentication in front
+  before publishing it beyond the host.
+- Different host port: set `PONTIX_BROWSER_PORT`. A different address for the
+  link (a reverse proxy, say): set `PONTIX_LOGIN_VIEW_URL`.
+- Without the sidecar, unset `PONTIX_LOGIN_CDP_URL` and the CLI launches Chrome on
+  its own machine, as outside Docker.
 
 ## Credentials, typed here instead of in a file
 

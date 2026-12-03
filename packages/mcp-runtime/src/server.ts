@@ -104,6 +104,14 @@ interface Slot {
 export async function startModules(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
+  /**
+   * Whether a start that serves nothing is a failure. True for a server an MCP
+   * client spawns, which would otherwise hand that client an empty hub. False
+   * for the long-lived HTTP hub: there the panel switches a module on before
+   * its credentials are in, and exiting would take the panel's container down
+   * with it. The module is reported unavailable and retried instead.
+   */
+  requireOneServing = true,
 ): Promise<StartedModules> {
   if (adapters.length === 0) {
     throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
@@ -271,7 +279,7 @@ export async function startModules(
   running = true;
 
   const stillServing = [...slots.values()].filter((slot) => slot.current?.register !== undefined);
-  if (stillServing.length === 0 && initial.some((id) => slots.has(id))) {
+  if (requireOneServing && stillServing.length === 0 && initial.some((id) => slots.has(id))) {
     // Nothing to serve is a startup failure, not a degraded server: an MCP
     // client would otherwise connect to a hub with no tools and no explanation.
     // Settled, not all: a closer that rejects here must not replace the reason
@@ -286,7 +294,30 @@ export async function startModules(
   // A password changed in the panel reaches a server that is already running,
   // so editing one is not a reason to restart an MCP client. The module stays
   // registered and its tools do not change; only the session behind them does.
-  const stopWatching = watchCredentials(accounts, options, logger, () => reporter?.modules(currentModules()));
+  // A module that never came up is retried a bounded number of times, then
+  // waits. A sign-in completed in the panel after that writes the store, so a
+  // change to it starts the retries over: without this, the token sits in the
+  // store and the module stays unavailable until the server is restarted.
+  const retryUnavailable = (): void => {
+    for (const slot of slots.values()) {
+      if (!slot.enabled || slot.current?.register !== undefined) continue;
+      clearTimeout(slot.retryTimer);
+      slot.retries = 0;
+      void enqueue(async () => {
+        if (closed || !slot.enabled || slot.current?.register !== undefined) return;
+        await bringUp(slot);
+        reporter?.modules(currentModules());
+        if (slot.current?.register === undefined) scheduleRetry(slot);
+      });
+    }
+  };
+  const stopWatching = watchCredentials(
+    accounts,
+    options,
+    logger,
+    () => reporter?.modules(currentModules()),
+    retryUnavailable,
+  );
 
   return {
     modules: currentModules,

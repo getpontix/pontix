@@ -4,6 +4,7 @@ import { linkParts } from "./format.js";
 import { connectSelector } from "./selectors.js";
 import type { Strings } from "./i18n.js";
 import { LoginRun } from "./login-run.js";
+import { isLoginView, isLoginViewOpen, routeThroughLoginView } from "./login-view.js";
 
 /**
  * The step view of an interactive login, drawn into the connector's row.
@@ -152,6 +153,9 @@ export function appendText(into: HTMLElement, text: string): void {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.textContent = part.text;
+    // The sign-in browser's address, as the CLI prints it: the panel opens and
+    // later closes that tab itself.
+    if (isLoginView(part.href)) routeThroughLoginView(link);
     into.append(link);
   }
 }
@@ -193,6 +197,10 @@ function sync(entry: Entry): void {
 function draw(entry: Entry, view: View, event: LoginEvent): void {
   const { run, t } = entry;
   if (event.type === "say") {
+    // "Open the sign-in browser at …" while that window is already open in
+    // front of the operator is one instruction too many. It is drawn when the
+    // window was blocked or closed, since its link is then the way back.
+    if (isLoginViewOpen() && linkParts(event.text).some((part) => part.href !== undefined && isLoginView(part.href))) return;
     const line = document.createElement("p");
     line.className = "say";
     appendText(line, event.text);

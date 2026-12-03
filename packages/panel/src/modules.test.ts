@@ -47,6 +47,15 @@ describe("loginModule", () => {
     expect(result).toEqual({ ok: false, message: "The sign-in was not completed: timed out" });
   });
 
+  it("returns the error on stderr over the progress printed before it", async () => {
+    const result = await loginModule(
+      "wallapop",
+      sources('echo "The sign-in opens in the sign-in browser"\necho "Could not reach the sign-in browser" >&2\nexit 1'),
+    );
+
+    expect(result).toEqual({ ok: false, message: "Could not reach the sign-in browser" });
+  });
+
   it("falls back to stderr, then to a generic message", async () => {
     expect(await loginModule("w", sources("echo boom >&2\nexit 1"))).toEqual({ ok: false, message: "boom" });
     expect(await loginModule("w", sources("exit 1"))).toEqual({
@@ -145,5 +154,16 @@ describe("listModules: what a login produces", () => {
     ]);
     expect(chat?.accounts[0]?.credentials.find((f) => f.name === "session")?.setBy).toBe("login");
     expect(modules.find((m) => m.id === "plain")).not.toHaveProperty("interactiveLogin");
+  });
+
+  it("carries the browser-login flag only where the connector signs in through a browser", async () => {
+    const withBrowser = {
+      modules: [{ ...inspect.modules[0], id: "shop", browserLogin: true }, inspect.modules[0], inspect.modules[1]],
+    };
+    const modules = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(withBrowser)}\nEOF`));
+
+    expect(modules.find((m) => m.id === "shop")?.browserLogin).toBe(true);
+    // A QR or code login is interactive too, and must not open the browser.
+    expect(modules.find((m) => m.id === "chat")).not.toHaveProperty("browserLogin");
   });
 });

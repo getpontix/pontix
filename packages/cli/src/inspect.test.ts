@@ -92,6 +92,8 @@ describe("pontix inspect", () => {
     expect(telegram?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
     // A browser sign-in declared as data is driven by `pontix login --io=json` the same way.
     expect(byId.get("mercadona")?.interactiveLogin).toBe(true);
+    expect((byId.get("mercadona") as { browserLogin?: unknown } | undefined)?.browserLogin).toBe(true);
+    expect((telegram as { browserLogin?: unknown } | undefined)?.browserLogin).toBeUndefined();
     expect(byId.get("mercadona")?.credentials.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["refreshToken"]);
   });
 

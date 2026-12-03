@@ -16,6 +16,8 @@ const GLYPHS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h3.5l2.3-6.5 3.4 12L15 13h6"/></svg>',
   catalog:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14z"/></svg>',
+  connect:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5M15 4v5"/><path d="M7 9h10v3a5 5 0 0 1-10 0z"/><path d="M12 17v3"/></svg>',
 } as const;
 
 /**
@@ -55,6 +57,8 @@ export function navMarkup(state: AppState): string {
       badge: String(state.modules.length + state.catalog.length),
       hot: false,
     },
+    // No count: there is nothing to tally about a place you copy a snippet from.
+    { id: "connect", label: t.nav.connect, icon: GLYPHS.connect, badge: undefined, hot: false },
   ];
 
   return items
@@ -62,7 +66,8 @@ export function navMarkup(state: AppState): string {
       (item) =>
         `<button data-go="${item.id}" aria-current="${state.section === item.id}">${item.icon}` +
         `<span>${esc(item.label)}</span>` +
-        `<span class="badge${item.hot ? " hot" : ""}">${esc(item.badge)}</span></button>`,
+        (item.badge === undefined ? "" : `<span class="badge${item.hot ? " hot" : ""}">${esc(item.badge)}</span>`) +
+        `</button>`,
     )
     .join("");
 }

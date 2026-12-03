@@ -12,10 +12,10 @@ import {
   type AdapterSession,
   type RateLimiter,
 } from "@pontix/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
-import { buildServer } from "./server.js";
+import { buildServer, startModules } from "./server.js";
 import { isTransient } from "./runtime.js";
 import { unmatchedWriteGrants } from "./tools.js";
 
@@ -499,6 +499,28 @@ describe("an account removed while a call is using it", () => {
 
 describe("what a change in the store reconnects", () => {
   const KEY = "0123456789abcdef0123456789abcdef";
+
+  it("starts a module that gave up waiting once its credentials land in the store", async () => {
+    // The panel's browser sign-in: the module is switched on with nothing
+    // stored, its bounded retries run out, and only then is the token written.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const dir = scratch();
+    const secretsPath = join(dir, "secrets.json");
+    SecretStore.open(secretsPath, KEY).set("other", "token", "unrelated");
+    const started = await startModules([probe()], { env: {}, secretsPath, secretKey: KEY }, false);
+    try {
+      expect(started.modules()[0]?.state).toBe("unavailable");
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(started.modules()[0]?.state).toBe("unavailable");
+
+      SecretStore.open(secretsPath, KEY).set("probe", "password", "signed-in");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(started.modules()[0]?.state).toBe("ready");
+    } finally {
+      vi.useRealTimers();
+      await started.close();
+    }
+  });
 
   it("logs in again only for an account whose own credentials changed", async () => {
     const dir = scratch();

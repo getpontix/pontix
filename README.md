@@ -68,16 +68,67 @@ Read [docs/architecture.md](docs/architecture.md) before adding anything.
 
 ## Quick start
 
-```bash
-pnpm install
-pnpm build
+You need Docker. You do not need a checkout or a terminal beyond `docker compose`.
 
-cp .env.example pontix.env   # fill in only the modules you use
-pontix inspect               # what is installed, and what each one needs
-pontix serve --env-file pontix.env
+> The image `ghcr.io/getpontix/pontix` is published by hand through the `docker`
+> workflow ([docs/releasing.md](docs/releasing.md#publishing-the-docker-image)).
+> Until the first publish, `docker compose pull` finds nothing: clone the
+> repository and run `docker compose up -d --build` instead, which builds the
+> same image locally.
+
+**1. Start it.** Download the compose file and start it with a passphrase for
+the panel (at least 12 characters):
+
+```bash
+curl -O https://raw.githubusercontent.com/getpontix/pontix/main/compose.yaml
+PONTIX_PANEL_PASSPHRASE='a-long-passphrase' PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
 ```
 
-Then point your MCP client at Pontix — **one entry, every module**:
+`PONTIX_PANEL_SECURE_COOKIES=false` is for plain `localhost` use; set it to
+`true` only behind TLS. Instead of inline variables, put the same two lines
+(`PONTIX_PANEL_PASSPHRASE=...`) in a `.env` file next to `compose.yaml`; Compose
+reads it by itself.
+
+**2. Set up the services.** Open <http://localhost:7801> and sign in with the
+passphrase. Switch on the modules you want, then sign in to each service from
+its row. Mercadona and Wallapop sign in through a browser: the panel shows an
+"Open the sign-in browser" link to <http://localhost:3000>, and you sign in there
+by hand. Credentials are typed into the panel and stored encrypted in the
+`pontix-data` volume; the key is generated for you.
+
+**3. Connect your client.** Open **Connect** in the panel and copy the snippet
+for your client, token included:
+
+| Client | How it connects |
+| --- | --- |
+| Claude Code, Codex CLI, VS Code, Cursor | By URL: `http://localhost:7800/mcp` plus the bearer token |
+| Claude Desktop | Through `mcp-remote`, which bridges its stdio to that URL (needs Node.js; the snippet is in the panel) |
+| Claude.ai, ChatGPT web connectors | Not possible: they run in the vendor's cloud and cannot reach `localhost` |
+
+Restart the client, then ask it for `pontix_status` to see which modules came up
+and what each one still needs.
+
+**Updating.** `docker compose pull && docker compose up -d`. Your data lives in
+the volume and is kept. Ports, token and the sign-in browser:
+[panel README](packages/panel/README.md#docker).
+
+### Without Docker
+
+The panel is only available in Docker or from source. Without it you configure
+credentials in an env file and your client starts `pontix serve` itself.
+
+**From npm.** Install the CLI and the connectors you want (Node.js 20.12 or later):
+
+```bash
+npm install -g @pontix/cli @pontix/adapter-gcal @pontix/adapter-mercadona
+curl -o pontix.env https://raw.githubusercontent.com/getpontix/pontix/main/.env.example
+                             # fill in only the modules you use
+pontix inspect               # what is installed, and what each one needs
+```
+
+The connectors are `@pontix/adapter-gcal`, `-duin`, `-mercadona`, `-telegram`
+and `-wallapop`. Then point your MCP client at Pontix, **one entry, every
+module**:
 
 ```json
 {
@@ -91,21 +142,30 @@ Then point your MCP client at Pontix — **one entry, every module**:
 ```
 
 `serve` with no module named loads the modules you enabled in the control panel,
-or every module installed if you have never used it. So adding a service is
-`pnpm add @pontix/adapter-<id>` and a switch — not another entry here. Switching a module on or off in the panel applies to a running server within seconds, with no reconnect; installing or updating one still needs a restart. Tools
-stay namespaced by module: `mercadona_list_orders`, `gcal_list_events`.
+or every module installed if you have never used it. Switching a module on or
+off in the panel applies to a running server within seconds; installing or
+updating one needs a restart. Tools stay namespaced by module:
+`mercadona_list_orders`, `gcal_list_events`.
 
-No `env` block, so credentials never enter a synced file — and the file must be
-named, because an implicit `.env` in whatever directory you run from could
-redirect where a login carrying your credentials goes.
+There is no `env` block, so credentials never enter a synced file, and the file
+must be named: an implicit `.env` in whatever directory you run from could
+redirect where a login carrying your credentials goes. Startup is tolerant: a
+module you have not configured goes unavailable on its own and the rest keep
+serving. Ask `pontix_status` which came up, and name modules to narrow it
+(`pontix serve mercadona`) when debugging one.
 
-Startup is tolerant: a module you have not configured goes unavailable on its
-own and the rest keep serving. Ask `pontix_status` which came up, which did
-not, and what to fix.
+**From source, for contributors.** In a checkout:
 
-Name modules to narrow it — `pontix serve mercadona` — when debugging one.
+```bash
+pnpm install
+pnpm build
+```
+
+Then use `pontix` exactly as above. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Over HTTP, for clients that are not a local child process
+
+The Docker image already serves this on port 7800. Outside Docker:
 
 ```bash
 pontix serve --http                    # loopback, no token needed
@@ -140,8 +200,9 @@ at this hub as if it were the page's own origin.
 
 ### One shared server for every client on this machine
 
-Over stdio, every MCP client session starts its own `pontix serve`, and each
-logs in to every connector on startup. That is usually fine, but a connector
+The Docker setup above is already this: one server, every client points at it.
+Without Docker, over stdio, every MCP client session starts its own `pontix serve`,
+and each logs in to every connector on startup. That is usually fine, but a connector
 that allows **one connection per account** (it declares `exclusiveSession`)
 is then usable from one client at a time; the others report it as in use. Run
 one shared server instead and point every client at it.
@@ -405,9 +466,16 @@ docker volume inspect conduit_conduit-data
 docker volume create pontix_pontix-data
 docker run --rm \
   -v conduit_conduit-data:/from:ro -v pontix_pontix-data:/to alpine \
-  sh -c 'cp -a /from/. /to/ && { [ ! -e /to/conduit.env ] || mv /to/conduit.env /to/pontix.env; }'
-docker run --rm -v pontix_pontix-data:/d alpine ls -la /d
+  sh -c 'mkdir -p /to/state && cp -a /from/. /to/state/ \
+    && { [ ! -e /to/state/conduit.env ] || mv /to/state/conduit.env /to/state/pontix.env; } \
+    && chown -R 1000:1000 /to'
+docker run --rm -v pontix_pontix-data:/d alpine ls -la /d/state
 ```
+
+The image keeps its data in three directories of the one volume (`secrets/`,
+`key/` and `state/`), so the old files go under `state/`, and `chown` hands them
+to the unprivileged `node` user (uid 1000) the container runs as. The one image
+now also runs the MCP server and generates the secret key on first start.
 
 Then start the panel with `PONTIX_PANEL_PASSPHRASE` and
 `PONTIX_PANEL_SECURE_COOKIES` set (`true` behind a TLS proxy, `false` on
@@ -416,7 +484,7 @@ loopback). The cookie switch has no default any more: a leftover
 cookie without the `Secure` attribute, so Compose and `pontix-panel` run
 directly both refuse to start until the new name is set to `true` or `false`. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
-copy. The same commands are in `packages/panel/docker-compose.yml`. Connector
+copy. Connector
 icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),
 and step 2 already moved them.
 

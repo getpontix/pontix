@@ -19,8 +19,8 @@ export const removePlanExercise = defineTool<DuinSession, typeof removePlanExerc
     "Returns the plan as `duin_get_plan` does, read again after the change.",
   descriptions: {
     es:
-      "ESCRIBE en tu cuenta de DUIN y borra datos: elimina un ejercicio, con sus series, de uno de tus planes de entrenamiento. " +
-      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se REESCRIBE sin ese ejercicio; los demás se reenvían tal como se leyeron. " +
+      "Escribe en tu cuenta de DUIN y borra datos: elimina un ejercicio, con sus series, de uno de tus planes de entrenamiento. " +
+      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se reescribe sin ese ejercicio; los demás se reenvían tal como se leyeron. " +
       "Se rechaza, sin enviar nada, si el plan no es editable o no tiene ningún ejercicio con ese `plannedExerciseId`. " +
       "Devuelve el plan como `duin_get_plan`, leído de nuevo tras el cambio.",
   },

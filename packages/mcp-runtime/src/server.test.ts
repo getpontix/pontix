@@ -15,7 +15,7 @@ import { SecretStore } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
-import { buildServer } from "./server.js";
+import { buildServer, startModules } from "./server.js";
 import { unmatchedWriteGrants } from "./tools.js";
 
 /**
@@ -452,6 +452,19 @@ describe("buildServer", () => {
     await expect(buildServer([buildAdapter()], { env: {} })).rejects.toMatchObject({
       code: "auth_required",
     });
+  });
+
+  it("stays up serving nothing when told a start may serve nothing", async () => {
+    // The HTTP hub: a module switched on in the panel before its credentials
+    // are in must not stop the server, or the container restarts in a loop.
+    const started = await startModules([buildAdapter()], { env: {} }, false);
+    try {
+      expect(started.modules()).toEqual([
+        expect.objectContaining({ id: buildAdapter().id, state: "unavailable" }),
+      ]);
+    } finally {
+      await started.close();
+    }
   });
 });
 
