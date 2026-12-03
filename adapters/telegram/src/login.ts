@@ -61,7 +61,7 @@ const ES: Messages = {
   notice: [
     "Antes de conectar Telegram, lee esto.",
     "",
-    "- Este conector es solo para uso personal de TU PROPIA cuenta.",
+    "- Este conector es solo para uso personal de tu propia cuenta.",
     `- Las Condiciones del servicio de la API de Telegram (${TERMS_URL}) limitan cómo pueden usarse los datos de su plataforma. ` +
       'La sección 1.5 se refiere a "the development, enhancement or deployment of artificial intelligence", ' +
       "y entregar tus chats a un servicio de IA podría estar comprendido en ella.",

@@ -12,7 +12,7 @@ export const deleteShoppingList = defineTool<MercadonaSession, typeof deleteShop
     "or pays. Returns { deleted: true, listId } once Mercadona has accepted it.",
   descriptions: {
     es:
-      "ESCRIBE en tus listas de la compra de Mercadona y no se puede deshacer: borra una lista guardada junto con sus " +
+      "Escribe en tus listas de la compra de Mercadona y no se puede deshacer: borra una lista guardada junto con sus " +
       "productos. Recibe el identificador de la lista (el de mercadona_list_shopping_lists). No toca el carrito y nunca " +
       "realiza un pedido ni paga. Devuelve { deleted: true, listId } cuando Mercadona lo ha aceptado.",
   },

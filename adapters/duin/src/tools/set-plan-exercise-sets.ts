@@ -21,9 +21,9 @@ export const setPlanExerciseSets = defineTool<DuinSession, typeof setPlanExercis
     "Sets are { reps, weightKg? } or { durationSeconds }. Returns the plan as `duin_get_plan` does, read again after the change.",
   descriptions: {
     es:
-      "ESCRIBE en tu cuenta de DUIN: sustituye TODAS las series de un ejercicio de uno de tus planes de entrenamiento por las indicadas " +
+      "Escribe en tu cuenta de DUIN: sustituye todas las series de un ejercicio de uno de tus planes de entrenamiento por las indicadas " +
       "(las antiguas se descartan, incluidos campos que esta herramienta no puede expresar, como el tiempo de recuperación). " +
-      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se REESCRIBE; los demás ejercicios se reenvían tal como se leyeron. " +
+      "El servicio no tiene una llamada por ejercicio, así que se lee el plan completo y se reescribe; los demás ejercicios se reenvían tal como se leyeron. " +
       "Se rechaza, sin enviar nada, si el plan no es editable o no tiene ningún ejercicio con ese `plannedExerciseId`. " +
       "Las series son { reps, weightKg? } o { durationSeconds }. Devuelve el plan como `duin_get_plan`, leído de nuevo tras el cambio.",
   },

@@ -10,7 +10,7 @@ export const addFavorite = defineTool<WallapopSession, typeof favoriteChangeInpu
     "Returns { itemId, favorited: true }.",
   descriptions: {
     es:
-      "ESCRIBE en tu cuenta de Wallapop: guarda un anuncio en tus favoritos. " +
+      "Escribe en tu cuenta de Wallapop: guarda un anuncio en tus favoritos. " +
       "Recibe el id del anuncio (el de wallapop_search_listings). Guardar uno ya guardado no cambia nada. " +
       "Devuelve { itemId, favorited: true }.",
   },

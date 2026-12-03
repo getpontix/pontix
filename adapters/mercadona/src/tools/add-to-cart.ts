@@ -33,7 +33,7 @@ export const addToCart = defineTool<MercadonaSession, typeof addToCartInput>({
     "or pays: it only edits the cart. Returns the updated cart, in the same shape as mercadona_get_cart.",
   descriptions: {
     es:
-      "ESCRIBE en tu carrito de Mercadona: deja la línea de un producto exactamente en la cantidad indicada y la crea si " +
+      "Escribe en tu carrito de Mercadona: deja la línea de un producto exactamente en la cantidad indicada y la crea si " +
       "el producto aún no está en el carrito. La cantidad es la final, no un incremento, así que repetir la llamada no " +
       "cambia nada más. Recibe el identificador del producto (el de mercadona_search_products) y la cantidad. Nunca " +
       "realiza un pedido ni paga: solo edita el carrito. Devuelve el carrito actualizado, con la misma forma que mercadona_get_cart.",
