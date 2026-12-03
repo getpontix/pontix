@@ -31,6 +31,7 @@ import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
+import { closeLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
 
 /**
  * The panel, assembled.
@@ -550,41 +551,8 @@ function appendViewLink(into: HTMLElement, t: Strings): void {
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   link.textContent = t.loginViewOpen;
-  // Opened by script so the panel holds the tab and can close it when the
-  // sign-in ends. A plain click on the link (no script, middle click) still
-  // opens it the ordinary way, it just stays open.
-  link.addEventListener("click", (event) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    openLoginView(url);
-  });
+  routeThroughLoginView(link);
   into.append(link);
-}
-
-/** The sign-in browser tab this page opened, closed again when the sign-in ends. */
-let loginView: Window | null = null;
-
-function openLoginView(url: string): void {
-  if (loginView !== null && !loginView.closed) {
-    loginView.focus();
-    return;
-  }
-  // Opened blank and cut loose before it navigates: the viewer gets no
-  // `window.opener` back into the panel, the same as `noopener`, while the
-  // panel keeps the handle it needs to close the tab.
-  const opened = window.open("about:blank", "_blank");
-  if (opened === null) {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  opened.opener = null;
-  opened.location.href = url;
-  loginView = opened;
-}
-
-function closeLoginView(): void {
-  if (loginView !== null && !loginView.closed) loginView.close();
-  loginView = null;
 }
 
 /**
@@ -847,6 +815,7 @@ async function load(): Promise<void> {
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
     state.loginViewUrl = loaded.loginViewUrl;
+    setLoginViewUrl(loaded.loginViewUrl);
     state.activity = loaded.activity;
     state.icons = loaded.icons;
     show("shell");

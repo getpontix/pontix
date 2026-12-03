@@ -4,6 +4,7 @@ import { linkParts } from "./format.js";
 import { connectSelector } from "./selectors.js";
 import type { Strings } from "./i18n.js";
 import { LoginRun } from "./login-run.js";
+import { isLoginView, routeThroughLoginView } from "./login-view.js";
 
 /**
  * The step view of an interactive login, drawn into the connector's row.
@@ -152,6 +153,9 @@ export function appendText(into: HTMLElement, text: string): void {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.textContent = part.text;
+    // The sign-in browser's address, as the CLI prints it: the panel opens and
+    // later closes that tab itself.
+    if (isLoginView(part.href)) routeThroughLoginView(link);
     into.append(link);
   }
 }

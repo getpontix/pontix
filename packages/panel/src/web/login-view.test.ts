@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeLoginView, isLoginView, openLoginView, setLoginViewUrl } from "./login-view.js";
+
+/** A tab as `window.open` returns it, recording what was done to it. */
+function fakeTab() {
+  return { closed: false, opener: {} as unknown, close: vi.fn(function (this: { closed: boolean }) { this.closed = true; }), focus: vi.fn() };
+}
+
+afterEach(() => {
+  closeLoginView();
+  setLoginViewUrl(null);
+  vi.unstubAllGlobals();
+});
+
+describe("the sign-in browser tab", () => {
+  it("recognises the viewer by origin, whatever the path", () => {
+    setLoginViewUrl("http://localhost:3000/");
+    expect(isLoginView("http://localhost:3000")).toBe(true);
+    expect(isLoginView("http://localhost:3000/vnc.html")).toBe(true);
+    expect(isLoginView("http://localhost:3001/")).toBe(false);
+    expect(isLoginView("https://tienda.mercadona.es/")).toBe(false);
+  });
+
+  it("recognises nothing when sign-ins run on this machine", () => {
+    expect(isLoginView("http://localhost:3000/")).toBe(false);
+  });
+
+  it("cuts the opener, reuses the open tab and closes it when the sign-in ends", () => {
+    const tab = fakeTab();
+    const open = vi.fn(() => tab);
+    vi.stubGlobal("window", { open });
+
+    openLoginView("http://localhost:3000/");
+    expect(tab.opener).toBeNull();
+    openLoginView("http://localhost:3000/");
+    expect(open).toHaveBeenCalledOnce();
+    expect(tab.focus).toHaveBeenCalledOnce();
+
+    closeLoginView();
+    expect(tab.close).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing on close when the browser blocked the tab", () => {
+    vi.stubGlobal("window", { open: vi.fn(() => null) });
+    openLoginView("http://localhost:3000/");
+    expect(() => closeLoginView()).not.toThrow();
+  });
+});
