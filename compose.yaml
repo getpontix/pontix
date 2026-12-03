@@ -89,6 +89,10 @@ services:
       # ignores --remote-debugging-address, so the proxy below is what makes it
       # reachable. The page it starts on is blank; sign-ins open in their own window.
       CHROME_CLI: --remote-debugging-port=9222 about:blank
+      # Closing the last browser window in the desktop quits Chromium, and with
+      # it DevTools: every sign-in after that fails with "Could not reach the
+      # sign-in browser". The image's watchdog starts it again when this is set.
+      RESTART_APP: "true"
     # Chromium crashes with the 64 MB default of /dev/shm.
     shm_size: 1gb
     # The profile is memory-only. Sign-ins run in a fresh browser context that is
