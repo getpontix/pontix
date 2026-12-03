@@ -294,7 +294,30 @@ export async function startModules(
   // A password changed in the panel reaches a server that is already running,
   // so editing one is not a reason to restart an MCP client. The module stays
   // registered and its tools do not change; only the session behind them does.
-  const stopWatching = watchCredentials(accounts, options, logger, () => reporter?.modules(currentModules()));
+  // A module that never came up is retried a bounded number of times, then
+  // waits. A sign-in completed in the panel after that writes the store, so a
+  // change to it starts the retries over: without this, the token sits in the
+  // store and the module stays unavailable until the server is restarted.
+  const retryUnavailable = (): void => {
+    for (const slot of slots.values()) {
+      if (!slot.enabled || slot.current?.register !== undefined) continue;
+      clearTimeout(slot.retryTimer);
+      slot.retries = 0;
+      void enqueue(async () => {
+        if (closed || !slot.enabled || slot.current?.register !== undefined) return;
+        await bringUp(slot);
+        reporter?.modules(currentModules());
+        if (slot.current?.register === undefined) scheduleRetry(slot);
+      });
+    }
+  };
+  const stopWatching = watchCredentials(
+    accounts,
+    options,
+    logger,
+    () => reporter?.modules(currentModules()),
+    retryUnavailable,
+  );
 
   return {
     modules: currentModules,

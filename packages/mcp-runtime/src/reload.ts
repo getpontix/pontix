@@ -36,6 +36,12 @@ export function watchCredentials(
   logger: ReturnType<typeof createLogger>,
   /** Told once a change has been applied, so published status can follow. */
   changed: () => void = () => undefined,
+  /**
+   * Told when either file changed, before any reload. Modules that never came
+   * up are not in `modules`, so this is how they hear that credentials they
+   * were missing may have arrived.
+   */
+  filesChanged: () => void = () => undefined,
 ): () => void {
   // Two files matter: the store (credentials, and which accounts exist) and
   // `accounts.json` (what the primary account is called).
@@ -57,7 +63,10 @@ export function watchCredentials(
     const retryDue = retryAt !== undefined && Date.now() >= retryAt;
     if ((!changedFiles && !retryDue) || running) return;
     seen = now;
-    if (changedFiles) retries = 0;
+    if (changedFiles) {
+      retries = 0;
+      filesChanged();
+    }
     retryAt = undefined;
     running = true;
 
