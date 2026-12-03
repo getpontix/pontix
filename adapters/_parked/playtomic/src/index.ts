@@ -64,6 +64,7 @@ export default defineAdapter<PlaytomicSession>({
           "Override the API base URL. Testing only — it decides which host your credentials are sent to.",
         secret: false,
         required: false,
+        testOnly: true,
       },
     ],
   },

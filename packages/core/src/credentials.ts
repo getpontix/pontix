@@ -18,6 +18,13 @@ export interface CredentialField {
    * for any field, marked or not.
    */
   readonly setBy?: "login";
+  /**
+   * Read from the environment only, to point a connector at a local stub in
+   * automated tests. A front end never lists, stores or asks for it: it would
+   * decide which host the person's credentials are sent to. The variable keeps
+   * working exactly as any other field's does.
+   */
+  readonly testOnly?: true;
 }
 
 export interface CredentialSpec {

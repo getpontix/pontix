@@ -56,6 +56,13 @@ describe("Mercadona adapter session", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://127.0.0.1:9/api/auth/tokens/");
   });
 
+  it("declares the base URL as test-only, so no front end offers it", () => {
+    const field = adapter.credentials.fields.find((candidate) => candidate.name === "baseUrl");
+
+    expect(field?.testOnly).toBe(true);
+    expect(field?.env).toBe("PONTIX_MERCADONA_BASE_URL");
+  });
+
   it("keeps the session in one secret refresh token that only signing in can set", () => {
     const [field, ...rest] = adapter.credentials.fields.filter((candidate) => candidate.name !== "baseUrl");
 

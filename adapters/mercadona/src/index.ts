@@ -57,6 +57,7 @@ export default defineAdapter<MercadonaSession>({
         description: "Override the API base URL. For testing against a stub only.",
         secret: false,
         required: false,
+        testOnly: true,
       },
     ],
   },

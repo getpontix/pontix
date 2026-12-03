@@ -63,6 +63,7 @@ export default defineAdapter<DuinSession>({
           "Override the NetPulse base URL (login, profile, the eGym token). Testing only — it decides which host your credentials are sent to.",
         secret: false,
         required: false,
+        testOnly: true,
       },
       {
         name: "egymBaseUrl",
@@ -71,6 +72,7 @@ export default defineAdapter<DuinSession>({
           "Override the eGym mwa-api base URL (catalogue, plans, workouts). Testing only — it decides which host your access token is sent to.",
         secret: false,
         required: false,
+        testOnly: true,
       },
     ],
   },
