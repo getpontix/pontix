@@ -31,7 +31,7 @@ import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
-import { closeLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
+import { closeLoginView, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
 
 /**
  * The panel, assembled.
@@ -570,6 +570,10 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   button.textContent = t.signInStarting;
   note.className = "verdict";
   note.textContent = t.loginRunning;
+  // Opened here, before the first await, while the click still counts as the
+  // operator's gesture: later, a popup blocker would stop it. The link stays
+  // as the way back to the window, and the way in if it was blocked anyway.
+  if (state.loginViewUrl !== null && /^https?:\/\//i.test(state.loginViewUrl)) openLoginView(state.loginViewUrl);
   appendViewLink(note, t);
 
   let stored = false;
