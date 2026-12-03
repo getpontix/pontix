@@ -155,4 +155,15 @@ describe("listModules: what a login produces", () => {
     expect(chat?.accounts[0]?.credentials.find((f) => f.name === "session")?.setBy).toBe("login");
     expect(modules.find((m) => m.id === "plain")).not.toHaveProperty("interactiveLogin");
   });
+
+  it("carries the browser-login flag only where the connector signs in through a browser", async () => {
+    const withBrowser = {
+      modules: [{ ...inspect.modules[0], id: "shop", browserLogin: true }, inspect.modules[0], inspect.modules[1]],
+    };
+    const modules = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(withBrowser)}\nEOF`));
+
+    expect(modules.find((m) => m.id === "shop")?.browserLogin).toBe(true);
+    // A QR or code login is interactive too, and must not open the browser.
+    expect(modules.find((m) => m.id === "chat")).not.toHaveProperty("browserLogin");
+  });
 });

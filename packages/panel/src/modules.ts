@@ -116,6 +116,8 @@ export interface PanelModule {
   readonly oauth?: PanelOAuth;
   /** True when `pontix login <id> --io=json` can sign in to this connector. */
   readonly interactiveLogin?: true;
+  /** True when that sign-in runs in a browser, so the panel opens the sign-in browser for it. */
+  readonly browserLogin?: true;
   readonly enabled: boolean;
   /** True when every required variable this module declares is present. */
   readonly configured: boolean;
@@ -162,6 +164,7 @@ interface InspectOutput {
     verifiedAt?: string;
     oauth?: PanelOAuth;
     interactiveLogin?: unknown;
+    browserLogin?: unknown;
     credentials: readonly {
       name: string;
       env: string;
@@ -308,6 +311,7 @@ export async function listModules(
           : { confirmation: confirmations[module.id] as FieldConfirmation }),
         ...(module.oauth === undefined ? {} : { oauth: module.oauth }),
         ...(module.interactiveLogin === true ? { interactiveLogin: true as const } : {}),
+        ...(module.browserLogin === true ? { browserLogin: true as const } : {}),
         enabled: enabled.has(module.id),
         configured: credentials.every((field) => !field.required || field.set),
         credentials,

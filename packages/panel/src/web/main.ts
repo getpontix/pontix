@@ -653,6 +653,13 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
   button.disabled = true;
   note.className = "verdict";
   note.textContent = t.connectStarting;
+  // A sign-in that runs in the browser opens it with this click, before the
+  // first await, while a popup blocker still counts it as the operator's own.
+  const inBrowser =
+    state.modules.find((module) => module.id === id)?.browserLogin === true &&
+    state.loginViewUrl !== null &&
+    /^https?:\/\//i.test(state.loginViewUrl);
+  if (inBrowser && state.loginViewUrl !== null) openLoginView(state.loginViewUrl);
   let session: string;
   try {
     session = (await startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale)).session;
@@ -665,14 +672,29 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     } else {
       note.className = "verdict bad";
       note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
+      // Nothing started, so the window opened for it has nothing to show.
+      if (inBrowser) closeLoginView();
       button.disabled = false;
       return;
     }
   }
   note.textContent = "";
-  if (state.loginViewUrl !== null) {
-    note.append(`${t.loginViewHint} `);
-    appendViewLink(note, t);
+  // The link only when there is no window to look at: blocked, or closed
+  // before the sign-in ended. A QR or code login never needs the browser.
+  let watch: number | undefined;
+  if (inBrowser) {
+    let linked = false;
+    const offerLink = (): void => {
+      if (linked || isLoginViewOpen()) return;
+      linked = true;
+      const current = document.querySelector<HTMLElement>(connectSelector("note", id, account));
+      if (current === null) return;
+      current.textContent = `${t.loginViewHint} `;
+      appendViewLink(current, t);
+    };
+    if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
+    offerLink();
+    watch = window.setInterval(offerLink, 1000);
   }
   startRun({
     id,
@@ -682,6 +704,7 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     t,
     // Looked up now, not captured: the row has most likely been redrawn since.
     onDone: (ok, message, cancelled) => {
+      window.clearInterval(watch);
       closeLoginView();
       const noteNow = document.querySelector<HTMLElement>(connectSelector("note", id, account));
       const buttonNow = document.querySelector<HTMLButtonElement>(connectSelector("button", id, account));
