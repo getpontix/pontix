@@ -31,7 +31,7 @@ import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
-import { closeLoginView, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
+import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
 
 /**
  * The panel, assembled.
@@ -571,10 +571,20 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
   note.className = "verdict";
   note.textContent = t.loginRunning;
   // Opened here, before the first await, while the click still counts as the
-  // operator's gesture: later, a popup blocker would stop it. The link stays
-  // as the way back to the window, and the way in if it was blocked anyway.
+  // operator's gesture: later, a popup blocker would stop it.
   if (state.loginViewUrl !== null && /^https?:\/\//i.test(state.loginViewUrl)) openLoginView(state.loginViewUrl);
-  appendViewLink(note, t);
+  // A link next to a window that is already open is one step too many. It
+  // appears only when there is no window: blocked now, or closed before the
+  // sign-in ended, which would otherwise leave the operator waiting it out.
+  let linked = false;
+  const offerLink = (): void => {
+    if (linked || isLoginViewOpen()) return;
+    linked = true;
+    appendViewLink(note, t);
+  };
+  if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
+  offerLink();
+  const watch = state.loginViewUrl === null ? undefined : window.setInterval(offerLink, 1000);
 
   let stored = false;
   try {
@@ -597,6 +607,7 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
     }
     note.textContent = t.loginFailed;
   } finally {
+    window.clearInterval(watch);
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
   }

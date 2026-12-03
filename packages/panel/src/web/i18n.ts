@@ -83,6 +83,7 @@ export interface Strings {
   /** Browser login run by the panel host for custom-scheme connectors. */
   readonly loginHint: string;
   readonly loginRunning: string;
+  readonly loginWindowOpen: string;
   readonly loginDone: string;
   readonly loginFailed: string;
   readonly loginBusy: string;
@@ -320,6 +321,7 @@ export const STRINGS: Record<Locale, Strings> = {
     signInFailed: "could not start the sign-in",
     loginHint: "or paste a refresh token below",
     loginRunning: "Opening a browser — complete the sign-in there…",
+    loginWindowOpen: "Finish signing in in the window that opened…",
     loginDone: "signed in — the refresh token is stored",
     loginFailed: "the sign-in did not complete",
     loginBusy: "A sign-in for this account is already open. Finish it in the sign-in browser, or wait for it to time out.",
@@ -552,6 +554,7 @@ export const STRINGS: Record<Locale, Strings> = {
     signInFailed: "no se pudo comenzar el inicio de sesión",
     loginHint: "o pega un refresh token abajo",
     loginRunning: "Abriendo un navegador: completa ahí el inicio de sesión…",
+    loginWindowOpen: "Completa el inicio de sesión en la ventana que se abrió…",
     loginDone: "sesión iniciada: el refresh token está guardado",
     loginFailed: "el inicio de sesión no se completó",
     loginBusy: "Ya hay un inicio de sesión abierto para esta cuenta. Termínalo en el navegador de inicio de sesión o espera a que caduque.",

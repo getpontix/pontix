@@ -47,6 +47,11 @@ export function openLoginView(url: string): void {
   opened = window.open(url, "_blank", `popup,width=${width},height=${height}`);
 }
 
+/** Whether the viewer this page opened is still open: false when it was blocked or closed. */
+export function isLoginViewOpen(): boolean {
+  return opened !== null && !opened.closed;
+}
+
 /** Closes the viewer tab this page opened, if it is still open. */
 export function closeLoginView(): void {
   if (opened !== null && !opened.closed) opened.close();

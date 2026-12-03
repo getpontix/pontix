@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeLoginView, isLoginView, openLoginView, setLoginViewUrl } from "./login-view.js";
+import { closeLoginView, isLoginView, isLoginViewOpen, openLoginView, setLoginViewUrl } from "./login-view.js";
 
 /** A tab as `window.open` returns it, recording what was done to it. */
 function fakeTab() {
@@ -47,5 +47,22 @@ describe("the sign-in browser tab", () => {
     vi.stubGlobal("window", { open: vi.fn(() => null), screen: { availWidth: 1440, availHeight: 800 } });
     openLoginView("http://localhost:3000/");
     expect(() => closeLoginView()).not.toThrow();
+  });
+
+  it("reports the viewer open only while its window is", () => {
+    const tab = fakeTab();
+    vi.stubGlobal("window", { open: vi.fn(() => tab), screen: { availWidth: 1440, availHeight: 800 } });
+    expect(isLoginViewOpen()).toBe(false);
+    openLoginView("http://localhost:3000/");
+    expect(isLoginViewOpen()).toBe(true);
+    // The operator closed it before the sign-in ended.
+    (tab as { closed: boolean }).closed = true;
+    expect(isLoginViewOpen()).toBe(false);
+  });
+
+  it("reports no viewer when the browser blocked it", () => {
+    vi.stubGlobal("window", { open: vi.fn(() => null), screen: { availWidth: 1440, availHeight: 800 } });
+    openLoginView("http://localhost:3000/");
+    expect(isLoginViewOpen()).toBe(false);
   });
 });
