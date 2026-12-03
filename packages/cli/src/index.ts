@@ -558,6 +558,8 @@ async function describeModule(id: string) {
       // Present only when the login produces it, so the panel can show it as
       // set or unset without offering an input.
       ...(field.setBy === undefined ? {} : { setBy: field.setBy }),
+      // Env-only stub override: reported so a front end can leave it out.
+      ...(field.testOnly === undefined ? {} : { testOnly: true }),
     })),
     tools: adapter.tools.map((tool) => ({
       name: qualifiedToolName(adapter.id, tool.name),

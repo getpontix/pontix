@@ -171,6 +171,7 @@ interface InspectOutput {
       required: boolean;
       secret: boolean;
       setBy?: unknown;
+      testOnly?: unknown;
     }[];
     tools: readonly {
       name: string;
@@ -258,10 +259,15 @@ export async function listModules(
     .map((module) => {
       const primary = primaryNameOf(sources, module.id);
       // Another process's output: only the one known marker passes through.
-      const fields = module.credentials.map(({ setBy, ...field }) => ({
-        ...field,
-        ...(setBy === "login" ? { setBy: "login" as const } : {}),
-      }));
+      // Test-only fields are dropped here, before anything is derived from the
+      // list, so they are never shown and the save endpoint (which accepts only
+      // listed names) refuses them.
+      const fields = module.credentials
+        .filter((field) => field.testOnly !== true)
+        .map(({ setBy, testOnly: _testOnly, ...field }) => ({
+          ...field,
+          ...(setBy === "login" ? { setBy: "login" as const } : {}),
+        }));
       const accountList = discoverAccounts(
         module.id,
         { fields: fields.map((field) => ({ ...field, description: "" })) },

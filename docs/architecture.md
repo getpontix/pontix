@@ -262,6 +262,7 @@ regress quietly on the way to a release.
 | `country` optional, absent when the service is not national | A connector that works anywhere has no country, and inventing one hides it from most of the people it serves |
 | Published dependencies and peers range (`workspace:^`), and no package sits at `0.0.x` | An exact pin installs a second copy of core the day a bugfix ships, and two cores is two zods |
 | Adapters declare `@pontix/core` as a peer, never a dependency | One shared core instance, so `instanceof PontixError` holds between the host and every connector |
+| A credential field can be `testOnly`: environment only, never listed or stored by the panel | A stub base-URL override decides which host credentials are sent to, so it is for automated tests, not for the person using the panel |
 | Adapters import `@pontix/core/adapter`, hosts import the root | The root carries `SecretStore`; a connector that reached it could read every other connector's credentials off disk |
 | One session per account, one limiter per module | Accounts are separate logins, but they share an upstream and an address, so politeness is owed to the service |
 | Primary account keeps the old store key and variables; others are `module@account` and `FIELD__NAME` | Existing stores and env files read unchanged, and AAD ties ciphertext to its account |

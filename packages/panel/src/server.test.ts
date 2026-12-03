@@ -76,6 +76,14 @@ cat <<'JSON'\n${JSON.stringify({
               secret: true,
               description: "",
             },
+            {
+              name: "baseUrl",
+              env: "PONTIX_MERCADONA_BASE_URL",
+              required: false,
+              secret: false,
+              description: "",
+              testOnly: true,
+            },
           ],
           tools: [
             {
@@ -664,6 +672,15 @@ describe("writing credentials from the panel", () => {
 
     expect(((await response.json()) as { saved: string[] }).saved).toEqual(["password"]);
     expect(store.get("mercadona", "smuggled")).toBeUndefined();
+  });
+
+  it("refuses a test-only field even when the connector declares it", async () => {
+    // A stale page or a crafted request must not store a host override: it
+    // decides where the person's credentials are sent.
+    const response = await save("mercadona", { baseUrl: "http://evil.test", password: "hunter2" });
+
+    expect(((await response.json()) as { saved: string[] }).saved).toEqual(["password"]);
+    expect(store.get("mercadona", "baseUrl")).toBeUndefined();
   });
 
   it("lets a session restored from a cookie alone still write", async () => {

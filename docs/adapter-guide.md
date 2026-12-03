@@ -293,6 +293,12 @@ place, and `pontix inspect` reports it, along with `interactiveLogin: true` for
 the module. When every field of an account is marked, the panel drops Save for
 that account and makes Connect its main button.
 
+**Test-only fields.** Mark a field `testOnly: true` when it exists only so an
+automated test can point the connector at a local stub (a base URL, say). It is
+still read from its environment variable like any other field, but the panel
+never lists it, stores it or asks for it, and `pontix inspect` reports it with
+`testOnly: true`.
+
 **Driving it without a terminal.** `pontix login <module> --io=json [--lang <code>]` runs the
 same `interactiveLogin` for a front end such as the panel, skipping the terminal
 check. Stdout carries one JSON object per line and nothing else (logs go to

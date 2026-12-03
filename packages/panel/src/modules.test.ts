@@ -126,6 +126,7 @@ describe("listModules: what a login produces", () => {
           { name: "apiId", env: "PONTIX_CHAT_API_ID", required: true, secret: false },
           { name: "session", env: "PONTIX_CHAT_SESSION", required: true, secret: true, setBy: "login" },
           { name: "odd", env: "PONTIX_CHAT_ODD", required: false, secret: false, setBy: "typed" },
+          { name: "baseUrl", env: "PONTIX_CHAT_BASE_URL", required: false, secret: false, testOnly: true },
         ],
         tools: [],
       },
@@ -165,5 +166,13 @@ describe("listModules: what a login produces", () => {
     expect(modules.find((m) => m.id === "shop")?.browserLogin).toBe(true);
     // A QR or code login is interactive too, and must not open the browser.
     expect(modules.find((m) => m.id === "chat")).not.toHaveProperty("browserLogin");
+  });
+
+  it("leaves a test-only field out of the module and of every account", async () => {
+    const modules = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(inspect)}\nEOF`));
+    const chat = modules.find((m) => m.id === "chat");
+
+    expect(chat?.credentials.map((f) => f.name)).not.toContain("baseUrl");
+    expect(chat?.accounts.flatMap((a) => a.credentials.map((f) => f.name))).not.toContain("baseUrl");
   });
 });
