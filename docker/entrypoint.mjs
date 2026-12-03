@@ -98,6 +98,18 @@ try {
   if (error?.code !== "EEXIST") throw error;
 }
 
+// The store file only appears on its first write, and `pontix login` refuses to
+// sign in without one ("No credential store to write the credentials to"), so a
+// fresh volume could never complete a browser sign-in from the panel. Seed an
+// empty store in the format SecretStore reads; the salt is random per volume.
+// `wx` so an existing store, and everything sealed in it, is never replaced.
+try {
+  const emptyStore = { version: 1, salt: randomBytes(16).toString("base64"), secrets: {} };
+  writeFileSync(paths.PONTIX_SECRETS_FILE, `${JSON.stringify(emptyStore, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+} catch (error) {
+  if (error?.code !== "EEXIST") throw error;
+}
+
 const base = { ...process.env, ...paths };
 delete base.PONTIX_HTTP_TOKEN;
 
