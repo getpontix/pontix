@@ -58,7 +58,9 @@ export async function serveHttp(
     token: options.token,
   });
 
-  const started = await startModules(adapters, options);
+  // Long-lived: a module switched on before its credentials are in stays
+  // reported as unavailable and is retried, rather than stopping the hub.
+  const started = await startModules(adapters, options, false);
 
   // One map per transport, keyed by the session id each reports. Separate
   // rather than a union: the two have different methods, and narrowing a union
