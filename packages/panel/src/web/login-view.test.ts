@@ -35,8 +35,8 @@ describe("the sign-in browser tab", () => {
     expect(tab.opener).not.toBeNull();
     openLoginView("http://localhost:3000/");
     expect(open).toHaveBeenCalledOnce();
-    // Sized for the form, capped by the screen.
-    expect(open).toHaveBeenCalledWith("http://localhost:3000/", "_blank", "popup,width=1280,height=800");
+    // No window features: a sized popup is one Orca's browser would not close.
+    expect(open).toHaveBeenCalledWith("http://localhost:3000/", "_blank");
     expect(tab.focus).toHaveBeenCalledOnce();
 
     closeLoginView();

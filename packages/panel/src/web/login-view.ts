@@ -40,11 +40,10 @@ export function openLoginView(url: string): void {
     opened.focus();
     return;
   }
-  // A window sized for a sign-in form: with no size, some browsers (Orca's
-  // among them) open a small popup the form does not fit in.
-  const width = Math.min(1280, window.screen.availWidth);
-  const height = Math.min(900, window.screen.availHeight);
-  opened = window.open(url, "_blank", `popup,width=${width},height=${height}`);
+  // No window features: asking for a sized popup made Orca's embedded browser
+  // open a window that `close()` no longer reached, and a tab that closes
+  // itself matters more than its size. The page inside follows the window.
+  opened = window.open(url, "_blank");
 }
 
 /** Closes the viewer tab this page opened, if it is still open. */
