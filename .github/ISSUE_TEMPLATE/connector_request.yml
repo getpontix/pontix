@@ -1,0 +1,52 @@
+name: Connector request
+description: Ask for a connector to a service you use
+labels: ["connector-request", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pontix connectors only automate the requester's own account. They never bypass CAPTCHAs or other access controls.
+  - type: input
+    id: service
+    attributes:
+      label: Service name and URL
+      placeholder: "Example, https://example.com"
+    validations:
+      required: true
+  - type: input
+    id: countries
+    attributes:
+      label: Country or countries where it is available
+      placeholder: "ES, or global"
+    validations:
+      required: true
+  - type: textarea
+    id: use-cases
+    attributes:
+      label: What you would ask the AI to do
+      description: Give examples, and say which are read-only and which would change something.
+      placeholder: |
+        Read: "What is in my order history this month?"
+        Write: "Add this item to my cart."
+    validations:
+      required: true
+  - type: dropdown
+    id: public-api
+    attributes:
+      label: Does the service have a public API?
+      options:
+        - "Yes"
+        - "No"
+        - "Not sure"
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you help build it?
+      options:
+        - "Yes, I can build it"
+        - "Yes, I can test it"
+        - "No, I only want to use it"
+    validations:
+      required: true

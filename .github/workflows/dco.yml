@@ -1,0 +1,57 @@
+name: dco
+
+# Every commit in a pull request must carry a Signed-off-by trailer whose
+# email matches the commit author. Runs on pull_request only, with no secrets.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check Signed-off-by on every commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # Fail closed: a rev-list error stops the job (set -e applies to a
+          # plain assignment), and an empty range is an error, not a pass.
+          commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          if [ -z "$commits" ]; then
+            echo "::error::No commits found between $BASE_SHA and $HEAD_SHA"
+            exit 1
+          fi
+          failed=0
+          for sha in $commits; do
+            author=$(git log -1 --format='%ae' "$sha" | tr '[:upper:]' '[:lower:]')
+            signoffs=$(git log -1 --format='%B' "$sha" \
+              | git interpret-trailers --parse \
+              | sed -n 's/^[Ss]igned-off-by:.*<\(.*\)>[[:space:]]*$/\1/p' \
+              | tr '[:upper:]' '[:lower:]')
+            # grep reads all of its input (no -q), so pipefail never sees a
+            # SIGPIPE from an early exit.
+            # An empty author email would match an empty line, so it never passes.
+            if [ -n "$author" ] && printf '%s\n' "$signoffs" | grep -xF "$author" >/dev/null; then
+              continue
+            fi
+            echo "::error::Missing or mismatched Signed-off-by: $(git log -1 --format='%h %s' "$sha")"
+            failed=1
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo
+            echo "Every commit needs a 'Signed-off-by:' line with the same email as its author."
+            echo "Fix with: git rebase --signoff $BASE_SHA"
+            echo "then: git push --force-with-lease"
+            exit 1
+          fi
+          echo "All commits are signed off."
