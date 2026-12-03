@@ -85,6 +85,7 @@ export interface Strings {
   readonly loginRunning: string;
   readonly loginDone: string;
   readonly loginFailed: string;
+  readonly loginBusy: string;
   readonly connectStarting: string;
   readonly connectCancel: string;
   readonly connectClose: string;
@@ -321,6 +322,7 @@ export const STRINGS: Record<Locale, Strings> = {
     loginRunning: "Opening a browser — complete the sign-in there…",
     loginDone: "signed in — the refresh token is stored",
     loginFailed: "the sign-in did not complete",
+    loginBusy: "A sign-in for this account is already open. Finish it in the sign-in browser, or wait for it to time out.",
     connectStarting: "Starting…",
     connectCancel: "Cancel",
     connectClose: "Close",
@@ -552,6 +554,7 @@ export const STRINGS: Record<Locale, Strings> = {
     loginRunning: "Abriendo un navegador: completa ahí el inicio de sesión…",
     loginDone: "sesión iniciada: el refresh token está guardado",
     loginFailed: "el inicio de sesión no se completó",
+    loginBusy: "Ya hay un inicio de sesión abierto para esta cuenta. Termínalo en el navegador de inicio de sesión o espera a que caduque.",
     connectStarting: "Iniciando…",
     connectCancel: "Cancelar",
     connectClose: "Cerrar",

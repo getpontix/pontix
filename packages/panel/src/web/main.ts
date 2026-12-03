@@ -581,15 +581,23 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
       note.className = "verdict bad";
       note.textContent = result.message ?? t.loginFailed;
     }
-  } catch {
+  } catch (error) {
     note.className = "verdict bad";
+    // 409: an earlier sign-in for this account is still waiting, often from
+    // before a page reload. It is not a failure, and its browser view is
+    // exactly where the operator should go, so keep the link and the view.
+    if (error instanceof Error && error.message === "409") {
+      note.textContent = t.loginBusy;
+      appendViewLink(note, t);
+      return;
+    }
     note.textContent = t.loginFailed;
   } finally {
-    // The sign-in browser is done either way, so its view has nothing left to show.
-    closeLoginView();
     button.disabled = false;
     button.textContent = fmt(t.signInWith, { a: module.displayName });
   }
+  // The sign-in browser is done, so its view has nothing left to show.
+  closeLoginView();
 
   if (!stored) return;
   await reloadKeepingOpen(id);
