@@ -28,13 +28,15 @@ describe("the sign-in browser tab", () => {
   it("reuses the open tab and closes it when the sign-in ends", () => {
     const tab = fakeTab();
     const open = vi.fn(() => tab);
-    vi.stubGlobal("window", { open });
+    vi.stubGlobal("window", { open, screen: { availWidth: 1440, availHeight: 800 } });
 
     openLoginView("http://localhost:3000/");
     // Kept on purpose: a cut opener makes the cross-origin tab unclosable.
     expect(tab.opener).not.toBeNull();
     openLoginView("http://localhost:3000/");
     expect(open).toHaveBeenCalledOnce();
+    // Sized for the form, capped by the screen.
+    expect(open).toHaveBeenCalledWith("http://localhost:3000/", "_blank", "popup,width=1280,height=800");
     expect(tab.focus).toHaveBeenCalledOnce();
 
     closeLoginView();
@@ -42,7 +44,7 @@ describe("the sign-in browser tab", () => {
   });
 
   it("does nothing on close when the browser blocked the tab", () => {
-    vi.stubGlobal("window", { open: vi.fn(() => null) });
+    vi.stubGlobal("window", { open: vi.fn(() => null), screen: { availWidth: 1440, availHeight: 800 } });
     openLoginView("http://localhost:3000/");
     expect(() => closeLoginView()).not.toThrow();
   });

@@ -491,7 +491,7 @@ interface PwContext {
 }
 interface PwBrowser {
   newPage(): Promise<PwPage>;
-  newContext(): Promise<PwContext>;
+  newContext(options?: { viewport?: null }): Promise<PwContext>;
   /** A connected browser's own contexts; the first is its default window. */
   contexts?(): Array<{ pages(): PwPage[] }>;
   close(): Promise<void>;
@@ -677,7 +677,10 @@ async function openLoginPage(pw: PwModule, env: NodeJS.ProcessEnv = process.env)
     );
   }
   try {
-    const context = await browser.newContext();
+    // `viewport: null` so the page takes the window's real size. Playwright
+    // otherwise pins every page at 1280x720, and in a viewer window smaller
+    // than that the sign-in form is drawn off the right edge.
+    const context = await browser.newContext({ viewport: null });
     return {
       page: await context.newPage(),
       close: async () => {

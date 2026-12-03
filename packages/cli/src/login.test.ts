@@ -1420,6 +1420,8 @@ describe("sign-in through a remote browser (PONTIX_LOGIN_CDP_URL)", () => {
     expect(launch).not.toHaveBeenCalled();
     // A new context, never the remote browser's own default one with its tabs.
     expect(browser.newContext).toHaveBeenCalledOnce();
+    // The page follows the window instead of Playwright's fixed 1280x720.
+    expect(browser.newContext).toHaveBeenCalledWith({ viewport: null });
     expect(browser.newPage).not.toHaveBeenCalled();
     // The context goes first, so the sign-in's cookies are discarded; the browser
     // call only ends our connection to a process that is not ours.
