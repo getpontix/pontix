@@ -47,6 +47,15 @@ describe("loginModule", () => {
     expect(result).toEqual({ ok: false, message: "The sign-in was not completed: timed out" });
   });
 
+  it("returns the error on stderr over the progress printed before it", async () => {
+    const result = await loginModule(
+      "wallapop",
+      sources('echo "The sign-in opens in the sign-in browser"\necho "Could not reach the sign-in browser" >&2\nexit 1'),
+    );
+
+    expect(result).toEqual({ ok: false, message: "Could not reach the sign-in browser" });
+  });
+
   it("falls back to stderr, then to a generic message", async () => {
     expect(await loginModule("w", sources("echo boom >&2\nexit 1"))).toEqual({ ok: false, message: "boom" });
     expect(await loginModule("w", sources("exit 1"))).toEqual({
