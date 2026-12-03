@@ -25,13 +25,14 @@ describe("the sign-in browser tab", () => {
     expect(isLoginView("http://localhost:3000/")).toBe(false);
   });
 
-  it("cuts the opener, reuses the open tab and closes it when the sign-in ends", () => {
+  it("reuses the open tab and closes it when the sign-in ends", () => {
     const tab = fakeTab();
     const open = vi.fn(() => tab);
     vi.stubGlobal("window", { open });
 
     openLoginView("http://localhost:3000/");
-    expect(tab.opener).toBeNull();
+    // Kept on purpose: a cut opener makes the cross-origin tab unclosable.
+    expect(tab.opener).not.toBeNull();
     openLoginView("http://localhost:3000/");
     expect(open).toHaveBeenCalledOnce();
     expect(tab.focus).toHaveBeenCalledOnce();

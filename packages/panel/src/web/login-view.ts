@@ -27,19 +27,20 @@ export function isLoginView(href: string): boolean {
 /**
  * Opens the viewer, or brings back the tab already open.
  *
- * Without `noopener`, then cut loose: with it `window.open` returns null and
- * the tab could never be closed. Severing the opener keeps the viewer from
- * reaching back into the panel all the same (see `openTab`).
+ * The opener is kept, unlike every other tab the panel opens: Chrome refuses
+ * to close a cross-origin tab whose opener was cut (measured: `close()` is
+ * ignored and `closed` stays false), so cutting it is what kept the tab open.
+ * What keeping it exposes is small and bounded: the page that gets the opener
+ * is the viewer the operator's own compose file runs, and the sites signed in
+ * to are drawn inside it as pixels, so none of their script ever runs in a
+ * window that could reach back here.
  */
 export function openLoginView(url: string): void {
   if (opened !== null && !opened.closed) {
     opened.focus();
     return;
   }
-  const tab = window.open(url, "_blank");
-  if (tab === null) return;
-  tab.opener = null;
-  opened = tab;
+  opened = window.open(url, "_blank");
 }
 
 /** Closes the viewer tab this page opened, if it is still open. */
