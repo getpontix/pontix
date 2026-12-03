@@ -4,7 +4,7 @@ import { linkParts } from "./format.js";
 import { connectSelector } from "./selectors.js";
 import type { Strings } from "./i18n.js";
 import { LoginRun } from "./login-run.js";
-import { isLoginView, routeThroughLoginView } from "./login-view.js";
+import { isLoginView, isLoginViewOpen, routeThroughLoginView } from "./login-view.js";
 
 /**
  * The step view of an interactive login, drawn into the connector's row.
@@ -197,6 +197,10 @@ function sync(entry: Entry): void {
 function draw(entry: Entry, view: View, event: LoginEvent): void {
   const { run, t } = entry;
   if (event.type === "say") {
+    // "Open the sign-in browser at …" while that window is already open in
+    // front of the operator is one instruction too many. It is drawn when the
+    // window was blocked or closed, since its link is then the way back.
+    if (isLoginViewOpen() && linkParts(event.text).some((part) => part.href !== undefined && isLoginView(part.href))) return;
     const line = document.createElement("p");
     line.className = "say";
     appendText(line, event.text);
