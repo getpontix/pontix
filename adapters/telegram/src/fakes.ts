@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type { AdapterContext } from "@pontix/core/adapter";
 import type { ChatDto, MessageDto, TelegramBackend, TelegramPort, TopicDto } from "./port.js";
 
@@ -69,9 +69,17 @@ export function fakeBackend(port: TelegramPort = fakePort(), login: string = "ne
   return backend;
 }
 
+/** The context's spies, typed by hand: declarations cannot name vitest's inferred mock types. */
+export interface FakeContext {
+  context: AdapterContext;
+  warn: Mock;
+  persistCredential: Mock<() => Promise<undefined>>;
+  acquire: Mock<() => Promise<undefined>>;
+}
+
 export function fakeContext(
   credentials: Record<string, string> = { apiId: "12345", apiHash: "hash", session: "session-1" },
-) {
+): FakeContext {
   const warn = vi.fn();
   const persistCredential = vi.fn(async () => undefined);
   const acquire = vi.fn(async () => undefined);
