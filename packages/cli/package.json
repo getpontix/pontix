@@ -1,6 +1,6 @@
 {
   "name": "@pontix/cli",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "The pontix command: serve your installed connectors as one MCP server, inspect what is installed, check and capture a module.",
   "keywords": [
     "pontix",
