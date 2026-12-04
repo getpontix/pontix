@@ -176,10 +176,22 @@ beforeEach(async () => {
   mkdirSync(join(dir, "icons"), { recursive: true });
   // A real PNG header, so the type served is the type asked for.
   writeFileSync(join(dir, "icons", "mercadona.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  // The panel's own catalogue holds only what can be installed; these tests
+  // need connectors with no adapter and with sampled brand colours.
+  writeFileSync(
+    join(dir, "catalog.json"),
+    JSON.stringify({
+      connectors: [
+        { id: "lupa", name: "Lupa Supermercados", category: "supermarket", status: "planned", brand: { tint: "#0098d5", tint2: "#e37900", ink: "#ffffff", mark: "l" } },
+        { id: "masmovil", name: "MasMovil", category: "telco", status: "planned", brand: { tint: "#ffe200", ink: "#000000", mark: "MM" } },
+      ],
+    }),
+  );
 
   const { server, listen } = createPanel({
     passphrase: PASSPHRASE,
     configPath: join(dir, "panel.json"),
+    catalogPath: join(dir, "catalog.json"),
     sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
     port: 0,
   });

@@ -33,11 +33,9 @@ describe("the connector registry", () => {
     expect(wallapop?.status).toBe("installable");
     expect(wallapop?.package).toBe("@pontix/adapter-wallapop");
 
-    // And the two with no adapter at all are marked as such, so nothing offers
-    // to add them.
-    for (const id of ["lupa", "masmovil"]) {
-      expect(shipped.find((entry) => entry.id === id)?.status, id).toBe("planned");
-    }
+    // A connector with no adapter is somebody's research, not something a user
+    // can add: the shipped catalogue lists none.
+    expect(shipped.filter((entry) => entry.status === "planned")).toEqual([]);
   });
 
   it("drops a malformed entry and keeps the rest", () => {
