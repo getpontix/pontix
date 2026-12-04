@@ -7,11 +7,34 @@
  * drawn, so there is one tab and one place that closes it.
  */
 let viewUrl: string | null = null;
+// The viewer's login, kept apart from every address the page draws. It is read
+// only to open the window, so no href, text or title ever carries it.
+let viewLogin: { username: string; password: string } | null = null;
 let opened: Window | null = null;
 
 /** Set from what the server reports; null when sign-ins run on this machine. */
-export function setLoginViewUrl(url: string | null): void {
+export function setLoginViewUrl(url: string | null, openUrl: string | null = null): void {
   viewUrl = url;
+  viewLogin = null;
+  if (url === null || openUrl === null) return;
+  try {
+    const credentialed = new URL(openUrl);
+    // Only for the same origin: never hand a login to some other address.
+    if (credentialed.origin === new URL(url).origin && credentialed.password !== "") {
+      viewLogin = { username: credentialed.username, password: credentialed.password };
+    }
+  } catch {
+    // Not a URL: open the plain address.
+  }
+}
+
+/** The address to open: the one asked for, signed in when it is the viewer's. */
+function withLogin(href: string): string {
+  if (viewLogin === null || !isLoginView(href)) return href;
+  const url = new URL(href);
+  url.username = viewLogin.username;
+  url.password = viewLogin.password;
+  return url.toString();
 }
 
 /** Whether an address is the sign-in browser's, by origin. */
@@ -44,7 +67,7 @@ export function openLoginView(url: string): void {
   // among them) open a small popup the form does not fit in.
   const width = Math.min(1280, window.screen.availWidth);
   const height = Math.min(900, window.screen.availHeight);
-  opened = window.open(url, "_blank", `popup,width=${width},height=${height}`);
+  opened = window.open(withLogin(url), "_blank", `popup,width=${width},height=${height}`);
 }
 
 /** Whether the viewer this page opened is still open: false when it was blocked or closed. */

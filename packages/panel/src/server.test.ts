@@ -510,6 +510,39 @@ describe("sign-in browser view address", () => {
   it("says nothing about one when none is configured", async () => {
     expect(await modulesWith()).not.toHaveProperty("loginViewUrl");
   });
+
+  it("hands the signed-in page the address with the viewer's login, and a signed-out request nothing", async () => {
+    const { server, listen } = createPanel({
+      passphrase: "correct horse battery",
+      configPath: join(dir, "view-login.json"),
+      sources: { cli: fakeCli(dir), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
+      port: 0,
+      loginViewUrl: "http://localhost:3000/",
+      loginViewOpenUrl: "http://pontix:s3cret@localhost:3000/",
+    });
+    const address = await listen();
+    const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const signedOut = await fetch(`${base}/api/modules`);
+      expect(signedOut.status).toBe(401);
+      expect(await signedOut.text()).not.toContain("s3cret");
+
+      const login = await fetch(`${base}/api/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passphrase: "correct horse battery" }),
+      });
+      const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      const signedIn = (await (await fetch(`${base}/api/modules`, { headers: { cookie } })).json()) as {
+        loginViewUrl?: string;
+        loginViewOpenUrl?: string;
+      };
+      expect(signedIn.loginViewUrl).toBe("http://localhost:3000/");
+      expect(signedIn.loginViewOpenUrl).toBe("http://pontix:s3cret@localhost:3000/");
+    } finally {
+      await new Promise((done) => server.close(() => done(undefined)));
+    }
+  });
 });
 
 describe("panel with no front door", () => {
