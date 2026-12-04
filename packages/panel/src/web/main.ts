@@ -161,7 +161,26 @@ function renderView(): void {
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rename]")) {
     button.addEventListener("click", () => {
-      void rename(button.getAttribute("data-rename") ?? "");
+      startRename(button.getAttribute("data-rename") ?? "");
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rename-save]")) {
+    button.addEventListener("click", () => {
+      void rename(button.getAttribute("data-rename-save") ?? "");
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rename-cancel]")) {
+    button.addEventListener("click", () => stopRename(button.getAttribute("data-rename-cancel") ?? ""));
+  }
+  for (const input of view.querySelectorAll<HTMLInputElement>("[data-rename-input]")) {
+    const id = input.getAttribute("data-rename-input") ?? "";
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        void rename(id);
+      } else if (event.key === "Escape") {
+        stopRename(id);
+      }
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-remove]")) {
@@ -313,21 +332,44 @@ async function addNamed(id: string, button: HTMLButtonElement): Promise<void> {
   }
 }
 
+/**
+ * Opens the inline rename editor. It is an input in the page rather than
+ * the browser prompt dialog because Electron-based browsers do not implement prompt: it
+ * returns null without showing anything, so the button would do nothing there.
+ */
+function startRename(id: string): void {
+  state.renaming = id;
+  redrawKeepingOpen(id);
+  const input = document.querySelector<HTMLInputElement>(`[data-rename-input="${id}"]`);
+  input?.focus();
+  input?.select();
+}
+
+function stopRename(id: string): void {
+  state.renaming = null;
+  redrawKeepingOpen(id);
+}
+
 /** Names the primary account. The one control that changes a label and no secret. */
 async function rename(id: string): Promise<void> {
   const t = stringsFor(state);
   const current = state.modules.find((module) => module.id === id)?.accounts.find((account) => account.primary)?.name ?? "";
-  const asked = window.prompt(t.renamePrompt, current);
-  const name = asked?.trim() ?? "";
-  if (name === "" || name === current) return;
+  const input = document.querySelector<HTMLInputElement>(`[data-rename-input="${id}"]`);
+  const name = input?.value.trim() ?? "";
+  if (name === "" || name === current) {
+    stopRename(id);
+    return;
+  }
 
   try {
     const answer = await renamePrimary(id, name, state.token);
     if (!answer.ok) {
+      // The editor stays open so the name can be fixed.
       toast(answer.message ?? accountProblem(answer.error));
       return;
     }
     if (answer.modules !== undefined) state.modules = answer.modules;
+    state.renaming = null;
     redrawKeepingOpen(id);
     toast(fmt(t.accountRenamed, { a: name }));
   } catch {
