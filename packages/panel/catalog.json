@@ -7,20 +7,6 @@
       "category": "marketplace",
       "status": "installable",
       "package": "@pontix/adapter-wallapop"
-    },
-    {
-      "id": "lupa",
-      "name": "Lupa Supermercados",
-      "category": "supermarket",
-      "status": "planned",
-      "brand": { "tint": "#0098d5", "tint2": "#e37900", "ink": "#ffffff", "mark": "l" }
-    },
-    {
-      "id": "masmovil",
-      "name": "MasMovil",
-      "category": "telco",
-      "status": "planned",
-      "brand": { "tint": "#ffe200", "ink": "#000000", "mark": "MM" }
     }
   ]
 }
