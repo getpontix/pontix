@@ -2,9 +2,11 @@ name: dco
 
 # Every commit in a pull request must carry a Signed-off-by trailer whose
 # email matches the commit author. Runs on pull_request only, with no secrets.
-# Dependabot cannot sign off its commits, so its pull requests are exempt: the
-# check keys on who opened the pull request and where its branch lives, which
-# a fork cannot fake, never on a commit's author email, which anyone can set.
+# Dependabot and the release bot cannot sign off their commits, so their pull
+# requests are exempt: the check keys on who opened the pull request and where
+# its branch lives, which a fork cannot fake, never on a commit's author email,
+# which anyone can set. The release bot is the GitHub App that runs
+# release-please; its login is the RELEASE_BOT_LOGIN repository variable.
 
 on:
   pull_request:
@@ -28,10 +30,16 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           THIS_REPO: ${{ github.repository }}
+          RELEASE_BOT: ${{ vars.RELEASE_BOT_LOGIN }}
         run: |
           set -euo pipefail
           if [ "$PR_AUTHOR" = "dependabot[bot]" ] && [ "$HEAD_REPO" = "$THIS_REPO" ]; then
             echo "Dependabot pull request: exempt from sign-off."
+            exit 0
+          fi
+          # An unset variable is empty, so it must never match: guard it.
+          if [ -n "$RELEASE_BOT" ] && [ "$PR_AUTHOR" = "$RELEASE_BOT" ] && [ "$HEAD_REPO" = "$THIS_REPO" ]; then
+            echo "Release bot pull request: exempt from sign-off."
             exit 0
           fi
           # Fail closed: a rev-list error stops the job (set -e applies to a
