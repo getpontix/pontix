@@ -1,0 +1,73 @@
+name: release-please
+
+# Keeps one release pull request open on main. It holds the version bumps and
+# changelogs computed from Conventional Commits. Merging it creates the tags
+# (`@pontix/<name>@<version>`) and GitHub releases, and this workflow then
+# starts the publish workflows. See docs/releasing.md.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tags and GitHub releases
+      pull-requests: write # the release PR
+      issues: write # release-please labels its PRs
+      actions: write # dispatch release.yml and docker.yml
+    steps:
+      # A pull request opened with the default GITHUB_TOKEN does not trigger
+      # workflows, so the required checks would never run on the release PR.
+      # A GitHub App token does. Until the owner creates the App, skip cleanly
+      # instead of turning main red.
+      - name: Check the release App is configured
+        id: gate
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ]; then
+            echo "::notice::RELEASE_APP_CLIENT_ID is not set; skipping release-please. See docs/releasing.md, One-time setup."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create the App token
+        if: steps.gate.outputs.enabled == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Run release-please
+        if: steps.gate.outputs.enabled == 'true'
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # Dispatch instead of calling the workflows with workflow_call: npm
+      # Trusted Publishing checks the workflow file that started the run, and
+      # it must stay release.yml. workflow_dispatch is allowed with the
+      # default token. Both runs wait for the npm-release approval. The image
+      # bundles the panel and every package, so any release rebuilds it.
+      - name: Start the publish workflows
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh workflow run release.yml --ref main -f dry_run=false
+          gh workflow run docker.yml --ref main -f dry_run=false

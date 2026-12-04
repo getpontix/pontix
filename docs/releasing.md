@@ -33,9 +33,64 @@ release alone; nothing else is bumped.
   (`^0.1.0`) on publish. Never use `workspace:*` (it publishes an exact pin) and
   never version a package at `0.0.x` (the caret pins exactly there).
 
-## Release from CI (preferred)
+## Release by merging a PR (preferred)
 
-`.github/workflows/release.yml` publishes from GitHub Actions with npm Trusted
+`.github/workflows/release-please.yml` runs on every push to `main` and keeps
+one release pull request open. It holds the version bumps and changelogs that
+release-please computes from the Conventional Commits merged since the last
+release. Config is in `release-please-config.json`, current versions in
+`.release-please-manifest.json`.
+
+1. Merge the release PR (its required checks run like on any other PR).
+2. release-please creates a tag `@pontix/<name>@<version>` and a GitHub release
+   for each package that changed.
+3. The same workflow then dispatches `release.yml` (npm) and `docker.yml`
+   (image) on `main`, both with `dry_run` off.
+4. Approve the `npm-release` environment for each run in the Actions tab. That
+   approval is still the only publish gate.
+
+Rules that make the PR right:
+
+- PR titles must be Conventional Commits: the squash merge uses the title as the
+  commit message, and that is what release-please reads. While packages are
+  `0.x`, `feat` bumps the minor and `fix` the patch; a breaking change also
+  bumps the minor (`bump-minor-pre-major`). `chore`, `docs` and `ci` do not
+  release by themselves.
+- Packages are released independently. When `@pontix/core` is released, its
+  dependents get a bump too (the `node-workspace` plugin also updates peer
+  dependencies), which keeps the coordinated core releases described above.
+- The panel (`@pontix/panel`) is private: it gets a version and a release so a
+  panel-only change still ships, but `release.yml` never publishes it to npm.
+- The Docker image is rebuilt whenever any release is created, since it bundles
+  the panel and every package. A change only to the Dockerfile, `compose.yaml`
+  or `docker/` creates no release by itself and ships with the next one; run
+  `docker.yml` by hand if it must go out sooner.
+- A new package needs an entry in `release-please-config.json` and in
+  `.release-please-manifest.json`, besides `pnpm release:trust` (see below).
+
+### One-time setup
+
+A pull request opened with the default `GITHUB_TOKEN` does not start workflows,
+so the required checks would never run on the release PR. The workflow uses a
+GitHub App token instead. Until the variable below exists the workflow skips
+itself with a notice and `main` stays green.
+
+1. Create a GitHub App owned by the `getpontix` organisation (Settings,
+   Developer settings, GitHub Apps). No webhook. Repository permissions:
+   Contents read and write, Pull requests read and write, Issues read and
+   write, Metadata read.
+2. Install it on `getpontix/pontix` only.
+3. In the repository (Settings, Secrets and variables, Actions) set:
+   - variable `RELEASE_APP_CLIENT_ID`: the App's client ID;
+   - secret `RELEASE_APP_PRIVATE_KEY`: a private key generated for the App;
+   - variable `RELEASE_BOT_LOGIN`: `<app-slug>[bot]`. The DCO check exempts
+     pull requests opened by this login from this repository, because the bot
+     cannot sign off its commits.
+
+## Release from CI by hand (fallback)
+
+Use this if the release PR flow is unavailable. `.github/workflows/release.yml`
+publishes from GitHub Actions with npm Trusted
 Publishing: GitHub proves the run's identity to npm (OIDC), so no npm token is
 stored anywhere and no local two-factor prompt is needed.
 
@@ -187,7 +242,7 @@ manifest also sets `publishConfig.access`.
 
 The image `ghcr.io/getpontix/pontix` (the panel and `pontix serve --http`, every
 official connector baked in) is published by `.github/workflows/docker.yml`, by
-hand, and only from `main`.
+hand, and only from `main`. The release PR flow dispatches it for you.
 
 1. GitHub, Actions, **docker**, **Run workflow** on `main`. `dry_run` is on by
    default: it builds linux/amd64 and linux/arm64 and pushes nothing. Run it

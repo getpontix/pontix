@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "bump-minor-pre-major": true,
+  "separate-pull-requests": false,
+  "include-component-in-tag": true,
+  "include-v-in-tag": false,
+  "tag-separator": "@",
+  "plugins": [
+    {
+      "type": "node-workspace",
+      "updatePeerDependencies": true
+    }
+  ],
+  "packages": {
+    "packages/core": {
+      "component": "@pontix/core"
+    },
+    "packages/mcp-runtime": {
+      "component": "@pontix/mcp-runtime"
+    },
+    "packages/cli": {
+      "component": "@pontix/cli"
+    },
+    "packages/panel": {
+      "component": "@pontix/panel"
+    },
+    "adapters/gcal": {
+      "component": "@pontix/adapter-gcal"
+    },
+    "adapters/duin": {
+      "component": "@pontix/adapter-duin"
+    },
+    "adapters/wallapop": {
+      "component": "@pontix/adapter-wallapop"
+    },
+    "adapters/telegram": {
+      "component": "@pontix/adapter-telegram"
+    },
+    "adapters/mercadona": {
+      "component": "@pontix/adapter-mercadona"
+    }
+  }
+}

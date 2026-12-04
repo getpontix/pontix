@@ -1,0 +1,11 @@
+{
+  "packages/core": "0.4.0",
+  "packages/mcp-runtime": "0.6.0",
+  "packages/cli": "0.9.0",
+  "packages/panel": "0.1.0",
+  "adapters/gcal": "0.2.1",
+  "adapters/duin": "0.1.3",
+  "adapters/wallapop": "0.3.2",
+  "adapters/telegram": "0.1.2",
+  "adapters/mercadona": "0.2.2"
+}
