@@ -134,6 +134,28 @@ describe("pontix check --account", () => {
     expect(JSON.parse(report.stdout)).toEqual({ module: "mercadona", ok: true });
   });
 
+  it("keeps accepting default for the primary account", async () => {
+    const report = await pontix(["check", "mercadona", "--account", "default"]);
+    expect(JSON.parse(report.stdout)).toEqual({ module: "mercadona", ok: true });
+
+    const accountsFile = join(dir, "accounts.json");
+    writeFileSync(accountsFile, JSON.stringify({ mercadona: { primary: "personal" } }));
+    const renamed = await pontix(["check", "mercadona", "--account", "default", "--accounts-file", accountsFile]);
+    expect(JSON.parse(renamed.stdout)).toEqual({ module: "mercadona", ok: true });
+  });
+
+  it("checks a real account called default as itself, ahead of the alias", async () => {
+    const env = {
+      ...baseEnv(),
+      PONTIX_MERCADONA_REFRESH_TOKEN__DEFAULT: "",
+      PONTIX_MERCADONA_BASE_URL__DEFAULT: baseUrl,
+    };
+    // Its token is empty, so it is not even listed; give it one and it is the account asked for.
+    env.PONTIX_MERCADONA_REFRESH_TOKEN__DEFAULT = "legacy@example.test";
+    const report = await pontix(["check", "mercadona", "--account", "default"], env);
+    expect(JSON.parse(report.stdout)).toEqual({ module: "mercadona", account: "default", ok: true });
+  });
+
   it("refuses a name that cannot be an account", async () => {
     const report = await pontix(["check", "mercadona", "--account", "My-Work"]);
     expect(report.code).toBe(1);
@@ -148,7 +170,7 @@ describe("pontix accounts", () => {
     expect(JSON.parse(listed.stdout)).toEqual({
       module: "mercadona",
       accounts: [
-        { name: "default", primary: true },
+        { name: "principal", primary: true },
         { name: "work", primary: false },
       ],
     });
@@ -157,8 +179,32 @@ describe("pontix accounts", () => {
     expect(named.code).toBe(0);
     expect(JSON.parse(readFileSync(accountsFile, "utf8"))).toEqual({ mercadona: { primary: "personal" } });
 
+    const reserved = await pontix(["accounts", "primary", "mercadona", "default", "--accounts-file", accountsFile]);
+    expect(reserved.code).toBe(1);
+    expect(reserved.stderr).toMatch(/another name for the primary account/);
+
     const clash = await pontix(["accounts", "primary", "mercadona", "work", "--accounts-file", accountsFile]);
     expect(clash.code).toBe(1);
     expect(clash.stderr).toMatch(/already another account/);
+  });
+
+  it("keeps the primary called default while a named account already has the name principal", async () => {
+    const env = {
+      ...baseEnv(),
+      PONTIX_MERCADONA_REFRESH_TOKEN__PRINCIPAL: "named@example.test",
+      PONTIX_MERCADONA_BASE_URL__PRINCIPAL: baseUrl,
+    };
+    const listed = await pontix(["accounts", "list", "mercadona", "--accounts-file", join(dir, "accounts.json")], env);
+    expect(JSON.parse(listed.stdout)).toEqual({
+      module: "mercadona",
+      accounts: [
+        { name: "default", primary: true },
+        { name: "principal", primary: false },
+        { name: "work", primary: false },
+      ],
+    });
+    // And naming the account asked for still reaches it, not the primary.
+    const named = await pontix(["check", "mercadona", "--account", "principal"], env);
+    expect(JSON.parse(named.stdout)).toEqual({ module: "mercadona", account: "principal", ok: true });
   });
 });

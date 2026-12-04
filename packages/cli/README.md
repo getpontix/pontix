@@ -66,8 +66,11 @@ personal and a work calendar. Name each account with lowercase letters and
 digits, starting with a letter (`personal`, `work`, `maria`).
 
 - The **primary** account is configured exactly as before (stored and
-  environment names unchanged). Its name is `default` until you choose one:
-  `pontix accounts primary <module> <name>`. That only renames a label in
+  environment names unchanged). Its name is `principal` until you choose one:
+  `pontix accounts primary <module> <name>` (`default`, its old name, is not
+  accepted there). `--account default` still means the primary account, unless an
+  account really called `default` exists. If a named account is already called
+  `principal`, the unnamed primary stays `default` so no name appears twice. That only renames a label in
   `accounts.json` (override with `--accounts-file` or `PONTIX_ACCOUNTS_FILE`);
   no secret moves.
 - Another account is stored with `--account <name>` and read from the

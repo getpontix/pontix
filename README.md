@@ -260,9 +260,11 @@ a name: lowercase letters and digits, starting with a letter, up to 24
 
 - **The primary account** is the one configured exactly as before, with the same
   stored fields and the same variables, so an existing setup changes nothing. It
-  is called `default` until you name it (`pontix accounts primary wallapop
+  is called `principal` until you name it (`pontix accounts primary wallapop
   personal`, or Rename in the panel); that only changes a label in
-  `accounts.json`, no secret moves. A call that names no account uses it.
+  `accounts.json`, no secret moves. A call that names no account uses it, and `default`, its old name, still
+  means it (unless an account really called `default` exists), so existing agents
+  and scripts keep working. New accounts cannot be called `default`.
 - **Another account** is added in the panel (Add account) or with
   `pontix login wallapop --account work`, or by suffixing the variables:
   `PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`. Every declared field is per account,

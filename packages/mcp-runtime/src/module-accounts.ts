@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import {
   PontixError,
   accountConflicts,
-  accountSlot,
+  DEFAULT_ACCOUNT,
+  LEGACY_ACCOUNT,
+  canonicalAccount,
   discoverAccounts,
+  namedAccounts,
   primaryAccount,
   readAccounts,
   type AccountLister,
@@ -19,10 +22,19 @@ import { ModuleRuntime, isTransient } from "./runtime.js";
 import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
 import { describeError } from "./describe-error.js";
 
-/** Where a module's primary account is named; `default` when nothing says. */
-export function primaryNameFor(moduleId: string, options: Pick<ServeOptions, "accountsPath">): string {
+/**
+ * Where a module's primary account is named; `principal` when nothing says.
+ *
+ * @param taken the module's named accounts (`ModuleAccounts.named`), so an
+ *   unnamed primary steps aside for a named account called `principal`.
+ */
+export function primaryNameFor(
+  moduleId: string,
+  options: Pick<ServeOptions, "accountsPath">,
+  taken: readonly string[] = [],
+): string {
   const accounts = options.accountsPath === undefined ? {} : readAccounts(options.accountsPath);
-  return primaryAccount(accounts, moduleId);
+  return primaryAccount(accounts, moduleId, taken);
 }
 
 /** A store that can list accounts. A plain `{ get }` source simply has only the primary one. */
@@ -111,13 +123,15 @@ export class ModuleAccounts {
   readonly #drainMs: number | undefined;
   readonly #changed: () => void;
   #store: CredentialSource | undefined;
-  #primary = "default";
+  #primary: string = DEFAULT_ACCOUNT;
   /** What the primary was called when the server started; write grants are bound to it. */
   #boundPrimary: string | undefined;
+  /** Whether `default` meant the primary when the server started, so a grant for it still does. */
+  #boundLegacy = false;
   /** Set once the module is switched off; a retired module never opens another session. */
   #retired = false;
   #conflicts: string[] = [];
-  #names: string[] = ["default"];
+  #names: string[] = [DEFAULT_ACCOUNT];
 
   constructor(
     adapter: Adapter<AdapterSession>,
@@ -154,6 +168,7 @@ export class ModuleAccounts {
     if (this.#retired) return false;
     this.#primary = primary;
     this.#store = store;
+    const firstSync = this.#boundPrimary === undefined;
     this.#boundPrimary ??= primary;
     this.#conflicts = accountConflicts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
     for (const name of this.#conflicts) {
@@ -163,6 +178,7 @@ export class ModuleAccounts {
       });
     }
     this.#names = discoverAccounts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store), primary);
+    if (firstSync) this.#boundLegacy = canonicalAccount(LEGACY_ACCOUNT, primary, this.#names.slice(1)) === primary;
 
     const wanted = new Map<string, string>([[PRIMARY, primary]]);
     for (const name of this.#names.slice(1)) wanted.set(name, name);
@@ -402,6 +418,19 @@ export class ModuleAccounts {
     return this.#boundPrimary ?? this.#primary;
   }
 
+  /**
+   * Whether a write grant naming `default` meant the primary when the server
+   * started: it did, unless an account really called `default` existed.
+   */
+  boundLegacyPrimary(): boolean {
+    return this.#boundLegacy;
+  }
+
+  /** The named accounts the store and the environment hold now, for `primaryNameFor`. */
+  named(store: CredentialSource | undefined): string[] {
+    return namedAccounts(this.#adapter.id, this.#adapter.credentials, this.#env, listerOf(store));
+  }
+
   /** The primary account's name now. */
   primary(): string {
     return this.#primary;
@@ -419,14 +448,16 @@ export class ModuleAccounts {
    *   guessed a name can correct itself.
    */
   resolve(account: string | undefined): { runtime: ModuleRuntime; name: string; primary: boolean } {
-    const name = account ?? this.#primary;
+    // `default` is the primary's old name, unless a real account has it.
+    const name = account === undefined ? this.#primary : canonicalAccount(account, this.#primary, this.#names.slice(1));
     if (!this.#names.includes(name)) {
       throw new PontixError(
         "invalid_input",
         `Unknown account "${name}" for ${this.#adapter.id}. Known accounts: ${this.#names.join(", ")}.`,
       );
     }
-    const slot = accountSlot(name, this.#primary) ?? PRIMARY;
+    // `name` is already canonical, so it is the primary or it is not.
+    const slot = name === this.#primary ? PRIMARY : name;
     const runtime = this.#runtimes.get(slot);
     if (runtime === undefined || !runtime.connected()) {
       throw new PontixError(

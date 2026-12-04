@@ -84,7 +84,7 @@ export function watchCredentials(
     // ones that disappeared are stopped: adding an account in the panel does
     // not need a restart any more than changing a password does.
     void Promise.allSettled(
-      [...modules].map(([id, accounts]) => accounts.sync(store.source, primaryNameFor(id, options), true)),
+      [...modules].map(([id, accounts]) => accounts.sync(store.source, primaryNameFor(id, options, accounts.named(store.source)), true)),
     ).then((outcomes) => {
       running = false;
       if (outcomes.some((outcome) => outcome.status === "fulfilled" && outcome.value)) {

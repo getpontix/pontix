@@ -8,6 +8,7 @@ import {
   accountSlot,
   defaultAccountsPath,
   discoverAccounts,
+  namedAccounts,
   primaryAccount,
   readAccounts,
 } from "@pontix/core";
@@ -210,9 +211,32 @@ export interface AccountStore {
   accountsFor?(module: string): string[];
 }
 
-/** The primary account's name for a module, `default` until one is chosen. */
-export function primaryNameOf(sources: Pick<Sources, "accountsFile">, id: string): string {
-  return primaryAccount(sources.accountsFile === undefined ? {} : readAccounts(sources.accountsFile), id);
+/**
+ * The primary account's name for a module, `principal` until one is chosen.
+ *
+ * Given the store, an unnamed primary steps aside for a stored account that is
+ * already called `principal`, as the server does.
+ */
+export function primaryNameOf(sources: Pick<Sources, "accountsFile">, id: string, store?: AccountStore): string {
+  return primaryAccount(
+    sources.accountsFile === undefined ? {} : readAccounts(sources.accountsFile),
+    id,
+    store?.accountsFor?.(id) ?? [],
+  );
+}
+
+/**
+ * The store slot a name from a request means: undefined for the primary
+ * account, which `default` still is unless a stored account really has that name.
+ */
+export function accountSlotOf(
+  sources: Pick<Sources, "accountsFile">,
+  store: AccountStore | undefined,
+  id: string,
+  asked: string | undefined,
+): string | undefined {
+  const primary = primaryNameOf(sources, id, store);
+  return accountSlot(asked, primary, (store?.accountsFor?.(id) ?? []).filter((name) => name !== primary));
 }
 
 /**
@@ -222,12 +246,12 @@ export function primaryNameOf(sources: Pick<Sources, "accountsFile">, id: string
  * was; a name that is the primary's is the primary. The accounts file travels
  * only when the panel uses a path the CLI would not pick itself.
  */
-export function accountArgs(sources: Sources, id: string, account: string | undefined): string[] {
+export function accountArgs(sources: Sources, id: string, account: string | undefined, store?: AccountStore): string[] {
   const args: string[] = [];
   if (sources.accountsFile !== undefined && sources.accountsFile !== (process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()))) {
     args.push("--accounts-file", sources.accountsFile);
   }
-  const slot = account === undefined ? undefined : accountSlot(account, primaryNameOf(sources, id));
+  const slot = accountSlotOf(sources, store, id, account);
   if (slot !== undefined) args.push("--account", slot);
   return args;
 }
@@ -257,7 +281,6 @@ export async function listModules(
   return parsed.modules
     .filter((module) => ID.test(module.id))
     .map((module) => {
-      const primary = primaryNameOf(sources, module.id);
       // Another process's output: only the one known marker passes through.
       // Test-only fields are dropped here, before anything is derived from the
       // list, so they are never shown and the save endpoint (which accepts only
@@ -268,11 +291,20 @@ export async function listModules(
           ...field,
           ...(setBy === "login" ? { setBy: "login" as const } : {}),
         }));
+      const spec = { fields: fields.map((field) => ({ ...field, description: "" })) };
+      const lister = store?.accountsFor === undefined ? undefined : { accountsFor: (id: string) => store.accountsFor?.(id) ?? [] };
+      // Named from what exists (store and environment), as the server does, so
+      // the list and the server agree on what the primary is called.
+      const primary = primaryAccount(
+        sources.accountsFile === undefined ? {} : readAccounts(sources.accountsFile),
+        module.id,
+        namedAccounts(module.id, spec, presentEnv, lister),
+      );
       const accountList = discoverAccounts(
         module.id,
-        { fields: fields.map((field) => ({ ...field, description: "" })) },
+        spec,
         presentEnv,
-        store?.accountsFor === undefined ? undefined : { accountsFor: (id) => store.accountsFor?.(id) ?? [] },
+        lister,
         primary,
       ).map((name): PanelAccount => {
         const isPrimary = name === primary;
@@ -359,8 +391,8 @@ function readPresentKeys(envFile: string): Set<string> {
  * `PONTIX_SECRET_KEY_FILE` — so the check runs against exactly the credentials
  * `pontix serve` would resolve, not a different set.
  */
-export async function checkModule(id: string, sources: Sources, account?: string): Promise<CheckResult> {
-  const args = ["check", id, "--env-file", sources.envFile, ...accountArgs(sources, id, account)];
+export async function checkModule(id: string, sources: Sources, account?: string, store?: AccountStore): Promise<CheckResult> {
+  const args = ["check", id, "--env-file", sources.envFile, ...accountArgs(sources, id, account, store)];
   try {
     const { stdout } = await run(sources.cli, args, { timeout: 30_000 });
     return parseCheck(stdout, id);
@@ -390,10 +422,11 @@ export async function confirmFieldNames(
   id: string,
   sources: Sources,
   account?: string,
+  store?: AccountStore,
 ): Promise<FieldConfirmation | undefined> {
   if (sources.confirmationsFile === undefined) return undefined;
-  const args = [id, "--env-file", sources.envFile, ...accountArgs(sources, id, account)];
-  const found = await runCapture(sources.cli, args, account ?? primaryNameOf(sources, id));
+  const args = [id, "--env-file", sources.envFile, ...accountArgs(sources, id, account, store)];
+  const found = await runCapture(sources.cli, args, account ?? primaryNameOf(sources, id, store));
   if (found === undefined) return undefined;
   try {
     recordConfirmation(sources.confirmationsFile, id, found);
@@ -417,9 +450,9 @@ export type LoginResult = { ok: true } | { ok: false; message: string };
  * inherits this process's environment, which carries `PONTIX_SECRET_KEY_FILE`,
  * exactly like `checkModule`.
  */
-export async function loginModule(id: string, sources: Sources, account?: string): Promise<LoginResult> {
+export async function loginModule(id: string, sources: Sources, account?: string, store?: AccountStore): Promise<LoginResult> {
   try {
-    await run(sources.cli, ["login", id, ...accountArgs(sources, id, account)], { timeout: 300_000 });
+    await run(sources.cli, ["login", id, ...accountArgs(sources, id, account, store)], { timeout: 300_000 });
     return { ok: true };
   } catch (error: unknown) {
     // The CLI exits non-zero with its failure as the last line it printed. An

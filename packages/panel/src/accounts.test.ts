@@ -179,7 +179,7 @@ describe("listing accounts", () => {
     const module = await find("mercadona");
 
     expect(module.accounts.map((account) => [account.name, account.primary])).toEqual([
-      ["default", true],
+      ["principal", true],
       ["maria", false],
     ]);
     expect(module.accounts[1]?.credentials.find((field) => field.name === "email")).toMatchObject({
@@ -191,12 +191,12 @@ describe("listing accounts", () => {
     expect(module.credentials).toEqual(module.accounts[0]?.credentials);
   });
 
-  it("is one primary account called default for a setup that never heard of accounts", async () => {
+  it("is one primary account called principal for a setup that never heard of accounts", async () => {
     await start();
     const module = await find("mercadona");
 
     expect(module.accounts).toHaveLength(1);
-    expect(module.accounts[0]).toMatchObject({ name: "default", primary: true });
+    expect(module.accounts[0]).toMatchObject({ name: "principal", primary: true });
   });
 
   it("names the primary after accounts.json and still reads the unsuffixed store key", async () => {
@@ -398,7 +398,7 @@ describe("adding, removing and naming accounts", () => {
 
     await post("/api/modules/mercadona/credentials", { account: "work", values: { email: "w@example.test" } });
     expect(store.accountsFor("mercadona")).toEqual(["maria", "work"]);
-    expect((await find("mercadona")).accounts.map((account) => account.name)).toEqual(["default", "maria", "work"]);
+    expect((await find("mercadona")).accounts.map((account) => account.name)).toEqual(["principal", "maria", "work"]);
   });
 
   it("refuses an invalid name, a duplicate and the primary's name", async () => {
@@ -409,9 +409,44 @@ describe("adding, removing and naming accounts", () => {
     expect(duplicate.status).toBe(409);
     expect(await duplicate.json()).toEqual({ error: "account_exists" });
 
-    const primary = await post("/api/modules/mercadona/accounts", { name: "default" });
+    const primary = await post("/api/modules/mercadona/accounts", { name: "principal" });
     expect(primary.status).toBe(409);
     expect(await primary.json()).toEqual({ error: "account_is_primary" });
+  });
+
+  it("keeps the unnamed primary called default while a stored account is already called principal", async () => {
+    // Only an account that predates the new name can be in this state: asked
+    // for now, "principal" is the primary's own name.
+    store.set("mercadona", "email", "n@example.test", "principal");
+    const accounts = (await find("mercadona")).accounts.map((account) => [account.name, account.primary]);
+    expect(accounts).toEqual([
+      ["default", true],
+      ["maria", false],
+      ["principal", false],
+    ]);
+    // `principal` is the named account now, and `default` still reaches the primary.
+    expect(store.get("mercadona", "email", "principal")).toBe("n@example.test");
+    await post("/api/modules/mercadona/credentials", { account: "default", values: { email: "p@example.test" } });
+    expect(store.get("mercadona", "email")).toBe("p@example.test");
+  });
+
+  it("refuses default as the name of a new account, so the old name of the primary stays unambiguous", async () => {
+    const response = await post("/api/modules/mercadona/accounts", { name: "default" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_account_name", message: expect.stringContaining("primary") });
+  });
+
+  it("refuses to rename the primary to default", async () => {
+    const response = await post("/api/modules/mercadona/accounts/primary", { name: "default" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "bad_account_name" });
+    expect(readAccounts(accountsFile)).toEqual({});
+  });
+
+  it("stores default for the primary account, not under a new account called default", async () => {
+    await post("/api/modules/mercadona/credentials", { account: "default", values: { email: "p@example.test" } });
+    expect(store.accountsFor("mercadona")).toEqual(["maria"]);
+    expect(store.get("mercadona", "email")).toBe("p@example.test");
   });
 
   it("forgets every field of a removed account and leaves the others", async () => {
@@ -449,6 +484,8 @@ describe("adding, removing and naming accounts", () => {
   });
 
   it("will not remove the primary, nor an account that does not exist", async () => {
+    expect((await post("/api/modules/mercadona/accounts/remove", { account: "principal" })).status).toBe(400);
+    // The old name is the primary's too.
     expect((await post("/api/modules/mercadona/accounts/remove", { account: "default" })).status).toBe(400);
     expect((await post("/api/modules/mercadona/accounts/remove", { account: "ghost" })).status).toBe(404);
     expect(store.get("mercadona", "password")).toBe("prim");

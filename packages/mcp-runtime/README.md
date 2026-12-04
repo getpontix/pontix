@@ -43,8 +43,9 @@ One connector can serve several accounts. Every tool gains an optional
 `account` argument (omitted means the primary account); an unknown name is an
 error that lists the known ones. Accounts are found in the credential store
 (`module@account`) and the environment (`FIELD__ACCOUNT`), and the primary
-account's name comes from `accountsPath` (`accounts.json`, `default` when
-omitted). `allowWrites` entries may end in `:account` (`wallapop:work`) to
+account's name comes from `accountsPath` (`accounts.json`, `principal` when
+omitted). `default`, the name it had before, still reaches the primary account
+unless an account really called `default` exists. `allowWrites` entries may end in `:account` (`wallapop:work`) to
 open writes for that account only. Accounts added or removed in the store
 while the server runs are started or stopped without a restart. Activity events
 carry `account` for every account but the primary one.

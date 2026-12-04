@@ -138,7 +138,7 @@ describe("routing a call to an account", () => {
     const client = await connect(probe(), { env: { ...TWO } });
 
     expect(body(await call(client, "probe_whoami"))["password"]).toBe("prim");
-    expect(body(await call(client, "probe_whoami", { account: "default" }))["password"]).toBe("prim");
+    expect(body(await call(client, "probe_whoami", { account: "principal" }))["password"]).toBe("prim");
     expect(body(await call(client, "probe_whoami", { account: "work" }))["password"]).toBe("wk");
   });
 
@@ -156,7 +156,7 @@ describe("routing a call to an account", () => {
     ]);
     const schema = whoami?.inputSchema as { properties: Record<string, { type: string; description: string }>; required?: string[] };
     expect(schema.properties["account"]?.type).toBe("string");
-    expect(schema.properties["account"]?.description).toMatch(/default, work/);
+    expect(schema.properties["account"]?.description).toMatch(/principal, work/);
     expect(schema.required ?? []).not.toContain("account");
   });
 
@@ -165,7 +165,7 @@ describe("routing a call to an account", () => {
     const result = await call(client, "probe_whoami", { account: "nobody" });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toMatch(/Unknown account "nobody" for probe\. Known accounts: default, work\./);
+    expect(result.content[0]?.text).toMatch(/Unknown account "nobody" for probe\. Known accounts: principal, work\./);
   });
 
   it("keeps each account's cached answers to itself", async () => {
@@ -193,7 +193,7 @@ describe("routing a call to an account", () => {
     expect(env).toEqual({ UNRELATED: "kept" });
   });
 
-  it("serves a single-account setup as before, with the primary named default", async () => {
+  it("serves a single-account setup as before, with the primary named principal", async () => {
     const client = await connect(probe(), { env: { PONTIX_PROBE_PASSWORD: "only" } });
     expect(body(await call(client, "probe_whoami"))["password"]).toBe("only");
     expect((await call(client, "probe_whoami", { account: "work" })).isError).toBe(true);
@@ -207,7 +207,43 @@ describe("routing a call to an account", () => {
 
     expect(body(await call(client, "probe_whoami", { account: "personal" }))["password"]).toBe("prim");
     expect(body(await call(client, "probe_whoami"))["password"]).toBe("prim");
-    expect((await call(client, "probe_whoami", { account: "default" })).isError).toBe(true);
+    // The old name still reaches the primary, whatever it is called now.
+    expect(body(await call(client, "probe_whoami", { account: "default" }))["password"]).toBe("prim");
+  });
+
+  it("keeps accepting default for the primary account, so older agents and scripts work", async () => {
+    const client = await connect(probe(), { env: { ...TWO } });
+    expect(body(await call(client, "probe_whoami", { account: "default" }))["password"]).toBe("prim");
+    expect(body(await call(client, "probe_whoami", { account: "default" }))["calls"]).toBe(1);
+    // Said once, in the tool's own description of the argument.
+    const { tools } = await client.listTools();
+    const schema = tools.find((tool) => tool.name === "probe_whoami")?.inputSchema as {
+      properties: Record<string, { description: string }>;
+    };
+    expect(schema.properties["account"]?.description).toMatch(/"default" also means the primary/);
+  });
+
+  it("serves a real account called default as itself, not as the primary", async () => {
+    const env = { PONTIX_PROBE_PASSWORD: "prim", PONTIX_PROBE_PASSWORD__DEFAULT: "real" };
+    const client = await connect(probe(), { env });
+    expect(body(await call(client, "probe_whoami", { account: "default" }))["password"]).toBe("real");
+    expect(body(await call(client, "probe_whoami"))["password"]).toBe("prim");
+    expect(body(await call(client, "probe_whoami", { account: "principal" }))["password"]).toBe("prim");
+  });
+
+  it("calls the primary default while a named account already has the name principal", async () => {
+    const env = { PONTIX_PROBE_PASSWORD: "prim", PONTIX_PROBE_PASSWORD__PRINCIPAL: "named" };
+    const client = await connect(probe(), { env });
+    expect(body(await call(client, "probe_whoami", { account: "principal" }))["password"]).toBe("named");
+    expect(body(await call(client, "probe_whoami", { account: "default" }))["password"]).toBe("prim");
+    expect(body(await call(client, "probe_whoami"))["password"]).toBe("prim");
+    const status = JSON.parse((await call(client, "pontix_status")).content[0]?.text ?? "{}") as {
+      modules: { accounts: { name: string; primary: boolean }[] }[];
+    };
+    expect(status.modules[0]?.accounts).toEqual([
+      expect.objectContaining({ name: "default", primary: true }),
+      expect.objectContaining({ name: "principal", primary: false }),
+    ]);
   });
 });
 
@@ -241,8 +277,8 @@ describe("write grants per account", () => {
 
     const refused = await call(client, "probe_send");
     expect(refused.isError).toBe(true);
-    expect(refused.content[0]?.text).toMatch(/Writes are not enabled for account "default" of probe/);
-    expect(refused.content[0]?.text).toMatch(/--allow-writes=probe:default/);
+    expect(refused.content[0]?.text).toMatch(/Writes are not enabled for account "principal" of probe/);
+    expect(refused.content[0]?.text).toMatch(/--allow-writes=probe:principal/);
   });
 
   it("lets a tool-level account grant open only that tool for that account", async () => {
@@ -258,6 +294,12 @@ describe("write grants per account", () => {
   });
 
   it("combines grants for several accounts", async () => {
+    const client = await connect(probe(), { env: { ...TWO }, allowWrites: ["probe:principal", "probe:work"] });
+    expect(body(await call(client, "probe_send"))["sentAs"]).toBe("prim");
+    expect(body(await call(client, "probe_send", { account: "work" }))["sentAs"]).toBe("wk");
+  });
+
+  it("keeps a grant written as probe:default covering the primary account", async () => {
     const client = await connect(probe(), { env: { ...TWO }, allowWrites: ["probe:default", "probe:work"] });
     expect(body(await call(client, "probe_send"))["sentAs"]).toBe("prim");
     expect(body(await call(client, "probe_send", { account: "work" }))["sentAs"]).toBe("wk");
@@ -283,7 +325,7 @@ describe("status and activity per account", () => {
     expect(modules[0]?.state).toBe("ready");
     expect(modules[0]?.credentials).toEqual(["PONTIX_PROBE_PASSWORD"]);
     expect(modules[0]?.accounts).toEqual([
-      { name: "default", primary: true, state: "ready" },
+      { name: "principal", primary: true, state: "ready" },
       { name: "work", primary: false, state: "ready" },
     ]);
   });
@@ -296,14 +338,14 @@ describe("status and activity per account", () => {
     };
 
     expect(modules[0]?.state).toBe("ready");
-    expect(modules[0]?.accounts[0]).toMatchObject({ name: "default", state: "unavailable" });
+    expect(modules[0]?.accounts[0]).toMatchObject({ name: "principal", state: "unavailable" });
     expect(modules[0]?.accounts[0]?.problem).toMatch(/Missing required credentials/);
     expect(modules[0]?.accounts[1]).toMatchObject({ name: "work", state: "ready" });
 
     expect(body(await call(client, "probe_whoami", { account: "work" }))["password"]).toBe("wk");
     const down = await call(client, "probe_whoami");
     expect(down.isError).toBe(true);
-    expect(down.content[0]?.text).toMatch(/Account "default" of probe is not available/);
+    expect(down.content[0]?.text).toMatch(/Account "principal" of probe is not available/);
   });
 
   it("is unavailable, with the same message as before, when its only account cannot start", async () => {

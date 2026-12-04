@@ -46,7 +46,8 @@ lowercase letters and digits, starting with a letter, up to 24 (`personal`,
 `maria`). The **primary** account is stored and configured exactly as before
 accounts existed: `secrets[module][field]` in the store and the declared
 environment names. Its name is chosen by the user and kept in `accounts.json`
-(`{ "duin": { "primary": "personal" } }`), `default` until then; renaming it
+(`{ "duin": { "primary": "personal" } }`), `principal` until then (`default` when a named account already has that name,
+and still accepted as another name for the primary); renaming it
 changes no secret. Every other account lives under `module@account` in the
 store, with the account bound into the encryption, and reads `FIELD__ACCOUNT`
 from the environment (`PONTIX_WALLAPOP_REFRESH_TOKEN__WORK`). Existing store

@@ -7,6 +7,9 @@ import {
   accountConflicts,
   accountEnvName,
   accountSlot,
+  canonicalAccount,
+  namedAccounts,
+  reservedAccountName,
   assertAccountName,
   defaultAccountsPath,
   discoverAccounts,
@@ -37,8 +40,8 @@ describe("account names", () => {
     expect(() => assertAccountName(name)).toThrow(/not an account name/);
   });
 
-  it("names the implicit primary account default", () => {
-    expect(DEFAULT_ACCOUNT).toBe("default");
+  it("names the implicit primary account principal", () => {
+    expect(DEFAULT_ACCOUNT).toBe("principal");
     expect(isAccountName(DEFAULT_ACCOUNT)).toBe(true);
   });
 
@@ -68,8 +71,8 @@ describe("the primary account file", () => {
     expect(defaultAccountsPath("/home/me")).toBe("/home/me/.config/pontix/accounts.json");
   });
 
-  it("keeps default for a module that chose nothing, and for a missing file", () => {
-    expect(primaryAccount(readAccounts(path), "duin")).toBe("default");
+  it("keeps principal for a module that chose nothing, and for a missing file", () => {
+    expect(primaryAccount(readAccounts(path), "duin")).toBe("principal");
   });
 
   it("ignores invalid entries and keeps the valid ones", () => {
@@ -114,8 +117,8 @@ describe("the primary account file", () => {
     expect(({} as Record<string, unknown>)["primary"]).toBeUndefined();
     expect(Object.getPrototypeOf(parsed)).toBeNull();
     expect(primaryAccount(parsed, "duin")).toBe("a");
-    expect(primaryAccount(parsed, "other")).toBe("default");
-    expect(primaryAccount(parsed, "toString")).toBe("default");
+    expect(primaryAccount(parsed, "other")).toBe("principal");
+    expect(primaryAccount(parsed, "toString")).toBe("principal");
   });
 
   it.each(["{", "[]", "null"])("refuses to rewrite a file it cannot read as accounts (%j)", (text) => {
@@ -144,7 +147,7 @@ describe("discoverAccounts", () => {
   const store = { accountsFor: (module: string) => (module === "x" ? ["work", "alt"] : []) };
 
   it("lists only the primary account when nothing else exists", () => {
-    expect(discoverAccounts("x", SPEC, {}, undefined)).toEqual(["default"]);
+    expect(discoverAccounts("x", SPEC, {}, undefined)).toEqual(["principal"]);
     expect(discoverAccounts("y", SPEC, {}, store, "personal")).toEqual(["personal"]);
   });
 
@@ -167,7 +170,7 @@ describe("discoverAccounts", () => {
       PONTIX_OTHER_TOKEN__WORK: "t",
       PONTIX_X_TOKEN_: "t",
     };
-    expect(discoverAccounts("y", SPEC, env, undefined)).toEqual(["default"]);
+    expect(discoverAccounts("y", SPEC, env, undefined)).toEqual(["principal"]);
   });
 });
 
@@ -182,5 +185,54 @@ describe("accountConflicts", () => {
   it("is empty when nothing clashes", () => {
     expect(accountConflicts("x", SPEC, {}, store, "personal")).toEqual([]);
     expect(accountConflicts("x", SPEC, {}, undefined)).toEqual([]);
+  });
+});
+
+describe("the old name of the primary account", () => {
+  it("means the primary account when no account has that name", () => {
+    expect(canonicalAccount("default", "principal", ["work"])).toBe("principal");
+    expect(canonicalAccount("default", "personal", [])).toBe("personal");
+    expect(accountSlot("default", "principal", ["work"])).toBeUndefined();
+    expect(accountSlot("default", "personal")).toBeUndefined();
+  });
+
+  it("loses to an account that really has that name", () => {
+    expect(canonicalAccount("default", "principal", ["default"])).toBe("default");
+    expect(accountSlot("default", "principal", ["default", "work"])).toBe("default");
+  });
+
+  it("leaves every other name alone", () => {
+    expect(canonicalAccount("work", "principal", ["work"])).toBe("work");
+    expect(accountSlot("work", "principal", ["work"])).toBe("work");
+    expect(accountSlot("principal", "principal", ["work"])).toBeUndefined();
+    expect(accountSlot(undefined, "principal")).toBeUndefined();
+  });
+
+  it("cannot be given to a new account or to the primary", () => {
+    expect(reservedAccountName("default")).toMatch(/another name for the primary account/);
+    expect(reservedAccountName("work")).toBeUndefined();
+    expect(() => setPrimaryAccount("/nonexistent/accounts.json", "duin", "default", [])).toThrow(/another name for the primary/);
+  });
+});
+
+describe("a named account called principal", () => {
+  it("keeps an unnamed primary labelled default, so no name appears twice", () => {
+    expect(primaryAccount({}, "x", ["principal", "work"])).toBe("default");
+    expect(primaryAccount({}, "x", ["work"])).toBe("principal");
+  });
+
+  it("does not touch a primary somebody named", () => {
+    expect(primaryAccount({ x: { primary: "personal" } }, "x", ["principal"])).toBe("personal");
+  });
+
+  it("lists the primary once under the legacy label", () => {
+    const store = { accountsFor: () => ["principal"] };
+    const taken = namedAccounts("x", SPEC, {}, store);
+    expect(taken).toEqual(["principal"]);
+    expect(discoverAccounts("x", SPEC, {}, store, primaryAccount({}, "x", taken))).toEqual(["default", "principal"]);
+  });
+
+  it("finds one that lives in the environment too", () => {
+    expect(namedAccounts("x", SPEC, { PONTIX_X_TOKEN__PRINCIPAL: "t" }, undefined)).toEqual(["principal"]);
   });
 });
