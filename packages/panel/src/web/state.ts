@@ -36,6 +36,8 @@ export interface AppState {
    * form here and nothing on the server.
    */
   drafts: Readonly<Record<string, readonly string[]>>;
+  /** The module whose primary account is being renamed inline, if any. */
+  renaming: string | null;
   /**
    * How to reach the MCP server. Null until the Connect pane is opened, and put
    * back to null when it is left: the token is only held while it is on screen.
@@ -62,6 +64,7 @@ export function emptyState(locale: Locale): AppState {
     updates: {},
     container: false,
     drafts: {},
+    renaming: null,
     connect: null,
     client: "claude-code",
     revealed: false,

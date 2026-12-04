@@ -3,6 +3,7 @@ import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePat
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
+import { credentialedViewUrl } from "./login-view-url.js";
 import { createPanel } from "./server.js";
 
 /**
@@ -61,6 +62,13 @@ async function main(): Promise<void> {
   const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   const loginViewUrl = readViewUrl(process.env["PONTIX_LOGIN_VIEW_URL"]);
+  // The same address with the viewer's login in it, for opening the window
+  // only. Kept apart from the plain one, which is what the page draws.
+  const loginViewOpenUrl = credentialedViewUrl(
+    loginViewUrl,
+    process.env["PONTIX_LOGIN_VIEW_PASSWORD_FILE"],
+    process.env["PONTIX_LOGIN_VIEW_USER"],
+  );
   // Where clients reach the MCP server, and the file holding its token. Both
   // come from the image's entrypoint; run the panel alone and neither is set.
   const mcpUrl = readViewUrl(process.env["PONTIX_MCP_PUBLIC_URL"], "PONTIX_MCP_PUBLIC_URL");
@@ -98,6 +106,7 @@ async function main(): Promise<void> {
       ? { updates: null }
       : {}),
     ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    ...(loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl }),
     ...(mcpUrl === undefined && mcpTokenFile === undefined
       ? {}
       : { mcp: { ...(mcpUrl === undefined ? {} : { url: mcpUrl }), ...(mcpTokenFile === undefined ? {} : { tokenFile: mcpTokenFile }) } }),

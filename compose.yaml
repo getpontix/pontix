@@ -44,6 +44,10 @@ services:
       # opens them, and which modules are enabled. Back up secrets/ and key/
       # separately; together they are the credentials in the clear.
       - pontix-data:/data
+      # The sign-in browser's password: created here on first start, read by the
+      # browser service (read-only there) and by the panel, which opens the
+      # viewer already signed in. It never appears in a link or in any output.
+      - browser-auth:/browser-auth
       # Connector artwork belongs to whoever runs the panel, so it stays on the
       # host. Without this the panel falls back to generated marks. Read-only:
       # the panel only reads them.
@@ -69,10 +73,13 @@ services:
   # wait for.
   #
   # Two ports, two exposures:
-  #  - 3000, the desktop you look at, is published on 127.0.0.1 only. It has no
-  #    password of its own: anyone who can open it can use the browser while a
-  #    sign-in is open, so keep it on loopback or put TLS and authentication in
-  #    front before publishing it.
+  #  - 3000, the desktop you look at, is published on 127.0.0.1 only and asks for
+  #    a password. Pontix generates it on first start into the `browser-auth`
+  #    volume (user `pontix`); this service and the pontix service read it from
+  #    there, and the panel opens the viewer already signed in, so you never type
+  #    it. Basic auth is not encryption: before publishing 3000 beyond the host,
+  #    put TLS in front of it. To read the password yourself:
+  #    docker compose exec pontix cat /browser-auth/password
   #  - 9223, DevTools, is not published at all. Whoever reaches it controls the
   #    browser, so only the compose network can (see the proxy below).
   browser:
@@ -93,6 +100,13 @@ services:
       # it DevTools: every sign-in after that fails with "Could not reach the
       # sign-in browser". The image's watchdog starts it again when this is set.
       RESTART_APP: "true"
+      # The viewer's login. The image reads the password from this file once at
+      # start, which is why it waits for the pontix service (it creates the file).
+      CUSTOM_USER: pontix
+      FILE__PASSWORD: /browser-auth/password
+    depends_on:
+      pontix:
+        condition: service_healthy
     # Chromium crashes with the 64 MB default of /dev/shm.
     shm_size: 1gb
     # The profile is memory-only. Sign-ins run in a fresh browser context that is
@@ -100,6 +114,8 @@ services:
     # and the desktop's settings from surviving a restart either.
     tmpfs:
       - /config:size=512m,uid=1000,gid=1000
+    volumes:
+      - browser-auth:/browser-auth:ro
     configs:
       - source: cdp-forward
         target: /custom-services.d/cdp-forward
@@ -155,3 +171,4 @@ configs:
 
 volumes:
   pontix-data:
+  browser-auth:

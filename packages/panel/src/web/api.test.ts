@@ -103,6 +103,26 @@ describe("loading everything the panel knows", () => {
     }
   });
 
+  it("keeps the credentialed viewer address apart from the plain one, and null when absent", async () => {
+    for (const [body, expected] of [
+      [{ modules: [], loginViewUrl: "http://localhost:3000/", loginViewOpenUrl: "http://pontix:pw@localhost:3000/" }, "http://pontix:pw@localhost:3000/"],
+      [{ modules: [], loginViewUrl: "http://localhost:3000/" }, null],
+    ] as const) {
+      serve({
+        "/api/session": { body: { signedIn: true, token: "csrf-1" } },
+        "/api/catalog": { body: { connectors: [] } },
+        "/api/modules": { body },
+        "/api/activity": { body: { reported: false, events: [], drift: [] } },
+        "/api/icons": { body: { ids: [] } },
+      });
+
+      const loaded = await loadAll();
+
+      expect(loaded === SIGNED_OUT ? undefined : loaded.loginViewOpenUrl).toBe(expected);
+      expect(loaded === SIGNED_OUT ? undefined : loaded.loginViewUrl).toBe("http://localhost:3000/");
+    }
+  });
+
   it("carries on without activity rather than failing the whole load", async () => {
     // A panel that has never had a server run is the common case, and it must
     // still show what is installed.

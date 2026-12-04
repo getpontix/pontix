@@ -54,6 +54,8 @@ export interface Strings {
   readonly draftConnectHint: string;
   readonly renameAccount: string;
   readonly renamePrompt: string;
+  readonly renameSave: string;
+  readonly renameCancel: string;
   readonly removeAccount: string;
   readonly removeConfirm: string;
   readonly accountReady: string;
@@ -299,6 +301,8 @@ export const STRINGS: Record<Locale, Strings> = {
     draftConnectHint: "The account exists once it is connected.",
     renameAccount: "Rename",
     renamePrompt: "Name for the primary account (lowercase letters and digits):",
+    renameSave: "Save",
+    renameCancel: "Cancel",
     removeAccount: "Remove",
     removeConfirm: "Remove account {a} and forget every credential stored for it?",
     accountReady: "Account {a} is ready: save a credential for it to create it.",
@@ -532,6 +536,8 @@ export const STRINGS: Record<Locale, Strings> = {
     draftConnectHint: "La cuenta existe cuando esté conectada.",
     renameAccount: "Renombrar",
     renamePrompt: "Nombre de la cuenta principal (letras minúsculas y dígitos):",
+    renameSave: "Guardar",
+    renameCancel: "Cancelar",
     removeAccount: "Quitar",
     removeConfirm: "¿Quitar la cuenta {a} y olvidar todas sus credenciales guardadas?",
     accountReady: "La cuenta {a} está lista: guarda una credencial para crearla.",

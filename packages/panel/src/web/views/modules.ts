@@ -271,7 +271,12 @@ function accountSection(
   // where credentials can be written, which is where either would work.
   const manage = !state.canStore
     ? ""
-    : account.primary
+    : account.primary && state.renaming === module.id
+      ? `<input class="newname" data-rename-input="${id}" value="${name}" maxlength="24" autocomplete="off"` +
+        ` aria-label="${esc(t.renamePrompt)}">` +
+        `<button class="narrow" data-rename-save="${id}">${esc(t.renameSave)}</button>` +
+        `<button class="quiet narrow" data-rename-cancel="${id}">${esc(t.renameCancel)}</button>`
+      : account.primary
       ? `<button class="quiet narrow" data-rename="${id}" data-account="${name}">${esc(t.renameAccount)}</button>`
       : `<button class="quiet narrow" data-remove="${id}" data-account="${name}">${esc(t.removeAccount)}</button>`;
 

@@ -25,7 +25,7 @@ for (const dir of [secretsDir, keyDir, stateDir]) {
 }
 
 /** Reads a generated secret, or creates it. `wx` so two starts never overwrite a key that already protects data. */
-function ensureSecret(path, generate) {
+function ensureSecret(path, generate, { newline = true } = {}) {
   try {
     const existing = readFileSync(path, "utf8").trim();
     if (existing !== "") return existing;
@@ -34,7 +34,7 @@ function ensureSecret(path, generate) {
   }
   const value = generate();
   try {
-    writeFileSync(path, `${value}\n`, { mode: 0o600, flag: "wx" });
+    writeFileSync(path, newline ? `${value}\n` : value, { mode: 0o600, flag: "wx" });
   } catch (error) {
     // Another start created it between the read and the write: keep theirs,
     // never replace a key that may already protect data.
@@ -117,6 +117,24 @@ try {
   writeFileSync(paths.PONTIX_ENV_FILE, "", { mode: 0o600, flag: "wx" });
 } catch (error) {
   if (error?.code !== "EEXIST") throw error;
+}
+
+// The sign-in browser's desktop (port 3000) is protected with a password that
+// lives on a volume shared with the browser container. Created here, before the
+// healthcheck can pass, because the browser service waits for this container to
+// be healthy and reads the file once at its own start. Only when the volume is
+// mounted, so the image stays usable on its own (a plain `docker run`).
+const browserAuthDir = process.env.PONTIX_BROWSER_AUTH_DIR ?? "/browser-auth";
+if (existsSync(browserAuthDir)) {
+  const passwordFile = join(browserAuthDir, "password");
+  // No trailing newline: the browser image copies the file's bytes into its
+  // basic-auth password as they are, so a newline would become part of it.
+  // 0o600 is enough, that image reads it as root.
+  ensureSecret(passwordFile, () => randomBytes(24).toString("base64url"), { newline: false });
+  // Where the panel finds the password to open the viewer already signed in.
+  // An operator who set either keeps their choice.
+  paths.PONTIX_LOGIN_VIEW_PASSWORD_FILE = process.env.PONTIX_LOGIN_VIEW_PASSWORD_FILE?.trim() || passwordFile;
+  paths.PONTIX_LOGIN_VIEW_USER = process.env.PONTIX_LOGIN_VIEW_USER?.trim() || "pontix";
 }
 
 const base = { ...process.env, ...paths };

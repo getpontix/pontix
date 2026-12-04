@@ -396,6 +396,39 @@ describe("accounts of one connector", () => {
     expect(html).not.toContain('data-rename="mercadona" data-account="maria"');
   });
 
+  it("renders the rename editor only for the module being renamed, on its primary", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO, PLAYTOMIC], renaming: "mercadona" }));
+
+    expect(html).toContain('data-rename-input="mercadona" value="personal"');
+    expect(html).toContain('data-rename-save="mercadona"');
+    expect(html).toContain('data-rename-cancel="mercadona"');
+    expect(html.match(/data-rename-input=/g)).toHaveLength(1);
+    expect(html).not.toContain('data-rename="mercadona" data-account="personal"');
+    expect(html).toContain('data-remove="mercadona" data-account="maria"');
+  });
+
+  it("keeps the plain Rename button when nothing is being renamed", () => {
+    const html = modulesView(state({ canStore: true, modules: [TWO] }));
+
+    expect(html).toContain('data-rename="mercadona" data-account="personal"');
+    expect(html).not.toContain("data-rename-input");
+  });
+
+  it("escapes the name in the rename editor", () => {
+    const evil: PanelModule = {
+      ...TWO,
+      accounts: TWO.accounts.map((a) => (a.primary ? { ...a, name: '"><script>x</script>' } : a)),
+    };
+    const html = modulesView(state({ canStore: true, modules: [evil], renaming: "mercadona" }));
+
+    expect(html).not.toContain("<script>x</script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("draws no rename editor where credentials cannot be stored", () => {
+    expect(modulesView(state({ canStore: false, modules: [TWO], renaming: "mercadona" }))).not.toContain("data-rename");
+  });
+
   it("scopes the sign-in button and its note to the account", () => {
     const two: PanelModule = {
       ...NOTEBOOK,

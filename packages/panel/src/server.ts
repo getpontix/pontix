@@ -93,6 +93,12 @@ export interface PanelOptions {
    */
   readonly loginViewUrl?: string;
   /**
+   * `loginViewUrl` with the viewer's login in it. Served only to the signed-in
+   * page, which uses it to open the window and never draws it. Absent: the
+   * viewer asks for its password.
+   */
+  readonly loginViewOpenUrl?: string;
+  /**
    * How an MCP client reaches the server this panel sits beside (the Docker
    * image). `url` is the address as the operator's machine sees it, which the
    * panel cannot work out for itself behind a port mapping. Absent: the panel
@@ -374,6 +380,8 @@ async function handle(
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
       ...(options.loginViewUrl === undefined ? {} : { loginViewUrl: options.loginViewUrl }),
+      // Behind the same sign-in check as the rest of this answer.
+      ...(options.loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl: options.loginViewOpenUrl }),
     });
     return;
   }
