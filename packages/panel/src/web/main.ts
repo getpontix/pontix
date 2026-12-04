@@ -862,7 +862,7 @@ async function load(): Promise<void> {
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
     state.loginViewUrl = loaded.loginViewUrl;
-    setLoginViewUrl(loaded.loginViewUrl);
+    setLoginViewUrl(loaded.loginViewUrl, loaded.loginViewOpenUrl);
     state.activity = loaded.activity;
     state.icons = loaded.icons;
     show("shell");

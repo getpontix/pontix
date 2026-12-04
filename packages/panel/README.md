@@ -225,11 +225,22 @@ clicks, types or solves anything.
   in `/data` of the `pontix` container, as for any other sign-in.
 - The DevTools port (9223) is not published; only the compose network reaches it,
   and whoever reaches it controls the browser. The desktop (3000) is published on
-  `127.0.0.1` only and has no password of its own, so anyone who can open it can
-  use the browser while a sign-in is open. Put TLS and authentication in front
-  before publishing it beyond the host.
+  `127.0.0.1` only and asks for a password, so being able to reach the port is not
+  enough to use the browser while a sign-in is open. Pontix generates that
+  password on first start, into the `browser-auth` volume (user `pontix`), so
+  there is nothing to configure. The panel reads it and opens the viewer already
+  signed in; the links drawn on the page carry no password, so a link opened any
+  other way asks for it. To read it yourself:
+  `docker compose exec pontix cat /browser-auth/password`. Basic auth is not
+  encryption: put TLS in front before publishing 3000 beyond the host.
 - Different host port: set `PONTIX_BROWSER_PORT`. A different address for the
   link (a reverse proxy, say): set `PONTIX_LOGIN_VIEW_URL`.
+- `PONTIX_LOGIN_VIEW_PASSWORD_FILE` and `PONTIX_LOGIN_VIEW_USER` (default
+  `pontix`) tell the panel where the viewer's login is. The image sets them when
+  `/browser-auth` is mounted; set them yourself if you protect the viewer some
+  other way. Used only with `PONTIX_LOGIN_VIEW_URL`. If the file cannot be read
+  or is empty the panel logs a warning (never the value) and links to the plain
+  address.
 - Without the sidecar, unset `PONTIX_LOGIN_CDP_URL` and the CLI launches Chrome on
   its own machine, as outside Docker.
 

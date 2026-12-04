@@ -43,6 +43,37 @@ describe("the sign-in browser tab", () => {
     expect(tab.close).toHaveBeenCalledOnce();
   });
 
+  it("opens the viewer with its login but recognises and draws it by the plain address", () => {
+    const tab = fakeTab();
+    const open = vi.fn(() => tab);
+    vi.stubGlobal("window", { open, screen: { availWidth: 1440, availHeight: 800 } });
+    setLoginViewUrl("http://localhost:3000/", "http://pontix:p%40ss@localhost:3000/");
+
+    // Userinfo does not change the origin.
+    expect(isLoginView("http://pontix:p%40ss@localhost:3000/")).toBe(true);
+    // A link's own address stays plain; only the window it opens carries the login.
+    openLoginView("http://localhost:3000/vnc.html");
+    expect(open).toHaveBeenCalledWith("http://pontix:p%40ss@localhost:3000/vnc.html", "_blank", expect.any(String));
+  });
+
+  it("never adds the login to an address that is not the viewer's", () => {
+    const open = vi.fn(() => fakeTab());
+    vi.stubGlobal("window", { open, screen: { availWidth: 1440, availHeight: 800 } });
+    setLoginViewUrl("http://localhost:3000/", "http://pontix:pw@localhost:3000/");
+
+    openLoginView("https://tienda.mercadona.es/");
+    expect(open).toHaveBeenCalledWith("https://tienda.mercadona.es/", "_blank", expect.any(String));
+  });
+
+  it("ignores a credentialed address that is for another origin", () => {
+    const open = vi.fn(() => fakeTab());
+    vi.stubGlobal("window", { open, screen: { availWidth: 1440, availHeight: 800 } });
+    setLoginViewUrl("http://localhost:3000/", "http://pontix:pw@evil.example/");
+
+    openLoginView("http://localhost:3000/");
+    expect(open).toHaveBeenCalledWith("http://localhost:3000/", "_blank", expect.any(String));
+  });
+
   it("does nothing on close when the browser blocked the tab", () => {
     vi.stubGlobal("window", { open: vi.fn(() => null), screen: { availWidth: 1440, availHeight: 800 } });
     openLoginView("http://localhost:3000/");
