@@ -72,6 +72,7 @@ describe("what the CLI is asked for an account", () => {
     expect(accountArgs(base(), "wallapop", "maria")).toEqual(["--account", "maria"]);
     expect(accountArgs(base(), "wallapop", undefined)).toEqual([]);
     // The primary's name is the primary, whatever it is called.
+    expect(accountArgs(base(), "wallapop", "principal")).toEqual([]);
     expect(accountArgs(base(), "wallapop", "default")).toEqual([]);
   });
 
@@ -81,7 +82,14 @@ describe("what the CLI is asked for an account", () => {
 
     expect(accountArgs(base({ accountsFile }), "wallapop", "personal")).toContain("--accounts-file");
     expect(accountArgs(base({ accountsFile }), "wallapop", "personal")).not.toContain("--account");
-    expect(accountArgs(base({ accountsFile }), "wallapop", "default")).toEqual(["--accounts-file", accountsFile, "--account", "default"]);
+    // The old name of the primary is the primary too, however it is called now.
+    expect(accountArgs(base({ accountsFile }), "wallapop", "default")).toEqual(["--accounts-file", accountsFile]);
+    expect(accountArgs(base({ accountsFile }), "wallapop", "principal")).toEqual([
+      "--accounts-file",
+      accountsFile,
+      "--account",
+      "principal",
+    ]);
   });
 
   it("passes the accounts file only when it is not where the CLI looks by itself", () => {

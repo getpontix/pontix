@@ -95,8 +95,9 @@ the same upstream, usually from the same address, so they spend one budget.
 - **Names**: `^[a-z][a-z0-9]{0,23}$`. No `-` or `_`, so an environment name stays
   unambiguous.
 - **Primary account**: the one stored and configured as before, with unsuffixed
-  store keys and variables. Only its name is chosen (`accounts.json`, `default`
-  until then). Sessions are keyed by slot, not by name, so renaming it relabels
+  store keys and variables. Only its name is chosen (`accounts.json`, `principal`
+  until then; `default` is kept as an alias that a real account of that name
+  overrides, and as the label when a named account already holds `principal`). Sessions are keyed by slot, not by name, so renaming it relabels
   the same session.
 - **Store layout**: the primary keeps `secrets[module][field]` with AAD
   `module:field`, so existing files read unchanged. Another account lives under

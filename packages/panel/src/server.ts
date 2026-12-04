@@ -1,12 +1,12 @@
 import { createReadStream } from "node:fs";
-import { accountEnvName, accountSlot, isAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
 import { needsConfirmation } from "./confirmations.js";
-import { accountArgs, checkModule, confirmFieldNames, listModules, loginModule, primaryNameOf, type PanelModule, type Sources } from "./modules.js";
+import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
 import { readCatalog } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
@@ -197,10 +197,10 @@ async function confirmationFor(
       (candidate) => candidate.id === id,
     );
     if (module === undefined || !needsConfirmation(module)) return {};
-    const slot = accountSlot(account, primaryNameOf(options.sources, id));
+    const slot = accountSlotOf(options.sources, options.secrets, id, account);
     confirming.start(
       `${id}@${slot ?? ""}`,
-      () => confirmFieldNames(id, options.sources, account),
+      () => confirmFieldNames(id, options.sources, account, options.secrets),
       // Never an unhandled rejection: a capture that blew up leaves the stored
       // answer as it was, and the log is where somebody looks for why.
       (error) => console.error(`pontix-panel: confirming ${id}: ${error instanceof Error ? error.message : String(error)}`),
@@ -463,7 +463,7 @@ async function handle(
       send(response, 400, { error: "bad_account" });
       return;
     }
-    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
+    const slot = accountSlotOf(options.sources, options.secrets, id, asked);
 
     // Only fields this module declared. A caller must not be able to write a
     // key the connector never asked for, nor one belonging to another.
@@ -520,14 +520,27 @@ async function handle(
     }
     const body = await readJson(request);
     const raw = body?.[action === "remove" ? "account" : "name"];
-    const name = typeof raw === "string" ? raw : "";
-    if (!isAccountName(name)) {
+    const typed = typeof raw === "string" ? raw : "";
+    if (!isAccountName(typed)) {
       send(response, 400, {
         error: "bad_account_name",
         message: "An account name is lowercase letters and digits, starting with a letter, up to 24.",
       });
       return;
     }
+    // A name the alias needs. Not for removal: a real account called `default`
+    // that predates the alias must stay removable.
+    const reserved = action === "remove" ? undefined : reservedAccountName(typed);
+    if (reserved !== undefined) {
+      send(response, 400, { error: "bad_account_name", message: reserved });
+      return;
+    }
+    // Removing `default` means the primary's old name unless an account really has it.
+    const primaryName = module.accounts.find((account) => account.primary)?.name;
+    const name =
+      action === "remove" && primaryName !== undefined
+        ? canonicalAccount(typed, primaryName, module.accounts.filter((account) => !account.primary).map((account) => account.name))
+        : typed;
     const known = module.accounts.find((account) => account.name === name);
 
     if (action === undefined) {
@@ -625,7 +638,7 @@ async function handle(
       send(response, 400, { error: "bad_account" });
       return;
     }
-    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
+    const slot = accountSlotOf(options.sources, options.secrets, id, asked);
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
       (candidate) => candidate.id === id,
     );
@@ -701,7 +714,7 @@ async function handle(
       send(response, 400, { error: "bad_account" });
       return;
     }
-    if (accountSlot(asked, primaryNameOf(options.sources, id)) !== undefined) {
+    if (accountSlotOf(options.sources, options.secrets, id, asked) !== undefined) {
       const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
         (candidate) => candidate.id === id,
       );
@@ -710,7 +723,7 @@ async function handle(
         return;
       }
     }
-    const verdict = await checkModule(id, options.sources, asked);
+    const verdict = await checkModule(id, options.sources, asked, options.secrets);
     send(response, 200, verdict.ok ? { ...verdict, ...(await confirmationFor(options, registry.confirming, id, asked)) } : verdict);
     return;
   }
@@ -733,7 +746,7 @@ async function handle(
       send(response, 400, { error: "bad_account" });
       return;
     }
-    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
+    const slot = accountSlotOf(options.sources, options.secrets, id, asked);
     const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
       (candidate) => candidate.id === id,
     );
@@ -759,7 +772,7 @@ async function handle(
     }
     loginsInFlight.add(key);
     try {
-      const outcome = await loginModule(id, options.sources, asked);
+      const outcome = await loginModule(id, options.sources, asked, options.secrets);
       send(response, 200, outcome.ok ? { ...outcome, ...(await confirmationFor(options, registry.confirming, id, asked)) } : outcome);
     } finally {
       loginsInFlight.delete(key);
@@ -806,12 +819,12 @@ async function handle(
       send(response, 404, { error: "no_interactive_login" });
       return;
     }
-    const slot = accountSlot(asked, primaryNameOf(options.sources, id));
+    const slot = accountSlotOf(options.sources, options.secrets, id, asked);
     // An account the module does not list yet may be the one this login creates, as with
     // the browser login, so only the name's shape is checked.
     const started = registry.loginSessions.start(
       options.sources.cli,
-      ["login", id, "--io=json", ...(locale === undefined ? [] : ["--lang", locale]), ...accountArgs(options.sources, id, asked)],
+      ["login", id, "--io=json", ...(locale === undefined ? [] : ["--lang", locale]), ...accountArgs(options.sources, id, asked, options.secrets)],
       `${id}@${slot ?? ""}`,
       owner,
       // The sign-in stored a credential, so the field names can be confirmed

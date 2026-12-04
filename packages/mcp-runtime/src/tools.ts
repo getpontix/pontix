@@ -1,5 +1,5 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { PontixError, type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
+import { LEGACY_ACCOUNT, PontixError, type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
 import { z } from "zod";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { describeError } from "./describe-error.js";
@@ -122,7 +122,7 @@ export function registerTools(
 
         // Registration let this tool in because some grant matches it; whether
         // this account is covered can only be asked now.
-        if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary())) {
+        if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary(), accounts.boundLegacyPrimary())) {
           return fail(
             new PontixError(
               "not_supported",
@@ -195,7 +195,9 @@ function withAccount(
       .string()
       .optional()
       .describe(
-        `Which account to use. Omit it for the primary account (${primary}). Accounts: ${known.join(", ")}.`,
+        `Which account to use. Omit it for the primary account (${primary}). Accounts: ${known.join(", ")}.` +
+          // The old name of the primary account, so callers written against it still work.
+          (known.includes(LEGACY_ACCOUNT) ? "" : ` "${LEGACY_ACCOUNT}" also means the primary account.`),
       ),
   });
 }

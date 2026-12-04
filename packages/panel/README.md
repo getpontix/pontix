@@ -331,7 +331,7 @@ Everything the panel does for an account is scoped to that section.
   letter, up to 24). The name is only a form until you save a credential for it:
   an account exists once one value is stored, and Remove forgets every stored
   value of it. The primary account cannot be removed, but **Rename** gives it a
-  name other than `default`; that writes `accounts.json` and moves no secret.
+  name other than `default`, which is reserved as the old name of the primary; that writes `accounts.json` and moves no secret.
 - **It needs the credential store.** Adding, removing and renaming are credential
   writes and take the same front door: without `PONTIX_SECRET_KEY` the panel
   shows no boxes and no account controls, and the API answers 501.

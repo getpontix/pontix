@@ -7,6 +7,7 @@ import {
   defaultSecretsPath,
   discoverAccounts,
   isAccountName,
+  namedAccounts,
   primaryAccount,
   readAccounts,
   setPrimaryAccount,
@@ -68,7 +69,7 @@ gcal --account work) or read from FIELD__WORK style variables, and every tool
 then takes an optional account argument. --account on login, check and capture
 picks which one the command is about. Names: lowercase letters and digits,
 starting with a letter. pontix accounts primary <module> <name> names the
-primary account (default until chosen), kept in --accounts-file,
+primary account (principal until chosen; "default" still means it), kept in --accounts-file,
 PONTIX_ACCOUNTS_FILE, or ~/.config/pontix/accounts.json.
 
 With no module named, serve loads every module installed alongside pontix and
@@ -242,7 +243,7 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
 
   const logLevel = (readFlag(flags, "--log-level") as LogLevel | undefined) ?? "error";
   const adapter = await loadAdapter(id);
-  return checkModule(adapter, process.env, store, logLevel, resolveAccountFlag(flags, id).slot, store);
+  return checkModule(adapter, process.env, store, logLevel, resolveAccountFlag(flags, id, adapter).slot, store);
 }
 
 /**
@@ -303,7 +304,12 @@ function resolveAccountsPath(flags: readonly string[]): string {
  * existed. A name that cannot be an account is a usage error here, before any
  * credential is read.
  */
-function resolveAccountFlag(flags: readonly string[], module: string): { slot: string | undefined } {
+function resolveAccountFlag(
+  flags: readonly string[],
+  module: string,
+  /** What the module declares, to find accounts that live in the environment; the store alone when absent. */
+  adapter?: Adapter<AdapterSession>,
+): { slot: string | undefined } {
   const name = readFlag(flags, "--account");
   if (name === undefined) return { slot: undefined };
   if (!isAccountName(name)) {
@@ -311,7 +317,12 @@ function resolveAccountFlag(flags: readonly string[], module: string): { slot: s
       `--account "${name}" is not an account name. Use lowercase letters and digits, starting with a letter, up to 24 (for example work).`,
     );
   }
-  return { slot: accountSlot(name, primaryAccount(readAccounts(resolveAccountsPath(flags)), module)) };
+  // The names that exist decide two things: whether `principal` is already
+  // taken (so the primary is still `default`) and whether `default` is a real
+  // account rather than the primary's old name.
+  const others = namedAccounts(module, adapter?.credentials ?? { fields: [] }, process.env, openCredentialStore(flags));
+  const primary = primaryAccount(readAccounts(resolveAccountsPath(flags)), module, others);
+  return { slot: accountSlot(name, primary, others.filter((account) => account !== primary)) };
 }
 
 function accountDeps(flags: readonly string[], module: string): { account?: string } {
@@ -334,7 +345,7 @@ async function runAccounts(named: readonly string[], flags: readonly string[]): 
   const adapter = await loadAdapter(id);
   const path = resolveAccountsPath(flags);
   const store = openCredentialStore(flags);
-  const primary = primaryAccount(readAccounts(path), id);
+  const primary = primaryAccount(readAccounts(path), id, namedAccounts(adapter.id, adapter.credentials, process.env, store));
   const found = discoverAccounts(adapter.id, adapter.credentials, process.env, store, primary);
 
   if (action === "list") {
@@ -358,7 +369,7 @@ async function runCapture(named: readonly string[], flags: readonly string[]): P
   const id = named[0] as string;
   const adapter = await loadAdapter(id);
   const store = openCredentialStore(flags);
-  const report = await capture(adapter, process.env, logLevel, store, resolveAccountFlag(flags, id).slot, store);
+  const report = await capture(adapter, process.env, logLevel, store, resolveAccountFlag(flags, id, adapter).slot, store);
   if (flags.includes("--json")) {
     // The panel's read-only confirmation: one JSON document, and never a file
     // written, so a machine reader cannot be handed a mappers rewrite.

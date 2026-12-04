@@ -12,7 +12,17 @@ import type { CredentialSpec } from "./credentials.js";
 const ACCOUNT_NAME = /^[a-z][a-z0-9]{0,23}$/;
 
 /** The name of the primary account until somebody chooses another. */
-export const DEFAULT_ACCOUNT = "default";
+export const DEFAULT_ACCOUNT = "principal";
+
+/**
+ * What the primary account was called before it was `principal`.
+ *
+ * Still accepted as another name for the primary account, so agents, scripts
+ * and configs written against the old name keep working, and still the primary's
+ * label when `principal` is taken by a named account (see `primaryAccount`).
+ * New accounts cannot use it, which is what keeps the alias unambiguous.
+ */
+export const LEGACY_ACCOUNT = "default";
 
 /** Separates a declared environment name from an account suffix. */
 export const ACCOUNT_ENV_SEPARATOR = "__";
@@ -56,16 +66,48 @@ export function accountEnvName(envName: string, account: string): string {
  * existed, so it is spelled `undefined` below this line. Only here does a name
  * become "the primary one".
  */
-export function accountSlot(account: string | undefined, primary: string): string | undefined {
-  return account === undefined || account === primary ? undefined : account;
+export function accountSlot(
+  account: string | undefined,
+  primary: string,
+  /** The non-primary accounts that exist; a real one called `default` is not the alias. */
+  others: readonly string[] = [],
+): string | undefined {
+  if (account === undefined) return undefined;
+  const name = canonicalAccount(account, primary, others);
+  return name === primary ? undefined : name;
+}
+
+/**
+ * The account a name from outside means: `default` is the primary account's old
+ * name, unless an account really called `default` exists, which always wins.
+ * The one place the alias is decided; everything else asks here.
+ */
+export function canonicalAccount(asked: string, primary: string, others: readonly string[]): string {
+  return asked === LEGACY_ACCOUNT && !others.includes(asked) ? primary : asked;
+}
+
+/** Why a name may not be given to a new account or to the primary, or `undefined` when it may. */
+export function reservedAccountName(name: string): string | undefined {
+  return name === LEGACY_ACCOUNT
+    ? `"${LEGACY_ACCOUNT}" is kept as another name for the primary account. Choose a different name.`
+    : undefined;
 }
 
 /** Which account is primary for each module that chose one. */
 export type PrimaryAccounts = Readonly<Record<string, { readonly primary: string }>>;
 
-/** The primary account of one module, `default` until one is chosen. */
-export function primaryAccount(accounts: PrimaryAccounts, module: string): string {
-  return accounts[module]?.primary ?? DEFAULT_ACCOUNT;
+/**
+ * The primary account of one module, `principal` until one is chosen.
+ *
+ * @param taken the module's named accounts. A primary nobody has named keeps the
+ *   old `default` label when one of them is already called `principal`, so the
+ *   module never lists two accounts with one name. Nothing on disk records this:
+ *   it follows from what exists, and ends when the primary is named.
+ */
+export function primaryAccount(accounts: PrimaryAccounts, module: string, taken: readonly string[] = []): string {
+  const chosen = accounts[module]?.primary;
+  if (chosen !== undefined) return chosen;
+  return taken.includes(DEFAULT_ACCOUNT) && !taken.includes(LEGACY_ACCOUNT) ? LEGACY_ACCOUNT : DEFAULT_ACCOUNT;
 }
 
 /**
@@ -103,7 +145,7 @@ export function defaultAccountsPath(home: string): string {
   return join(home, ".config", "pontix", "accounts.json");
 }
 
-/** An absent or unreadable file means every module keeps `default`. */
+/** An absent or unreadable file means no module has named its primary account. */
 export function readAccounts(path: string): PrimaryAccounts {
   try {
     return parseAccounts(readFileSync(path, "utf8"));
@@ -157,6 +199,8 @@ export function writeAccounts(path: string, accounts: PrimaryAccounts): void {
  */
 export function setPrimaryAccount(path: string, module: string, primary: string, others: readonly string[]): void {
   assertAccountName(primary);
+  const reserved = reservedAccountName(primary);
+  if (reserved !== undefined) throw new Error(reserved);
   if (others.includes(primary)) {
     throw new Error(
       `"${primary}" is already another account of ${module}. Remove it, or choose a different name for the primary account.`,
@@ -207,6 +251,16 @@ export function accountConflicts(
   primary: string = DEFAULT_ACCOUNT,
 ): string[] {
   return findAccounts(module, spec, env, store).has(primary) ? [primary] : [];
+}
+
+/** Every non-primary account a module has in the store or the environment, alphabetically. */
+export function namedAccounts(
+  module: string,
+  spec: CredentialSpec,
+  env: NodeJS.ProcessEnv,
+  store: AccountLister | undefined,
+): string[] {
+  return [...findAccounts(module, spec, env, store)].sort();
 }
 
 function findAccounts(

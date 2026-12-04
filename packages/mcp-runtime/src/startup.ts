@@ -88,7 +88,7 @@ export async function start(
     // Every account resolves and opens inside its own failure boundary, so a
     // module whose primary credentials are missing still reads the same: the
     // message is what resolution threw for that account.
-    await accounts.sync(entry.store, primaryNameFor(adapter.id, options), false);
+    await accounts.sync(entry.store, primaryNameFor(adapter.id, options, accounts.named(entry.store)), false);
     // An account waiting for another process's session lock is not a failure:
     // the module is registered so its tools work once the lock frees.
     if (!accounts.serving() && !accounts.waiting()) {

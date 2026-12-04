@@ -1,4 +1,4 @@
-import { PontixError, isAccountName, type LogLevel } from "@pontix/core";
+import { LEGACY_ACCOUNT, PontixError, isAccountName, type LogLevel } from "@pontix/core";
 
 /**
  * What the operator asked the server to do, and what follows from it.
@@ -75,7 +75,7 @@ export interface ServeOptions {
   /**
    * `accounts.json`, which names each module's primary account.
    *
-   * Omit it and every module's primary account is called `default`, which is
+   * Omit it and every module's primary account is called `principal`, which is
    * what keeps a bare library call hermetic: nothing is read from the user's
    * home. The CLI passes `defaultAccountsPath(home)`.
    */
@@ -204,6 +204,8 @@ export function writeGrantedFor(
   allowWrites: ServeOptions["allowWrites"],
   /** What the primary was called when the server started, which is what a grant's name meant. */
   boundPrimary: string,
+  /** Whether `default` meant the primary when the server started, as it did before the primary was `principal`. */
+  legacyPrimary = false,
 ): boolean {
   const matched = matchingGrants(origin, allowWrites);
   if (matched === "all") return true;
@@ -211,7 +213,7 @@ export function writeGrantedFor(
   // Grants are bound to slots, not to names: `wallapop:maria` meant the slot
   // that was called maria when the server started. Naming the primary `maria`
   // later makes the primary a different thing called maria, not that slot.
-  return matched.some((name) => (name === boundPrimary ? "" : name) === slot);
+  return matched.some((name) => (name === boundPrimary || (legacyPrimary && name === LEGACY_ACCOUNT) ? "" : name) === slot);
 }
 
 /** `all` for every account, otherwise the accounts the matching grants name. */
