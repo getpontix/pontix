@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CatalogEntry, PanelModule } from "../contract.js";
+import type { CatalogItem, PanelModule } from "../contract.js";
 import { LOCALES, type Locale } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
 import { activityView } from "./activity.js";
@@ -91,9 +91,9 @@ const NOTEBOOK: PanelModule = single({
   tools: [{ name: "notebook_list", readOnly: true, description: "List notes." }],
 });
 
-const CATALOG: readonly CatalogEntry[] = [
-  { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", brand: { tint: "#0b3b8c", mark: "l" } },
-  { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@pontix/adapter-masmovil" },
+const CATALOG: readonly CatalogItem[] = [
+  { id: "lupa", name: "Lupa", category: "supermarket", status: "planned", installed: false, brand: { tint: "#0b3b8c", mark: "l" } },
+  { id: "masmovil", name: "MasMovil", category: "telco", status: "installable", package: "@pontix/adapter-masmovil", installed: false },
 ];
 
 function state(over: Partial<AppState> = {}): AppState {
@@ -526,11 +526,99 @@ describe("the catalogue as the place connectors are added", () => {
   });
 
   it("shows a connector once, as installed, when the registry also lists it", () => {
-    const both = [...CATALOG, { id: "mercadona", name: "Mercadona", category: "supermarket", status: "planned" } as CatalogEntry];
+    const both = [...CATALOG, { id: "mercadona", name: "Mercadona", category: "supermarket", status: "planned", installed: false } as CatalogItem];
     const html = catalogView(state({ catalog: both }));
 
     expect(html.match(/data-id="mercadona"/g)).toHaveLength(1);
     expect(html).toMatch(/data-id="mercadona"[\s\S]*?<button/);
+  });
+});
+
+describe("installing from the catalogue", () => {
+  const live = (over: Partial<CatalogItem>): CatalogItem => ({
+    id: "wallapop",
+    name: "Wallapop",
+    category: "marketplace",
+    status: "installable",
+    package: "@pontix/adapter-wallapop",
+    installed: false,
+    ...over,
+  });
+  const render = (item: CatalogItem, over: Partial<AppState> = {}): string =>
+    catalogView(state({ modules: [], catalog: [item], ...over }));
+
+  it("offers an Install button with the exact command for a button descriptor", () => {
+    const html = render(live({ install: { kind: "button", command: "pnpm add @pontix/adapter-wallapop@1.2.3" } }));
+
+    expect(html).toContain('data-install-run="wallapop"');
+    expect(html).toContain(">Install</button>");
+    expect(html).toContain("<code");
+    expect(html).toContain("pnpm add @pontix/adapter-wallapop@1.2.3");
+  });
+
+  it("offers no button inside a container, only the next-image note and the command", () => {
+    const html = render(live({ install: { kind: "image", command: "docker compose pull" } }), { container: true });
+
+    expect(html).not.toContain("data-install-run");
+    expect(html).toContain("Arrives with the next Pontix image:");
+    expect(html).toContain("<code>docker compose pull</code>");
+  });
+
+  it("offers no button for a manual descriptor, and shows its message and command", () => {
+    const html = render(
+      live({ install: { kind: "manual", reason: "checkout", message: "Run it from the repository.", command: "git pull" } }),
+    );
+
+    expect(html).not.toContain("data-install-run");
+    expect(html).toContain("Run it from the repository.");
+    expect(html).toContain("<code>git pull</code>");
+  });
+
+  it("falls back to the generic instruction for a manual descriptor without a message", () => {
+    const html = render(live({ install: { kind: "manual", reason: "yarn" } }));
+
+    expect(html).toContain("Install it yourself:");
+  });
+
+  it("shows version and description when the registry gave them", () => {
+    const html = render(live({ version: "1.2.3", description: "Search and favourites.", install: { kind: "button", command: "x" } }));
+
+    expect(html).toContain("v1.2.3 · Search and favourites.");
+  });
+
+  it("escapes what the registry supplies", () => {
+    const html = render(live({ description: "<img src=x onerror=1>", install: { kind: "button", command: "a\"b" } }));
+
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain('a"b');
+  });
+
+  it("does not offer an installed entry again", () => {
+    const html = catalogView(state({ catalog: [live({ id: "mercadona", installed: true })] }));
+
+    expect(html.match(/data-id="mercadona"/g)).toHaveLength(1);
+    expect(html).not.toContain("data-install-run");
+  });
+
+  it("says a connector installed a moment ago needs a restart, with no second Install", () => {
+    const html = render(live({ install: { kind: "button", command: "x" } }), { installedNow: ["wallapop"] });
+
+    expect(html).not.toContain("data-install-run");
+    expect(html).toContain("installed — restart your MCP client to load it");
+  });
+
+  it("says the list may be incomplete only when the registry was offline", () => {
+    const item = live({ install: { kind: "button", command: "x" } });
+
+    expect(render(item, { registry: "offline" })).toContain("npm could not be reached");
+    expect(render(item, { registry: "live" })).not.toContain("npm could not be reached");
+  });
+
+  it("speaks Spanish with tu, not voseo", () => {
+    const html = render(live({ install: { kind: "button", command: "x" } }), { locale: "es", registry: "offline" });
+
+    expect(html).toContain(">Instalar</button>");
+    expect(html).toContain("no se pudo contactar con npm");
   });
 });
 

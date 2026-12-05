@@ -20,6 +20,21 @@ reaches the same API from anywhere. Leaving it out is a declaration, not a gap:
 `playtomic` has no country because one account plays in a dozen of them, and
 writing `ES` there would hide a working connector from everyone else.
 
+The live catalogue in the panel reads the same two facts from npm, before the
+package is installed, so they are repeated in the adapter's `package.json`:
+
+```json
+"pontix": { "displayName": "Wallapop", "category": "marketplace" }
+```
+
+`displayName` is the name the catalogue shows. `category` is one of the
+`AdapterCategory` values in `packages/core/src/adapter.ts`: `supermarket`,
+`marketplace`, `sport`, `telco`, `delivery`, `utility`, `transport`, `calendar`,
+`messaging` or `other`. Keep both in step with the manifest; the adapter
+contract test (`packages/cli/src/adapter-contract.test.ts`) fails when the field
+is missing or malformed. The catalogue lists only packages named
+`@pontix/adapter-*`, so the package name has to follow that scope too.
+
 ## 2. Scaffold
 
 ```bash
@@ -554,6 +569,7 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
+- [ ] `package.json` carries `pontix: { displayName, category }`, matching the manifest
 - [ ] No `dependencies`; `peerDependencies` holds `@pontix/core` alone (`workspace:^`), and `devDependencies` repeats it so the build resolves it
 - [ ] Every import is from `@pontix/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`

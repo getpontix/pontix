@@ -248,6 +248,16 @@ export interface Strings {
   readonly catalogRemove: string;
   readonly catalogAdded: string;
   readonly catalogAvailable: string;
+  readonly catalogInstall: string;
+  readonly catalogInstalling: string;
+  readonly catalogInstallRuns: string;
+  readonly catalogInstalledRestart: string;
+  readonly catalogInstallDone: string;
+  readonly catalogInstallFailed: string;
+  readonly catalogImage: string;
+  readonly catalogManual: string;
+  readonly catalogOffline: string;
+  readonly catalogOutput: string;
 
   // Failures
   readonly noAnswer: string;
@@ -490,6 +500,16 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogRemove: "Remove",
     catalogAdded: "added",
     catalogAvailable: "installed, not added",
+    catalogInstall: "Install",
+    catalogInstalling: "Installing…",
+    catalogInstallRuns: "Pontix will run:",
+    catalogInstalledRestart: "installed — restart your MCP client to load it",
+    catalogInstallDone: "Installed {a}.",
+    catalogInstallFailed: "The install failed:",
+    catalogImage: "Arrives with the next Pontix image:",
+    catalogManual: "Install it yourself:",
+    catalogOffline: "This list may be incomplete: npm could not be reached.",
+    catalogOutput: "Output",
 
     noAnswer: "The panel did not answer.",
     cannotRead: "The panel could not read its state.",
@@ -727,6 +747,16 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogRemove: "Quitar",
     catalogAdded: "añadido",
     catalogAvailable: "instalado, sin añadir",
+    catalogInstall: "Instalar",
+    catalogInstalling: "Instalando…",
+    catalogInstallRuns: "Pontix ejecutará:",
+    catalogInstalledRestart: "instalado — reinicia tu cliente MCP para cargarlo",
+    catalogInstallDone: "Instalado {a}.",
+    catalogInstallFailed: "La instalación falló:",
+    catalogImage: "Llega con la próxima imagen de Pontix:",
+    catalogManual: "Instálalo tú:",
+    catalogOffline: "Esta lista puede estar incompleta: no se pudo contactar con npm.",
+    catalogOutput: "Salida",
 
     noAnswer: "El panel no respondió.",
     cannotRead: "El panel no pudo leer su estado.",

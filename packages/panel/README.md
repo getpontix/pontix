@@ -158,10 +158,33 @@ listed there: two sources describing one connector can disagree.
 `category` comes from the adapter's own manifest (`AdapterCategory` in
 `@pontix/core`), so the panel keeps no table of service ids.
 
-**Adding is not installing.** The buttons enable and disable a connector Pontix
-already found. Installing a package means running a package manager and then
-loading third-party code into the process that holds your credentials, so the
-panel does not do it — `pnpm add` is a terminal command.
+**Adding is not installing.** The Add and Remove buttons enable and disable a
+connector Pontix already found. Installing a package is a separate action,
+described next.
+
+### Where the list comes from
+
+The panel asks npm for the official `@pontix/adapter-*` packages and merges them
+with `catalog.json`, so a connector published after this panel was built still
+shows up, with its latest version and description. When npm cannot be reached
+the panel shows the bundled list and a short line saying it may be incomplete.
+Nothing outside the `@pontix/adapter-*` scope is listed or installable: the
+panel never installs a package a request names, only an official one it
+resolved itself.
+
+### Installing a connector
+
+Outside Docker, a connector that is not installed has an **Install** button. The
+row shows the exact command first (the package manager is detected from the
+install's lockfile); the button runs it, shows the tail of the output if it
+fails, and then marks the row as installed. A running `pontix serve` keeps the
+old code in memory, so **restart your MCP client** to load the new connector.
+A checkout or a layout the panel does not recognise gets the command to run by
+hand instead of a button.
+
+Inside Docker the container is read-only, so there is no button. Every official
+connector already in the image is available; one published later arrives with
+the next image. Run `docker compose pull` and recreate the container.
 
 ## Docker
 

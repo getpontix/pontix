@@ -1,3 +1,4 @@
+import type { InstallDescriptor } from "../contract.js";
 import { categoryLabel, esc, mark } from "../format.js";
 import type { Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
@@ -27,6 +28,11 @@ type Row =
       readonly brand?: Readonly<Record<string, string>>;
       readonly status: "statusInstallable" | "statusPlanned";
       readonly command?: string;
+      readonly version?: string;
+      readonly description?: string;
+      readonly install?: InstallDescriptor;
+      /** Installed from this page a moment ago, and waiting for a restart. */
+      readonly restartPending: boolean;
     };
 
 /** Every connector, installed or not, grouped by what kind of service it is. */
@@ -40,6 +46,8 @@ export function catalogView(state: AppState): string {
     `<div class="summary">${rows.length} · ${grouped.length} ` +
     `${esc(grouped.length === 1 ? t.categoryOne : t.categoryMany)}</div>` +
     `</div><p class="sub">${esc(t.catalogSub)}</p>` +
+    // Discreet on purpose: the bundled list is a fine answer, only a stale one.
+    (state.registry === "offline" ? `<p class="sub" data-registry="offline">${esc(t.catalogOffline)}</p>` : "") +
     grouped
       .map(
         ([category, members]) =>
@@ -61,7 +69,9 @@ function allRows(state: AppState): readonly Row[] {
     action: module.enabled ? "remove" : "add",
   }));
 
-  const known: Row[] = state.catalog.map((entry) => ({
+  // An installed connector already has its own row above; listing it again
+  // here would offer to install what is installed.
+  const known: Row[] = state.catalog.filter((entry) => entry.installed !== true).map((entry) => ({
     kind: "known",
     id: entry.id,
     name: entry.name,
@@ -73,6 +83,10 @@ function allRows(state: AppState): readonly Row[] {
     ...(entry.status === "installable" && entry.package !== undefined
       ? { command: `pnpm add ${entry.package}` }
       : {}),
+    ...(entry.version === undefined ? {} : { version: entry.version }),
+    ...(entry.description === undefined ? {} : { description: entry.description }),
+    ...(entry.install === undefined ? {} : { install: entry.install }),
+    restartPending: state.installedNow.includes(entry.id),
   }));
 
   // A catalogue id that has since been packaged appears once, as installed —
@@ -110,18 +124,56 @@ function entry(row: Row, state: AppState, t: Strings): string {
     state.icons,
   );
 
-  const trailing =
-    row.kind === "installed"
-      ? `<button class="act ${row.action}" data-add="${row.action === "add" ? "1" : "0"}">` +
-        `${esc(row.action === "add" ? t.catalogAdd : t.catalogRemove)}</button>`
-      : `<span class="pill">${esc(t[row.status])}` +
-        `${row.command === undefined ? "" : ` <code>${esc(row.command)}</code>`}</span>`;
+  const trailing = row.kind === "installed" ? installedAction(row, t) : knownStatus(row, t);
+  const meta =
+    row.kind === "known" && (row.version !== undefined || row.description !== undefined)
+      ? `<span class="meta">${esc([row.version === undefined ? "" : `v${row.version}`, row.description ?? ""].filter((part) => part !== "").join(" · "))}</span>`
+      : "";
 
   return (
     `<div class="cat" data-id="${esc(row.id)}">${art}` +
-    `<span><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span></span>` +
+    `<span><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span>${meta}</span>` +
     `${trailing}</div>`
   );
+}
+
+function installedAction(row: Extract<Row, { kind: "installed" }>, t: Strings): string {
+  return (
+    `<button class="act ${row.action}" data-add="${row.action === "add" ? "1" : "0"}">` +
+    `${esc(row.action === "add" ? t.catalogAdd : t.catalogRemove)}</button>`
+  );
+}
+
+/**
+ * What a connector that is not installed offers, by what the server says can be
+ * done about it. The button exists only for `button`: the other kinds are
+ * instructions, because the panel will not run them.
+ */
+function knownStatus(row: Extract<Row, { kind: "known" }>, t: Strings): string {
+  if (row.restartPending) return `<span class="pill">${esc(t.catalogInstalledRestart)}</span>`;
+  const install = row.install;
+  if (install === undefined) {
+    return (
+      `<span class="pill">${esc(t[row.status])}` +
+      `${row.command === undefined ? "" : ` <code>${esc(row.command)}</code>`}</span>`
+    );
+  }
+  switch (install.kind) {
+    case "button":
+      return (
+        `<span class="inst" data-install-box="${esc(row.id)}">` +
+        `<code title="${esc(t.catalogInstallRuns)} ${esc(install.command)}">${esc(install.command)}</code>` +
+        `<button class="primary narrow" data-install-run="${esc(row.id)}">${esc(t.catalogInstall)}</button>` +
+        `<span class="verdict" data-install-note="${esc(row.id)}"></span></span>`
+      );
+    case "image":
+      return `<span class="inst"><span class="pill">${esc(t.catalogImage)}</span><code>${esc(install.command)}</code></span>`;
+    case "manual":
+      return (
+        `<span class="inst"><span class="pill">${esc(install.message ?? t.catalogManual)}</span>` +
+        `${install.command === undefined ? "" : `<code>${esc(install.command)}</code>`}</span>`
+      );
+  }
 }
 
 /** An installed connector's colours still come from the registry. See modules.ts. */

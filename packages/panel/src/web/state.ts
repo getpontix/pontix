@@ -1,7 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId } from "./client-snippets.js";
-import type { ActivityReport, CatalogEntry, ConnectAnswer, ModuleUpdate, PanelModule, Section } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, ModuleUpdate, PanelModule, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -17,8 +17,16 @@ export interface AppState {
   /** The CSRF value the session handed back. Null before signing in. */
   token: string | null;
   modules: readonly PanelModule[];
-  /** Connectors pontix does not know about — the registry the panel ships. */
-  catalog: readonly CatalogEntry[];
+  /** Every connector the panel knows of: the live npm list over the bundled one. */
+  catalog: readonly CatalogItem[];
+  /** Whether the catalogue came from npm or fell back to the bundled file. */
+  registry: "live" | "offline";
+  /**
+   * Ids installed from the catalogue since the page loaded. They are on disk
+   * but not loaded: a new adapter needs a restart, so the row says so rather
+   * than vanishing or offering Install again.
+   */
+  installedNow: readonly string[];
   activity: ActivityReport;
   /** Ids the panel has artwork for. */
   icons: readonly string[];
@@ -57,6 +65,8 @@ export function emptyState(locale: Locale): AppState {
     token: null,
     modules: [],
     catalog: [],
+    registry: "live",
+    installedNow: [],
     activity: { reported: false, events: [], drift: [] },
     icons: [],
     canStore: false,

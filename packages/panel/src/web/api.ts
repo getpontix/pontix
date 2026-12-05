@@ -1,5 +1,5 @@
 import type { FieldConfirmation } from "../confirmations.js";
-import type { ActivityReport, CatalogEntry, ConnectAnswer, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -21,7 +21,10 @@ export interface ModulesAnswer {
 export interface Loaded {
   /** The CSRF value, so a session restored from a cookie can still write. */
   readonly token: string | null;
-  readonly catalog: readonly CatalogEntry[];
+  readonly catalog: readonly CatalogItem[];
+  readonly registry: "live" | "offline";
+  /** Whether the panel runs in a container, as the catalogue says. Null when it did not say. */
+  readonly container: boolean | null;
   readonly modules: readonly PanelModule[];
   readonly canStore: boolean;
   /** Where the sign-in browser can be watched, when it is not on this machine's own screen. */
@@ -55,7 +58,7 @@ async function readOrNull<T>(path: string): Promise<T | null> {
 export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   const [session, catalog, modules, activity] = await Promise.all([
     readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
-    readOrNull<{ connectors: readonly CatalogEntry[] }>("/api/catalog"),
+    readOrNull<{ connectors: readonly CatalogItem[]; registry?: string; container?: boolean }>("/api/catalog"),
     readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; loginViewUrl?: string; loginViewOpenUrl?: string }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
   ]);
@@ -73,6 +76,8 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     // page, and a page that does not know the value cannot write anything.
     token: session?.token ?? null,
     catalog: known,
+    registry: catalog?.registry === "offline" ? "offline" : "live",
+    container: typeof catalog?.container === "boolean" ? catalog.container : null,
     modules: modules.modules,
     canStore: modules.canStore === true,
     loginViewUrl: typeof modules.loginViewUrl === "string" ? modules.loginViewUrl : null,
@@ -361,6 +366,51 @@ export async function updateModule(id: string, token: string | null): Promise<Up
   return {
     ok: false,
     message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+    ...(typeof body.output === "string" && body.output !== "" ? { output: body.output } : {}),
+  };
+}
+
+/** What `POST /api/catalog/:id/install` answered. */
+export type InstallResult =
+  | {
+      readonly ok: true;
+      readonly version: string | null;
+      /** Present when the server could re-read the modules after the install. */
+      readonly modules?: readonly PanelModule[];
+    }
+  | { readonly ok: false; readonly error: string; readonly message?: string; readonly output?: string };
+
+/**
+ * Asks the panel to install one official connector. Only the id travels: the
+ * server checks it against the official list and derives the package, the
+ * version and the command itself.
+ *
+ * Like `updateModule`, a refusal or a failed install is an answer rather than
+ * an exception, because the page has to show what the server said.
+ */
+export async function installConnector(id: string, token: string | null): Promise<InstallResult> {
+  const response = await fetch(`/api/catalog/${encodeURIComponent(id)}/install`, {
+    method: "POST",
+    headers: header(token),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    version?: unknown;
+    modules?: readonly PanelModule[];
+    error?: unknown;
+    message?: unknown;
+    output?: unknown;
+  };
+  if (response.ok) {
+    return {
+      ok: true,
+      version: typeof body.version === "string" ? body.version : null,
+      ...(Array.isArray(body.modules) ? { modules: body.modules } : {}),
+    };
+  }
+  return {
+    ok: false,
+    error: typeof body.error === "string" ? body.error : `http_${response.status}`,
+    ...(typeof body.message === "string" ? { message: body.message } : {}),
     ...(typeof body.output === "string" && body.output !== "" ? { output: body.output } : {}),
   };
 }
