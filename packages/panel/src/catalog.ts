@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ID } from "./config.js";
+import type { OfficialConnector } from "./updates.js";
 
 /**
  * The connectors this project knows about but pontix has not discovered.
@@ -59,4 +60,55 @@ export function readCatalog(path = join(HERE, "..", "catalog.json")): CatalogEnt
     // render a command with a hole in it.
     return candidate.status !== "installable" || typeof candidate.package === "string";
   });
+}
+
+/** How a connector that is not installed gets onto this host. */
+export type InstallDescriptor =
+  /** The panel runs a package manager when asked; `command` is what it would run. */
+  | { readonly kind: "button"; readonly command: string }
+  /** A container is read-only: the connector arrives with the next image. */
+  | { readonly kind: "image"; readonly command: string }
+  /** The panel will not run it (checkout, yarn, unknown layout); the operator does. */
+  | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command: string };
+
+/** A catalogue entry as `GET /api/catalog` answers it: the bundled shape plus what is live. */
+export interface CatalogItem extends CatalogEntry {
+  /** The registry's `latest` release, when the entry is live. */
+  readonly version?: string;
+  readonly description?: string;
+  readonly installed: boolean;
+  /** Absent when there is nothing to do: installed, or planned with no adapter yet. */
+  readonly install?: InstallDescriptor;
+}
+
+/**
+ * Live registry entries over the bundled file, matched by id.
+ *
+ * The registry wins for what it knows (version, description, name, category);
+ * the bundled entry keeps what only it has (brand colours) and is the whole
+ * answer when the registry could not be asked. A live entry is installable by
+ * definition: it is published.
+ */
+export function mergeCatalog(
+  bundled: readonly CatalogEntry[],
+  live: readonly OfficialConnector[] | null,
+  installedIds: ReadonlySet<string>,
+): CatalogItem[] {
+  const byId = new Map<string, CatalogItem>();
+  for (const entry of bundled) byId.set(entry.id, { ...entry, installed: installedIds.has(entry.id) });
+  for (const connector of live ?? []) {
+    const known = byId.get(connector.id);
+    byId.set(connector.id, {
+      ...(known ?? {}),
+      id: connector.id,
+      name: connector.displayName ?? known?.name ?? connector.id,
+      category: connector.category ?? known?.category ?? "other",
+      status: "installable",
+      package: connector.package,
+      version: connector.version,
+      description: connector.description,
+      installed: installedIds.has(connector.id),
+    });
+  }
+  return [...byId.values()];
 }

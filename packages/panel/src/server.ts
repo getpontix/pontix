@@ -6,8 +6,8 @@ import { PanelAuth, csrfOk, readCookie } from "./auth.js";
 import { ID, readConfig, toggle, writeConfig } from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
 import { needsConfirmation } from "./confirmations.js";
-import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
-import { readCatalog } from "./catalog.js";
+import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInstall, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
+import { mergeCatalog, readCatalog, type CatalogItem, type InstallDescriptor } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
@@ -427,7 +427,91 @@ async function handle(
   }
 
   if (request.method === "GET" && url.pathname === "/api/catalog") {
-    send(response, 200, { connectors: readCatalog(options.catalogPath) });
+    const live = registry.updates === null ? null : await registry.updates.listOfficial();
+    const { modules, cli } = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets);
+    const installedIds = new Set(modules.map((module) => module.id));
+    const connectors: CatalogItem[] = [];
+    for (const item of mergeCatalog(readCatalog(options.catalogPath), live, installedIds)) {
+      if (item.installed || item.status !== "installable" || item.package === undefined) {
+        connectors.push(item);
+        continue;
+      }
+      const target = `${item.package}${item.version === undefined ? "" : `@${item.version}`}`;
+      let install: InstallDescriptor;
+      if (registry.container) {
+        install = { kind: "image", command: "docker compose pull && docker compose up -d" };
+      } else if (item.version === undefined) {
+        // Bundled only: the registry could not vouch for a version, so the
+        // panel will not run anything and the operator keeps the old command.
+        install = { kind: "manual", reason: "registry_unavailable", command: `pnpm add ${item.package}` };
+      } else {
+        const planned = await registry.updater.planInstall({ package: item.package, version: item.version }, cli);
+        install = planned.ok
+          ? { kind: "button", command: planned.plan.display }
+          : {
+              kind: "manual",
+              reason: planned.error,
+              message: planned.message,
+              command: `${planned.error === "yarn_unsupported" ? "yarn add" : planned.error === "not_npm_install" ? "pnpm add" : "npm install"} ${target}`,
+            };
+      }
+      connectors.push({ ...item, install });
+    }
+    send(response, 200, { connectors, registry: live === null ? "offline" : "live", container: registry.container });
+    return;
+  }
+
+  const installing = /^\/api\/catalog\/([a-z][a-z0-9-]{0,39})\/install$/.exec(url.pathname);
+  if (request.method === "POST" && installing !== null) {
+    // Runs a package manager on this host, so a cross-site post must not reach it.
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    // Only the id is read from the request. It must name an entry of the live
+    // official list: package, version and directory are all derived from that.
+    const id = installing[1] as string;
+    const live = registry.updates === null ? null : await registry.updates.listOfficial();
+    if (live === null) {
+      send(response, 503, { error: "registry_unavailable", message: "The npm registry could not be reached, so nothing was installed." });
+      return;
+    }
+    const connector = live.find((candidate) => candidate.id === id);
+    if (connector === undefined) {
+      send(response, 404, { error: "unknown_connector" });
+      return;
+    }
+    const { modules, cli } = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets);
+    if (modules.some((module) => module.id === id)) {
+      send(response, 409, { error: "already_installed", message: "This connector is already installed." });
+      return;
+    }
+    const planned = await registry.updater.planInstall(connector, cli);
+    if (!planned.ok) {
+      send(response, 409, { error: planned.error, message: planned.message });
+      return;
+    }
+    const outcome = await registry.updater.applyInstall(id, planned);
+    if (!outcome.ok) {
+      if (outcome.status === 502) console.error(`pontix-panel: install ${id} ${planned.version}: failed`);
+      send(response, outcome.status, {
+        error: outcome.error,
+        message: outcome.message,
+        ...(outcome.output === undefined ? {} : { output: outcome.output }),
+      });
+      return;
+    }
+    console.error(`pontix-panel: install ${id} ${outcome.version}: ok`);
+    registry.updater.forget(connector.package);
+    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+    send(response, 200, {
+      ok: true,
+      id,
+      version: outcome.version,
+      // `pontix serve` discovered its adapters at start; only a restart loads a new one.
+      restartRequired: true,
+      modules: refreshed,
+    });
     return;
   }
 

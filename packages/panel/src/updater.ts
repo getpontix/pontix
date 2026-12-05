@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { PanelModule } from "./modules.js";
-import { OFFICIAL_PACKAGE, compareVersions, type UpdateChecker } from "./updates.js";
+import type { CliInstall, PanelModule } from "./modules.js";
+import { OFFICIAL_PACKAGE, compareVersions, type OfficialConnector, type UpdateChecker } from "./updates.js";
 
 /**
  * Applies a connector update by running a package manager.
@@ -62,6 +62,14 @@ export type Planned =
   | { readonly ok: true; readonly plan: UpdatePlan; readonly from: string; readonly to: string }
   | { readonly ok: false; readonly error: UpdateRefusal; readonly message: string };
 
+export type PlannedInstall =
+  | { readonly ok: true; readonly plan: UpdatePlan; readonly version: string }
+  | { readonly ok: false; readonly error: UpdateRefusal; readonly message: string };
+
+export type InstallOutcome =
+  | { readonly ok: true; readonly version: string; readonly command: string }
+  | { readonly ok: false; readonly status: 409 | 502; readonly error: string; readonly message: string; readonly output?: string };
+
 export type UpdateOutcome =
   | { readonly ok: true; readonly from: string; readonly to: string; readonly command: string }
   | { readonly ok: false; readonly status: 409 | 502; readonly error: string; readonly message: string; readonly output?: string };
@@ -115,59 +123,128 @@ export class Updater {
       return refuse("no_update", "There is no newer version to install.");
     }
 
-    const target = `${name}@${latest}`;
-    const ran = { from: version, to: latest };
+    const command = await this.#command(name, latest, installRoot, "Update");
+    return command.ok
+      ? planned(command.plan, { from: version, to: latest })
+      : refuse(command.error, command.message);
+  }
+
+  /**
+   * Decides how an official connector that is not installed would be added.
+   *
+   * It goes beside the CLI, because adapters are resolved from the CLI's own
+   * location: that directory and package manager are what `cli` carries, as
+   * `pontix inspect` reported them. The version is the one the registry listing
+   * already validated as a release, re-checked as semver before it reaches an
+   * argv; nothing here comes from a request.
+   */
+  async planInstall(
+    connector: Pick<OfficialConnector, "package" | "version">,
+    cli: CliInstall | undefined,
+  ): Promise<PlannedInstall> {
+    if (this.#container) {
+      return refuse("container", "This panel runs in a container: pull the new image to get new connectors.");
+    }
+    if (!OFFICIAL_PACKAGE.test(connector.package) || compareVersions(connector.version, connector.version) === null) {
+      return refuse("no_package", "Only official connectors published as a release can be installed.");
+    }
+    const target = `${connector.package}@${connector.version}`;
+    if (cli === undefined || cli.install !== "npm" || cli.installRoot === undefined) {
+      return refuse(
+        "not_npm_install",
+        cli?.install === "checkout"
+          ? `Pontix runs from a checkout of its repository, so nothing was installed. Add it by hand: pnpm add ${target}`
+          : `Could not tell how Pontix was installed, so nothing was run. Add it by hand: npm install ${target}`,
+      );
+    }
+    const command = await this.#command(connector.package, connector.version, cli.installRoot, "Install");
+    return command.ok ? { ok: true, plan: command.plan, version: connector.version } : refuse(command.error, command.message);
+  }
+
+  /**
+   * The package manager invocation for `name@version` against a root, chosen by
+   * its lockfile. Shared by updates and installs so both pick the same tool.
+   */
+  async #command(
+    name: string,
+    version: string,
+    installRoot: string,
+    verb: "Update" | "Install",
+  ): Promise<{ ok: true; plan: UpdatePlan } | { ok: false; error: UpdateRefusal; message: string }> {
+    const target = `${name}@${version}`;
+    const found = (plan: UpdatePlan) => ({ ok: true as const, plan });
+    const no = (error: UpdateRefusal, message: string) => ({ ok: false as const, error, message });
 
     if (existsSync(join(installRoot, "pnpm-lock.yaml"))) {
       const args = ["add", target];
-      return planned({ file: "pnpm", args, cwd: installRoot, display: `pnpm ${args.join(" ")}` }, ran);
+      return found({ file: "pnpm", args, cwd: installRoot, display: `pnpm ${args.join(" ")}` });
     }
     if (existsSync(join(installRoot, "yarn.lock"))) {
-      return refuse("yarn_unsupported", `Update with yarn: yarn add ${target}`);
+      return no("yarn_unsupported", `${verb} with yarn: yarn add ${target}`);
     }
 
     if (await this.#isGlobal(installRoot)) {
       const args = ["install", "--global", "--no-audit", "--no-fund", target];
-      return planned({ file: "npm", args, display: `npm ${args.join(" ")}` }, ran);
+      return found({ file: "npm", args, display: `npm ${args.join(" ")}` });
     }
     // A local `npm install` is only safe inside a project: run in a directory
     // without package.json (a global lib directory npm could not identify, for
     // one) it would write a manifest there and prune everything it does not
     // list, npm itself included. Not knowing where we are means not running.
     if (!existsSync(join(installRoot, "package.json"))) {
-      return refuse(
+      return no(
         "install_root_unknown",
-        `Could not tell how ${name} was installed, so nothing was run. Update it by hand: npm install --global ${target} for a global install, or npm install ${target} in its project.`,
+        `Could not tell how ${name} was installed, so nothing was run. ${verb} it by hand: npm install --global ${target} for a global install, or npm install ${target} in its project.`,
       );
     }
     const args = ["install", "--no-audit", "--no-fund", target];
-    return planned({ file: "npm", args, cwd: installRoot, display: `npm ${args.join(" ")}` }, ran);
+    return found({ file: "npm", args, cwd: installRoot, display: `npm ${args.join(" ")}` });
   }
 
   /** Runs a plan, one per module at a time. */
   async apply(id: string, planned: Extract<Planned, { ok: true }>): Promise<UpdateOutcome> {
     const { plan, from, to } = planned;
+    const outcome = await this.#execute(`update:${id}`, plan, "update");
+    return outcome.ok ? { ok: true, from, to, command: plan.display } : outcome;
+  }
+
+  /** Runs an install plan; one per connector at a time, independent of updates. */
+  async applyInstall(id: string, planned: Extract<PlannedInstall, { ok: true }>): Promise<InstallOutcome> {
+    const outcome = await this.#execute(`install:${id}`, planned.plan, "install");
+    return outcome.ok ? { ok: true, version: planned.version, command: planned.plan.display } : outcome;
+  }
+
+  async #execute(
+    key: string,
+    plan: UpdatePlan,
+    what: "update" | "install",
+  ): Promise<{ ok: true } | Extract<UpdateOutcome, { ok: false }>> {
     // Checked and taken with no await between, so two requests cannot both pass.
-    if (this.#inFlight.has(id)) {
-      return { ok: false, status: 409, error: "update_in_progress", message: "An update of this connector is already running." };
+    if (this.#inFlight.has(key)) {
+      return {
+        ok: false,
+        status: 409,
+        error: `${what}_in_progress`,
+        message: `${what === "update" ? "An update of" : "An install of"} this connector is already running.`,
+      };
     }
-    this.#inFlight.add(id);
+    this.#inFlight.add(key);
     try {
       await this.#run(plan.file, plan.args, {
         timeout: TIMEOUT_MS,
         ...(plan.cwd === undefined ? {} : { cwd: plan.cwd }),
       });
-      return { ok: true, from, to, command: plan.display };
+      return { ok: true };
     } catch (error: unknown) {
       return {
         ok: false,
         status: 502,
-        error: "update_failed",
+        error: `${what}_failed`,
         message: `${plan.display} did not finish.`,
         output: failureTail(error),
       };
     } finally {
-      this.#inFlight.delete(id);
+      this.#inFlight.delete(key);
     }
   }
 
@@ -202,7 +279,7 @@ export class Updater {
   }
 }
 
-function refuse(error: UpdateRefusal, message: string): Planned {
+function refuse(error: UpdateRefusal, message: string): { readonly ok: false; readonly error: UpdateRefusal; readonly message: string } {
   return { ok: false, error, message };
 }
 
