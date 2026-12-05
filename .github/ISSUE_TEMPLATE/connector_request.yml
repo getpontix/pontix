@@ -1,6 +1,7 @@
 name: Connector request
 description: Ask for a connector to a service you use
 labels: ["connector-request", "needs-triage"]
+type: Feature
 body:
   - type: markdown
     attributes:

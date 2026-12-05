@@ -1,6 +1,7 @@
 name: Feature request
 description: Suggest an improvement to Pontix itself
 labels: ["enhancement", "needs-triage"]
+type: Feature
 body:
   - type: textarea
     id: problem
