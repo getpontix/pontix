@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.9.0...@pontix/cli@0.10.0) (2026-12-05)
+
+
+### Features
+
+* **panel:** install official connectors from the catalog ([#39](https://github.com/getpontix/pontix/issues/39)) ([c13e466](https://github.com/getpontix/pontix/commit/c13e46681322e7d7007585474d5c5589d170b9ee))
+* **panel:** list the official connectors published on npm ([#38](https://github.com/getpontix/pontix/issues/38)) ([eef6465](https://github.com/getpontix/pontix/commit/eef6465089ac720b2188864685f4b45b103d2752))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.3.0
