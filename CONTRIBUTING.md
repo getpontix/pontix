@@ -73,6 +73,25 @@ free, connectors included. No feature is withheld and nothing is sold.
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+### Why the PR title matters
+
+Release-please reads the squash-merged commit message, and therefore the PR
+title, to calculate each affected package's next version and write its changelog.
+
+- `fix:` bumps the patch version.
+- `feat:` bumps the minor version.
+- `!` after the type or scope, or a `BREAKING CHANGE:` footer, marks a breaking
+  release. While packages are on `0.x`, the repository's `bump-minor-pre-major`
+  setting means this also produces a minor version bump.
+- `docs:`, `chore:`, `test:` and `ci:` do not trigger a release by themselves.
+- The scope identifies the package or area in the changelog. For example,
+  `feat(wallapop): add a search filter` attributes the entry to the Wallapop
+  adapter.
+
+Use the package or area name as the scope when one applies. See
+[docs/releasing.md](docs/releasing.md) for the full release flow, including
+independent package versions and dependency updates.
+
 ## Pull requests
 
 - One connector or one concern per PR.
