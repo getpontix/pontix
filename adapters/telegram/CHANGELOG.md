@@ -1,0 +1,8 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.1.2...@pontix/adapter-telegram@0.2.0) (2026-12-05)
+
+
+### Features
+
+* **panel:** list the official connectors published on npm ([#38](https://github.com/getpontix/pontix/issues/38)) ([eef6465](https://github.com/getpontix/pontix/commit/eef6465089ac720b2188864685f4b45b103d2752))
