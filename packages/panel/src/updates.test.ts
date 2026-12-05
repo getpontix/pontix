@@ -140,3 +140,208 @@ describe("checking every module", () => {
     expect(result["newer"]).toEqual({ latest: null, updateAvailable: false });
   });
 });
+
+/** A registry that serves a scope search and each package's `latest` manifest. */
+function scope(
+  search: readonly string[],
+  manifests: Record<string, unknown>,
+  options: { searchStatus?: number } = {},
+) {
+  return vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/-/v1/search")) {
+      return new Response(
+        JSON.stringify({ objects: search.map((name) => ({ package: { name, version: "9.9.9" } })) }),
+        { status: options.searchStatus ?? 200 },
+      );
+    }
+    const name = decodeURIComponent(url.replace("https://registry.npmjs.org/", "").replace(/\/latest$/, ""));
+    const manifest = manifests[name];
+    return manifest === undefined
+      ? new Response("{}", { status: 404 })
+      : new Response(JSON.stringify(manifest), { status: 200 });
+  });
+}
+
+const manifest = (name: string, extra: Record<string, unknown> = {}) => ({
+  name,
+  version: "0.2.0",
+  description: `${name} connector`,
+  ...extra,
+});
+
+describe("listing the official connectors", () => {
+  it("searches the scope and reads each official package's latest manifest", async () => {
+    const fetcher = scope(["@pontix/adapter-gcal"], {
+      "@pontix/adapter-gcal": manifest("@pontix/adapter-gcal", {
+        pontix: { displayName: "Google Calendar", category: "calendar" },
+      }),
+    });
+
+    expect(await checker(fetcher).listOfficial()).toEqual([
+      {
+        id: "gcal",
+        package: "@pontix/adapter-gcal",
+        version: "0.2.0",
+        description: "@pontix/adapter-gcal connector",
+        displayName: "Google Calendar",
+        category: "calendar",
+      },
+    ]);
+
+    const urls = fetcher.mock.calls.map(([url]) => String(url));
+    expect(urls).toEqual([
+      "https://registry.npmjs.org/-/v1/search?text=scope:pontix&size=250",
+      "https://registry.npmjs.org/@pontix%2fadapter-gcal/latest",
+    ]);
+  });
+
+  it("drops every name that is not an official connector, and never fetches it", async () => {
+    const official = "@pontix/adapter-gcal";
+    const fetcher = scope(
+      [official, "@pontix/cli", "@pontix/core", "@evil/adapter-x", "@pontix/adapter-UPPER", "@pontix/adapter-a/../b", "left-pad"],
+      { [official]: manifest(official) },
+    );
+
+    const listed = await checker(fetcher).listOfficial();
+
+    expect(listed?.map((entry) => entry.package)).toEqual([official]);
+    // One search and one manifest: nothing else was asked for.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves out metadata that is absent or malformed without dropping the entry", async () => {
+    const names = ["@pontix/adapter-a", "@pontix/adapter-b", "@pontix/adapter-c", "@pontix/adapter-d"];
+    const fetcher = scope(names, {
+      "@pontix/adapter-a": manifest("@pontix/adapter-a"),
+      "@pontix/adapter-b": manifest("@pontix/adapter-b", { pontix: "Wallapop" }),
+      "@pontix/adapter-c": manifest("@pontix/adapter-c", { pontix: { displayName: 7, category: "Not A Slug" } }),
+      "@pontix/adapter-d": manifest("@pontix/adapter-d", {
+        pontix: { displayName: "ok\u0007bell", category: "marketplace" },
+      }),
+    });
+
+    const listed = await checker(fetcher).listOfficial();
+
+    expect(listed).toHaveLength(4);
+    expect(listed?.[0]).not.toHaveProperty("displayName");
+    expect(listed?.[0]).not.toHaveProperty("category");
+    expect(listed?.[1]).not.toHaveProperty("displayName");
+    expect(listed?.[2]).not.toHaveProperty("displayName");
+    expect(listed?.[2]).not.toHaveProperty("category");
+    // Each field stands alone: a bad name does not cost the good category.
+    expect(listed?.[3]).not.toHaveProperty("displayName");
+    expect(listed?.[3]?.category).toBe("marketplace");
+  });
+
+  it("drops an entry whose latest is a prerelease, not a release, or another package", async () => {
+    const fetcher = scope(
+      ["@pontix/adapter-ok", "@pontix/adapter-pre", "@pontix/adapter-junk", "@pontix/adapter-swap", "@pontix/adapter-gone"],
+      {
+        "@pontix/adapter-ok": manifest("@pontix/adapter-ok"),
+        "@pontix/adapter-pre": manifest("@pontix/adapter-pre", { version: "1.0.0-rc.1" }),
+        "@pontix/adapter-junk": manifest("@pontix/adapter-junk", { version: "../../x" }),
+        "@pontix/adapter-swap": manifest("@pontix/adapter-other"),
+      },
+    );
+
+    expect((await checker(fetcher).listOfficial())?.map((entry) => entry.id)).toEqual(["ok"]);
+  });
+
+  it("answers null when the search fails, is offline, is malformed or times out", async () => {
+    expect(await checker(scope([], {}, { searchStatus: 500 })).listOfficial()).toBeNull();
+
+    const offline = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(await checker(offline as never).listOfficial()).toBeNull();
+
+    const malformed = vi.fn(async () => new Response(JSON.stringify({ objects: "no" })));
+    expect(await checker(malformed as never).listOfficial()).toBeNull();
+
+    const hanging = vi.fn(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    expect(await new UpdateChecker({ fetch: hanging as never, timeoutMs: 20 }).listOfficial()).toBeNull();
+  });
+
+  it("answers null, not an empty list, when no manifest could be read", async () => {
+    const fetcher = scope(["@pontix/adapter-a"], {});
+    expect(await checker(fetcher).listOfficial()).toBeNull();
+  });
+
+  it("answers an empty list for a scope with nothing official in it", async () => {
+    expect(await checker(scope(["@pontix/cli"], {})).listOfficial()).toEqual([]);
+  });
+
+  it("remembers a listing for an hour and a failure for five minutes", async () => {
+    let clock = 0;
+    const fetcher = scope(["@pontix/adapter-a"], { "@pontix/adapter-a": manifest("@pontix/adapter-a") });
+    const client = checker(fetcher, () => clock);
+
+    await client.listOfficial();
+    await client.listOfficial();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    clock = 61 * 60 * 1000;
+    await client.listOfficial();
+    expect(fetcher).toHaveBeenCalledTimes(4);
+
+    const failing = scope([], {}, { searchStatus: 503 });
+    const failed = checker(failing, () => clock);
+    await failed.listOfficial();
+    await failed.listOfficial();
+    expect(failing).toHaveBeenCalledTimes(1);
+    clock += 6 * 60 * 1000;
+    await failed.listOfficial();
+    expect(failing).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one listing between simultaneous callers", async () => {
+    const fetcher = scope(["@pontix/adapter-a"], { "@pontix/adapter-a": manifest("@pontix/adapter-a") });
+    const client = checker(fetcher);
+
+    const [first, second] = await Promise.all([client.listOfficial(), client.listOfficial()]);
+
+    expect(first).toEqual(second);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists at most 100 connectors and reads at most 6 manifests at once", async () => {
+    const names = Array.from({ length: 130 }, (_unused, index) => `@pontix/adapter-c${String(index).padStart(3, "0")}`);
+    let active = 0;
+    let peak = 0;
+    const fetcher = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/-/v1/search")) {
+        return new Response(JSON.stringify({ objects: names.map((name) => ({ package: { name } })) }));
+      }
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1;
+      const name = decodeURIComponent(url.replace("https://registry.npmjs.org/", "").replace(/\/latest$/, ""));
+      return new Response(JSON.stringify(manifest(name)));
+    });
+
+    const listed = await checker(fetcher as never).listOfficial();
+
+    expect(listed).toHaveLength(100);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(peak).toBeGreaterThan(1);
+  });
+
+  it("feeds the versions it learned to latest() without another request", async () => {
+    const fetcher = scope(["@pontix/adapter-a"], { "@pontix/adapter-a": manifest("@pontix/adapter-a") });
+    const client = checker(fetcher);
+
+    await client.listOfficial();
+    fetcher.mockClear();
+
+    expect(await client.latest("@pontix/adapter-a")).toBe("0.2.0");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
