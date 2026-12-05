@@ -9,6 +9,10 @@
     "mercadona",
     "supermarket"
   ],
+  "pontix": {
+    "displayName": "Mercadona",
+    "category": "supermarket"
+  },
   "homepage": "https://pontix.dev",
   "repository": {
     "type": "git",

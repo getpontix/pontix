@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
 import { dirname, join } from "node:path";
+import type { AdapterCategory } from "@pontix/core";
 
 /**
  * What an adapter is allowed to depend on, and the reason the list is this
@@ -229,4 +230,56 @@ export function adapterSourceFiles(adaptersDir: string): readonly string[] {
 
   for (const directory of readdirSync(adaptersDir).sort()) walk(join(adaptersDir, directory, "src"));
   return found;
+}
+
+/**
+ * The categories a connector may declare, one entry per `AdapterCategory`.
+ *
+ * A record rather than an array so the compiler refuses a build in which core
+ * gained a category this list forgot: the live catalog reads `pontix.category`
+ * from the registry, and a slug nobody can label would show up raw.
+ */
+const CATEGORIES: Readonly<Record<AdapterCategory, true>> = {
+  supermarket: true,
+  marketplace: true,
+  sport: true,
+  telco: true,
+  delivery: true,
+  utility: true,
+  transport: true,
+  calendar: true,
+  messaging: true,
+  other: true,
+};
+
+export const ADAPTER_CATEGORIES: readonly string[] = Object.keys(CATEGORIES);
+
+/**
+ * What is wrong with a manifest's `pontix` field, or nothing.
+ *
+ * The panel's live catalog lists a connector from its published `latest`
+ * manifest alone, so `pontix.displayName` and `pontix.category` are what a
+ * person sees before installing. Both are required of the adapters in this
+ * repository even though the panel tolerates their absence from a third party.
+ * The category must be one the panel can label, so it is held to the closed
+ * vocabulary core declares.
+ */
+export function pontixMetadataProblems(manifest: unknown): readonly string[] {
+  const field =
+    typeof manifest === "object" && manifest !== null && !Array.isArray(manifest)
+      ? (manifest as Record<string, unknown>)["pontix"]
+      : undefined;
+  if (typeof field !== "object" || field === null || Array.isArray(field)) {
+    return ['"pontix" must be an object with displayName and category'];
+  }
+
+  const { displayName, category } = field as Record<string, unknown>;
+  const problems: string[] = [];
+  if (typeof displayName !== "string" || displayName.trim() === "" || displayName.length > 60) {
+    problems.push("pontix.displayName must be a non-empty string of at most 60 characters");
+  }
+  if (typeof category !== "string" || !ADAPTER_CATEGORIES.includes(category)) {
+    problems.push(`pontix.category must be one of ${ADAPTER_CATEGORIES.join(", ")}`);
+  }
+  return problems;
 }

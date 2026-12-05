@@ -9,6 +9,10 @@
     "pontix-adapter",
     "template"
   ],
+  "pontix": {
+    "displayName": "EXAMPLE Service",
+    "category": "other"
+  },
   "homepage": "https://github.com/getpontix/pontix/tree/main/adapters/_template#readme",
   "repository": {
     "type": "git",

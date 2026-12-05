@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  ADAPTER_CATEGORIES,
   ADAPTER_DEPENDENCY_EXCEPTIONS,
   ADAPTER_IMPORT_ENTRY,
   ALLOWED_ADAPTER_DEPENDENCIES,
@@ -13,6 +14,7 @@ import {
   hostImportLines,
   lacksCorePeer,
   offendingDependencies,
+  pontixMetadataProblems,
   workspaceRoot,
 } from "./adapter-contract.js";
 
@@ -190,6 +192,46 @@ describe("the adapters in this checkout", () => {
       lacksCorePeer(one.manifest),
       `${one.path} must list @pontix/core in peerDependencies, so the host and the adapter share one copy.`,
     ).toBe(false);
+  });
+
+  it.each(
+    (adaptersDir === undefined ? [] : adapterManifests(adaptersDir)).map(
+      (one) => [one.directory, one] as const,
+    ),
+  )("%s describes itself for the live catalog", (_directory, one) => {
+    expect(
+      pontixMetadataProblems(one.manifest),
+      `${one.path} needs "pontix": { "displayName": "...", "category": "..." }, which the panel's ` +
+        `live catalog reads from the published manifest.`,
+    ).toEqual([]);
+  });
+});
+
+describe("pontixMetadataProblems", () => {
+  it("accepts a display name and a category from the vocabulary", () => {
+    expect(pontixMetadataProblems({ pontix: { displayName: "Wallapop", category: "marketplace" } })).toEqual([]);
+  });
+
+  it("names a missing or misshapen field", () => {
+    expect(pontixMetadataProblems({})).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: "Wallapop" })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: [] })).toHaveLength(1);
+    expect(pontixMetadataProblems(null)).toHaveLength(1);
+  });
+
+  it("names a bad display name and a bad category separately", () => {
+    // Each of these has to be able to fail, or the scan below proves nothing.
+    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "sport" } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: 3, category: "sport" } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "x".repeat(61), category: "sport" } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "DUIN", category: "gym" } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "gym" } })).toHaveLength(2);
+  });
+
+  it("knows exactly the categories core declares", () => {
+    expect([...ADAPTER_CATEGORIES].sort()).toEqual(
+      ["calendar", "delivery", "marketplace", "messaging", "other", "sport", "supermarket", "telco", "transport", "utility"],
+    );
   });
 });
 
