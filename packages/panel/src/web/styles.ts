@@ -193,6 +193,10 @@ export const STYLES = `
   .act.add{border-color:var(--accent);color:var(--accent-bright)}
   .act.add:hover{background:var(--accent);color:#fff}
   .act.remove:hover{border-color:var(--bad);color:var(--bad)}
+  .cat .meta{display:block;font-size:.76rem;color:var(--ink-faint);margin-top:.15rem}
+  .cat .inst{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:flex-end;max-width:26rem}
+  .cat .inst details{flex-basis:100%}
+  .cat .inst pre{white-space:pre-wrap;word-break:break-word;margin:.4rem 0 0;max-height:14rem;overflow:auto;font-size:.74rem}
   .pill{font-family:var(--mono);font-size:.7rem;padding:.08rem .42rem;border:1px solid var(--hairline-strong);color:var(--ink-soft);border-radius:2px;white-space:nowrap}
 
   /* ── Connect a client ───────────────────────────────────────────────── */

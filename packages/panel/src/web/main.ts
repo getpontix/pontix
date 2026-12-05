@@ -2,6 +2,7 @@ import {
   SIGNED_OUT,
   addAccount,
   checkModule,
+  installConnector,
   loadAll,
   loadConnect,
   loadUpdates,
@@ -207,6 +208,11 @@ function renderView(): void {
   }
 
   if (state.section === "catalog") {
+    for (const button of view.querySelectorAll<HTMLButtonElement>("[data-install-run]")) {
+      button.addEventListener("click", () => {
+        void install(button.getAttribute("data-install-run") ?? "", button);
+      });
+    }
     for (const button of view.querySelectorAll<HTMLElement>(".cat .act")) {
       button.addEventListener("click", () => {
         const row = button.closest<HTMLElement>(".cat");
@@ -839,6 +845,55 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
   void refreshUpdates();
 }
 
+/**
+ * Installs an official connector from the catalogue. The command is already on
+ * the row, so there is no confirm step; the result is written into the row's
+ * note, which a redraw would replace, so a success redraws and a failure does not.
+ */
+async function install(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const note = document.querySelector<HTMLElement>(`[data-install-note="${id}"]`);
+  button.disabled = true;
+  button.textContent = t.catalogInstalling;
+  if (note !== null) {
+    note.className = "verdict";
+    note.textContent = "";
+  }
+
+  let result;
+  try {
+    result = await installConnector(id, state.token);
+  } catch {
+    result = { ok: false as const, error: "network", message: t.noAnswer };
+  }
+
+  if (!result.ok) {
+    button.disabled = false;
+    button.textContent = t.catalogInstall;
+    if (note !== null) {
+      note.className = "verdict bad";
+      note.textContent = `${t.catalogInstallFailed} ${result.message ?? result.error}`;
+      if (result.output !== undefined) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = t.catalogOutput;
+        const output = document.createElement("pre");
+        output.textContent = result.output;
+        details.append(summary, output);
+        note.append(details);
+      }
+    }
+    return;
+  }
+
+  // On disk, not loaded: the row now says to restart rather than offering
+  // Install again. Modules are replaced only when the server could re-read them.
+  state.installedNow = [...state.installedNow, id];
+  if (result.modules !== undefined) state.modules = result.modules;
+  redraw();
+  toast(`${fmt(t.catalogInstallDone, { a: id })} ${t.updateRestartNow}`);
+}
+
 async function toggle(id: string, enabled: boolean): Promise<void> {
   const t = stringsFor(state);
   try {
@@ -901,6 +956,8 @@ async function load(): Promise<void> {
     // and a load that answered without one must not undo that.
     state.token = loaded.token ?? state.token;
     state.catalog = loaded.catalog;
+    state.registry = loaded.registry;
+    if (loaded.container !== null) state.container = loaded.container;
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
     state.loginViewUrl = loaded.loginViewUrl;

@@ -10,7 +10,7 @@
 import type { Activity, CallEvent } from "../status.js";
 
 export type { PanelAccount, PanelCredential, PanelModule } from "../modules.js";
-export type { CatalogEntry } from "../catalog.js";
+export type { CatalogEntry, CatalogItem, InstallDescriptor } from "../catalog.js";
 export type { ModuleUpdate, UpdatesAnswer } from "../updates.js";
 export type { CallEvent } from "../status.js";
 // One definition for both sides of the login-session routes: the server builds

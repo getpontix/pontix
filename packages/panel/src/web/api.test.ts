@@ -8,6 +8,7 @@ import {
   pollLogin,
   startInteractiveLogin,
   checkModule,
+  installConnector,
   loadAll,
   loadConnect,
   loginModule,
@@ -427,5 +428,83 @@ describe("loadConnect", () => {
     });
     await loadAll();
     expect(asked).not.toContain("/api/connect");
+  });
+});
+
+describe("loadAll and the catalogue's registry state", () => {
+  it("carries whether the registry was offline and whether the panel is in a container", async () => {
+    serve({
+      "/api/session": { body: { signedIn: true } },
+      "/api/catalog": { body: { connectors: [], registry: "offline", container: true } },
+      "/api/modules": { body: { modules: [] } },
+      "/api/activity": { body: { reported: false, events: [], drift: [] } },
+      "/api/icons": { body: { ids: [] } },
+    });
+
+    const loaded = await loadAll();
+
+    expect(loaded).toMatchObject({ registry: "offline", container: true });
+  });
+
+  it("treats an older answer as live and unknown-container", async () => {
+    serve({
+      "/api/session": { body: { signedIn: true } },
+      "/api/catalog": { body: { connectors: [] } },
+      "/api/modules": { body: { modules: [] } },
+      "/api/activity": { body: { reported: false, events: [], drift: [] } },
+      "/api/icons": { body: { ids: [] } },
+    });
+
+    expect(await loadAll()).toMatchObject({ registry: "live", container: null });
+  });
+});
+
+describe("installConnector", () => {
+  function reply(status: number, body: unknown): { calls: { path: string; init: { method?: string; headers?: Record<string, string> } }[] } {
+    const calls: { path: string; init: { method?: string; headers?: Record<string, string> } }[] = [];
+    vi.stubGlobal("fetch", (path: string, init: { method?: string; headers?: Record<string, string> }) => {
+      calls.push({ path, init });
+      return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
+    });
+    return { calls };
+  }
+
+  it("posts the id, URL-encoded, with the CSRF header and nothing else", async () => {
+    const { calls } = reply(200, { ok: true, id: "a b", version: "1.0.0", restartRequired: true });
+
+    await installConnector("a b", "tok");
+
+    expect(calls[0]?.path).toBe("/api/catalog/a%20b/install");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.headers?.["x-pontix-token"]).toBe("tok");
+  });
+
+  it("returns the version, and the modules only when the server sent them", async () => {
+    reply(200, { ok: true, version: "1.0.0", modules: [{ id: "x" }], restartRequired: true });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0", modules: [{ id: "x" }] });
+
+    reply(200, { ok: true, version: "1.0.0", modulesStale: true, restartRequired: true });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0" });
+  });
+
+  it("maps a failed install to its message and output tail", async () => {
+    reply(502, { error: "install_failed", message: "pnpm failed", output: "ERR_PNPM" });
+
+    await expect(installConnector("x", "tok")).resolves.toEqual({
+      ok: false,
+      error: "install_failed",
+      message: "pnpm failed",
+      output: "ERR_PNPM",
+    });
+  });
+
+  it("maps refusals by their code, and survives a body that is not JSON", async () => {
+    reply(409, { error: "install_in_progress" });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: false, error: "install_in_progress" });
+
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve({ ok: false, status: 403, json: () => Promise.reject(new Error("not json")) }),
+    );
+    await expect(installConnector("x", null)).resolves.toEqual({ ok: false, error: "http_403" });
   });
 });
