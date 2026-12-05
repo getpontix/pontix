@@ -11,6 +11,10 @@
     "netpulse",
     "gym"
   ],
+  "pontix": {
+    "displayName": "DUIN",
+    "category": "sport"
+  },
   "homepage": "https://pontix.dev",
   "repository": {
     "type": "git",

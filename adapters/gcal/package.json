@@ -10,6 +10,10 @@
     "gcal",
     "calendar"
   ],
+  "pontix": {
+    "displayName": "Google Calendar",
+    "category": "calendar"
+  },
   "homepage": "https://pontix.dev",
   "repository": {
     "type": "git",

@@ -9,6 +9,10 @@
     "telegram",
     "messaging"
   ],
+  "pontix": {
+    "displayName": "Telegram",
+    "category": "messaging"
+  },
   "homepage": "https://pontix.dev",
   "repository": {
     "type": "git",

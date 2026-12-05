@@ -5,9 +5,10 @@
  *
  * - only packages named `@pontix/adapter-<id>` are ever asked about, so a
  *   module list cannot make the panel fetch an arbitrary name;
- * - only `registry.npmjs.org`, only a GET, and only the abbreviated metadata
- *   document, which carries `dist-tags` and nothing a request could be steered
- *   by;
+ * - only `registry.npmjs.org` and only GETs: the abbreviated metadata document
+ *   for an update check, and, for the live catalog, the scope search and each
+ *   official package's `latest` manifest. Nothing in a response is ever used to
+ *   build another request, and no name outside `OFFICIAL_PACKAGE` is asked for;
  * - failure of any kind answers "unknown", never an error, so an offline host
  *   still lists its modules.
  *
@@ -15,6 +16,8 @@
  * browser never calls npm, and the operator's IP is the only one the registry
  * sees.
  */
+
+import { ID } from "./config.js";
 
 /** An official connector package, and nothing else. */
 export const OFFICIAL_PACKAGE = /^@pontix\/adapter-[a-z][a-z0-9-]{0,39}$/;
@@ -25,6 +28,39 @@ const REGISTRY = "https://registry.npmjs.org";
 const TIMEOUT_MS = 3_000;
 const HIT_TTL_MS = 60 * 60 * 1000;
 const MISS_TTL_MS = 5 * 60 * 1000;
+/** Manifest reads in flight at once while listing: polite to the registry, still quick. */
+const LISTING_CONCURRENCY = 6;
+/** More than this many official connectors is not a catalog the panel can show well. */
+const LISTING_LIMIT = 100;
+const SCOPE_PREFIX = "@pontix/adapter-";
+const MAX_DESCRIPTION = 300;
+const MAX_DISPLAY_NAME = 60;
+/** The shape of a category slug; whether the panel knows it is the page's business. */
+const CATEGORY = /^[a-z][a-z0-9-]{0,29}$/;
+
+/** One official connector as the registry lists it. */
+export interface OfficialConnector {
+  /** The package name without its prefix: `wallapop` for `@pontix/adapter-wallapop`. */
+  readonly id: string;
+  readonly package: string;
+  /** The registry's `latest` release, validated as a release. */
+  readonly version: string;
+  readonly description: string;
+  /** From the manifest's optional `pontix` field; absent when missing or malformed. */
+  readonly displayName?: string;
+  readonly category?: string;
+}
+
+/** `latest` when it is a release, else null: a prerelease under `latest` is a publishing slip. */
+function releaseOrNull(latest: unknown): string | null {
+  if (typeof latest !== "string") return null;
+  const match = SEMVER.exec(latest);
+  return match === null || match[4] !== undefined ? null : latest;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /** What the page needs to know about one module. */
 export interface ModuleUpdate {
@@ -100,6 +136,11 @@ interface Remembered {
   readonly expires: number;
 }
 
+interface RememberedListing {
+  readonly connectors: readonly OfficialConnector[] | null;
+  readonly expires: number;
+}
+
 export class UpdateChecker {
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
@@ -108,6 +149,8 @@ export class UpdateChecker {
   readonly #remembered = new Map<string, Remembered>();
   /** One request per package at a time, however many callers ask. */
   readonly #inFlight = new Map<string, Promise<string | null>>();
+  #listing: RememberedListing | undefined;
+  #listingInFlight: Promise<readonly OfficialConnector[] | null> | undefined;
 
   constructor(options: UpdateCheckerOptions = {}) {
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
@@ -144,6 +187,37 @@ export class UpdateChecker {
     }
   }
 
+  /**
+   * The official connectors published on npm, or null when that could not be
+   * learned. Never rejects: null is "unknown", and the caller falls back to
+   * the catalog it ships with.
+   *
+   * Only names `OFFICIAL_PACKAGE` accepts survive the search, so whatever else
+   * lives under the scope (the CLI, core) or imitates it never reaches the
+   * page. The versions learned here also answer later `latest()` calls, since
+   * they come from the same `latest` manifest.
+   */
+  async listOfficial(): Promise<readonly OfficialConnector[] | null> {
+    if (this.#listing !== undefined && this.#listing.expires > this.#now()) {
+      return this.#listing.connectors;
+    }
+    if (this.#listingInFlight !== undefined) return this.#listingInFlight;
+
+    const request = this.#list().then((connectors) => {
+      this.#listing = {
+        connectors,
+        expires: this.#now() + (connectors === null ? MISS_TTL_MS : HIT_TTL_MS),
+      };
+      return connectors;
+    });
+    this.#listingInFlight = request;
+    try {
+      return await request;
+    } finally {
+      this.#listingInFlight = undefined;
+    }
+  }
+
   /** Drops what is remembered about a package, e.g. after it was updated. */
   forget(packageName: string): void {
     this.#remembered.delete(packageName);
@@ -164,11 +238,103 @@ export class UpdateChecker {
       const latest = body["dist-tags"]?.latest;
       if (typeof latest !== "string") return null;
 
-      const match = SEMVER.exec(latest);
-      // A prerelease under `latest` is a publishing slip, not a release anyone
-      // asked to move to; offering it would swap a working connector for a stage
-      // build.
-      return match === null || match[4] !== undefined ? null : latest;
+      // Offering a prerelease would swap a working connector for a stage build.
+      return releaseOrNull(latest);
+    } catch {
+      return null;
+    }
+  }
+
+  async #get(url: string, accept: string): Promise<unknown> {
+    const response = await this.#fetch(url, {
+      headers: { accept },
+      signal: AbortSignal.timeout(this.#timeoutMs),
+    });
+    if (!response.ok) throw new Error(`registry answered ${response.status}`);
+    return response.json();
+  }
+
+  async #list(): Promise<readonly OfficialConnector[] | null> {
+    try {
+      const search = await this.#get(
+        `${this.#registry}/-/v1/search?text=scope:pontix&size=250`,
+        "application/json",
+      );
+      const objects = isRecord(search) && Array.isArray(search["objects"]) ? search["objects"] : null;
+      if (objects === null) return null;
+
+      const names = new Set<string>();
+      for (const object of objects) {
+        const name = isRecord(object) && isRecord(object["package"]) ? object["package"]["name"] : undefined;
+        if (typeof name === "string" && OFFICIAL_PACKAGE.test(name) && ID.test(name.slice(SCOPE_PREFIX.length))) {
+          names.add(name);
+        }
+      }
+      const wanted = [...names].sort().slice(0, LISTING_LIMIT);
+
+      const found: (OfficialConnector | null)[] = new Array<OfficialConnector | null>(wanted.length).fill(null);
+      let next = 0;
+      const worker = async (): Promise<void> => {
+        while (next < wanted.length) {
+          const index = next;
+          next += 1;
+          found[index] = await this.#manifest(wanted[index] as string);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(LISTING_CONCURRENCY, wanted.length) }, worker));
+
+      const connectors = found.filter((entry) => entry !== null);
+      // Matches but not one readable manifest is the registry failing, not an
+      // empty scope: say "unknown" so the bundled catalog stays on screen.
+      if (wanted.length > 0 && connectors.length === 0) return null;
+
+      for (const connector of connectors) {
+        this.#remembered.set(connector.package, {
+          latest: connector.version,
+          expires: this.#now() + HIT_TTL_MS,
+        });
+      }
+      return connectors;
+    } catch {
+      return null;
+    }
+  }
+
+  /** One connector from its `latest` manifest, or null when it cannot be trusted. */
+  async #manifest(packageName: string): Promise<OfficialConnector | null> {
+    try {
+      const body = await this.#get(
+        `${this.#registry}/${packageName.replace("/", "%2f")}/latest`,
+        "application/json",
+      );
+      if (!isRecord(body) || body["name"] !== packageName) return null;
+      const version = releaseOrNull(body["version"]);
+      if (version === null) return null;
+
+      const description =
+        typeof body["description"] === "string" ? body["description"].slice(0, MAX_DESCRIPTION) : "";
+      // Metadata is the author's own words and optional: a malformed field is
+      // left out, never a reason to hide a connector that installs fine.
+      const meta = isRecord(body["pontix"]) ? body["pontix"] : {};
+      const displayName =
+        typeof meta["displayName"] === "string" &&
+        meta["displayName"].trim() !== "" &&
+        meta["displayName"].length <= MAX_DISPLAY_NAME &&
+        // eslint-disable-next-line no-control-regex
+        !/[\u0000-\u001f\u007f]/.test(meta["displayName"])
+          ? meta["displayName"]
+          : undefined;
+      const category =
+        typeof meta["category"] === "string" && CATEGORY.test(meta["category"]) ? meta["category"] : undefined;
+
+      return {
+        id: packageName.slice(SCOPE_PREFIX.length),
+        package: packageName,
+        version,
+        description,
+        ...(displayName === undefined ? {} : { displayName }),
+        ...(category === undefined ? {} : { category }),
+      };
     } catch {
       return null;
     }
