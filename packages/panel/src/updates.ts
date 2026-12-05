@@ -82,6 +82,11 @@ export interface UpdatesAnswer {
   readonly updates: Readonly<Record<string, ModuleUpdate>>;
 }
 
+/** Whether `version` is semver, the only shape allowed anywhere near an argv. */
+export function isRelease(version: string): boolean {
+  return SEMVER.test(version);
+}
+
 /**
  * `a` against `b` by semver precedence: negative when `a` is lower. A release
  * outranks any prerelease of the same version, so `1.0.0-rc.1` is below `1.0.0`

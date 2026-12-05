@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountArgs, checkModule, listModules, loginModule, type Sources } from "./modules.js";
+import { accountArgs, checkModule, listModules, loginModule, readCliInstall, type Sources } from "./modules.js";
 
 let dir: string;
 
@@ -182,5 +182,29 @@ describe("listModules: what a login produces", () => {
 
     expect(chat?.credentials.map((f) => f.name)).not.toContain("baseUrl");
     expect(chat?.accounts.flatMap((a) => a.credentials.map((f) => f.name))).not.toContain("baseUrl");
+  });
+});
+
+describe("readCliInstall", () => {
+  it("reads an npm install with an absolute root, and a checkout", () => {
+    expect(readCliInstall({ install: "npm", installRoot: "/opt/app" })).toEqual({ install: "npm", installRoot: "/opt/app" });
+    expect(readCliInstall({ install: "checkout", installRoot: null })).toEqual({ install: "checkout" });
+  });
+
+  it("claims nothing for anything else another process might print", () => {
+    for (const value of [
+      undefined,
+      null,
+      "npm",
+      { install: "npm", installRoot: "relative/app" },
+      { install: "npm", installRoot: "/opt/\0app" },
+      { install: "npm" },
+      { install: "npm", installRoot: null },
+      { install: "npm", installRoot: 7 },
+      { install: "pnpm", installRoot: "/opt/app" },
+      { installRoot: "/opt/app" },
+    ]) {
+      expect(readCliInstall(value), JSON.stringify(value)).toBeUndefined();
+    }
   });
 });

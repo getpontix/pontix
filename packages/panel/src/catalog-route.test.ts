@@ -189,6 +189,42 @@ describe("GET /api/catalog", () => {
     });
   });
 
+  it("still answers when inspect fails, with no install button and nothing marked installed", async () => {
+    writeInspect(undefined);
+    const panel = await start({ fetch: registry(["fresh"]) });
+    writeFileSync(inspectFile, "this is not json");
+
+    const response = await fetch(`${panel.url}/api/catalog`, { headers: { cookie: panel.signedIn.cookie } });
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as { connectors: Record<string, any>[] };
+    const fresh = answer.connectors.find((entry) => entry.id === "fresh");
+    expect(fresh).toMatchObject({ installed: false, install: { kind: "manual", reason: "inspect_unavailable" } });
+    expect(panel.runner).not.toHaveBeenCalled();
+  });
+
+  it("asks about the install root once per page, not once per entry", async () => {
+    writeInspect({ install: "npm", installRoot: root("bare", ["package.json"]) });
+    const panel = await start({
+      fetch: registry(["a", "b", "c"]),
+      run: async () => {
+        throw new Error("npm is not here");
+      },
+    });
+
+    const answer = await panel.catalog();
+    expect(answer.connectors.filter((entry) => entry.install?.kind === "button")).toHaveLength(3);
+    expect(panel.runner.mock.calls.filter((call) => call[1][0] === "prefix")).toHaveLength(1);
+  });
+
+  it("shows the same command the refusal message names for an unknown CLI install", async () => {
+    writeInspect(undefined);
+    const panel = await start({ fetch: registry(["fresh"]) });
+
+    const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(fresh?.install).toMatchObject({ kind: "manual", reason: "not_npm_install", command: "npm install @pontix/adapter-fresh@1.2.3" });
+    expect(fresh?.install.message).toContain(fresh?.install.command);
+  });
+
   it("needs a session", async () => {
     writeInspect(undefined);
     const panel = await start();
@@ -326,6 +362,58 @@ describe("POST /api/catalog/:id/install", () => {
     release();
     expect((await first).status).toBe(200);
     expect(panel.runner).toHaveBeenCalledTimes(1);
+  });
+
+  it("serializes installs of different connectors in the same root", async () => {
+    writeInspect({ install: "npm", installRoot: root("app", ["pnpm-lock.yaml"]) });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    const panel = await start({
+      fetch: registry(["fresh", "other"]),
+      run: async () => {
+        await held;
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const first = panel.install("fresh");
+    await vi.waitFor(() => expect(panel.runner).toHaveBeenCalledTimes(1));
+    const second = await panel.install("other");
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ error: "install_in_progress" });
+    release();
+    expect((await first).status).toBe(200);
+    expect(panel.runner).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 200 and flags the modules as stale when the refresh after a good install fails", async () => {
+    const app = root("app", ["pnpm-lock.yaml"]);
+    writeInspect({ install: "npm", installRoot: app });
+    const panel = await start({
+      fetch: registry(["fresh"]),
+      run: async () => {
+        writeFileSync(inspectFile, "this is not json");
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const response = await panel.install("fresh");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ ok: true, id: "fresh", version: "1.2.3", restartRequired: true, modulesStale: true });
+    expect(body).not.toHaveProperty("modules");
+  });
+
+  it("refuses a CLI report whose root is relative, so nothing runs", async () => {
+    writeInspect({ install: "npm", installRoot: "relative/app" });
+    const panel = await start({ fetch: registry(["fresh"]) });
+
+    const response = await panel.install("fresh");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "not_npm_install" });
+    expect(panel.runner).not.toHaveBeenCalled();
   });
 
   it("answers 502 with the tail of stderr when the install fails", async () => {

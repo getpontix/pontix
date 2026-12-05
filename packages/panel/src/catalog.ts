@@ -69,7 +69,7 @@ export type InstallDescriptor =
   /** A container is read-only: the connector arrives with the next image. */
   | { readonly kind: "image"; readonly command: string }
   /** The panel will not run it (checkout, yarn, unknown layout); the operator does. */
-  | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command: string };
+  | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command?: string };
 
 /** A catalogue entry as `GET /api/catalog` answers it: the bundled shape plus what is live. */
 export interface CatalogItem extends CatalogEntry {

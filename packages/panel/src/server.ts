@@ -9,7 +9,7 @@ import { needsConfirmation } from "./confirmations.js";
 import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInstall, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
 import { mergeCatalog, readCatalog, type CatalogItem, type InstallDescriptor } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
-import { Updater, type CommandRunner } from "./updater.js";
+import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
 import { existsSync } from "node:fs";
 import { findIcon, listIcons } from "./icons.js";
@@ -428,14 +428,27 @@ async function handle(
 
   if (request.method === "GET" && url.pathname === "/api/catalog") {
     const live = registry.updates === null ? null : await registry.updates.listOfficial();
-    const { modules, cli } = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets);
-    const installedIds = new Set(modules.map((module) => module.id));
-    const connectors: CatalogItem[] = [];
-    for (const item of mergeCatalog(readCatalog(options.catalogPath), live, installedIds)) {
-      if (item.installed || item.status !== "installable" || item.package === undefined) {
-        connectors.push(item);
-        continue;
-      }
+    // `inspect` is a subprocess that can fail or hang; before installs existed
+    // this route only read a file, so it must still answer without it. With no
+    // inspection nothing is known to be installed and no button is offered.
+    const inspected = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets).catch(
+      () => null,
+    );
+    const installedIds = new Set((inspected?.modules ?? []).map((module) => module.id));
+    const merged = mergeCatalog(readCatalog(options.catalogPath), live, installedIds);
+    const offered = (item: CatalogItem) => !item.installed && item.status === "installable" && item.package !== undefined;
+    // One decision about the install root for the whole page, not one per entry.
+    const versioned = merged.filter((item) => offered(item) && item.version !== undefined);
+    const plans =
+      registry.container || inspected === null
+        ? []
+        : await registry.updater.planInstalls(
+            versioned.map((item) => ({ package: item.package as string, version: item.version as string })),
+            inspected.cli,
+          );
+    const planOf = new Map(versioned.map((item, index) => [item.id, plans[index]]));
+    const connectors: CatalogItem[] = merged.map((item) => {
+      if (!offered(item)) return item;
       const target = `${item.package}${item.version === undefined ? "" : `@${item.version}`}`;
       let install: InstallDescriptor;
       if (registry.container) {
@@ -444,19 +457,21 @@ async function handle(
         // Bundled only: the registry could not vouch for a version, so the
         // panel will not run anything and the operator keeps the old command.
         install = { kind: "manual", reason: "registry_unavailable", command: `pnpm add ${item.package}` };
+      } else if (inspected === null) {
+        install = { kind: "manual", reason: "inspect_unavailable", command: `pnpm add ${target}` };
       } else {
-        const planned = await registry.updater.planInstall({ package: item.package, version: item.version }, cli);
+        const planned = planOf.get(item.id) as PlannedInstall;
         install = planned.ok
           ? { kind: "button", command: planned.plan.display }
           : {
               kind: "manual",
               reason: planned.error,
               message: planned.message,
-              command: `${planned.error === "yarn_unsupported" ? "yarn add" : planned.error === "not_npm_install" ? "pnpm add" : "npm install"} ${target}`,
+              ...(planned.command === undefined ? {} : { command: planned.command }),
             };
       }
-      connectors.push({ ...item, install });
-    }
+      return { ...item, install };
+    });
     send(response, 200, { connectors, registry: live === null ? "offline" : "live", container: registry.container });
     return;
   }
@@ -488,7 +503,11 @@ async function handle(
     }
     const planned = await registry.updater.planInstall(connector, cli);
     if (!planned.ok) {
-      send(response, 409, { error: planned.error, message: planned.message });
+      send(response, 409, {
+        error: planned.error,
+        message: planned.message,
+        ...(planned.command === undefined ? {} : { command: planned.command }),
+      });
       return;
     }
     const outcome = await registry.updater.applyInstall(id, planned);
@@ -503,14 +522,18 @@ async function handle(
     }
     console.error(`pontix-panel: install ${id} ${outcome.version}: ok`);
     registry.updater.forget(connector.package);
-    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+    // The package is already on disk: a failing refresh must not turn that into
+    // an error, or the retry would meet 409 already_installed.
+    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(
+      () => null,
+    );
     send(response, 200, {
       ok: true,
       id,
       version: outcome.version,
       // `pontix serve` discovered its adapters at start; only a restart loads a new one.
       restartRequired: true,
-      modules: refreshed,
+      ...(refreshed === null ? { modulesStale: true } : { modules: refreshed }),
     });
     return;
   }

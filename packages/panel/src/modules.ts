@@ -274,12 +274,16 @@ export async function listModules(
   return (await inspectInstall(config, sources, store)).modules;
 }
 
-/** Where the CLI itself is installed: where a connector that is not here yet would go. */
-export interface CliInstall {
-  readonly install: "npm" | "checkout";
-  /** Present for an npm install; the directory whose `node_modules` holds the CLI. */
-  readonly installRoot?: string;
-}
+/**
+ * Where the CLI itself is installed: where a connector that is not here yet would go.
+ *
+ * The wire shape is the CLI's `CliInstall` (`installRoot: string | null`, null
+ * for a checkout). `readCliInstall` maps it to this union, so that a root exists
+ * exactly when the install is npm and nothing downstream has to check both.
+ */
+export type CliInstall =
+  | { readonly install: "npm"; /** The directory whose `node_modules` holds the CLI. */ readonly installRoot: string }
+  | { readonly install: "checkout" };
 
 /**
  * The module list plus how the CLI was installed, from one `inspect` run.
@@ -298,7 +302,7 @@ export async function inspectInstall(
 }
 
 /** Another process's output, so only the known shapes pass. */
-function readCliInstall(value: unknown): CliInstall | undefined {
+export function readCliInstall(value: unknown): CliInstall | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { install, installRoot } = value as { install?: unknown; installRoot?: unknown };
   if (install === "checkout") return { install };
