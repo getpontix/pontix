@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { PanelModule } from "./modules.js";
-import { OFFICIAL_PACKAGE, compareVersions, type UpdateChecker } from "./updates.js";
+import type { CliInstall, PanelModule } from "./modules.js";
+import { OFFICIAL_PACKAGE, compareVersions, isRelease, type OfficialConnector, type UpdateChecker } from "./updates.js";
 
 /**
  * Applies a connector update by running a package manager.
@@ -56,11 +56,21 @@ export type UpdateRefusal =
   | "container"
   | "no_update"
   | "yarn_unsupported"
-  | "install_root_unknown";
+  | "install_root_unknown"
+  | "invalid_version";
 
 export type Planned =
   | { readonly ok: true; readonly plan: UpdatePlan; readonly from: string; readonly to: string }
   | { readonly ok: false; readonly error: UpdateRefusal; readonly message: string };
+
+/** A refusal to install; `command` is what the operator can run by hand, when there is a safe one. */
+export type PlannedInstall =
+  | { readonly ok: true; readonly plan: UpdatePlan; readonly version: string }
+  | { readonly ok: false; readonly error: UpdateRefusal; readonly message: string; readonly command?: string };
+
+export type InstallOutcome =
+  | { readonly ok: true; readonly version: string; readonly command: string }
+  | { readonly ok: false; readonly status: 409 | 502; readonly error: string; readonly message: string; readonly output?: string };
 
 export type UpdateOutcome =
   | { readonly ok: true; readonly from: string; readonly to: string; readonly command: string }
@@ -115,59 +125,155 @@ export class Updater {
       return refuse("no_update", "There is no newer version to install.");
     }
 
-    const target = `${name}@${latest}`;
-    const ran = { from: version, to: latest };
+    const command = await this.#command(name, latest, installRoot, "Update");
+    return command.ok
+      ? planned(command.plan, { from: version, to: latest })
+      : refuse(command.error, command.message);
+  }
 
-    if (existsSync(join(installRoot, "pnpm-lock.yaml"))) {
-      const args = ["add", target];
-      return planned({ file: "pnpm", args, cwd: installRoot, display: `pnpm ${args.join(" ")}` }, ran);
-    }
-    if (existsSync(join(installRoot, "yarn.lock"))) {
-      return refuse("yarn_unsupported", `Update with yarn: yarn add ${target}`);
-    }
+  /** One connector's install plan; see `planInstalls`. */
+  async planInstall(
+    connector: Pick<OfficialConnector, "package" | "version">,
+    cli: CliInstall | undefined,
+  ): Promise<PlannedInstall> {
+    return (await this.planInstalls([connector], cli))[0] as PlannedInstall;
+  }
 
-    if (await this.#isGlobal(installRoot)) {
-      const args = ["install", "--global", "--no-audit", "--no-fund", target];
-      return planned({ file: "npm", args, display: `npm ${args.join(" ")}` }, ran);
+  /**
+   * Decides how official connectors that are not installed would be added.
+   *
+   * They go beside the CLI, because adapters are resolved from the CLI's own
+   * location: that directory and package manager are what `cli` carries, as
+   * `pontix inspect` reported them. The versions are the ones the registry
+   * listing already validated as releases, re-checked as semver before they
+   * reach an argv; nothing here comes from a request.
+   *
+   * The install root is inspected once for the whole batch (it may cost an
+   * `npm prefix` process), then each connector's command is derived from it, so
+   * a catalogue page does not spawn a process per entry. Every refusal carries
+   * the `command` to show the operator, so callers never rebuild one.
+   */
+  async planInstalls(
+    connectors: readonly Pick<OfficialConnector, "package" | "version">[],
+    cli: CliInstall | undefined,
+  ): Promise<PlannedInstall[]> {
+    if (this.#container) {
+      return connectors.map(() =>
+        refuseInstall(
+          "container",
+          "This panel runs in a container: pull the new image to get new connectors.",
+          "docker compose pull && docker compose up -d",
+        ),
+      );
     }
+    let layout: Layout | undefined;
+    const results: PlannedInstall[] = [];
+    for (const connector of connectors) {
+      if (!OFFICIAL_PACKAGE.test(connector.package)) {
+        results.push(refuseInstall("no_package", "Only official connectors can be installed."));
+        continue;
+      }
+      if (!isRelease(connector.version)) {
+        results.push(refuseInstall("invalid_version", "Only a published release can be installed."));
+        continue;
+      }
+      const target = `${connector.package}@${connector.version}`;
+      if (cli === undefined || cli.install !== "npm") {
+        results.push(
+          cli === undefined
+            ? refuseInstall(
+                "not_npm_install",
+                `Could not tell how Pontix was installed, so nothing was run. Add it by hand: npm install ${target}`,
+                `npm install ${target}`,
+              )
+            : refuseInstall(
+                "not_npm_install",
+                `Pontix runs from a checkout of its repository, so nothing was installed. Add it by hand: pnpm add ${target}`,
+                `pnpm add ${target}`,
+              ),
+        );
+        continue;
+      }
+      layout ??= await this.#layout(cli.installRoot);
+      const command = commandFor(layout, connector.package, connector.version, "Install");
+      results.push(
+        command.ok
+          ? { ok: true, plan: command.plan, version: connector.version }
+          : refuseInstall(command.error, command.message, command.command),
+      );
+    }
+    return results;
+  }
+
+  /**
+   * Which package manager a root is managed by. Costs at most one process, and
+   * only for a root that is neither pnpm nor yarn; independent of the package.
+   */
+  async #layout(installRoot: string): Promise<Layout> {
+    if (existsSync(join(installRoot, "pnpm-lock.yaml"))) return { kind: "pnpm", installRoot };
+    if (existsSync(join(installRoot, "yarn.lock"))) return { kind: "yarn", installRoot };
+    if (await this.#isGlobal(installRoot)) return { kind: "global", installRoot };
     // A local `npm install` is only safe inside a project: run in a directory
     // without package.json (a global lib directory npm could not identify, for
     // one) it would write a manifest there and prune everything it does not
     // list, npm itself included. Not knowing where we are means not running.
-    if (!existsSync(join(installRoot, "package.json"))) {
-      return refuse(
-        "install_root_unknown",
-        `Could not tell how ${name} was installed, so nothing was run. Update it by hand: npm install --global ${target} for a global install, or npm install ${target} in its project.`,
-      );
-    }
-    const args = ["install", "--no-audit", "--no-fund", target];
-    return planned({ file: "npm", args, cwd: installRoot, display: `npm ${args.join(" ")}` }, ran);
+    return existsSync(join(installRoot, "package.json"))
+      ? { kind: "local", installRoot }
+      : { kind: "unknown", installRoot };
   }
 
-  /** Runs a plan, one per module at a time. */
-  async apply(id: string, planned: Extract<Planned, { ok: true }>): Promise<UpdateOutcome> {
+  /** The package manager invocation for `name@version` against a root, by its layout. */
+  async #command(name: string, version: string, installRoot: string, verb: "Update" | "Install") {
+    return commandFor(await this.#layout(installRoot), name, version, verb);
+  }
+
+  /** Runs a plan; one package manager per install root at a time. */
+  async apply(_id: string, planned: Extract<Planned, { ok: true }>): Promise<UpdateOutcome> {
     const { plan, from, to } = planned;
-    // Checked and taken with no await between, so two requests cannot both pass.
-    if (this.#inFlight.has(id)) {
-      return { ok: false, status: 409, error: "update_in_progress", message: "An update of this connector is already running." };
+    const outcome = await this.#execute(plan, "update");
+    return outcome.ok ? { ok: true, from, to, command: plan.display } : outcome;
+  }
+
+  /** Runs an install plan; shares the per-root lock with updates. */
+  async applyInstall(_id: string, planned: Extract<PlannedInstall, { ok: true }>): Promise<InstallOutcome> {
+    const outcome = await this.#execute(planned.plan, "install");
+    return outcome.ok ? { ok: true, version: planned.version, command: planned.plan.display } : outcome;
+  }
+
+  async #execute(
+    plan: UpdatePlan,
+    what: "update" | "install",
+  ): Promise<{ ok: true } | Extract<UpdateOutcome, { ok: false }>> {
+    // Locked per install root, not per connector: two package managers in one
+    // root (an install and an update, or installs of two connectors) race on
+    // node_modules and the lockfile. Checked and taken with no await between,
+    // so two requests cannot both pass.
+    const key = lockKey(plan);
+    if (this.#inFlight.has(key)) {
+      return {
+        ok: false,
+        status: 409,
+        error: `${what}_in_progress`,
+        message: `${what === "update" ? "An update" : "An install"} cannot start: a package manager is already running in this install root.`,
+      };
     }
-    this.#inFlight.add(id);
+    this.#inFlight.add(key);
     try {
       await this.#run(plan.file, plan.args, {
         timeout: TIMEOUT_MS,
         ...(plan.cwd === undefined ? {} : { cwd: plan.cwd }),
       });
-      return { ok: true, from, to, command: plan.display };
+      return { ok: true };
     } catch (error: unknown) {
       return {
         ok: false,
         status: 502,
-        error: "update_failed",
+        error: `${what}_failed`,
         message: `${plan.display} did not finish.`,
         output: failureTail(error),
       };
     } finally {
-      this.#inFlight.delete(id);
+      this.#inFlight.delete(key);
     }
   }
 
@@ -202,8 +308,70 @@ export class Updater {
   }
 }
 
-function refuse(error: UpdateRefusal, message: string): Planned {
+function refuse(error: UpdateRefusal, message: string): { readonly ok: false; readonly error: UpdateRefusal; readonly message: string } {
   return { ok: false, error, message };
+}
+
+function refuseInstall(error: UpdateRefusal, message: string, command?: string): PlannedInstall {
+  return { ok: false, error, message, ...(command === undefined ? {} : { command }) };
+}
+
+/** What a root is managed by, as far as choosing a package manager goes. */
+interface Layout {
+  readonly kind: "pnpm" | "yarn" | "global" | "local" | "unknown";
+  readonly installRoot: string;
+}
+
+/** The lock a run takes: its resolved root, or one shared slot for the global prefix. */
+function lockKey(plan: UpdatePlan): string {
+  if (plan.cwd === undefined) return "global";
+  try {
+    return realpathSync(plan.cwd);
+  } catch {
+    return plan.cwd;
+  }
+}
+
+/** The invocation for a layout, or the refusal with the command to show by hand. */
+function commandFor(
+  layout: Layout,
+  name: string,
+  version: string,
+  verb: "Update" | "Install",
+):
+  | { ok: true; plan: UpdatePlan }
+  | { ok: false; error: UpdateRefusal; message: string; command: string } {
+  const target = `${name}@${version}`;
+  const found = (plan: UpdatePlan) => ({ ok: true as const, plan });
+  const { installRoot } = layout;
+  switch (layout.kind) {
+    case "pnpm": {
+      const args = ["add", target];
+      return found({ file: "pnpm", args, cwd: installRoot, display: `pnpm ${args.join(" ")}` });
+    }
+    case "yarn":
+      return {
+        ok: false,
+        error: "yarn_unsupported",
+        message: `${verb} with yarn: yarn add ${target}`,
+        command: `yarn add ${target}`,
+      };
+    case "global": {
+      const args = ["install", "--global", "--no-audit", "--no-fund", target];
+      return found({ file: "npm", args, display: `npm ${args.join(" ")}` });
+    }
+    case "unknown":
+      return {
+        ok: false,
+        error: "install_root_unknown",
+        message: `Could not tell how ${name} was installed, so nothing was run. ${verb} it by hand: npm install --global ${target} for a global install, or npm install ${target} in its project.`,
+        command: `npm install ${target}`,
+      };
+    case "local": {
+      const args = ["install", "--no-audit", "--no-fund", target];
+      return found({ file: "npm", args, cwd: installRoot, display: `npm ${args.join(" ")}` });
+    }
+  }
 }
 
 function planned(plan: UpdatePlan, ran: { from: string; to: string }): Planned {

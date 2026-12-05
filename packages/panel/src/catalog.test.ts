@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readCatalog } from "./catalog.js";
+import { mergeCatalog, readCatalog, type CatalogEntry } from "./catalog.js";
 
 /**
  * The registry is hand-edited, which is exactly the kind of file that arrives
@@ -71,5 +71,36 @@ describe("the connector registry", () => {
 
     expect(ids).not.toContain("mercadona");
     expect(ids).not.toContain("playtomic");
+  });
+});
+
+describe("mergeCatalog", () => {
+  const bundled: CatalogEntry[] = [
+    { id: "alpha", name: "Alpha", category: "other", status: "installable", package: "@pontix/adapter-alpha", brand: { bg: "#fff" } },
+    { id: "later", name: "Later", category: "other", status: "planned" },
+  ];
+
+  it("is the bundled catalogue when the registry is unknown", () => {
+    const merged = mergeCatalog(bundled, null, new Set(["alpha"]));
+
+    expect(merged.map((entry) => [entry.id, entry.installed])).toEqual([["alpha", true], ["later", false]]);
+    expect(merged[0]).not.toHaveProperty("version");
+  });
+
+  it("lets a live entry win for what it knows, and keeps the bundled brand", () => {
+    const merged = mergeCatalog(
+      bundled,
+      [
+        { id: "alpha", package: "@pontix/adapter-alpha", version: "2.0.0", description: "d", displayName: "Alpha Live", category: "food" },
+        { id: "fresh", package: "@pontix/adapter-fresh", version: "1.0.0", description: "new" },
+        { id: "later", package: "@pontix/adapter-later", version: "0.1.0", description: "shipped" },
+      ],
+      new Set(),
+    );
+
+    expect(merged.find((entry) => entry.id === "alpha")).toMatchObject({ name: "Alpha Live", category: "food", version: "2.0.0", brand: { bg: "#fff" } });
+    expect(merged.find((entry) => entry.id === "fresh")).toMatchObject({ name: "fresh", category: "other", status: "installable" });
+    // A planned entry that got published is installable now.
+    expect(merged.find((entry) => entry.id === "later")?.status).toBe("installable");
   });
 });

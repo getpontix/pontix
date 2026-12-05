@@ -133,14 +133,42 @@ export interface AdapterInstall {
  * `node_modules/@pontix/adapter-<id>` the path ends with.
  */
 export function installRootOf(packageRoot: string, id: string): string | null {
+  return installRootOfPackage(packageRoot, `${PACKAGE_PREFIX}${id}`);
+}
+
+function installRootOfPackage(packageRoot: string, packageName: string): string | null {
   const store = `${sep}node_modules${sep}.pnpm${sep}`;
   const storeAt = packageRoot.indexOf(store);
   if (storeAt > 0) return packageRoot.slice(0, storeAt);
 
-  const tail = `${sep}node_modules${sep}${PACKAGE_PREFIX.replace("/", sep)}${id}`;
+  const tail = `${sep}node_modules${sep}${packageName.replace("/", sep)}`;
   return packageRoot.endsWith(tail) && packageRoot.length > tail.length
     ? packageRoot.slice(0, packageRoot.length - tail.length)
     : null;
+}
+
+/** Where the CLI itself is installed, decided exactly as an adapter's is. */
+export interface CliInstall {
+  readonly install: "npm" | "checkout";
+  readonly installRoot: string | null;
+}
+
+/**
+ * How this CLI was installed.
+ *
+ * Adapters are resolved from the CLI's own location, so a connector that is not
+ * installed yet has no directory of its own: the only place a package manager
+ * can add it so that discovery finds it is the CLI's install root. The panel
+ * reads this to know where, and to refuse when the CLI runs from a checkout.
+ */
+export function describeCliInstall(from = dirname(fileURLToPath(import.meta.url))): CliInstall {
+  // dist/ -> the package root.
+  const root = dirname(realpathSync(from));
+  const install = root.split(sep).includes("node_modules") ? "npm" : "checkout";
+  return {
+    install,
+    installRoot: install === "npm" ? installRootOfPackage(root, "@pontix/cli") : null,
+  };
 }
 
 /**

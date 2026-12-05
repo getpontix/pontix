@@ -151,6 +151,7 @@ export interface PanelModule {
 }
 
 interface InspectOutput {
+  readonly cli?: unknown;
   readonly modules: readonly {
     id: string;
     displayName: string;
@@ -270,8 +271,58 @@ export async function listModules(
   /** Consulted before the environment file, matching what the server does. */
   store?: AccountStore,
 ): Promise<PanelModule[]> {
+  return (await inspectInstall(config, sources, store)).modules;
+}
+
+/**
+ * Where the CLI itself is installed: where a connector that is not here yet would go.
+ *
+ * The wire shape is the CLI's `CliInstall` (`installRoot: string | null`, null
+ * for a checkout). `readCliInstall` maps it to this union, so that a root exists
+ * exactly when the install is npm and nothing downstream has to check both.
+ */
+export type CliInstall =
+  | { readonly install: "npm"; /** The directory whose `node_modules` holds the CLI. */ readonly installRoot: string }
+  | { readonly install: "checkout" };
+
+/**
+ * The module list plus how the CLI was installed, from one `inspect` run.
+ * `cli` is absent when the CLI predates the field: the panel then claims
+ * nothing about it and refuses to install.
+ */
+export async function inspectInstall(
+  config: PanelConfig,
+  sources: Sources,
+  store?: AccountStore,
+): Promise<{ modules: PanelModule[]; cli?: CliInstall }> {
   const { stdout } = await run(sources.cli, ["inspect"], { timeout: 15_000 });
   const parsed = JSON.parse(stdout) as InspectOutput;
+  const cli = readCliInstall(parsed.cli);
+  return { modules: moduleList(parsed, config, sources, store), ...(cli === undefined ? {} : { cli }) };
+}
+
+/** Another process's output, so only the known shapes pass. */
+export function readCliInstall(value: unknown): CliInstall | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { install, installRoot } = value as { install?: unknown; installRoot?: unknown };
+  if (install === "checkout") return { install };
+  if (
+    install === "npm" &&
+    typeof installRoot === "string" &&
+    isAbsolute(installRoot) &&
+    !installRoot.includes("\0")
+  ) {
+    return { install, installRoot };
+  }
+  return undefined;
+}
+
+function moduleList(
+  parsed: InspectOutput,
+  config: PanelConfig,
+  sources: Sources,
+  store?: AccountStore,
+): PanelModule[] {
   const present = readPresentKeys(sources.envFile);
   const confirmations = sources.confirmationsFile === undefined ? {} : readConfirmations(sources.confirmationsFile);
   const enabled = new Set(config.enabled);
