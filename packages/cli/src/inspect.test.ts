@@ -159,6 +159,14 @@ describe("pontix inspect", () => {
     expect(wallapop?.country).toBe("ES");
   });
 
+  it("says where the CLI itself is installed, for installing connectors beside it", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const cli = (JSON.parse(stdout) as { cli: { install: string; installRoot: string | null } }).cli;
+
+    // Tests run from the workspace, which is a checkout.
+    expect(cli).toEqual({ install: "checkout", installRoot: null });
+  });
+
   it("keeps describing the others when one discovered module cannot be loaded", async () => {
     // The panel reads this command and never imports adapter code, so a reject
     // here left it with nothing to show: not the fault, not the connectors that

@@ -27,7 +27,7 @@ import { checkModule, type CheckReport } from "./check.js";
 import { readEnabledIds, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
-import { discoverAdapterIds, adapterMappersPath, describeInstall, loadAdapter } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -511,7 +511,10 @@ async function inspect(named: readonly string[]): Promise<unknown> {
     else unavailable.push({ id: entry.id, problem: entry.problem });
   }
 
-  return unavailable.length === 0 ? { modules } : { modules, unavailable };
+  // Where the CLI itself lives: the panel installs a not-yet-present connector
+  // beside it, since that is where adapters are resolved from.
+  const cli = describeCliInstall();
+  return unavailable.length === 0 ? { modules, cli } : { modules, cli, unavailable };
 }
 
 /**

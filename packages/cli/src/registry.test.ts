@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adapterMappersPath,
+  describeCliInstall,
   describeInstall,
   installRootOf,
   discoverAdapterIds,
@@ -373,6 +374,17 @@ describe("describing an install", () => {
     expect(
       installRootOf("/p/app/node_modules/.pnpm/@pontix+adapter-gcal@1.0.0/node_modules/@pontix/adapter-gcal", "gcal"),
     ).toBe("/p/app");
+  });
+
+  it("locates the CLI's own install root, and calls a workspace a checkout", () => {
+    expect(describeCliInstall().install).toBe("checkout");
+    expect(describeCliInstall().installRoot).toBeNull();
+
+    const dist = join(root, "app", "node_modules", "@pontix", "cli", "dist");
+    mkdirSync(dist, { recursive: true });
+    const found = describeCliInstall(dist);
+    expect(found.install).toBe("npm");
+    expect(found.installRoot).toMatch(/app$/);
   });
 
   it("gives no root for a path that is not a package manager layout", () => {
