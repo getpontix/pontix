@@ -204,10 +204,42 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
 - Both ports are published on `127.0.0.1` only, and the panel's port is the same
   on both sides because the Google Calendar sign-in redirects to
   `http://127.0.0.1:<port>/oauth/callback`.
+- Docker Compose 2.23.1 or later is required (inline `configs.content`;
+  introduced in that version per the Compose file reference).
+- Tags of `ghcr.io/getpontix/pontix`: `latest`, `X.Y.Z` (the `@pontix/cli`
+  version) and `sha-<commit>`, for linux/amd64 and linux/arm64.
+- The compose file's `${PONTIX_PANEL_PASSPHRASE:?}` and
+  `${PONTIX_PANEL_SECURE_COOKIES:?}` are filled from the shell or a `.env` file
+  next to it, not from `env_file:`. Using `env_file:` instead? Replace those two
+  lines with it, as the root README shows.
 - Mercadona and Wallapop sign in through a real browser, and the image has none:
   see "Browser sign-in in Docker" below.
 - Migrating a volume from the old panel-only image: see the root README's
   rename notes.
+
+### Google Calendar sign-in on a remote host
+
+The panel builds the redirect address from the address it is bound to, and a
+wildcard bind (the image binds `0.0.0.0`) becomes `127.0.0.1`, so it is always
+`http://127.0.0.1:7801/oauth/callback` in Docker. It is not configurable. If you
+open the panel from another machine, Google redirects *that* machine's browser to
+its own `127.0.0.1:7801`, where nothing answers. Forward the port while you sign
+in, from the machine whose browser you use, and open the panel through the
+tunnel too:
+
+```sh
+ssh -L 7801:127.0.0.1:7801 user@docker-host
+# then browse http://127.0.0.1:7801 (the panel) and press Sign in with Google
+```
+
+This needs the compose default, which publishes the panel on the host's
+`127.0.0.1:7801`. With the tunnel in place the panel is reached over plain HTTP on
+loopback, so set `PONTIX_PANEL_SECURE_COOKIES=false` for that session (it is meant for
+plain loopback use; with `true` the panel expects HTTPS), or sign in once on the
+Docker host itself. The callback route does not need the panel's
+session cookie; the one-time `state` protects it. Your OAuth client must allow
+that redirect (a "Desktop app" client allows loopback addresses). A configurable
+callback is not implemented.
 
 ### Connect a client
 
@@ -223,7 +255,11 @@ Show, and Copy always puts the real one on the clipboard.
 - It reads the token from the file in `PONTIX_HTTP_TOKEN_FILE` (set by the
   image's entrypoint) and the address from `PONTIX_MCP_PUBLIC_URL` (default
   `http://localhost:7800/mcp`). Remap 7800 or reach the server by another name?
-  Set the variable, and `PONTIX_HTTP_ALLOWED_HOSTS` on the server.
+  Set the variable, and `PONTIX_HTTP_ALLOWED_HOSTS` on the server: the server
+  answers only when the request's `Host` header equals one of its entries
+  exactly (case-sensitive, port included only when the client's URL has one), so
+  `https://pontix-mcp.example.com/mcp` needs `pontix-mcp.example.com`, not
+  `pontix-mcp.example.com:443`. The variable replaces the loopback defaults.
 - If you bring your own token with `PONTIX_HTTP_TOKEN`, no file exists, so the
   pane shows the snippets with a `<your token>` placeholder.
 - Run the panel outside Docker and neither variable is set: the pane explains
@@ -259,6 +295,20 @@ clicks, types or solves anything.
   encryption: put TLS in front before publishing 3000 beyond the host.
 - Different host port: set `PONTIX_BROWSER_PORT`. A different address for the
   link (a reverse proxy, say): set `PONTIX_LOGIN_VIEW_URL`.
+- Behind an HTTPS proxy: `PONTIX_LOGIN_VIEW_URL` accepts any `http://` or
+  `https://` address, so `https://signin.example.com` is a valid value and the
+  panel builds the link from it. The password is added to that URL as basic-auth
+  userinfo (`https://pontix:<password>@signin.example.com`) by the panel, which
+  hands it only to the signed-in page; the page uses it solely to open the window,
+  and only when the address has the same origin as `PONTIX_LOGIN_VIEW_URL`. No
+  link drawn on the page, log line or error carries it. Over HTTPS the
+  credentials are encrypted in transit, which is the point of the proxy. The
+  proxy must forward the `Authorization` header to the browser container (do not
+  add its own access list in front of the same host) and support WebSockets,
+  which the desktop uses. If the credentialed URL does not sign you in, the
+  viewer asks for the login: user `pontix` and the password from
+  `docker compose exec pontix cat /browser-auth/password`. Not tested here
+  through a proxy; the code paths above are what this is based on.
 - `PONTIX_LOGIN_VIEW_PASSWORD_FILE` and `PONTIX_LOGIN_VIEW_USER` (default
   `pontix`) tell the panel where the viewer's login is. The image sets them when
   `/browser-auth` is mounted; set them yourself if you protect the viewer some
@@ -267,6 +317,25 @@ clicks, types or solves anything.
   address.
 - Without the sidecar, unset `PONTIX_LOGIN_CDP_URL` and the CLI launches Chrome on
   its own machine, as outside Docker.
+
+### Updating the images
+
+- **Pontix.** `docker compose pull && docker compose up -d` follows `latest`. To
+  update on purpose, pin `image: ghcr.io/getpontix/pontix:X.Y.Z`, or the digest
+  (`docker buildx imagetools inspect ghcr.io/getpontix/pontix:X.Y.Z` prints it:
+  `image: ghcr.io/getpontix/pontix@sha256:...`), and change it when you choose.
+  `sha-<commit>` tags never move; the `X.Y.Z` and `latest` tags can, if a version
+  is published again.
+- **Sign-in browser.** `compose.yaml` pins `lscr.io/linuxserver/chromium` by tag
+  and digest. To bump: choose a tag from the image's package page, get its digest
+  with `docker buildx imagetools inspect lscr.io/linuxserver/chromium:<tag>`,
+  replace both in the `image:` line, then
+  `docker compose pull browser && docker compose up -d browser`. Check a sign-in
+  after bumping: Pontix relies on the image's DevTools forwarding (`cdp-forward`)
+  and `RESTART_APP`.
+- The `browser` service has a healthcheck that asks Chromium for
+  `http://127.0.0.1:9222/json/version` with `curl`, which the image ships. It does
+  not probe port 3000, which answers 401 without the viewer's login.
 
 ## Credentials, typed here instead of in a file
 

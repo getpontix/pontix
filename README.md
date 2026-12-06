@@ -69,13 +69,14 @@ Read [docs/architecture.md](docs/architecture.md) before adding anything.
 
 ## Quick start
 
-You need Docker. You do not need a checkout or a terminal beyond `docker compose`.
+You need Docker with Compose 2.23.1 or later (`docker compose version`): the
+compose file inlines a config with `content`, which older versions reject. You do
+not need a checkout or a terminal beyond `docker compose`.
 
-> The image `ghcr.io/getpontix/pontix` is published by hand through the `docker`
-> workflow ([docs/releasing.md](docs/releasing.md#publishing-the-docker-image)).
-> Until the first publish, `docker compose pull` finds nothing: clone the
-> repository and run `docker compose up -d --build` instead, which builds the
-> same image locally.
+The image is `ghcr.io/getpontix/pontix`, for linux/amd64 and linux/arm64. Tags:
+`latest` and `X.Y.Z` (the `@pontix/cli` version), plus `sha-<commit>` for an exact
+build. To build it yourself instead, clone the repository and run
+`docker compose up -d --build`.
 
 **1. Start it.** Download the compose file and start it with a passphrase for
 the panel (at least 12 characters):
@@ -89,6 +90,37 @@ PONTIX_PANEL_PASSPHRASE='a-long-passphrase' PONTIX_PANEL_SECURE_COOKIES=false do
 `true` only behind TLS. Instead of inline variables, put the same two lines
 (`PONTIX_PANEL_PASSPHRASE=...`) in a `.env` file next to `compose.yaml`; Compose
 reads it by itself.
+
+The two variables are required through `${VAR:?}`, which Compose resolves from
+the shell or `.env` only. An `env_file:` on the service sets the container's
+environment but does not feed that interpolation, so Compose stops
+on the missing variable. If you prefer `env_file:`, replace the two
+`${...:?}` lines under `environment:` with it:
+
+```yaml
+    env_file: [pontix.env]   # PONTIX_PANEL_PASSPHRASE=... and PONTIX_PANEL_SECURE_COOKIES=true
+```
+
+**Behind a reverse proxy (TLS).** Give the panel and the MCP server each a proxy
+host (they are separate ports) and set, for example:
+
+```
+PONTIX_PANEL_SECURE_COOKIES=true
+PONTIX_MCP_PUBLIC_URL=https://pontix-mcp.example.com/mcp
+PONTIX_HTTP_ALLOWED_HOSTS=pontix-mcp.example.com
+```
+
+The MCP server rejects any request whose `Host` header is not in
+`PONTIX_HTTP_ALLOWED_HOSTS`. The list is comma-separated, each entry is compared
+as an exact, case-sensitive string with the whole header, and the port is part of
+the header only when the client's URL has one: `pontix-mcp.example.com` for
+`https://pontix-mcp.example.com/mcp` (port 443), `pontix.lan:7800` for
+`http://pontix.lan:7800/mcp`. List every form your clients use. Setting the
+variable replaces the default (`localhost:7800`, `127.0.0.1:7800`, `[::1]:7800`),
+so add those back if local clients still use them. `PONTIX_MCP_PUBLIC_URL` only
+changes the address the panel shows in **Connect**; it opens nothing up. The
+proxy must forward the `Host` the client used; the value in the list has to be
+the one the proxy sends upstream.
 
 **2. Set up the services.** Open <http://localhost:7801> and sign in with the
 passphrase. Switch on the modules you want, then sign in to each service from
@@ -111,8 +143,13 @@ Restart the client, then ask it for `pontix_status` to see which modules came up
 and what each one still needs.
 
 **Updating.** `docker compose pull && docker compose up -d`. Your data lives in
-the volume and is kept. Ports, token and the sign-in browser:
-[panel README](packages/panel/README.md#docker).
+the volume and is kept. `compose.yaml` follows `latest`; to control when you
+update, pin `image: ghcr.io/getpontix/pontix:X.Y.Z` (or `@sha256:<digest>`, from
+`docker buildx imagetools inspect ghcr.io/getpontix/pontix:X.Y.Z`) and change it
+on purpose. The sign-in browser image is pinned by tag and digest in
+`compose.yaml`; how to bump it is in the
+[panel README](packages/panel/README.md#updating-the-images). Ports, token and the
+sign-in browser: [panel README](packages/panel/README.md#docker).
 
 ### Without Docker
 
@@ -194,7 +231,7 @@ the accounts these connectors are logged into. `pontix serve --http --http-host
 | `PONTIX_HTTP_TOKEN` | Bearer token. Required off loopback, ≥24 characters. |
 | `PONTIX_HTTP_HOST` / `--http-host` | `127.0.0.1` |
 | `PONTIX_HTTP_PORT` / `--http-port` | `7800` |
-| `PONTIX_HTTP_ALLOWED_HOSTS` | Host names to answer to. **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. |
+| `PONTIX_HTTP_ALLOWED_HOSTS` | Comma-separated `Host` header values to answer to, each an exact, case-sensitive match against the whole header (`pontix.example.com` on port 443, `pontix.lan:7800` with an explicit port). **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. Replaces the loopback defaults. |
 
 Host and origin are checked by default, resolved from what is actually
 listening: without it, a page in a browser on the same network can be pointed
