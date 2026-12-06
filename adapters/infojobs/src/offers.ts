@@ -85,7 +85,7 @@ export function htmlToText(html: string): string {
   const text = html
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\s*li\b[^>]*>/gi, "\n- ")
-    .replace(/<\s*\/\s*(p|div|ul|ol|h[1-6]|li)\s*>/gi, "\n")
+    .replace(/<\s*\/\s*(p|div|ul|ol|h[1-6])\s*>/gi, "\n\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
       if (entity.startsWith("#")) {

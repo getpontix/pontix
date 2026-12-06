@@ -1,6 +1,7 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, SITE_ORIGIN, type InfojobsSession } from "./session.js";
+import { getOffer } from "./tools/get-offer.js";
 import { searchOffers } from "./tools/search-offers.js";
 
 /**
@@ -25,9 +26,10 @@ export default defineAdapter<InfojobsSession>({
   category: "other",
   country: "ES",
   // The search shape and its keyword, page and teleworking parameters were
-  // captured and confirmed live on 2026-12-06, anonymously.
+  // captured and confirmed live on 2026-12-06, anonymously, as was the offer
+  // detail shape.
   verifiedAt: "2026-12-06",
   credentials: { fields: [] },
-  tools: [searchOffers],
+  tools: [searchOffers, getOffer],
   createSession,
 });
