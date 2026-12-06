@@ -49,7 +49,10 @@ services:
       # viewer already signed in. It never appears in a link or in any output.
       - browser-auth:/browser-auth
       # Connector artwork belongs to whoever runs the panel, so it stays on the
-      # host, and a file you put here always wins. Writable on purpose: the panel
+      # host, and a file you put here always wins. A bind mount keeps the host
+      # directory's ownership, so it must be writable by uid 1000 (the image's
+      # `node` user); a named volume (`pontix-icons:/icons`) works as is, because
+      # the image creates /icons owned by that user. Writable on purpose: the panel
       # downloads each connector's official icon here once (never over a file of
       # yours). Mount it `:ro`, or set PONTIX_PANEL_UPDATE_CHECK=off, to stop that;
       # the panel then shows generated marks for connectors with no file.
