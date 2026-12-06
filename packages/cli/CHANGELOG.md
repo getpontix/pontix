@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.11.0...@pontix/cli@0.12.0) (2026-12-06)
+
+
+### Features
+
+* **panel:** show each connector's official icon on a clean install ([#45](https://github.com/getpontix/pontix/issues/45)) ([cb5e871](https://github.com/getpontix/pontix/commit/cb5e87125fb158ec5ac4717047c124dcf0985796))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.4.0
+
 ## [0.11.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.10.0...@pontix/cli@0.11.0) (2026-12-06)
 
 

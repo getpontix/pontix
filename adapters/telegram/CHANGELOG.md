@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.2.1...@pontix/adapter-telegram@0.3.0) (2026-12-06)
+
+
+### Features
+
+* **panel:** show each connector's official icon on a clean install ([#45](https://github.com/getpontix/pontix/issues/45)) ([cb5e871](https://github.com/getpontix/pontix/commit/cb5e87125fb158ec5ac4717047c124dcf0985796))
+
 ## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.2.0...@pontix/adapter-telegram@0.2.1) (2026-12-06)
 
 

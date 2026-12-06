@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-wallapop@0.4.1...@pontix/adapter-wallapop@0.5.0) (2026-12-06)
+
+
+### Features
+
+* **panel:** show each connector's official icon on a clean install ([#45](https://github.com/getpontix/pontix/issues/45)) ([cb5e871](https://github.com/getpontix/pontix/commit/cb5e87125fb158ec5ac4717047c124dcf0985796))
+
 ## [0.4.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-wallapop@0.4.0...@pontix/adapter-wallapop@0.4.1) (2026-12-06)
 
 
