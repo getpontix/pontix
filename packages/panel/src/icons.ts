@@ -11,17 +11,23 @@ import { ID } from "./config.js";
  * decision on behalf of everyone who clones it. A directory does neither: the
  * person running the panel drops in the assets they are entitled to use, and a
  * connector with no asset falls back to lettering.
+ *
+ * The one exception is `icon-fetch.ts`: when a connector declares where its
+ * service's own icon lives, the panel downloads it once into this same
+ * directory, as a browser would fetch a favicon. A file the operator placed
+ * here always wins over a download.
  */
 const TYPES: ReadonlyMap<string, string> = new Map([
   ["svg", "image/svg+xml"],
   ["png", "image/png"],
+  ["ico", "image/x-icon"],
   ["webp", "image/webp"],
   ["jpg", "image/jpeg"],
   ["jpeg", "image/jpeg"],
 ]);
 
 /** Beyond this an icon is a mistake, not artwork. */
-const MAX_ICON_BYTES = 512 * 1024;
+export const MAX_ICON_BYTES = 512 * 1024;
 
 export interface Icon {
   readonly path: string;
@@ -47,6 +53,21 @@ export function findIcon(dir: string, id: string): Icon | undefined {
     return { path, contentType };
   }
   return undefined;
+}
+
+/**
+ * Whether any file at all stands for this id, whatever its size or type.
+ *
+ * The icon fetcher asks this before it writes: an operator's file wins even
+ * when `findIcon` would refuse to serve it (too big), because the operator put
+ * it there and a download must never replace or sit beside it.
+ */
+export function hasIconFile(dir: string, id: string): boolean {
+  if (!ID.test(id)) return false;
+  for (const extension of TYPES.keys()) {
+    if (existsSync(join(dir, `${id}.${extension}`))) return true;
+  }
+  return false;
 }
 
 /** The connectors that have artwork, so the page never renders a broken image. */

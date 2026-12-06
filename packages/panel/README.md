@@ -40,7 +40,8 @@ Two halves, and the split is the point.
 src/
   server.ts  auth.ts  mode.ts       the HTTP server and its front door
   modules.ts status.ts catalog.ts   what it reads to answer with
-  icons.ts   config.ts assets.ts
+  icons.ts icon-fetch.ts           artwork on disk, and its one-time download
+  config.ts assets.ts
   page.ts                           the document: markup, styles, one script tag
   web/                              what runs in the reader's browser
     main.ts                         state, wiring, bootstrap
@@ -90,7 +91,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
-| `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request; the panel then never shows "update available". See below. |
+| `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request, and every icon download; the panel then never shows "update available". See below. |
 | `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
@@ -461,21 +462,53 @@ translations are neutral and professional rather than regional.
 
 ## Connector artwork
 
-Drop a file named after the connector id into the icon directory:
+Each connector's manifest says where its service's own icon lives
+(`pontix.icon`, an `https:` URL). The first time the panel lists a connector
+that has no icon file, it downloads that URL once, as a browser fetches a
+favicon, and keeps it in the icon directory as `<id>.png` (or `.ico`, `.webp`,
+`.jpg`). The page shows the connector's lettering until the file exists, and the
+download never delays an answer: it starts when the module list or the catalog
+is read, and `GET /api/icons` waits at most 800 ms for downloads already under
+way so the first load can usually show them. Otherwise the next load does.
+
+Operator files win. To use your own artwork, drop a file named after the
+connector id into the icon directory:
 
 ```
 ~/.config/pontix/icons/lupa.png
 ~/.config/pontix/icons/masmovil.svg
 ```
 
-`svg`, `png`, `webp`, `jpg` and `jpeg`, up to 512 KB. The panel serves them from
-its own origin — the CSP allows `img-src 'self'` and nothing else — and a
-connector with no file falls back to its lettering.
+`svg`, `ico`, `png`, `webp`, `jpg` and `jpeg`, up to 512 KB. A file you place is
+never replaced or shadowed by a download, whatever its extension. The panel
+serves everything from its own origin — the CSP allows `img-src 'self'` and
+nothing else — and a connector with no file falls back to its lettering.
+
+What the downloader accepts, and refuses:
+
+- The URL comes only from a manifest: an installed package's (via `pontix
+  inspect`) or an official connector's `latest` manifest on npm. Nothing in a
+  request chooses it.
+- `https:` only; at most one redirect, and only to `https:`; three seconds in
+  total; status `200`. No IP literals, `localhost` or credentials in the URL.
+- PNG, ICO, WebP or JPEG only. The `Content-Type` and the file's first bytes must
+  agree, and the body is abandoned as soon as it passes 512 KB. **No SVG**: a
+  downloaded SVG would be served from the panel's origin and could carry script.
+- The file is written aside and moved into place atomically.
+- A failure is remembered in memory for an hour, then retried; a restart also
+  retries.
+
+To stop it, set `PONTIX_PANEL_UPDATE_CHECK=off`: the panel then makes no
+outbound request at all, icon downloads included, and shows only the files you
+supplied. In Docker the icon directory is a mounted volume and must be
+**writable** for downloads to land; on a read-only mount the panel logs one line
+and keeps showing lettering (operator-supplied files still work).
 
 This repository ships **no** service artwork, on purpose. Drawing a mark by hand
-produces a wrong logo, and committing someone else's mark here would make a
-licensing decision on behalf of everyone who clones the project. The person
-running the panel supplies the assets they are entitled to use.
+produces a wrong logo, and committing someone else's mark here, or in an npm
+package, would make a licensing decision on behalf of everyone who installs the
+project. The panel fetches each service's own icon from that service's own site
+instead.
 
 ## Offering the source
 

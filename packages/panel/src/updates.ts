@@ -18,6 +18,7 @@
  */
 
 import { ID } from "./config.js";
+import { isFetchableIconUrl } from "./icon-fetch.js";
 
 /** An official connector package, and nothing else. */
 export const OFFICIAL_PACKAGE = /^@pontix\/adapter-[a-z][a-z0-9-]{0,39}$/;
@@ -49,6 +50,8 @@ export interface OfficialConnector {
   /** From the manifest's optional `pontix` field; absent when missing or malformed. */
   readonly displayName?: string;
   readonly category?: string;
+  /** `pontix.icon`: where the service's own icon lives, when it is a URL the panel may fetch. */
+  readonly icon?: string;
 }
 
 /** `latest` when it is a release, else null: a prerelease under `latest` is a publishing slip. */
@@ -332,6 +335,8 @@ export class UpdateChecker {
       const category =
         typeof meta["category"] === "string" && CATEGORY.test(meta["category"]) ? meta["category"] : undefined;
 
+      const icon = isFetchableIconUrl(meta["icon"]) ? meta["icon"] : undefined;
+
       return {
         id: packageName.slice(SCOPE_PREFIX.length),
         package: packageName,
@@ -339,6 +344,7 @@ export class UpdateChecker {
         description,
         ...(displayName === undefined ? {} : { displayName }),
         ...(category === undefined ? {} : { category }),
+        ...(icon === undefined ? {} : { icon }),
       };
     } catch {
       return null;

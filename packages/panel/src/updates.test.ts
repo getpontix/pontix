@@ -196,6 +196,22 @@ describe("listing the official connectors", () => {
     ]);
   });
 
+  it("keeps pontix.icon only when it is a URL the panel may fetch", async () => {
+    const names = ["@pontix/adapter-a", "@pontix/adapter-b", "@pontix/adapter-c"];
+    const good = "https://example.test/icon.png";
+    const fetcher = scope(names, {
+      "@pontix/adapter-a": manifest("@pontix/adapter-a", { pontix: { icon: good } }),
+      "@pontix/adapter-b": manifest("@pontix/adapter-b", { pontix: { icon: "https://example.test/icon.svg" } }),
+      "@pontix/adapter-c": manifest("@pontix/adapter-c", { pontix: { icon: "http://example.test/icon.png" } }),
+    });
+
+    const listed = await checker(fetcher).listOfficial();
+
+    expect(listed?.[0]?.icon).toBe(good);
+    expect(listed?.[1]).not.toHaveProperty("icon");
+    expect(listed?.[2]).not.toHaveProperty("icon");
+  });
+
   it("drops every name that is not an official connector, and never fetches it", async () => {
     const official = "@pontix/adapter-gcal";
     const fetcher = scope(
