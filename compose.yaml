@@ -1,6 +1,15 @@
 # One image, one volume: the panel on 7801 and the MCP server on 7800.
 #   PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
 #
+# Needs Docker Compose 2.23.1 or later (the `cdp-forward` config below is
+# inline `content`; check with `docker compose version`).
+#
+# The two required variables use `${VAR:?}`, which Compose fills from your shell
+# or from a `.env` file next to this one. An `env_file:` on the service does NOT
+# feed that interpolation (it only sets the container's environment), so with
+# `env_file:` replace those two lines with a plain `env_file: [pontix.env]` and
+# keep PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES in that file.
+#
 # Without this, Compose names the project after the directory holding the file.
 name: pontix
 services:
@@ -12,8 +21,8 @@ services:
     # because the passphrase and the MCP token then guard someone's real accounts.
     # The panel's port is the same on both sides on purpose: the Google Calendar
     # sign-in redirects to http://127.0.0.1:<the panel's bound port>/oauth/callback.
-    # The MCP server answers only to Host names carrying its own port, so if you
-    # remap 7800 also set PONTIX_HTTP_ALLOWED_HOSTS to the host:port clients use.
+    # The MCP server compares the request's whole Host header with its allowed
+    # list, so a remapped port or a proxy needs PONTIX_HTTP_ALLOWED_HOSTS (below).
     ports:
       - "127.0.0.1:7801:7801"
       - "127.0.0.1:7800:7800"
@@ -25,10 +34,18 @@ services:
       # TLS, or to `false` for plain loopback use.
       PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:?set to true behind TLS, or false on loopback}
       PONTIX_PANEL_ICONS: /icons
-      # Reaching the server by a name other than localhost? List it here.
-      # PONTIX_HTTP_ALLOWED_HOSTS: pontix.example.com
+      # Reaching the server by a name other than localhost:7800? List every Host
+      # header your clients send, comma-separated. Each entry must equal the
+      # header exactly (case-sensitive); the port is part of the header only when
+      # the client's URL has one. Behind a proxy on 443 that
+      # is `pontix.example.com` with no port. Setting it REPLACES the default
+      # (localhost:7800, 127.0.0.1:7800, ...), so add those back if clients still
+      # use them. Browsers and clients send the name in lower case.
+      # PONTIX_HTTP_ALLOWED_HOSTS: pontix.example.com,localhost:7800
       # The address your MCP clients use, shown in the panel's "Connect a client"
-      # section. Set it if you remap 7800 or reach the server by another name.
+      # section (display only: it does not open anything up, that is
+      # PONTIX_HTTP_ALLOWED_HOSTS). Set it if you remap 7800 or use another name,
+      # e.g. https://pontix-mcp.example.com/mcp.
       PONTIX_MCP_PUBLIC_URL: ${PONTIX_MCP_PUBLIC_URL:-http://localhost:7800/mcp}
       # Bring your own MCP token; otherwise one is generated into /data/key/http-token.
       # PONTIX_HTTP_TOKEN: ...
@@ -49,7 +66,10 @@ services:
       # viewer already signed in. It never appears in a link or in any output.
       - browser-auth:/browser-auth
       # Connector artwork belongs to whoever runs the panel, so it stays on the
-      # host, and a file you put here always wins. Writable on purpose: the panel
+      # host, and a file you put here always wins. A bind mount keeps the host
+      # directory's ownership, so it must be writable by uid 1000 (the image's
+      # `node` user); a named volume (`pontix-icons:/icons`) works as is, because
+      # the image creates /icons owned by that user. Writable on purpose: the panel
       # downloads each connector's official icon here once (never over a file of
       # yours). Mount it `:ro`, or set PONTIX_PANEL_UPDATE_CHECK=off, to stop that;
       # the panel then shows generated marks for connectors with no file.
@@ -86,7 +106,10 @@ services:
   #    browser, so only the compose network can (see the proxy below).
   browser:
     # Pinned by tag and digest: the tag says what it is, the digest says it cannot
-    # change underneath you. Bump both together.
+    # change underneath you. Bump both together: pick a tag on
+    # https://github.com/linuxserver/docker-chromium/pkgs/container/chromium,
+    # `docker buildx imagetools inspect lscr.io/linuxserver/chromium:<tag>` prints
+    # its digest, then `docker compose pull browser && docker compose up -d browser`.
     image: lscr.io/linuxserver/chromium:b8f70cfa-ls65@sha256:03e51eb010a4c3ff93ae0440c5b5d22ff5ae0a3c2898e292cf4d0bcd1ef9088e
     ports:
       - "127.0.0.1:${PONTIX_BROWSER_PORT:-3000}:3000"
@@ -118,6 +141,15 @@ services:
       - /config:size=512m,uid=1000,gid=1000
     volumes:
       - browser-auth:/browser-auth:ro
+    # Asks Chromium itself, not the desktop on 3000 (that one answers 401 without
+    # the login, so it would need the password). DevTools on 127.0.0.1:9222 is
+    # what a sign-in needs; curl is in the image.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9222/json/version"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     configs:
       - source: cdp-forward
         target: /custom-services.d/cdp-forward

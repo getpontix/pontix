@@ -38,9 +38,11 @@ ENV PONTIX_PANEL_HOST=0.0.0.0 \
 # A fresh named volume mounts root-owned unless the image already owns the
 # path, and nothing here runs as root. The entrypoint creates the subdirectories
 # with their own modes. /browser-auth is where the entrypoint writes the sign-in
-# browser's password; the same rule applies to that volume.
+# browser's password; the same rule applies to that volume. /icons is where the
+# panel downloads each connector's official icon, so a named volume there has to
+# be writable too (a bind mount keeps the host's ownership either way).
 RUN chmod +x packages/cli/dist/index.js packages/panel/dist/index.js \
-    && mkdir -p /data /browser-auth && chown node:node /data /browser-auth
+    && mkdir -p /data /browser-auth /icons && chown node:node /data /browser-auth /icons
 
 # 7801 is the panel, 7800 the MCP server. A container is only reachable if it
 # binds every interface; put TLS in front before publishing either beyond the
