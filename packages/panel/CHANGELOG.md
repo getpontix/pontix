@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.4.0...@pontix/panel@0.4.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **docker:** writable /icons volume and the homelab deployment doc gaps ([#48](https://github.com/getpontix/pontix/issues/48)) ([f7523b8](https://github.com/getpontix/pontix/commit/f7523b84217e3b319132bb128e5f730cb5569756))
+
 ## [0.4.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.3.0...@pontix/panel@0.4.0) (2026-12-06)
 
 
