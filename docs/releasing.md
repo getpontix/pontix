@@ -1,6 +1,6 @@
 # Releasing
 
-Pontix publishes eight packages to the `@pontix` npm scope:
+Pontix publishes nine packages to the `@pontix` npm scope:
 
 | Package | Directory |
 | --- | --- |
@@ -12,6 +12,7 @@ Pontix publishes eight packages to the `@pontix` npm scope:
 | `@pontix/adapter-wallapop` | `adapters/wallapop` |
 | `@pontix/adapter-telegram` | `adapters/telegram` |
 | `@pontix/adapter-mercadona` | `adapters/mercadona` |
+| `@pontix/adapter-infojobs` | `adapters/infojobs` |
 
 `@pontix/panel`, `adapters/_template` and `adapters/_parked` stay `private`
 and are never published.

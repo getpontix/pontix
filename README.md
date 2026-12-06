@@ -49,6 +49,7 @@ adapters/_parked       Connectors kept but blocked upstream (see its README)
 adapters/gcal          Google Calendar, official API, the write tools — field names confirmed 2026-11-11
 adapters/mercadona     Supermarket orders, product search and cart (private API) — field names confirmed 2026-11-30
 adapters/wallapop      Profile, search, listing detail and favourites (private API) — field names confirmed 2026-11-18
+adapters/infojobs      Public job offers, search and detail (private API, anonymous) — field names confirmed 2026-12-06
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
 adapters/telegram      Your own chats, read-only (MTProto user API) — personal use, own risk, run live 2026-11-25
 ```

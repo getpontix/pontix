@@ -39,6 +39,9 @@
     },
     "adapters/mercadona": {
       "component": "@pontix/adapter-mercadona"
+    },
+    "adapters/infojobs": {
+      "component": "@pontix/adapter-infojobs"
     }
   }
 }
