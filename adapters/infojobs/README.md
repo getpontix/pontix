@@ -19,7 +19,7 @@ None. The connector declares no credential field, so there is nothing to set.
 
 | Tool | Read-only | State |
 | --- | --- | --- |
-| `infojobs_search_offers` | yes | Works: `keyword`, optional `teleworking` (`onsite`, `hybrid`, `remote`), `page` and `limit` (at most 22, one full page). Each offer has code, title, company, city, salary when published, work-place, workday, contract type, publish instant, url and a description cut to 300 characters; the page carries `totalResults`, `totalPages`, `hasMore` and `nextPage` |
+| `infojobs_search_offers` | yes | Works: `keyword`, optional `province` by name and `teleworking` (`onsite`, `hybrid`, `remote`), `page` and `limit` (at most 22, one full page). Each offer has code, title, company, city, salary when published, work-place, workday, contract type, publish instant, url and a description cut to 300 characters; the page carries `totalResults`, `totalPages`, `hasMore` and `nextPage` |
 | `infojobs_get_offer` | yes | Works: one offer by `code`, with requirements, required skills and languages, minimum experience and studies, vacancies, url and the whole description as plain text |
 
 Both tools return employers' texts, so they declare third-party data and are left
@@ -34,9 +34,15 @@ replaced by `[redacted]` before it reaches the model.
   A page holds up to 22 offers; a page past the end answers 200 with no offers.
 - `teleworking` is sent as `teleworkingIds` (`1` onsite, `2` remote, `3` hybrid),
   the ids InfoJobs' own `aggregation` lists; each returned exactly the offers
-  with that label (confirmed live). Province and other filters exist upstream
-  (`provinceIds`, and so on) but are not exposed: their ids come from a list the
-  tools do not carry.
+  with that label (confirmed live).
+- `province` takes a Spanish province or autonomous city by name, ignoring case and
+  accents, with the usual alternate spellings (`Coruña`, `Vizcaya`/`Bizkaia`,
+  `Gerona`, `Lérida`, `Orense`, ...). It is sent as `provinceIds`. The name-to-id
+  table is source data in `src/provinces.ts`, built from the `aggregation.province`
+  of anonymous searches on 2026-12-06, because InfoJobs' dictionary endpoint needs
+  a session cookie and this connector sends none. An unknown name is refused before
+  any request, with up to three suggestions. Madrid, Cantabria, A Coruña and Las
+  Palmas were confirmed live against the result counts.
 - `salary` is the structured pay a search row publishes (`min`, `max`, `period`,
   `currency`, `type`) and is `null` for most offers. `get_offer` returns the
   salary as the display string InfoJobs shows, such as `45.000€ - 45.000€ Bruto/año`.

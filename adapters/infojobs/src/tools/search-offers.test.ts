@@ -108,6 +108,28 @@ describe("buildSearchQuery", () => {
     expect(buildSearchQuery(searchOffersInput.parse({ keyword: "node" }))).toEqual({ keyword: "node", page: 1 });
   });
 
+  it("sends the province as provinceIds, by name", () => {
+    expect(buildSearchQuery(searchOffersInput.parse({ keyword: "node", province: "cantabria" }))).toEqual({
+      keyword: "node",
+      page: 1,
+      provinceIds: 13,
+    });
+  });
+
+  it("combines the province with the work-place", () => {
+    expect(
+      buildSearchQuery(searchOffersInput.parse({ keyword: "node", province: "Madrid", teleworking: "remote" })),
+    ).toEqual({ keyword: "node", page: 1, provinceIds: 33, teleworkingIds: 2 });
+  });
+
+  it("refuses an unknown province before asking InfoJobs anything", async () => {
+    const { session, requestJson } = sessionAnswering(search);
+    await expect(
+      searchOffers.execute(session, searchOffersInput.parse({ keyword: "node", province: "Atlantis" }), {} as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(requestJson).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["onsite", 1],
     ["remote", 2],

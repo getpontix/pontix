@@ -154,7 +154,7 @@ with no token, so reading ads never spends the refresh token. See
 
 | Tool | Returns | Opt-in |
 | --- | --- | --- |
-| `search_offers` | public offers for a keyword, optionally onsite, hybrid or remote: company, city, salary when published, work-place, workday, contract, date, url, a short description; paged | third-party data |
+| `search_offers` | public offers for a keyword, optionally in one province, onsite, hybrid or remote: company, city, salary when published, work-place, workday, contract, date, url, a short description; paged | third-party data |
 | `get_offer` | one offer in full: requirements, skills, languages, experience, studies, vacancies and the whole description as text | third-party data |
 
 No credential and no sign-in: both tools read the same public JSON the website's
