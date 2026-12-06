@@ -5,7 +5,7 @@ describe("the InfoJobs manifest", () => {
   it("is a private API, in Spain, verified against a real anonymous capture", () => {
     expect(adapter.id).toBe("infojobs");
     expect(adapter.sourceKind).toBe("private_api");
-    expect(adapter.category).toBe("other");
+    expect(adapter.category).toBe("jobs");
     expect(adapter.country).toBe("ES");
     expect(adapter.verifiedAt).toBe("2026-12-06");
   });

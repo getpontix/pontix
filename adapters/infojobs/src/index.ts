@@ -23,7 +23,7 @@ export default defineAdapter<InfojobsSession>({
   displayName: "InfoJobs",
   homepage: SITE_ORIGIN,
   sourceKind: "private_api",
-  category: "other",
+  category: "jobs",
   country: "ES",
   // The search shape and its keyword, page and teleworking parameters were
   // captured and confirmed live on 2026-12-06, anonymously, as was the offer

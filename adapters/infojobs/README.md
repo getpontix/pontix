@@ -4,6 +4,7 @@ Searches public [InfoJobs](https://www.infojobs.net) job offers (Spain) and read
 one in full. InfoJobs' developer API was not usable for this project, so this
 talks to the JSON the website's own search page loads.
 
+- Category: `jobs`.
 - Source kind: `private_api` — undocumented endpoints, expect breakage.
 - Access: anonymous and read-only. No account, no sign-in, no cookies; one
   request per tool call, rate limited.

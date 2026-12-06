@@ -147,7 +147,7 @@ with no token, so reading ads never spends the refresh token. See
 | | |
 | --- | --- |
 | Source | `private_api` — undocumented, expect breakage |
-| Category | `other` |
+| Category | `jobs` |
 | Country | `ES` |
 | **Field names confirmed** | **2026-12-06, anonymously: search and offer detail** |
 | Base | `https://www.infojobs.net` |

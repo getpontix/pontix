@@ -230,7 +230,7 @@ describe("pontixMetadataProblems", () => {
 
   it("knows exactly the categories core declares", () => {
     expect([...ADAPTER_CATEGORIES].sort()).toEqual(
-      ["calendar", "delivery", "marketplace", "messaging", "other", "sport", "supermarket", "telco", "transport", "utility"],
+      ["calendar", "delivery", "jobs", "marketplace", "messaging", "other", "sport", "supermarket", "telco", "transport", "utility"],
     );
   });
 });

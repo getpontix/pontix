@@ -11,7 +11,7 @@
     {
       "id": "infojobs",
       "name": "InfoJobs",
-      "category": "other",
+      "category": "jobs",
       "status": "installable",
       "package": "@pontix/adapter-infojobs"
     }

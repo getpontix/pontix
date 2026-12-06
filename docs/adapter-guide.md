@@ -30,7 +30,7 @@ package is installed, so they are repeated in the adapter's `package.json`:
 `displayName` is the name the catalogue shows. `category` is one of the
 `AdapterCategory` values in `packages/core/src/adapter.ts`: `supermarket`,
 `marketplace`, `sport`, `telco`, `delivery`, `utility`, `transport`, `calendar`,
-`messaging` or `other`. Keep both in step with the manifest; the adapter
+`messaging`, `jobs` or `other`. Keep both in step with the manifest; the adapter
 contract test (`packages/cli/src/adapter-contract.test.ts`) fails when the field
 is missing or malformed. The catalogue lists only packages named
 `@pontix/adapter-*`, so the package name has to follow that scope too.
