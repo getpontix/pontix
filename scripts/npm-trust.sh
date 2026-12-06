@@ -18,10 +18,14 @@
 # mcp-runtime and cli, plus every adapter that is not private and not a `_`
 # folder.
 #
-# Usage (interactive terminal, logged in to npm with 2FA):
+# It signs in to npm first when the session is missing, and when it trusted a
+# package it starts release.yml (dry_run off), which still waits for approval.
+#
+# Usage (interactive terminal; npm asks for the second factor):
 #   scripts/npm-trust.sh               # every package that would ship
 #   scripts/npm-trust.sh adapters/foo  # only these directories
 #   DRY_RUN=1 scripts/npm-trust.sh     # print the plan, change nothing
+#   NO_RELEASE=1 scripts/npm-trust.sh  # trust only, do not start the workflow
 set -euo pipefail
 
 REPO="getpontix/pontix"
@@ -32,6 +36,17 @@ root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
 dry_run() { [ "${DRY_RUN:-}" = "1" ]; }
+
+# An expired npm session makes a scoped publish answer a misleading 404, so
+# check the login first and sign in here when it is missing.
+if ! dry_run; then
+  if ! who="$(npm whoami 2>/dev/null)"; then
+    echo "Not logged in to npm (or the session expired): signing in."
+    npm login
+    who="$(npm whoami)"
+  fi
+  echo "npm user: $who"
+fi
 npm11() { pnpm dlx "$NPM11" "$@"; }
 field() { node -p "require('./$1/package.json').$2 ?? ''"; }
 
@@ -138,7 +153,7 @@ done
 echo
 if [ "${#trusted[@]}" -gt 0 ]; then
   echo "Trusted: ${trusted[*]}"
-  echo "Run the release workflow (dry_run off) within 2 days, or npm expires these configurations."
+  echo "The release workflow (dry_run off) must run within 2 days, or npm expires these configurations."
   echo "After it publishes, on npmjs.com set each package's Settings > Publishing access to"
   echo "\"Require two-factor authentication and disallow tokens\": the workflow keeps working, tokens stop."
 fi
@@ -147,4 +162,17 @@ if [ "${#failed[@]}" -gt 0 ]; then
   echo "If it says one already exists, that package is fine. Otherwise the release workflow"
   echo "cannot publish it. Check with: pnpm dlx $NPM11 trust list <package>"
   exit 1
+fi
+
+# Start the release right away so the new trust does not expire unused. It
+# still waits for the maintainer's approval on the npm-release environment.
+# NO_RELEASE=1 skips this step.
+if [ "${#trusted[@]}" -gt 0 ] && [ "${NO_RELEASE:-}" != "1" ]; then
+  if command -v gh >/dev/null 2>&1; then
+    echo
+    echo "Starting $WORKFLOW (dry_run off) on main; approve it in the Actions tab."
+    gh workflow run "$WORKFLOW" --repo "$REPO" --ref main -f dry_run=false
+  else
+    echo "gh is not installed: run $WORKFLOW from the Actions tab with dry_run off."
+  fi
 fi
