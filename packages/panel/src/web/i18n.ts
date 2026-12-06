@@ -240,6 +240,7 @@ export interface Strings {
     readonly transport: string;
     readonly calendar: string;
     readonly messaging: string;
+    readonly jobs: string;
     readonly other: string;
   };
   readonly statusPlanned: string;
@@ -492,7 +493,7 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
       telco: "telco", delivery: "delivery", utility: "utility",
-      transport: "transport", calendar: "calendar", messaging: "messaging", other: "other",
+      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", other: "other",
     },
     statusPlanned: "requests captured, adapter not built",
     statusInstallable: "built, not installed — add it with:",
@@ -739,7 +740,7 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
       telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",
-      transport: "transporte", calendar: "calendario", messaging: "mensajería", other: "otros",
+      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", other: "otros",
     },
     statusPlanned: "peticiones capturadas, adaptador sin construir",
     statusInstallable: "construido, sin instalar — añádelo con:",

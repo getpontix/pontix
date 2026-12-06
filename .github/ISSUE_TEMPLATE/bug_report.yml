@@ -17,6 +17,7 @@ body:
         - duin
         - gcal
         - telegram
+        - infojobs
         - other
     validations:
       required: true

@@ -1,0 +1,50 @@
+{
+  "name": "@pontix/adapter-infojobs",
+  "version": "0.1.0",
+  "description": "Pontix connector for InfoJobs: searches public job offers and reads one in full, anonymously and read-only (private API).",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "infojobs",
+    "jobs"
+  ],
+  "pontix": {
+    "displayName": "InfoJobs",
+    "category": "jobs"
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/infojobs"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "mappers.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

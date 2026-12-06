@@ -1,0 +1,103 @@
+{
+  "navigation": {
+    "self": 1,
+    "next": 2,
+    "pages": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "totalPages": 11,
+    "totalElements": 205,
+    "sortedBy": "RELEVANCE",
+    "availableSortingMethods": [
+      "PUBLICATION_DATE",
+      "RELEVANCE"
+    ]
+  },
+  "offers": [
+    {
+      "code": "aaaaaaaa11111111aaaaaaaa111111",
+      "title": "Desarrollador/a Backend Java - 100% teletrabajo",
+      "description": "Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas. Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas. Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas. Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas. Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas. Seleccionamos un perfil de desarrollo para un proyecto estable. Trabajarás con un equipo pequeño en tecnologías modernas.",
+      "city": "Madrid",
+      "link": "//www.infojobs.net/madrid/desarrollador-backend-java-100-teletrabajo/of-iaaaaaaaa11111111aaaaaaaa111111?applicationOrigin=search-new&page=1&sortBy=RELEVANCE",
+      "contractType": "Contrato indefinido",
+      "salary": {
+        "range": {
+          "min": 26000,
+          "max": 27000
+        },
+        "period": "YEAR",
+        "currency": "EUR",
+        "type": "GROSS"
+      },
+      "workday": "Jornada completa",
+      "teleworking": "Solo teletrabajo",
+      "publishedAt": "2026-12-04T11:46:02Z",
+      "companyName": "Example Tech, SA",
+      "companyLogo": "https://cdn.example/logo-1",
+      "companyLink": "https://www.infojobs.net/example-company-1/em-i000000000000000000000000000001",
+      "states": [],
+      "executive": false
+    },
+    {
+      "code": "bbbbbbbb22222222bbbbbbbb222222",
+      "title": "Desarrollador/a Frontend Angular",
+      "description": "Se busca desarrollador/a con experiencia en Angular.\nContacto: rrhh@example.com o 612 34 56 78.",
+      "city": "Sevilla",
+      "link": "//www.infojobs.net/sevilla/desarrollador-frontend-angular/of-ibbbbbbbb22222222bbbbbbbb222222?applicationOrigin=search-new&page=1&sortBy=RELEVANCE",
+      "contractType": "Contrato indefinido",
+      "salary": {
+        "range": {
+          "min": 25000,
+          "max": null
+        },
+        "period": "YEAR",
+        "currency": "EUR",
+        "type": "GROSS"
+      },
+      "workday": "Jornada completa",
+      "teleworking": "Presencial",
+      "publishedAt": "2026-12-03T08:09:22Z",
+      "companyName": "Muestra Digital, SL",
+      "companyLogo": "https://cdn.example/logo-2",
+      "companyLink": "https://www.infojobs.net/example-company-2/em-i000000000000000000000000000002",
+      "states": [],
+      "executive": false
+    },
+    {
+      "code": "cccccccc33333333cccccccc333333",
+      "title": "Programador/a de sistemas",
+      "description": "Programador/a para sistemas embarcados.",
+      "city": "Las Rozas de Madrid",
+      "link": "//www.infojobs.net/las-rozas-de-madrid/programador-sistemas/of-icccccccc33333333cccccccc333333?applicationOrigin=search-new&page=1&sortBy=RELEVANCE",
+      "contractType": "Contrato indefinido",
+      "workday": "Jornada completa",
+      "teleworking": "Solo teletrabajo",
+      "publishedAt": "2026-11-27T12:30:53Z",
+      "companyName": "Ejemplo Consulting",
+      "companyLogo": "https://cdn.example/logo-3",
+      "companyLink": "https://www.infojobs.net/example-company-3/em-i000000000000000000000000000003",
+      "states": [],
+      "executive": false
+    },
+    {
+      "code": "dddddddd44444444dddddddd444444",
+      "title": "Desarrollador/a .NET",
+      "description": "Desarrollo en .NET.",
+      "city": "Valencia",
+      "link": "//www.infojobs.net/valencia/desarrollador-net/of-idddddddd44444444dddddddd444444?applicationOrigin=search-new&page=1&sortBy=RELEVANCE",
+      "contractType": "Contrato indefinido",
+      "workday": "Jornada completa",
+      "publishedAt": "2026-11-16T08:32:41Z",
+      "companyName": "Prueba Software, SA",
+      "companyLogo": "https://cdn.example/logo-4",
+      "companyLink": "https://www.infojobs.net/example-company-4/em-i000000000000000000000000000004",
+      "states": [],
+      "executive": false
+    }
+  ]
+}

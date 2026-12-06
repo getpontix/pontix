@@ -7,6 +7,13 @@
       "category": "marketplace",
       "status": "installable",
       "package": "@pontix/adapter-wallapop"
+    },
+    {
+      "id": "infojobs",
+      "name": "InfoJobs",
+      "category": "jobs",
+      "status": "installable",
+      "package": "@pontix/adapter-infojobs"
     }
   ]
 }

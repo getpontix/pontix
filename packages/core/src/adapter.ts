@@ -281,6 +281,7 @@ export type AdapterCategory =
   | "transport"
   | "calendar"
   | "messaging"
+  | "jobs"
   | "other";
 
 /**

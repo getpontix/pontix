@@ -142,6 +142,27 @@ installed from npm. The two listing tools need no sign-in and go through a clien
 with no token, so reading ads never spends the refresh token. See
 [../adapters/wallapop/README.md](../adapters/wallapop/README.md).
 
+### `infojobs` — InfoJobs job offers
+
+| | |
+| --- | --- |
+| Source | `private_api` — undocumented, expect breakage |
+| Category | `jobs` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-06, anonymously: search and offer detail** |
+| Base | `https://www.infojobs.net` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_offers` | public offers for a keyword, optionally in one province, onsite, hybrid or remote: company, city, salary when published, work-place, workday, contract, date, url, a short description; paged | third-party data |
+| `get_offer` | one offer in full: requirements, skills, languages, experience, studies, vacancies and the whole description as text | third-party data |
+
+No credential and no sign-in: both tools read the same public JSON the website's
+own search page loads, with no cookies, one request per call. InfoJobs' developer
+API was not usable, which is why this is a private API. Applying to an offer and
+anything about your own account are not offered. See
+[../adapters/infojobs/README.md](../adapters/infojobs/README.md).
+
 ### `telegram` — Telegram (your own account, read-only)
 
 | | |
