@@ -11,7 +11,8 @@
   ],
   "pontix": {
     "displayName": "InfoJobs",
-    "category": "jobs"
+    "category": "jobs",
+    "icon": "https://media.infojobs.net/appgrade/icons/ico-favicon-ij-192x192.png"
   },
   "homepage": "https://pontix.dev",
   "repository": {

@@ -12,6 +12,7 @@ import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-s
 import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
 import { existsSync } from "node:fs";
+import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
@@ -32,6 +33,9 @@ import {
   validateOAuthSpec,
   type BoundAddress,
 } from "./oauth.js";
+
+/** How long `GET /api/icons` waits for downloads already under way. */
+const ICON_GRACE_MS = 800;
 
 export interface PanelOptions {
   /** Required unless `openAccess` is set. */
@@ -82,6 +86,13 @@ export interface PanelOptions {
    * a stub `fetch`; `null` turns the check off, and no request is ever made.
    */
   readonly updates?: UpdateChecker | null;
+  /**
+   * Downloads each connector's official icon into the icon directory. Absent:
+   * a real one, unless `updates` is `null`, because that switch
+   * (`PONTIX_PANEL_UPDATE_CHECK=off`) means no outbound requests at all. A test
+   * hands in one with a fake `fetch`; `null` turns fetching off.
+   */
+  readonly iconFetcher?: IconFetcher | null;
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
@@ -141,6 +152,12 @@ export function createPanel(options: PanelOptions): {
   const loginSessions = new LoginSessions(options.loginSessions);
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
+  const icons =
+    options.iconFetcher !== undefined
+      ? options.iconFetcher
+      : updates === null
+        ? null
+        : new IconFetcher({ dir: options.sources.iconDir });
   const container = options.container ?? inContainer();
   const updater = new Updater({
     checker: updates,
@@ -149,7 +166,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, container, updater, loginSessions, confirming }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, icons, container, updater, loginSessions, confirming }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -231,6 +248,7 @@ async function handle(
   loginsInFlight: Set<string>,
   registry: {
     readonly updates: UpdateChecker | null;
+    readonly icons: IconFetcher | null;
     readonly container: boolean;
     readonly updater: Updater;
     readonly loginSessions: LoginSessions;
@@ -374,8 +392,11 @@ async function handle(
 
   if (request.method === "GET" && url.pathname === "/api/modules") {
     const config = readConfig(options.configPath);
+    const listed = await listModules(config, options.sources, options.secrets);
+    // Fire and forget: the page shows lettering until the file exists.
+    for (const module of listed) registry.icons?.ensure(module.id, module.icon);
     send(response, 200, {
-      modules: marked(await listModules(config, options.sources, options.secrets), registry.confirming),
+      modules: marked(listed, registry.confirming),
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
@@ -435,6 +456,10 @@ async function handle(
       () => null,
     );
     const installedIds = new Set((inspected?.modules ?? []).map((module) => module.id));
+    // An installed connector's own manifest speaks first, then the registry's
+    // `latest` for the ones that are only listed. Never awaited.
+    for (const module of inspected?.modules ?? []) registry.icons?.ensure(module.id, module.icon);
+    for (const connector of live ?? []) registry.icons?.ensure(connector.id, connector.icon);
     const merged = mergeCatalog(readCatalog(options.catalogPath), live, installedIds);
     const offered = (item: CatalogItem) => !item.installed && item.status === "installable" && item.package !== undefined;
     // One decision about the install root for the whole page, not one per entry.
@@ -541,6 +566,10 @@ async function handle(
   if (request.method === "GET" && url.pathname === "/api/icons") {
     const config = readConfig(options.configPath);
     const installed = (await listModules(config, options.sources, options.secrets)).map((module) => module.id);
+    // The downloads were started by the module and catalog answers the page
+    // asked for a moment ago. Give them a short, bounded chance to land so the
+    // first load can show them; a slow network costs this wait and no more.
+    await registry.icons?.settled(ICON_GRACE_MS);
     // Catalog entries have no module yet, so their ids are asked for by name.
     const asked = (url.searchParams.get("ids") ?? "").split(",").filter((id) => id !== "");
     send(response, 200, { ids: listIcons(options.sources.iconDir, [...installed, ...asked]) });

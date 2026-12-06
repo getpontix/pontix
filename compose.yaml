@@ -49,9 +49,11 @@ services:
       # viewer already signed in. It never appears in a link or in any output.
       - browser-auth:/browser-auth
       # Connector artwork belongs to whoever runs the panel, so it stays on the
-      # host. Without this the panel falls back to generated marks. Read-only:
-      # the panel only reads them.
-      - ${PONTIX_ICON_DIR:-~/.config/pontix/icons}:/icons:ro
+      # host, and a file you put here always wins. Writable on purpose: the panel
+      # downloads each connector's official icon here once (never over a file of
+      # yours). Mount it `:ro`, or set PONTIX_PANEL_UPDATE_CHECK=off, to stop that;
+      # the panel then shows generated marks for connectors with no file.
+      - ${PONTIX_ICON_DIR:-~/.config/pontix/icons}:/icons
     read_only: true
     tmpfs:
       - /tmp

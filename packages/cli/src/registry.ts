@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Adapter, AdapterSession } from "@pontix/core";
+import { isIconUrl } from "./adapter-contract.js";
 
 const SCOPE = "@pontix";
 const ADAPTER_PREFIX = "adapter-";
@@ -121,6 +122,11 @@ export interface AdapterInstall {
    * does not have the shape of a package manager's layout.
    */
   readonly installRoot: string | null;
+  /**
+   * `pontix.icon` from the package's own manifest: where the service's official
+   * icon lives. Absent when undeclared or not an https raster URL.
+   */
+  readonly icon?: string;
 }
 
 /**
@@ -191,11 +197,17 @@ export function describeInstall(
   const root = dirname(dirname(real));
 
   let version: string | null = null;
+  let icon: string | undefined;
   try {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       version?: unknown;
+      pontix?: { icon?: unknown } | null;
     };
     if (typeof manifest.version === "string") version = manifest.version;
+    // The panel downloads this URL, so only the shape the contract allows
+    // leaves the CLI: https, raster extension, nothing else.
+    const declared = manifest.pontix?.icon;
+    if (isIconUrl(declared)) icon = declared as string;
   } catch {
     /* An unreadable manifest costs the version, not the module. */
   }
@@ -207,6 +219,7 @@ export function describeInstall(
     version,
     install,
     installRoot: install === "npm" ? installRootOf(root, id) : null,
+    ...(icon === undefined ? {} : { icon }),
   };
 }
 

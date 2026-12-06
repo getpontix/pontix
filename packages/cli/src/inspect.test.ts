@@ -48,6 +48,15 @@ describe("pontix inspect", () => {
     }
   });
 
+  it("reports each adapter's declared icon URL, https and raster only", async () => {
+    const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+    const modules = (JSON.parse(stdout) as { modules: { id: string; icon?: string }[] }).modules;
+
+    for (const module of modules) {
+      expect(module.icon, `${module.id}.icon`).toMatch(/^https:\/\/[^\s]+\.(png|ico|webp|jpe?g)(\?[^\s]*)?$/i);
+    }
+  });
+
   it("reports each adapter's own declared category", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const byId = new Map(

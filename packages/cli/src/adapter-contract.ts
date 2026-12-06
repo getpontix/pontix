@@ -256,11 +256,35 @@ const CATEGORIES: Readonly<Record<AdapterCategory, true>> = {
 export const ADAPTER_CATEGORIES: readonly string[] = Object.keys(CATEGORIES);
 
 /**
+ * The raster types a connector's icon may be. SVG is absent on purpose: the
+ * panel serves a fetched icon from its own origin, and an SVG there can carry
+ * script.
+ */
+export const ICON_EXTENSIONS: readonly string[] = ["png", "ico", "webp", "jpg", "jpeg"];
+
+/** An `https:` URL, no credentials, whose path ends in a raster extension. */
+export function isIconUrl(value: unknown): boolean {
+  if (typeof value !== "string" || value.length > 500) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return false;
+  const extension = url.pathname.split(".").pop()?.toLowerCase();
+  return extension !== undefined && ICON_EXTENSIONS.includes(extension);
+}
+
+/**
  * What is wrong with a manifest's `pontix` field, or nothing.
  *
  * The panel's live catalog lists a connector from its published `latest`
  * manifest alone, so `pontix.displayName` and `pontix.category` are what a
- * person sees before installing. Both are required of the adapters in this
+ * person sees before installing. `pontix.icon` is where the panel downloads the
+ * service's own icon from at runtime, because third-party marks are never
+ * redistributed in this repository or its packages. All three are required of
+ * the adapters in this
  * repository even though the panel tolerates their absence from a third party.
  * The category must be one the panel can label, so it is held to the closed
  * vocabulary core declares.
@@ -271,16 +295,21 @@ export function pontixMetadataProblems(manifest: unknown): readonly string[] {
       ? (manifest as Record<string, unknown>)["pontix"]
       : undefined;
   if (typeof field !== "object" || field === null || Array.isArray(field)) {
-    return ['"pontix" must be an object with displayName and category'];
+    return ['"pontix" must be an object with displayName, category and icon'];
   }
 
-  const { displayName, category } = field as Record<string, unknown>;
+  const { displayName, category, icon } = field as Record<string, unknown>;
   const problems: string[] = [];
   if (typeof displayName !== "string" || displayName.trim() === "" || displayName.length > 60) {
     problems.push("pontix.displayName must be a non-empty string of at most 60 characters");
   }
   if (typeof category !== "string" || !ADAPTER_CATEGORIES.includes(category)) {
     problems.push(`pontix.category must be one of ${ADAPTER_CATEGORIES.join(", ")}`);
+  }
+  if (!isIconUrl(icon)) {
+    problems.push(
+      `pontix.icon must be an https URL whose path ends in ${ICON_EXTENSIONS.map((e) => `.${e}`).join(", ")} (never SVG)`,
+    );
   }
   return problems;
 }

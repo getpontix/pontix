@@ -11,7 +11,8 @@
   ],
   "pontix": {
     "displayName": "Wallapop",
-    "category": "marketplace"
+    "category": "marketplace",
+    "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png"
   },
   "homepage": "https://pontix.dev",
   "repository": {

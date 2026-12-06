@@ -1,3 +1,4 @@
+import { isFetchableIconUrl } from "./icon-fetch.js";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -71,6 +72,8 @@ export interface PanelModule {
   readonly homepage: string;
   readonly sourceKind: string;
   readonly category: string;
+  /** Where the service's own icon lives (`pontix.icon`), when `inspect` says and it is fetchable. */
+  readonly icon?: string;
   /** The npm package this connector ships as, when `inspect` is new enough to say. */
   readonly package?: string;
   /** Its installed version. Absent when `inspect` predates it or the manifest is unreadable. */
@@ -159,6 +162,7 @@ interface InspectOutput {
     sourceKind: string;
     category: string;
     package?: unknown;
+    icon?: unknown;
     version?: unknown;
     install?: unknown;
     installRoot?: unknown;
@@ -384,6 +388,7 @@ function moduleList(
         ...(typeof module.package === "string" && OFFICIAL_PACKAGE.test(module.package)
           ? { package: module.package }
           : {}),
+        ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),
