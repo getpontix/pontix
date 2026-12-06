@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-mercadona",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Pontix connector for Mercadona: reads your supermarket account and orders with your own credentials (field names unconfirmed).",
   "keywords": [
     "pontix",
