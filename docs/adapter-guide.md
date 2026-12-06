@@ -21,10 +21,15 @@ reaches the same API from anywhere. Leaving it out is a declaration, not a gap:
 writing `ES` there would hide a working connector from everyone else.
 
 The live catalogue in the panel reads the same two facts from npm, before the
-package is installed, so they are repeated in the adapter's `package.json`:
+package is installed, so they are repeated in the adapter's `package.json`,
+together with where the service's icon lives:
 
 ```json
-"pontix": { "displayName": "Wallapop", "category": "marketplace" }
+"pontix": {
+  "displayName": "Wallapop",
+  "category": "marketplace",
+  "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png"
+}
 ```
 
 `displayName` is the name the catalogue shows. `category` is one of the
@@ -34,6 +39,22 @@ package is installed, so they are repeated in the adapter's `package.json`:
 contract test (`packages/cli/src/adapter-contract.test.ts`) fails when the field
 is missing or malformed. The catalogue lists only packages named
 `@pontix/adapter-*`, so the package name has to follow that scope too.
+
+`icon` is required and is an `https:` URL to the service's own icon, on its own
+domain or a CDN it already uses for it. This repository and its npm packages
+never carry a third party's logo, so the panel downloads the official icon at
+runtime, once, and caches it. Rules the contract test enforces and the panel
+re-checks before writing a byte:
+
+- `https:` only, no credentials in the URL, path ending in `.png`, `.ico`,
+  `.webp`, `.jpg` or `.jpeg`. **No SVG**: the panel serves a fetched icon from
+  its own origin, where an SVG could carry script.
+- The file must really be that raster type (magic bytes, not just the
+  extension or `Content-Type`) and at most 512 KiB.
+- Prefer an `apple-touch-icon` or a PNG favicon of at least 64 px, found in the
+  `<link rel="icon">` tags of the service's own site. Open the URL and check the
+  response is `200` with an image type; an `.ico` that is really a PNG is
+  refused by the panel, so pick the file whose type matches.
 
 ## 2. Scaffold
 
@@ -569,7 +590,7 @@ the tool table. See `adapters/wallapop/README.md`.
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
-- [ ] `package.json` carries `pontix: { displayName, category }`, matching the manifest
+- [ ] `package.json` carries `pontix: { displayName, category, icon }`; the first two match the manifest, and `icon` is a verified raster https URL on the service's own domain
 - [ ] No `dependencies`; `peerDependencies` holds `@pontix/core` alone (`workspace:^`), and `devDependencies` repeats it so the build resolves it
 - [ ] Every import is from `@pontix/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`

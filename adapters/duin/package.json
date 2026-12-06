@@ -13,7 +13,8 @@
   ],
   "pontix": {
     "displayName": "DUIN",
-    "category": "sport"
+    "category": "sport",
+    "icon": "https://duin.es/wp-content/uploads/2021/02/favicon.ico"
   },
   "homepage": "https://pontix.dev",
   "repository": {

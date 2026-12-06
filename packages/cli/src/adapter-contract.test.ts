@@ -12,6 +12,7 @@ import {
   adapterManifests,
   adapterSourceFiles,
   hostImportLines,
+  isIconUrl,
   lacksCorePeer,
   offendingDependencies,
   pontixMetadataProblems,
@@ -201,15 +202,17 @@ describe("the adapters in this checkout", () => {
   )("%s describes itself for the live catalog", (_directory, one) => {
     expect(
       pontixMetadataProblems(one.manifest),
-      `${one.path} needs "pontix": { "displayName": "...", "category": "..." }, which the panel's ` +
-        `live catalog reads from the published manifest.`,
+      `${one.path} needs "pontix": { "displayName": "...", "category": "...", "icon": "https://..." }, ` +
+        `which the panel's live catalog and icon fetcher read from the published manifest.`,
     ).toEqual([]);
   });
 });
 
+const ICON = "https://example.com/icon.png";
+
 describe("pontixMetadataProblems", () => {
   it("accepts a display name and a category from the vocabulary", () => {
-    expect(pontixMetadataProblems({ pontix: { displayName: "Wallapop", category: "marketplace" } })).toEqual([]);
+    expect(pontixMetadataProblems({ pontix: { displayName: "Wallapop", category: "marketplace", icon: ICON } })).toEqual([]);
   });
 
   it("names a missing or misshapen field", () => {
@@ -221,11 +224,30 @@ describe("pontixMetadataProblems", () => {
 
   it("names a bad display name and a bad category separately", () => {
     // Each of these has to be able to fail, or the scan below proves nothing.
-    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "sport" } })).toHaveLength(1);
-    expect(pontixMetadataProblems({ pontix: { displayName: 3, category: "sport" } })).toHaveLength(1);
-    expect(pontixMetadataProblems({ pontix: { displayName: "x".repeat(61), category: "sport" } })).toHaveLength(1);
-    expect(pontixMetadataProblems({ pontix: { displayName: "DUIN", category: "gym" } })).toHaveLength(1);
-    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "gym" } })).toHaveLength(2);
+    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "sport", icon: ICON } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: 3, category: "sport", icon: ICON } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "x".repeat(61), category: "sport", icon: ICON } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "DUIN", category: "gym", icon: ICON } })).toHaveLength(1);
+    expect(pontixMetadataProblems({ pontix: { displayName: "", category: "gym", icon: ICON } })).toHaveLength(2);
+  });
+
+  it("requires an https icon with a raster extension, never SVG", () => {
+    const base = { displayName: "DUIN", category: "sport" };
+    expect(pontixMetadataProblems({ pontix: base })).toHaveLength(1);
+    for (const icon of [
+      "http://example.com/icon.png",
+      "https://example.com/icon.svg",
+      "https://example.com/icon",
+      "https://user:pw@example.com/icon.png",
+      "/icon.png",
+      7,
+    ]) {
+      expect(pontixMetadataProblems({ pontix: { ...base, icon } }), String(icon)).toHaveLength(1);
+    }
+    for (const icon of ["https://example.com/a.PNG", "https://example.com/a.ico?v=2", "https://example.com/a.webp", "https://example.com/a.jpg"]) {
+      expect(pontixMetadataProblems({ pontix: { ...base, icon } }), icon).toEqual([]);
+    }
+    expect(isIconUrl("https://example.com/" + "a".repeat(500) + ".png")).toBe(false);
   });
 
   it("knows exactly the categories core declares", () => {

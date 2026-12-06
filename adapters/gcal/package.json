@@ -12,7 +12,8 @@
   ],
   "pontix": {
     "displayName": "Google Calendar",
-    "category": "calendar"
+    "category": "calendar",
+    "icon": "https://ssl.gstatic.com/calendar/images/dynamiclogo_2020q4/calendar_31_2x.png"
   },
   "homepage": "https://pontix.dev",
   "repository": {

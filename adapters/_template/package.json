@@ -11,7 +11,8 @@
   ],
   "pontix": {
     "displayName": "EXAMPLE Service",
-    "category": "other"
+    "category": "other",
+    "icon": "https://example.com/EXAMPLE-icon.png"
   },
   "homepage": "https://github.com/getpontix/pontix/tree/main/adapters/_template#readme",
   "repository": {

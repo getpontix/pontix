@@ -11,7 +11,8 @@
   ],
   "pontix": {
     "displayName": "Telegram",
-    "category": "messaging"
+    "category": "messaging",
+    "icon": "https://telegram.org/img/apple-touch-icon.png"
   },
   "homepage": "https://pontix.dev",
   "repository": {
