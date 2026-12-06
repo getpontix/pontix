@@ -116,15 +116,23 @@ setting. Two npm rules shape how it is set up:
 - A package must already exist on npm before it can trust a workflow.
 - A new trust configuration expires if it has not published within 2 days.
 
-`pnpm release:trust` (`scripts/npm-trust.sh`) handles both. Run it from an
-interactive terminal, logged in to npm, right before the release workflow. For
-every publishable package whose version is not on npm yet it:
+`pnpm release:trust` (`scripts/npm-trust.sh`) handles both, in one go. Run it
+from an interactive terminal. It first checks the npm session (`npm whoami`)
+and runs `npm login` when it is missing or expired: an expired session makes a
+scoped publish fail with a misleading 404. Then, for every publishable package
+whose version is not on npm yet it:
 
 1. publishes a placeholder `0.0.0-bootstrap.0` (dist-tag `bootstrap`) when the
    package does not exist on npm at all;
 2. adds the trusted publisher (GitHub Actions, `getpontix/pontix`,
    `release.yml`, publish allowed). A package that already has one is
    reported by npm and skipped.
+
+When it trusted at least one package and nothing failed, it starts
+`release.yml` on `main` with `dry_run` off (`gh workflow run`), so the new
+configuration does not expire unused. The run still waits for approval on the
+`npm-release` environment. `NO_RELEASE=1` skips this step; without `gh` it
+prints the step to do by hand.
 
 Packages with nothing new to publish are left alone, so no configuration is
 created that could expire unused. `DRY_RUN=1 pnpm release:trust` prints the
@@ -139,7 +147,8 @@ forgotten token can no longer publish it. Provenance attestations are generated
 only while the repository is public.
 
 Adding an adapter, end to end: create it, bump nothing else, commit and push,
-`pnpm release:trust`, run the workflow, harden Publishing access.
+`pnpm release:trust` (it starts the workflow), approve the run, harden
+Publishing access.
 
 ## Who approves a release
 
