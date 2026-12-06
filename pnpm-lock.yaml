@@ -42,6 +42,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/infojobs:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/mercadona:
     devDependencies:
       '@pontix/core':

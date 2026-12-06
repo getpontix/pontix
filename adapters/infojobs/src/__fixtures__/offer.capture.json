@@ -1,0 +1,138 @@
+{
+  "code": "aaaaaaaa11111111aaaaaaaa111111",
+  "shouldAskConsent": false,
+  "external": false,
+  "companyInfo": {
+    "code": "00000000000000000000000000000001",
+    "name": "Example Tech, SA",
+    "logoUrl": "https://cdn.example/logo-1",
+    "heroImageUrl": null,
+    "link": "/example-tech-sa/em-i00000000000000000000000000000001",
+    "review": null
+  },
+  "title": "Backend sénior Node.js / TypeScript (100 % remoto)",
+  "applications": 50,
+  "description": "<p class=\"ij-EnrichedTextArea-paragraph\" style=\"margin:0px 0px 16px\"><strong>Tu rol</strong></p><p>Crearás la capa de integración entre sistemas &amp; ERP.</p><ul><li value=\"1\"><span>Desarrollar servicios serverless</span></li><li value=\"2\"><span>Escribir a rrhh@example.com o llamar al 612 34 56 78</span></li></ul><p>Salario: 45.000&nbsp;€ brutos anuales.<br>Jornada completa.</p>",
+  "city": "Madrid",
+  "contractType": {
+    "id": 1,
+    "key": "indefinido",
+    "order": 60,
+    "value": "Indefinido"
+  },
+  "salary": "45.000€ - 45.000€ Bruto/año",
+  "workday": {
+    "id": 1,
+    "key": "completa",
+    "order": 2,
+    "value": "Completa"
+  },
+  "teleworking": {
+    "id": 2,
+    "key": "solo-teletrabajo",
+    "order": 2,
+    "value": "Solo teletrabajo"
+  },
+  "province": {
+    "id": 33,
+    "key": "madrid",
+    "order": 32,
+    "value": "Madrid"
+  },
+  "publishedAt": "2026-11-29T07:16:07Z",
+  "states": [],
+  "upsellings": [],
+  "executive": false,
+  "minimumStudies": {
+    "allowOngoingStudy": false,
+    "level": {
+      "id": 10,
+      "key": "sin-estudios",
+      "order": 5,
+      "value": "Sin estudios"
+    },
+    "detail": null
+  },
+  "minimumExperience": {
+    "id": 5,
+    "key": "mas-de-5-anos",
+    "order": 7,
+    "value": "Más de 5 años"
+  },
+  "residentIn": null,
+  "minimumRequirements": "Mínimo 5 años de experiencia profesional.",
+  "desiredRequirements": "Se valorará Docker y Terraform.",
+  "requiredLanguages": [
+    {
+      "language": {
+        "id": 3,
+        "key": "ingles",
+        "order": 3,
+        "value": "Inglés"
+      },
+      "level": {
+        "id": 3,
+        "key": "advanced",
+        "order": 3,
+        "value": "Avanzado"
+      }
+    }
+  ],
+  "requiredSkills": [
+    {
+      "name": "Node.js",
+      "slug": "node.js"
+    },
+    {
+      "name": "TypeScript",
+      "slug": "typescript"
+    },
+    {
+      "name": "API REST",
+      "slug": "api-rest"
+    }
+  ],
+  "industryType": {
+    "id": 10,
+    "key": "programacion-consultoria-y-otras-activ.-informaticas",
+    "order": 440,
+    "value": "Programación, Consultoria y otras Activ. informaticas"
+  },
+  "canApply": true,
+  "referenceCode": "",
+  "category": {
+    "category": {
+      "id": 150,
+      "key": "informatica-telecomunicaciones",
+      "order": 10,
+      "value": "Informática y telecomunicaciones"
+    },
+    "slug": "informatica-telecomunicaciones"
+  },
+  "subCategory": {
+    "category": {
+      "id": 3124,
+      "key": "programacion",
+      "order": 20,
+      "value": "Programación"
+    },
+    "slug": "programacion"
+  },
+  "department": "",
+  "level": {
+    "id": 2,
+    "key": "empleado-a",
+    "order": 10,
+    "value": "Empleado/a"
+  },
+  "staffInCharge": {
+    "id": 1,
+    "key": "0",
+    "order": 5,
+    "value": "0"
+  },
+  "numberOfVacancies": 1,
+  "contractDuration": "",
+  "workingHours": "",
+  "socialBenefits": []
+}

@@ -1,0 +1,66 @@
+{
+  "$comment": "Where each field is read from. Data, not code. InfoJobs publishes no usable API, so these names come from anonymous captures of the site's own JSON endpoints on 2026-12-06: GET /webapp/offers/search?keyword=desarrollador&page=1 and GET /webapp/3/offer-searcher/offer/{code}. Arrays (skills, languages) and the nested salary of a search row are read by the tools. If InfoJobs ever renames a field, this is the file to correct.",
+  "searchPaging": {
+    "kind": "object",
+    "describe": "The search response's navigation",
+    "$comment": "`next` is absent on the last page and `pages` is empty past the end, so only totalElements is required.",
+    "fields": {
+      "page": { "from": ["self"], "as": "number", "in": [["navigation"]] },
+      "nextPage": { "from": ["next"], "as": "number", "in": [["navigation"]] },
+      "totalPages": { "from": ["totalPages"], "as": "number", "in": [["navigation"]] },
+      "totalElements": { "from": ["totalElements"], "as": "number", "in": [["navigation"]], "required": true }
+    }
+  },
+  "searchResults": {
+    "kind": "page",
+    "describe": "The search response",
+    "rows": { "from": ["offers"], "of": "searchOffer", "into": "offers" }
+  },
+  "searchOffer": {
+    "kind": "object",
+    "describe": "A search result",
+    "$comment": "Deliberately absent: company logo and link, the employer's internal ids, promotion flags (upsellings, executive) and the tracking id. `link` is protocol-relative and carries tracking parameters; the tool turns it into a clean address. The salary is an object, read through `in`; a row without one maps all of it to null.",
+    "fields": {
+      "code": { "from": ["code"], "as": "text", "required": true },
+      "title": { "from": ["title"], "as": "text", "required": true },
+      "description": { "from": ["description"], "as": "text" },
+      "companyName": { "from": ["companyName"], "as": "text" },
+      "city": { "from": ["city"], "as": "text" },
+      "contractType": { "from": ["contractType"], "as": "text" },
+      "workday": { "from": ["workday"], "as": "text" },
+      "teleworking": { "from": ["teleworking"], "as": "text" },
+      "publishedAt": { "from": ["publishedAt"], "as": "text" },
+      "link": { "from": ["link"], "as": "text" },
+      "salaryMin": { "from": ["min"], "as": "number", "in": [["salary"], ["range"]] },
+      "salaryMax": { "from": ["max"], "as": "number", "in": [["salary"], ["range"]] },
+      "salaryPeriod": { "from": ["period"], "as": "text", "in": [["salary"]] },
+      "salaryCurrency": { "from": ["currency"], "as": "text", "in": [["salary"]] },
+      "salaryType": { "from": ["type"], "as": "text", "in": [["salary"]] }
+    }
+  },
+  "offerDetail": {
+    "kind": "object",
+    "describe": "The offer detail response",
+    "$comment": "Shaped unlike a search row: the salary is already a display string, and contract type, workday, teleworking, province, experience and studies are `{ id, key, order, value }` objects read through `in`. Deliberately absent: the company's ids and logo, the application count, the candidate block, segmentation and tracking, and the applicant-side flags (canApply, shouldAskConsent). Skills and languages are arrays and are read by the tool. The description is HTML; the tool turns it into text.",
+    "fields": {
+      "code": { "from": ["code"], "as": "text", "required": true },
+      "title": { "from": ["title"], "as": "text", "required": true },
+      "description": { "from": ["description"], "as": "text" },
+      "companyName": { "from": ["name"], "as": "text", "in": [["companyInfo"]] },
+      "city": { "from": ["city"], "as": "text" },
+      "province": { "from": ["value"], "as": "text", "in": [["province"]] },
+      "salary": { "from": ["salary"], "as": "text" },
+      "teleworking": { "from": ["value"], "as": "text", "in": [["teleworking"]] },
+      "workday": { "from": ["value"], "as": "text", "in": [["workday"]] },
+      "contractType": { "from": ["value"], "as": "text", "in": [["contractType"]] },
+      "contractDuration": { "from": ["contractDuration"], "as": "text" },
+      "workingHours": { "from": ["workingHours"], "as": "text" },
+      "minimumRequirements": { "from": ["minimumRequirements"], "as": "text" },
+      "desiredRequirements": { "from": ["desiredRequirements"], "as": "text" },
+      "experience": { "from": ["value"], "as": "text", "in": [["minimumExperience"]] },
+      "studies": { "from": ["value"], "as": "text", "in": [["minimumStudies"], ["level"]] },
+      "vacancies": { "from": ["numberOfVacancies"], "as": "number" },
+      "publishedAt": { "from": ["publishedAt"], "as": "text" }
+    }
+  }
+}
