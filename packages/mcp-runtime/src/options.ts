@@ -48,6 +48,17 @@ export interface ServeOptions {
    */
   readonly allowThirdPartyData?: boolean | undefined;
   /**
+   * What the operator agreed to from the control panel, one tool at a time:
+   * module id, then tool name (unqualified), then the kinds of other people's
+   * data they accepted.
+   *
+   * A tool is served when the consent holds every kind it declares now, so an
+   * adapter update that adds a kind withdraws the tool until the operator
+   * agrees again. `allowThirdPartyData` stays as "allow every tool". Unlike the
+   * other options this one changes while the server runs, via `setThirdPartyConsent`.
+   */
+  readonly thirdPartyConsent?: ThirdPartyConsent | undefined;
+  /**
    * The ids of the modules to serve, out of the adapters handed in. Omit it and
    * every one of them is served.
    *
@@ -95,6 +106,9 @@ export interface ServeOptions {
   /** How long a credential reload of an exclusive connector waits for calls in flight, in ms. */
   readonly drainMs?: number | undefined;
 }
+
+/** Module id, then tool name, then the kinds of other people's data agreed to. */
+export type ThirdPartyConsent = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
 
 /** A lock this process holds. Releasing it is the owner's alone. */
 export interface HeldSessionLock {
@@ -155,10 +169,26 @@ export function refusal(
     const named = Array.isArray(options.allowWrites) && options.allowWrites.length > 0;
     return { gate: "writes", granted: named ? "other" : "nothing" };
   }
-  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true) {
+  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true && !consented(tool, origin, options)) {
     return { gate: "third_party_data", returns: tool.thirdPartyData };
   }
   return undefined;
+}
+
+/** Every kind the tool declares now is among those the operator agreed to for it. */
+function consented(
+  tool: { readonly name?: string; readonly thirdPartyData?: readonly string[] },
+  origin: ToolOrigin,
+  options: ServeOptions,
+): boolean {
+  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[toolNameOf(origin)];
+  if (kinds === undefined || tool.thirdPartyData === undefined) return false;
+  return tool.thirdPartyData.every((kind) => kinds.includes(kind));
+}
+
+/** The tool's own name: the qualified one without its `<moduleId>_` prefix. */
+function toolNameOf(origin: ToolOrigin): string {
+  return origin.qualifiedName.slice(origin.moduleId.length + 1);
 }
 
 /**

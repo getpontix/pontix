@@ -5,7 +5,7 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Adapter, AdapterSession } from "@pontix/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
-import type { ServeOptions } from "./options.js";
+import type { ServeOptions, ThirdPartyConsent } from "./options.js";
 import { startModules } from "./server.js";
 
 export interface HttpOptions extends ServeOptions {
@@ -32,6 +32,8 @@ export interface HttpHub {
   readonly listen: () => Promise<{ host: string; port: number }>;
   /** See `StartedModules.setEnabled`: applies to sessions already open and to new ones. */
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
+  /** See `StartedModules.setThirdPartyConsent`. */
+  readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -208,6 +210,7 @@ export async function serveHttp(
   return {
     server: httpServer,
     setEnabled: started.setEnabled,
+    setThirdPartyConsent: started.setThirdPartyConsent,
     listen: () =>
       new Promise((ready) => {
         httpServer.listen(mode.port, mode.host, () => {

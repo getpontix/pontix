@@ -121,3 +121,41 @@ describe("parseWriteGrant", () => {
     }
   });
 });
+
+describe("third-party consent from the panel", () => {
+  const roster = { readOnly: true, thirdPartyData: ["names", "email addresses"] } as const;
+  const people = { moduleId: "padel", qualifiedName: "padel_roster" } as const;
+  const consent = (kinds: readonly string[], tool = "roster", moduleId = "padel"): ServeOptions => ({
+    thirdPartyConsent: { [moduleId]: { [tool]: kinds } },
+  });
+
+  it("serves a tool when the consent holds every kind it declares", () => {
+    expect(registrable(roster, people, consent(["names", "email addresses"]))).toBe(true);
+    expect(registrable(roster, people, consent(["email addresses", "names", "phone numbers"]))).toBe(true);
+  });
+
+  it("refuses it when a declared kind is not among those agreed to", () => {
+    // An adapter update that adds a kind withdraws the tool until the operator agrees again.
+    expect(registrable(roster, people, consent(["names"]))).toBe(false);
+    expect(registrable(roster, people, consent([]))).toBe(false);
+    expect(refusal(roster, people, consent(["names"]))).toEqual({
+      gate: "third_party_data",
+      returns: ["names", "email addresses"],
+    });
+  });
+
+  it("does not take another tool's or another module's consent for this one", () => {
+    const all = ["names", "email addresses"];
+    expect(registrable(roster, people, consent(all, "other_tool"))).toBe(false);
+    expect(registrable(roster, people, consent(all, "roster", "tennis"))).toBe(false);
+  });
+
+  it("still lets the flag allow every tool, with or without consent", () => {
+    expect(registrable(roster, people, { allowThirdPartyData: true })).toBe(true);
+    expect(registrable(roster, people, { allowThirdPartyData: true, ...consent([]) })).toBe(true);
+  });
+
+  it("leaves a tool that declares nothing alone", () => {
+    expect(registrable(READ, people, {})).toBe(true);
+  });
+});

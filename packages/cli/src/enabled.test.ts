@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readEnabledIds, readPanelChoice, selectEnabled } from "./enabled.js";
+import { parseConsent, readEnabledIds, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 
 /**
  * The file the control panel writes and the server reads.
@@ -91,12 +91,51 @@ describe("narrowing what is installed to what was chosen", () => {
 describe("reading the choice while the server runs", () => {
   it("tells a missing file, a choice and an unreadable file apart", () => {
     expect(readPanelChoice(join(dir, "absent.json"))).toEqual({ state: "none" });
-    expect(readPanelChoice(write({ enabled: ["gcal"] }))).toEqual({ state: "chosen", ids: ["gcal"] });
-    expect(readPanelChoice(write({ enabled: [] }))).toEqual({ state: "chosen", ids: [] });
+    expect(readPanelChoice(write({ enabled: ["gcal"] }))).toEqual({ state: "chosen", ids: ["gcal"], consent: {} });
+    expect(readPanelChoice(write({ enabled: [] }))).toEqual({ state: "chosen", ids: [], consent: {} });
     // Unlike at startup, where this means "nothing was decided": a running
     // server has a current set to keep.
     expect(readPanelChoice(write("{ half writ"))).toEqual({ state: "unreadable" });
     expect(readPanelChoice(write({}))).toEqual({ state: "unreadable" });
     expect(readPanelChoice(write("null"))).toEqual({ state: "unreadable" });
+  });
+});
+
+describe("reading third-party consent", () => {
+  const consent = { padel: { padel_roster: ["names"], padel_lookup: ["email addresses", "names"] } };
+
+  it("reads what the panel recorded, next to the choice", () => {
+    const choice = readPanelChoice(write({ enabled: ["padel"], thirdPartyConsent: consent }));
+
+    expect(choice).toEqual({ state: "chosen", ids: ["padel"], consent });
+    expect(readThirdPartyConsent(write({ enabled: ["padel"], thirdPartyConsent: consent }))).toEqual(consent);
+  });
+
+  it("means no consent when the key, the file or the choice is missing", () => {
+    expect(readThirdPartyConsent(write({ enabled: ["padel"] }))).toEqual({});
+    expect(readThirdPartyConsent(join(dir, "absent.json"))).toEqual({});
+    expect(readThirdPartyConsent(write("{ not json"))).toEqual({});
+  });
+
+  it("drops malformed entries instead of failing or granting them", () => {
+    expect(parseConsent("yes")).toEqual({});
+    expect(parseConsent(["padel"])).toEqual({});
+    expect(parseConsent({ padel: "everything" })).toEqual({});
+    expect(parseConsent({ padel: ["roster"] })).toEqual({});
+    expect(parseConsent({ padel: { roster: "names" } })).toEqual({});
+    expect(
+      parseConsent({
+        padel: { roster: ["names", 7], lookup: ["names"], bad: null },
+        tennis: { x: "all" },
+      }),
+    ).toEqual({ padel: { lookup: ["names"] } });
+  });
+
+  it("keeps serving the modules when the consent is malformed", () => {
+    expect(readPanelChoice(write({ enabled: ["padel"], thirdPartyConsent: 5 }))).toEqual({
+      state: "chosen",
+      ids: ["padel"],
+      consent: {},
+    });
   });
 });

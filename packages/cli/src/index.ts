@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
-import { readEnabledIds, selectEnabled } from "./enabled.js";
+import { readPanelChoice, readThirdPartyConsent, selectEnabled, type PanelConsent } from "./enabled.js";
 import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
@@ -182,24 +182,29 @@ async function main(argv: readonly string[]): Promise<void> {
     secretsPath,
     ...(secretKey === undefined ? {} : { secretKey }),
   };
-  const { adapters, enabled, follow, since } = await resolveModules(named, logLevel);
-  const serveOptions = { ...shared, ...(enabled === undefined ? {} : { enabled }) };
+  const { adapters, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
+  const serveOptions = { ...shared, thirdPartyConsent, ...(enabled === undefined ? {} : { enabled }) };
   // Only when nothing was named: naming modules is the escape hatch from the
   // panel, so the panel does not get to change them afterwards either.
-  const watch = (setEnabled: (ids: readonly string[]) => Promise<void>): (() => void) =>
+  const watch = (served: {
+    setEnabled: (ids: readonly string[]) => Promise<void>;
+    setThirdPartyConsent: (consent: PanelConsent) => Promise<void>;
+  }): (() => void) =>
     follow === undefined || enabled === undefined
       ? () => undefined
       : watchEnabled({
           installed: adapters.map((adapter) => adapter.id),
           applied: enabled,
           ...(since === undefined ? {} : { since }),
-          setEnabled,
+          setEnabled: served.setEnabled,
+          thirdPartyConsent,
+          setThirdPartyConsent: served.setThirdPartyConsent,
           logger: createLogger(logLevel, "pontix"),
         });
 
   if (!flags.includes("--http")) {
     const served = await serveAdapters(adapters, serveOptions);
-    watch(served.setEnabled);
+    watch(served);
     return;
   }
 
@@ -218,7 +223,7 @@ async function main(argv: readonly string[]): Promise<void> {
       : { allowedHosts: process.env["PONTIX_HTTP_ALLOWED_HOSTS"].split(",").map((h) => h.trim()) }),
   });
 
-  const stopWatching = watch(hub.setEnabled);
+  const stopWatching = watch(hub);
   const address = await hub.listen();
   process.stdout.write(
     `pontix serving MCP over HTTP on http://${address.host}:${address.port}\n` +
@@ -440,9 +445,13 @@ async function resolveModules(
   follow?: true;
   /** The panel file's stamp from before it was read, so the watcher misses no change after it. */
   since?: string;
+  /** What the panel recorded as allowed for tools that return other people's data. */
+  thirdPartyConsent: PanelConsent;
 }> {
   if (named.length > 0) {
-    return { adapters: await Promise.all(named.map((id) => loadAdapter(id))) };
+    // Not watched in this mode, so read once. Naming modules escapes the
+    // panel's choice of modules, not its consent for what they return.
+    return { adapters: await Promise.all(named.map((id) => loadAdapter(id))), thirdPartyConsent: readThirdPartyConsent() };
   }
 
   const discovered = discoverAdapterIds();
@@ -468,16 +477,17 @@ async function resolveModules(
   const since = panelStamp();
   // An empty choice is a choice: the server runs with `pontix_status` alone, so
   // that switching a module on in the panel is enough to bring it up.
+  const choice = readPanelChoice();
   const enabled = selectEnabled(
     adapters.map((adapter) => adapter.id),
-    readEnabledIds(),
+    choice.state === "chosen" ? choice.ids : undefined,
   );
   if (enabled.length === 0) {
     logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {
       installed: discovered.join(", "),
     });
   }
-  return { adapters, enabled, follow: true, since };
+  return { adapters, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
 }
 
 /**

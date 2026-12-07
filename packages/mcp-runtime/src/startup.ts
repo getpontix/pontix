@@ -1,5 +1,5 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { createLogger, type RateLimiter } from "@pontix/core";
+import { createLogger, type Adapter, type AdapterSession, type RateLimiter } from "@pontix/core";
 import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
 import { createSessionLocks } from "./session-lock.js";
 import { storeWriter, type Resolved } from "./credentials.js";
@@ -39,6 +39,18 @@ export interface StartedModule {
    * not change, only the sessions behind them.
    */
   readonly accounts?: ModuleAccounts;
+}
+
+/**
+ * Which tools of this module are served under these options, decided without a
+ * server to register on. The same predicate `registerTools` applies: it is
+ * called, not copied, and a test pins that the two agree.
+ */
+export function servedToolNames(adapter: Adapter<AdapterSession>, options: ServeOptions): string[] {
+  return adapter.tools
+    .map((tool) => ({ tool, qualifiedName: qualifiedToolName(adapter.id, tool.name) }))
+    .filter(({ tool, qualifiedName }) => registrable(tool, { moduleId: adapter.id, qualifiedName }, options))
+    .map(({ qualifiedName }) => qualifiedName);
 }
 
 export async function start(
@@ -99,22 +111,18 @@ export async function start(
     const register = (target: McpServer): RegisteredTool[] =>
       registerTools(adapter, accounts, target, logger, options, reporter);
 
-    // Which tools will be served, decided without a server to register on.
-    // Same predicate `registerTools` applies — it is called, not copied, and a
-    // test pins that the two agree.
-    const tools = adapter.tools
-      .map((tool) => ({ tool, qualifiedName: qualifiedToolName(adapter.id, tool.name) }))
-      .filter(({ tool, qualifiedName }) =>
-        registrable(tool, { moduleId: adapter.id, qualifiedName }, options),
-      )
-      .map(({ qualifiedName }) => qualifiedName);
-
-    logger.info("module ready", { adapter: adapter.id, sourceKind: adapter.sourceKind, tools: tools.length });
+    logger.info("module ready", {
+      adapter: adapter.id,
+      sourceKind: adapter.sourceKind,
+      tools: servedToolNames(adapter, options).length,
+    });
     return {
       get status() {
         // Derived from what is serving now: the last account may have gone,
         // or the only one that worked may have been removed.
-        return accounts.serving() ? describe("ready", tools) : describe("unavailable", [], accounts.problem() ?? "no account is serving");
+        // Asked each time: consent changes while the server runs, and the tools
+        // reported must be the ones registered.
+        return accounts.serving() ? describe("ready", servedToolNames(adapter, options)) : describe("unavailable", [], accounts.problem() ?? "no account is serving");
       },
       register,
       accounts,
