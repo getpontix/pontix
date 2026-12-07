@@ -223,6 +223,11 @@ export const STYLES = `
   .dialog h4{margin:.7rem 0 .2rem;font-size:.85rem}
   .dialog .notes p,.dialog .notes ul{margin:.3rem 0;font-size:.85rem}
   .dialog .notes ul{padding-left:1.2rem}
+  .dialog a{color:var(--accent-bright);text-decoration:underline;text-underline-offset:.15em}
+  .dialog a:visited{color:var(--accent-bright)}
+  .dialog a:hover{color:var(--ink);text-decoration-thickness:2px}
+  .dialog a:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px;border-radius:2px}
+  .dialog .notes-label{margin:1rem 0 0;font-family:var(--mono);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint)}
   .dialog .faint{color:var(--ink-faint);font-size:.8rem}
   .dialog .snip{margin-top:1rem}
 

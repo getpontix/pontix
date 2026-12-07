@@ -103,6 +103,19 @@ describe("ReleaseChecker", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("remembers a good answer for fifteen minutes, then asks again", async () => {
+    let now = 0;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify([release("@pontix/panel@0.6.0")])));
+    const checker = new ReleaseChecker({ fetch: fetcher as never, now: () => now });
+    await checker.releases();
+    now = 14 * 60_000;
+    await checker.releases();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    now = 15 * 60_000 + 1;
+    await checker.releases();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("answers unknown on a network failure, on garbage and on an oversized response", async () => {
     expect(await new ReleaseChecker({ fetch: (async () => Promise.reject(new Error("offline"))) as never }).releases()).toBeNull();
     expect(await new ReleaseChecker({ fetch: (async () => new Response("not json")) as never }).releases()).toBeNull();
@@ -119,6 +132,43 @@ describe("ReleaseChecker", () => {
     expect(only?.url).toBeNull();
     expect(only?.notes.startsWith("abxxx")).toBe(true);
     expect(only?.notes.length).toBeLessThanOrEqual(8 * 1024 + 1);
+  });
+
+  it("drops release-please's Dependencies section, nested list included", async () => {
+    const body = [
+      "## [0.12.1](https://github.com/getpontix/pontix/compare/cli-v0.12.0...cli-v0.12.1) (2026-12-06)",
+      "",
+      "### Bug Fixes",
+      "",
+      "* **cli:** make the npm install path work ([#60](https://github.com/getpontix/pontix/issues/60)) ([f8f5548](https://github.com/getpontix/pontix/commit/f8f5548))",
+      "",
+      "### Dependencies",
+      "",
+      "* The following workspace dependencies were updated",
+      "  * dependencies",
+      "    * @pontix/core bumped to 0.9.0",
+      "    * @pontix/panel bumped to 0.6.0",
+      "",
+      "### Documentation",
+      "",
+      "* explain things",
+    ].join("\n");
+    const { checker } = checkerFor([release("@pontix/cli@0.12.1", { body })]);
+    const notes = (await checker.releases())?.[0]?.notes ?? "";
+    expect(notes).toContain("### Bug Fixes");
+    expect(notes).toContain("make the npm install path work");
+    expect(notes).toContain("### Documentation");
+    expect(notes).not.toContain("Dependencies");
+    expect(notes).not.toContain("bumped to");
+    expect(notes).not.toContain("workspace dependencies");
+  });
+
+  it("leaves empty notes when only Dependencies was there, and keeps the release", async () => {
+    const body = "### Dependencies\n\n* The following workspace dependencies were updated\n  * dependencies\n    * @pontix/core bumped to 0.9.0";
+    const { checker } = checkerFor([release("@pontix/cli@0.12.1", { body })]);
+    const releases = await checker.releases();
+    expect(releases).toHaveLength(1);
+    expect(releases?.[0]?.notes).toBe("");
   });
 
   it("keeps markup in notes as the inert text it arrived as", async () => {

@@ -109,8 +109,10 @@ releases of `getpontix/pontix` (one GET, nothing sent but a generic
 `pontix-panel` user agent). The browser never talks to either: the requests are
 made by the panel process, so the page's policy stays `connect-src 'self'`.
 
-- Results are cached in memory for an hour (five minutes after a failure) and the
-  call times out after three seconds. Offline, the answer is "unknown" and the
+- Results are cached in memory, five minutes after a failure; otherwise an hour
+  for the npm check and 15 minutes for the Pontix release check, so a new
+  release shows up soon after it is published. Each call times out after three
+  seconds. Offline, the answer is "unknown" and the
   module list is unaffected. The check runs after the page has drawn, through
   `GET /api/updates`, behind the same session as every other read.
 - A prerelease under `latest` is never offered over a release.
@@ -129,8 +131,8 @@ release newer than the one the build was made from. The installed versions are
 those in `.release-please-manifest.json`: the Docker image bakes it in at
 `/app/.release-please-manifest.json`, and a source checkout has it at the
 repository root. Without it the panel shows nothing. The latest versions come
-from the GitHub releases (`GET /api/pontix-update`, behind the session, cached an
-hour, five minutes after a failure); drafts and prereleases are ignored.
+from the GitHub releases (`GET /api/pontix-update`, behind the session, cached 15
+minutes, five minutes after a failure); drafts and prereleases are ignored.
 
 **What's new** opens the release notes of everything newer than what you run, as
 text: the notes are never interpreted as HTML, and links in them are kept only

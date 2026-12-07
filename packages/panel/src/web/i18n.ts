@@ -26,6 +26,7 @@ export interface Strings {
     readonly title: string;
     readonly close: string;
     readonly noNotes: string;
+    readonly notesLabel: string;
     readonly stepsDocker: string;
     readonly stepsSource: string;
     readonly pinned: string;
@@ -297,6 +298,7 @@ export const STRINGS: Record<Locale, Strings> = {
       title: "A new version of Pontix",
       close: "Close",
       noNotes: "No release notes.",
+      notesLabel: "Release notes",
       stepsDocker: "Update the container:",
       stepsSource: "Update the checkout:",
       pinned: "If your deployment pins the image by digest, update by changing the pinned digest instead.",
@@ -554,6 +556,7 @@ export const STRINGS: Record<Locale, Strings> = {
       title: "Una nueva versión de Pontix",
       close: "Cerrar",
       noNotes: "Sin notas de la versión.",
+      notesLabel: "Notas de la versión (en inglés)",
       stepsDocker: "Actualiza el contenedor:",
       stepsSource: "Actualiza el repositorio:",
       pinned: "Si tu despliegue fija la imagen por digest, actualiza cambiando el digest fijado.",

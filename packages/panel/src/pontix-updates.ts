@@ -22,7 +22,7 @@ import { compareVersions } from "./updates.js";
 const RELEASES_URL = "https://api.github.com/repos/getpontix/pontix/releases?per_page=100";
 const REPOSITORY_PREFIX = "https://github.com/getpontix/pontix/";
 const TIMEOUT_MS = 3_000;
-const HIT_TTL_MS = 60 * 60 * 1000;
+const HIT_TTL_MS = 15 * 60 * 1000;
 const MISS_TTL_MS = 5 * 60 * 1000;
 /** A releases page is far smaller than this; more is not something to parse. */
 const MAX_RESPONSE_CHARS = 2_000_000;
@@ -94,12 +94,28 @@ export function readInstalledVersions(path: string): Record<string, string> | nu
   }
 }
 
+/**
+ * release-please's "Dependencies" section (a heading and its nested list of
+ * "bumped to" lines) is noise for an operator: drop it, heading through the
+ * next heading or the end.
+ */
+export function withoutDependencies(text: string): string {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of text.split("\n")) {
+    if (/^#{1,6}\s+/.test(line)) skipping = /^#{1,6}\s+dependencies\s*$/i.test(line);
+    if (!skipping) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
 /** The release body made safe to keep: text only, no control characters, bounded. */
 function boundedNotes(body: unknown): string {
   if (typeof body !== "string") return "";
   // eslint-disable-next-line no-control-regex
-  const text = body.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "");
-  return text.length > MAX_NOTES_CHARS ? `${text.slice(0, MAX_NOTES_CHARS)}…` : text.trim();
+  const cleaned = body.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "");
+  const text = withoutDependencies(cleaned).trim();
+  return text.length > MAX_NOTES_CHARS ? `${text.slice(0, MAX_NOTES_CHARS)}…` : text;
 }
 
 function repositoryUrl(value: unknown): string | null {
