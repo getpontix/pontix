@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.6.0...@pontix/panel@0.6.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **panel:** readable links, no dependency noise and a 15-minute check in the update notice ([#62](https://github.com/getpontix/pontix/issues/62)) ([6b51a70](https://github.com/getpontix/pontix/commit/6b51a70fb4d78ec7e2931e03d3e27432ead044f1))
+
 ## [0.6.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.5.0...@pontix/panel@0.6.0) (2026-12-07)
 
 
