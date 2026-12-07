@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.3.0...@pontix/adapter-duin@0.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **adapter-duin:** use the current DUIN Club logo as the connector icon ([#50](https://github.com/getpontix/pontix/issues/50)) ([06aa6ef](https://github.com/getpontix/pontix/commit/06aa6ef89d610e3765a0cf34305f8ad871af7568))
+
 ## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.2.1...@pontix/adapter-duin@0.3.0) (2026-12-06)
 
 
