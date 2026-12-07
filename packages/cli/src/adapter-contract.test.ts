@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
@@ -8,6 +8,9 @@ import {
   ADAPTER_DEPENDENCY_EXCEPTIONS,
   ADAPTER_IMPORT_ENTRY,
   ALLOWED_ADAPTER_DEPENDENCIES,
+  adapterIdentityProblems,
+  isPublishableAdapter,
+  releaseRegistrationProblems,
   HOST_IMPORT_ENTRY,
   adapterManifests,
   adapterSourceFiles,
@@ -319,4 +322,84 @@ describe("the adapter sources in this checkout", () => {
         `connector's credentials. See packages/core/src/adapter-api.ts.`,
     ).toEqual([]);
   });
+});
+
+describe("adapterIdentityProblems and releaseRegistrationProblems", () => {
+  const manifest = { name: "@pontix/adapter-foo", version: "0.1.0" };
+  const config = { packages: { "adapters/foo": { component: "@pontix/adapter-foo" } } };
+  const versions = { "adapters/foo": "0.1.0" };
+
+  it("accept an adapter whose names agree and which is registered", () => {
+    expect(adapterIdentityProblems("foo", manifest, "foo")).toEqual([]);
+    expect(releaseRegistrationProblems("foo", manifest, config, versions)).toEqual([]);
+  });
+
+  it("name an id or package name that is not the directory", () => {
+    expect(adapterIdentityProblems("foo", manifest, "template")).toHaveLength(1);
+    expect(adapterIdentityProblems("foo", { name: "@pontix/adapter-template" }, "foo")).toHaveLength(1);
+    expect(adapterIdentityProblems("foo", {}, undefined)).toHaveLength(2);
+  });
+
+  it("name a missing config entry, a missing version and a version that differs", () => {
+    expect(releaseRegistrationProblems("foo", manifest, { packages: {} }, versions)).toHaveLength(1);
+    expect(releaseRegistrationProblems("foo", manifest, config, {})).toHaveLength(1);
+    expect(releaseRegistrationProblems("foo", manifest, config, { "adapters/foo": "0.2.0" })).toHaveLength(1);
+    expect(releaseRegistrationProblems("foo", manifest, null, null)).toHaveLength(2);
+  });
+
+  it("treat _ folders and private packages as not publishable", () => {
+    expect(isPublishableAdapter("_template", {})).toBe(false);
+    expect(isPublishableAdapter("_parked", {})).toBe(false);
+    expect(isPublishableAdapter("foo", { private: true })).toBe(false);
+    expect(isPublishableAdapter("foo", manifest)).toBe(true);
+  });
+});
+
+describe("every publishable adapter in this checkout", () => {
+  const root = workspaceRoot(dirname(fileURLToPath(import.meta.url)));
+  const adaptersDir = root === undefined ? undefined : join(root, "adapters");
+  const publishable = (adaptersDir === undefined ? [] : adapterManifests(adaptersDir)).filter((one) =>
+    isPublishableAdapter(one.directory, one.manifest),
+  );
+  const readJson = (file: string): unknown =>
+    root === undefined ? undefined : JSON.parse(readFileSync(join(root, file), "utf8"));
+
+  it("found the publishable adapters, and left the scaffold and parked ones out", () => {
+    const directories = publishable.map((one) => one.directory);
+    expect(directories).toEqual(expect.arrayContaining(["gcal", "mercadona", "wallapop"]));
+    expect(directories).not.toContain("_template");
+    expect(directories).not.toContain("_parked");
+  });
+
+  it.each(publishable.map((one) => [one.directory, one] as const))(
+    "%s has an id and a package name that match its directory",
+    async (directory, one) => {
+      const main = (one.manifest as { main?: string }).main ?? "./dist/index.js";
+      const entry = join(dirname(one.path), main);
+      expect(existsSync(entry), `${entry} is missing: run \`pnpm build\` before the tests.`).toBe(true);
+      const loaded = (await import(pathToFileURL(entry).href)) as { default: { id: unknown } };
+
+      expect(
+        adapterIdentityProblems(directory, one.manifest, loaded.default.id),
+        `${one.path}: the directory, the package name and the adapter's \`ADAPTER_ID\` must agree ` +
+          `(see docs/adapter-guide.md, section 2).`,
+      ).toEqual([]);
+    },
+  );
+
+  it.each(publishable.map((one) => [one.directory, one] as const))(
+    "%s is registered with release-please at its own version",
+    (directory, one) => {
+      expect(
+        releaseRegistrationProblems(
+          directory,
+          one.manifest,
+          readJson("release-please-config.json"),
+          readJson(".release-please-manifest.json"),
+        ),
+        `Register adapters/${directory} in release-please-config.json and .release-please-manifest.json ` +
+          `(see docs/adapter-guide.md, section 10).`,
+      ).toEqual([]);
+    },
+  );
 });
