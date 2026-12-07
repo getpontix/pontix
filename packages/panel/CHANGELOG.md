@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.5.0...@pontix/panel@0.6.0) (2026-12-07)
+
+
+### Features
+
+* **panel:** tell the operator when a newer Pontix is available ([#54](https://github.com/getpontix/pontix/issues/54)) ([ee50f1d](https://github.com/getpontix/pontix/commit/ee50f1d0b717a09c433c1e669c8c08b35d3fcbdf))
+
 ## [0.5.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.4.1...@pontix/panel@0.5.0) (2026-12-07)
 
 
