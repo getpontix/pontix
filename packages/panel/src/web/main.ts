@@ -6,6 +6,7 @@ import {
   loadAll,
   loadConnect,
   loadUpdates,
+  loadPontixUpdate,
   loginModule,
   startInteractiveLogin,
   removeAccount,
@@ -28,6 +29,7 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
 import { catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
+import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, type ClientId } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
@@ -241,6 +243,58 @@ function renderView(): void {
 function redraw(): void {
   renderNav();
   renderView();
+  renderPontixUpdate();
+}
+
+// Clicking the backdrop closes the dialog. Wired once: the element persists across renders.
+el("updateDialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) {
+    state.pontixOpen = false;
+    renderPontixUpdate();
+  }
+});
+
+const DISMISSED_KEY = "pontix.update.dismissed";
+
+/** The version offer the operator dismissed. Storage can be blocked, and then nothing is remembered. */
+function dismissedOffer(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The bar and, when asked for, the dialog. Both are written only from markup the view escaped. */
+function renderPontixUpdate(): void {
+  const bar = el("updateBar");
+  const dialog = el("updateDialog");
+  const visible = updateVisible(state, dismissedOffer());
+  bar.innerHTML = updateBarMarkup(state, dismissedOffer());
+  bar.classList.toggle("hidden", !visible);
+  dialog.innerHTML = visible && state.pontixOpen ? updateDialogMarkup(state) : "";
+  dialog.classList.toggle("hidden", !(visible && state.pontixOpen));
+
+  bar.querySelector("[data-pontix-open]")?.addEventListener("click", () => {
+    state.pontixOpen = true;
+    renderPontixUpdate();
+  });
+  bar.querySelector("[data-pontix-dismiss]")?.addEventListener("click", () => {
+    try {
+      if (state.pontix?.key != null) localStorage.setItem(DISMISSED_KEY, state.pontix.key);
+    } catch {
+      // Not remembered: the bar returns on the next load, which is harmless.
+    }
+    state.pontixOpen = false;
+    renderPontixUpdate();
+  });
+  dialog.querySelector("[data-pontix-close]")?.addEventListener("click", () => {
+    state.pontixOpen = false;
+    renderPontixUpdate();
+  });
+  dialog.querySelector("[data-pontix-copy]")?.addEventListener("click", () => {
+    if (state.pontix !== null) void copyToClipboard(updateSteps(state.pontix.install));
+  });
 }
 
 function setLocale(next: string): void {
@@ -967,6 +1021,7 @@ async function load(): Promise<void> {
     show("shell");
     redraw();
     void refreshUpdates();
+    void refreshPontixUpdate();
     // A page opened (or reloaded) while a confirmation runs picks it up.
     for (const module of state.modules) if (module.confirming === true) watchConfirming(module.id);
   } catch {
@@ -991,6 +1046,14 @@ async function refreshUpdates(): Promise<void> {
   for (const row of document.querySelectorAll<HTMLElement>(".row")) {
     if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
   }
+}
+
+/** Asks whether Pontix itself has a newer release; like the connector check, after the page has drawn. */
+async function refreshPontixUpdate(): Promise<void> {
+  const answer = await loadPontixUpdate();
+  if (answer === null) return;
+  state.pontix = answer;
+  renderPontixUpdate();
 }
 
 async function enter(): Promise<void> {

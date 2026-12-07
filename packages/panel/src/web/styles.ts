@@ -212,6 +212,20 @@ export const STYLES = `
   .snip-bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-bottom:.3rem}
   .snip pre{margin:0;padding:.8rem 1rem;background:var(--ground);border:1px solid var(--hairline-strong);border-radius:2px;font-family:var(--mono);font-size:.78rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
 
+  /* ── Pontix update ──────────────────────────────────────────────────── */
+  .updatebar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.4rem .8rem;padding:.55rem 1rem;background:var(--raised);border-top:1px solid var(--accent);font-family:var(--mono);font-size:.78rem;color:var(--ink);z-index:5}
+  .updatebar .quiet.narrow{margin:0;padding:.15rem .6rem}
+  .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:1.2rem;background:rgba(0,0,0,.6);z-index:10}
+  .dialog{width:min(40rem,100%);max-height:100%;overflow-y:auto;padding:1.2rem 1.4rem;background:var(--raised);border:1px solid var(--hairline-strong);border-radius:2px}
+  .dialog header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+  .dialog h2{margin:0;font-size:1.05rem}
+  .dialog h3{margin:1rem 0 .3rem;font-family:var(--mono);font-size:.82rem}
+  .dialog h4{margin:.7rem 0 .2rem;font-size:.85rem}
+  .dialog .notes p,.dialog .notes ul{margin:.3rem 0;font-size:.85rem}
+  .dialog .notes ul{padding-left:1.2rem}
+  .dialog .faint{color:var(--ink-faint);font-size:.8rem}
+  .dialog .snip{margin-top:1rem}
+
   .toast{position:fixed;left:50%;bottom:1.6rem;transform:translateX(-50%);background:var(--raised);color:var(--ink);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.78rem;padding:.6rem 1rem;border-radius:2px;opacity:0;pointer-events:none;transition:opacity .16s}
   .toast.show{opacity:1}
   @media (prefers-reduced-motion: reduce){*{transition:none!important}}

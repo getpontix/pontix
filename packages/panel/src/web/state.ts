@@ -1,7 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId } from "./client-snippets.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, ModuleUpdate, PanelModule, Section } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -36,6 +36,10 @@ export interface AppState {
   loginViewUrl: string | null;
   /** Newer versions npm reports, by module id. Empty until (and unless) known. */
   updates: Readonly<Record<string, ModuleUpdate>>;
+  /** Whether a newer Pontix was released; null until (and unless) the panel could say. */
+  pontix: PontixUpdateAnswer | null;
+  /** Whether the what's-new dialog is open. */
+  pontixOpen: boolean;
   /** Whether the panel runs in a container, where an update means a rebuild. */
   container: boolean;
   /**
@@ -72,6 +76,8 @@ export function emptyState(locale: Locale): AppState {
     canStore: false,
     loginViewUrl: null,
     updates: {},
+    pontix: null,
+    pontixOpen: false,
     container: false,
     drafts: {},
     renaming: null,
