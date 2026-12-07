@@ -68,14 +68,15 @@ when the package answers to `@pontix/adapter-<service>`, so a copy still called
 `adapter-template` is silently ignored rather than served under a prefix its
 tools do not use.
 
-Three more things carry the template's name without an `EXAMPLE` marker, and
-nothing fails loudly if you leave them:
+Three more things carry the template's name without an `EXAMPLE` marker. The
+first is checked by the contract test; the other two it cannot judge, so check them yourself:
 
 - `ADAPTER_ID` in `src/mappers.ts` must be `<service>`, the directory name. It
   is the connector's id and the prefix of every tool name
   (`template_search_items`). Left alone, `pontix inspect <service>` still finds
   the package but reports it under the id `template`, and it shadows the
-  template.
+  template. The contract test fails a publishable adapter whose `ADAPTER_ID` or
+  package name is not its directory.
 - The `env` of each credential (`PONTIX_TEMPLATE_API_KEY`) becomes
   `PONTIX_<SERVICE>_<FIELD>`, see [section 3](#3-declare-credentials).
 - `pontix.displayName`, `category` and `icon` in `package.json`, and
@@ -622,8 +623,10 @@ the tool table. See `adapters/wallapop/README.md`.
 ## 10. Release it
 
 Releases are cut by release-please, not by hand. A new adapter is not picked up
-until it is registered in two files, and neither is checked by the adapter
-contract test:
+until it is registered in two files. The adapter contract test
+(`packages/cli/src/adapter-contract.test.ts`) fails a publishable adapter that
+is missing from either, or whose manifest version differs from its
+`package.json`:
 
 - `release-please-config.json`: an entry under `packages`, such as
   `"adapters/<service>": { "component": "@pontix/adapter-<service>" }`.
@@ -664,6 +667,6 @@ anything else; see [Writing the PR title](../CONTRIBUTING.md#writing-the-pr-titl
 - [ ] Fixtures committed, mappers tested
 - [ ] No live-service calls in tests
 - [ ] README with status, credentials and tools
-- [ ] `ADAPTER_ID`, credential `env` names and tool names carry `<service>`, not `template`
-- [ ] Entries in `release-please-config.json` and `.release-please-manifest.json`
+- [ ] `ADAPTER_ID` and the package name match the directory, and credential `env` names carry `<service>` (the contract test checks the first two)
+- [ ] Entries in `release-please-config.json` and `.release-please-manifest.json`, at the package's version (the contract test checks it)
 - [ ] PR title is a Conventional Commit (`feat(<service>): ...`)
