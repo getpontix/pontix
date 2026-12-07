@@ -161,7 +161,16 @@ serve` follows the panel's switches: enabling an installed module starts it and
 registers its tools on every connected client, disabling one removes them and
 lets in-flight calls finish before its sessions close, and the client is told
 through `tools/list_changed`. Installing, updating or removing an adapter package
-still needs a restart, as do `--allow-writes` and `--allow-third-party-data`.
+still needs a restart, as does `--allow-writes`.
+
+Third-party data is allowed per tool, and live. A tool that declares
+`thirdPartyData` is registered only when the operator has allowed it in the
+panel (stored in `panel.json` as the kinds they agreed to) or the server runs
+with `--allow-third-party-data`, which allows every tool. Allowing or revoking a
+tool re-registers that module's tools on every connected client through
+`tools/list_changed`, with no restart. Consent covers the kinds the tool
+declares now: an adapter update that adds a kind drops the tool until the
+operator agrees again.
 
 Server-wide misconfiguration — a malformed rate limit, say —
 is read once, outside every module's boundary, so it fails loudly instead of
