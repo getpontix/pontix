@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.4.1...@pontix/panel@0.5.0) (2026-12-07)
+
+
+### Features
+
+* **panel:** accept a public URL for OAuth callbacks ([#52](https://github.com/getpontix/pontix/issues/52)) ([daa8348](https://github.com/getpontix/pontix/commit/daa834886d39d38bfa50c49d626933ba2b20b458))
+
 ## [0.4.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.4.0...@pontix/panel@0.4.1) (2026-12-06)
 
 
