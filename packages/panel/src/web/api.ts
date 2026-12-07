@@ -219,6 +219,19 @@ export async function switchModule(
   return change(`/api/modules/${encodeURIComponent(id)}/enabled`, { enabled }, token);
 }
 
+/**
+ * Allows or revokes one third-party tool. `tool` is the key the list carries as
+ * `consentKey`; the server stores the kinds the tool declares, not any sent here.
+ */
+export async function setToolConsent(
+  id: string,
+  tool: string,
+  allowed: boolean,
+  token: string | null,
+): Promise<ModulesAnswer> {
+  return change(`/api/modules/${encodeURIComponent(id)}/consent`, { tool, allowed }, token);
+}
+
 async function change(path: string, body: unknown, token: string | null): Promise<ModulesAnswer> {
   const response = await fetch(path, {
     method: "POST",

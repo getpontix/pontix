@@ -16,6 +16,7 @@ import {
   SignInError,
   signOut,
   startSignIn,
+  setToolConsent,
   switchModule,
   updateModule,
 } from "./api.js";
@@ -237,6 +238,15 @@ function renderView(): void {
       const box = event.target as HTMLInputElement;
       void toggle(row.getAttribute("data-id") ?? "", box.checked);
     });
+    for (const button of row.querySelectorAll<HTMLButtonElement>("button[data-consent]")) {
+      button.addEventListener("click", () => {
+        void consent(
+          button.getAttribute("data-consent") ?? "",
+          button.getAttribute("data-tool") ?? "",
+          button.getAttribute("data-allow") === "1",
+        );
+      });
+    }
   }
 }
 
@@ -961,6 +971,19 @@ async function toggle(id: string, enabled: boolean): Promise<void> {
     // Reloaded rather than left as it looked: the switch has already moved in
     // the browser, and leaving it showing a state the server never accepted is
     // worse than a flicker.
+    void load();
+  }
+}
+
+async function consent(id: string, tool: string, allowed: boolean): Promise<void> {
+  const t = stringsFor(state);
+  try {
+    const answer = await setToolConsent(id, tool, allowed, state.token);
+    state.modules = answer.modules;
+    redraw();
+    toast(fmt(allowed ? t.consentSaved : t.consentRevoked, { a: `${id}_${tool}` }));
+  } catch {
+    toast(t.consentFailed);
     void load();
   }
 }

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecretStore } from "@pontix/core";
@@ -436,6 +436,94 @@ describe("panel board", () => {
     });
 
     expect(response.status).toBe(404);
+  });
+
+  describe("consent for a tool that returns other people's data", () => {
+    const consent = (headers: Record<string, string>, body: unknown, id = "mercadona") =>
+      fetch(`${base}/api/modules/${id}/consent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const stored = () => JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")) as Record<string, unknown>;
+    type Listed = { modules: Array<{ id: string; tools: Array<{ name: string; consent?: string }> }> };
+    const stateOf = (answer: Listed) =>
+      answer.modules.find((m) => m.id === "mercadona")?.tools.find((t) => t.name === "mercadona_list_recipients")?.consent;
+
+    it("requires a session", async () => {
+      const response = await consent({}, { tool: "list_recipients", allowed: true });
+
+      expect(response.status).toBe(401);
+    });
+
+    it("refuses a cookie without the header", async () => {
+      const { cookie } = await signIn();
+
+      const response = await consent({ cookie }, { tool: "list_recipients", allowed: true });
+
+      expect(response.status).toBe(403);
+      expect(((await response.json()) as { error: string }).error).toBe("csrf_check_failed");
+    });
+
+    it("answers 404 for an unknown module or tool", async () => {
+      const { cookie, token } = await signIn();
+      const headers = { cookie, "x-pontix-token": token };
+
+      expect((await consent(headers, { tool: "list_recipients", allowed: true }, "nothing")).status).toBe(404);
+      expect((await consent(headers, { tool: "nope", allowed: true })).status).toBe(404);
+      // The qualified name is not the key: consent is stored under the adapter's own.
+      expect((await consent(headers, { tool: "mercadona_list_recipients", allowed: true })).status).toBe(404);
+    });
+
+    it("answers 400 for a tool that declares no third-party data, and for a malformed body", async () => {
+      const { cookie, token } = await signIn();
+      const headers = { cookie, "x-pontix-token": token };
+
+      expect((await consent(headers, { tool: "get_customer", allowed: true })).status).toBe(400);
+      expect((await consent(headers, { tool: "list_recipients" })).status).toBe(400);
+      // Nothing was written for a refused request.
+      expect(existsSync(join(dir, "panel.json"))).toBe(false);
+    });
+
+    it("stores the kinds the tool declares now, never the ones in the request", async () => {
+      const { cookie, token } = await signIn();
+      const headers = { cookie, "x-pontix-token": token };
+
+      const response = await consent(headers, { tool: "list_recipients", allowed: true, kinds: ["everything"] });
+
+      expect(response.status).toBe(200);
+      expect(stateOf((await response.json()) as Listed)).toBe("allowed");
+      expect(stored()["thirdPartyConsent"]).toEqual({ mercadona: { list_recipients: ["names", "addresses"] } });
+    });
+
+    it("shows a stored consent that no longer covers the declared kinds as stale", async () => {
+      const { cookie, token } = await signIn();
+      writeFileSync(
+        join(dir, "panel.json"),
+        JSON.stringify({ enabled: [], thirdPartyConsent: { mercadona: { list_recipients: ["names"] } } }),
+      );
+
+      const listed = (await (await fetch(`${base}/api/modules`, { headers: { cookie, "x-pontix-token": token } })).json()) as Listed;
+
+      expect(stateOf(listed)).toBe("stale");
+    });
+
+    it("revokes, and leaves what was enabled alone", async () => {
+      const { cookie, token } = await signIn();
+      const headers = { cookie, "x-pontix-token": token };
+      await fetch(`${base}/api/modules/mercadona/enabled`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+      });
+      await consent(headers, { tool: "list_recipients", allowed: true });
+      expect(stored()["enabled"]).toEqual(["mercadona"]);
+
+      const response = await consent(headers, { tool: "list_recipients", allowed: false });
+
+      expect(stateOf((await response.json()) as Listed)).toBe("none");
+      expect(stored()).toEqual({ enabled: ["mercadona"] });
+    });
   });
 });
 

@@ -13,7 +13,7 @@ import {
   primaryAccount,
   readAccounts,
 } from "@pontix/core";
-import { ID, type PanelConfig } from "./config.js";
+import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
   needsConfirmation,
   readConfirmations,
@@ -150,6 +150,13 @@ export interface PanelModule {
     descriptions?: Readonly<Record<string, string>>;
     /** Kinds of other people's data this tool can return, when it can. */
     thirdPartyData?: readonly string[];
+    /**
+     * Whether the operator has agreed to this tool's kinds. Present only on a
+     * tool that declares `thirdPartyData`; `stale` means a kind was added since.
+     */
+    consent?: ConsentState;
+    /** The adapter's own name for the tool, which is what the consent endpoint takes. */
+    consentKey?: string;
   }[];
 }
 
@@ -410,7 +417,15 @@ function moduleList(
         configured: credentials.every((field) => !field.required || field.set),
         credentials,
         accounts: accountList,
-        tools: module.tools,
+        tools: module.tools.map((tool) =>
+          tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0
+            ? tool
+            : {
+                ...tool,
+                consentKey: bareToolName(module.id, tool.name),
+                consent: consentState(config, module.id, bareToolName(module.id, tool.name), tool.thirdPartyData),
+              },
+        ),
       };
     });
 }
