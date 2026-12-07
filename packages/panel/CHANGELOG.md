@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.6.1...@pontix/panel@0.7.0) (2026-12-07)
+
+
+### Features
+
+* **panel:** allow or revoke third-party data per tool ([#66](https://github.com/getpontix/pontix/issues/66)) ([4a10d34](https://github.com/getpontix/pontix/commit/4a10d34215c8591bdf3769daa9f8f7b10a1cc873))
+
 ## [0.6.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.6.0...@pontix/panel@0.6.1) (2026-12-07)
 
 

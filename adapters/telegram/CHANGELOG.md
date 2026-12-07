@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.3.0...@pontix/adapter-telegram@0.4.0) (2026-12-07)
+
+
+### Features
+
+* **panel:** allow or revoke third-party data per tool ([#66](https://github.com/getpontix/pontix/issues/66)) ([4a10d34](https://github.com/getpontix/pontix/commit/4a10d34215c8591bdf3769daa9f8f7b10a1cc873))
+
 ## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.2.1...@pontix/adapter-telegram@0.3.0) (2026-12-06)
 
 
