@@ -80,6 +80,18 @@ describe("the update bar and dialog", () => {
     expect(source).not.toContain("pinned digest");
   });
 
+  it("labels the notes in the active language", () => {
+    expect(updateDialogMarkup(stateWith(answer()))).toContain("Release notes");
+    expect(updateDialogMarkup(stateWith(answer(), "es"))).toContain("Notas de la versión (en inglés)");
+  });
+
+  it("keeps a release with no notes as its title and a placeholder", () => {
+    const empty = answer({ releases: [{ package: "@pontix/cli", version: "0.12.1", url: null, publishedAt: null, notes: "" }] });
+    const html = updateDialogMarkup(stateWith(empty));
+    expect(html).toContain("@pontix/cli 0.12.1");
+    expect(html).toContain("No release notes.");
+  });
+
   it("escapes what a release carries into the dialog", () => {
     const evil = answer({
       releases: [{ package: "@pontix/panel", version: "0.6.0", url: "https://evil.test/<x>", publishedAt: null, notes: "<img src=x onerror=1>" }],

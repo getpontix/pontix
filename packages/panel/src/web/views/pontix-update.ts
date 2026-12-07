@@ -104,7 +104,7 @@ export function updateDialogMarkup(state: AppState): string {
     `<div class="dialog" role="document">` +
     `<header><h2 id="pontixUpdateTitle">${esc(t.title)}</h2>` +
     `<button class="quiet narrow" data-pontix-close>${esc(t.close)}</button></header>` +
-    `<div class="notes">${releases}</div>` +
+    `<p class="notes-label">${esc(t.notesLabel)}</p><div class="notes">${releases}</div>` +
     `<div class="snip"><div class="snip-bar"><span class="k">${esc(steps)}</span>` +
     `<button class="quiet narrow" data-pontix-copy>${esc(stringsFor(state).connectCopy)}</button></div>` +
     `<pre>${esc(updateSteps(pontix.install))}</pre></div>` +
