@@ -1,5 +1,5 @@
 import type { FieldConfirmation } from "../confirmations.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, LoginEvent, PanelModule, UpdatesAnswer } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, UpdatesAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -97,6 +97,15 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
 export async function loadUpdates(): Promise<UpdatesAnswer | null> {
   try {
     return await readOrNull<UpdatesAnswer>("/api/updates");
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a newer Pontix exists, or null when the panel could not say. Never delays the page. */
+export async function loadPontixUpdate(): Promise<PontixUpdateAnswer | null> {
+  try {
+    return await readOrNull<PontixUpdateAnswer>("/api/pontix-update");
   } catch {
     return null;
   }

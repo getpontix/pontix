@@ -60,6 +60,11 @@ export function fillLanguagePicker(locale: Locale): void {
 export function show(which: "gate" | "shell"): void {
   el("gate").classList.toggle("hidden", which !== "gate");
   el("shell").classList.toggle("hidden", which !== "shell");
+  // The update bar belongs to the signed-in page only.
+  if (which === "gate") {
+    el("updateBar").classList.add("hidden");
+    el("updateDialog").classList.add("hidden");
+  }
 }
 
 /**

@@ -91,7 +91,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
-| `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request, and every icon download; the panel then never shows "update available". See below. |
+| `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry and GitHub request, and every icon download; the panel then never shows "update available". See below. |
 | `PONTIX_PANEL_PUBLIC_URL` | — | The panel's external base URL, e.g. `https://pontix.example.com`. When set, the OAuth sign-in redirects to `<it>/oauth/callback` instead of `http://127.0.0.1:<port>/oauth/callback`. Must be `https://` (`http://` only for loopback), the bare origin with no path, query, fragment or credentials; anything else refuses to start. Operator-set only, never read from a request. |
 | `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
@@ -100,25 +100,45 @@ decorative, and the panel no longer needs it.
 
 ## Update checks, and what the panel contacts on the network
 
-The panel makes no outbound request except this one: for each installed
-`@pontix/adapter-*` connector it asks `registry.npmjs.org` for the package's
-`latest` version (a GET of the abbreviated metadata, nothing sent but the package
-name) and compares it with the installed version. It never asks about any other
-name, and the browser never talks to npm: the request is made by the panel
-process, so the page's policy stays `connect-src 'self'`.
+The panel's update checks contact two hosts, both public, both read-only.
+For each installed `@pontix/adapter-*` connector it asks `registry.npmjs.org` for
+the package's `latest` version (a GET of the abbreviated metadata, nothing sent
+but the package name) and compares it with the installed version. It never asks
+about any other name. For Pontix itself it asks `api.github.com` for the
+releases of `getpontix/pontix` (one GET, nothing sent but a generic
+`pontix-panel` user agent). The browser never talks to either: the requests are
+made by the panel process, so the page's policy stays `connect-src 'self'`.
 
 - Results are cached in memory for an hour (five minutes after a failure) and the
   call times out after three seconds. Offline, the answer is "unknown" and the
   module list is unaffected. The check runs after the page has drawn, through
   `GET /api/updates`, behind the same session as every other read.
 - A prerelease under `latest` is never offered over a release.
-- Set `PONTIX_PANEL_UPDATE_CHECK=off` to make no request at all.
+- Set `PONTIX_PANEL_UPDATE_CHECK=off` to make no request at all, to npm or GitHub.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; in a container (detected from `/.dockerenv` or
   `/run/.containerenv`), rebuild the image; from npm, an **Update** button. In
   every case the new version applies once your MCP client restarts `pontix serve`:
   installing or updating an adapter package is never picked up by a running server.
+
+### Updating Pontix itself
+
+The bar at the bottom of the page appears when a package of this repository has a
+release newer than the one the build was made from. The installed versions are
+those in `.release-please-manifest.json`: the Docker image bakes it in at
+`/app/.release-please-manifest.json`, and a source checkout has it at the
+repository root. Without it the panel shows nothing. The latest versions come
+from the GitHub releases (`GET /api/pontix-update`, behind the session, cached an
+hour, five minutes after a failure); drafts and prereleases are ignored.
+
+**What's new** opens the release notes of everything newer than what you run, as
+text: the notes are never interpreted as HTML, and links in them are kept only
+when they point into `getpontix/pontix`. The dialog also gives the steps to
+copy: `docker compose pull && docker compose up -d` in a container (if you pin
+the image by digest, change the pinned digest instead), or `git pull && pnpm
+install && pnpm -r build` in a checkout. The panel never updates itself.
+Dismissing the bar is remembered in the browser for that set of versions.
 
 ### The Update button
 

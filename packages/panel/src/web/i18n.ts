@@ -19,6 +19,18 @@ export interface Strings {
   readonly title: string;
   /** How this language names itself, for the picker. Never translated. */
   readonly nativeName: string;
+  readonly pontixUpdate: {
+    readonly bar: string;
+    readonly whatsNew: string;
+    readonly dismiss: string;
+    readonly title: string;
+    readonly close: string;
+    readonly noNotes: string;
+    readonly stepsDocker: string;
+    readonly stepsSource: string;
+    readonly pinned: string;
+    readonly restart: string;
+  };
   readonly nav: { readonly modules: string; readonly activity: string; readonly catalog: string; readonly connect: string };
   readonly language: string;
   readonly licence: string;
@@ -278,6 +290,18 @@ export const STRINGS: Record<Locale, Strings> = {
   en: {
     title: "Pontix Switchboard",
     nativeName: "English",
+    pontixUpdate: {
+      bar: "A new version of Pontix is available",
+      whatsNew: "What's new",
+      dismiss: "Dismiss",
+      title: "A new version of Pontix",
+      close: "Close",
+      noNotes: "No release notes.",
+      stepsDocker: "Update the container:",
+      stepsSource: "Update the checkout:",
+      pinned: "If your deployment pins the image by digest, update by changing the pinned digest instead.",
+      restart: "The panel never updates itself. Run this yourself, then restart your MCP client.",
+    },
     nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect" },
     language: "Language",
     licence: "AGPL-3.0",
@@ -523,6 +547,18 @@ export const STRINGS: Record<Locale, Strings> = {
   es: {
     title: "Panel de control Pontix",
     nativeName: "Español",
+    pontixUpdate: {
+      bar: "Hay una nueva versión de Pontix",
+      whatsNew: "Novedades",
+      dismiss: "Descartar",
+      title: "Una nueva versión de Pontix",
+      close: "Cerrar",
+      noNotes: "Sin notas de la versión.",
+      stepsDocker: "Actualiza el contenedor:",
+      stepsSource: "Actualiza el repositorio:",
+      pinned: "Si tu despliegue fija la imagen por digest, actualiza cambiando el digest fijado.",
+      restart: "El panel nunca se actualiza solo. Ejecuta esto tú y reinicia tu cliente MCP.",
+    },
     nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar" },
     language: "Idioma",
     licence: "AGPL-3.0",
