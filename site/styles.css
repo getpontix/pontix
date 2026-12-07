@@ -443,3 +443,13 @@ h1 em { font-style: normal; color: var(--mark-text); }
   .fig .cap { font-size: 18px; letter-spacing: 0.06em; }
   .fig .node-label { font-size: 20px; }
 }
+
+/* ---------- News page ---------- */
+
+.news-head { padding-block: clamp(3rem, 7vw, 5rem) clamp(1.5rem, 3vw, 2.5rem); border-top: 0; }
+.news-head h1 { font-size: clamp(2rem, 4.5vw, 3.2rem); max-width: 20ch; }
+.entry { max-width: 72ch; }
+.entry h2 { font-size: clamp(1.4rem, 2.6vw, 1.9rem); max-width: 30ch; }
+.entry .why { margin-top: 1.5rem; }
+.entry-note { margin: 1.75rem 0 0; color: var(--ink-soft); font-size: 0.95rem; }
+.entry-note strong { color: var(--ink); }
