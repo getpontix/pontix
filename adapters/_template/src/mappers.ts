@@ -9,6 +9,9 @@ import type { MapperSet } from "@pontix/core/adapter";
  * Here because every `applyMapper` call needs it to attribute a drift report,
  * and this is the one module in the package that imports nothing from it — so
  * everything else can read it without a cycle.
+ *
+ * EXAMPLE: change it to the directory name under `adapters/`; it prefixes every
+ * tool name.
  */
 export const ADAPTER_ID = "template";
 
@@ -32,7 +35,7 @@ export const ADAPTER_ID = "template";
  * confirmed field names in any connector — nobody captures a login twice — so
  * reading it with a hand-written `??` chain is the one place a rename would
  * need a release, and the one response `pontix capture` could not observe.
- * See `adapters/playtomic` for the worked example.
+ * See `adapters/wallapop/src/auth.ts` for the worked example.
  */
 export const MAPPERS = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "mappers.json"), "utf8"),

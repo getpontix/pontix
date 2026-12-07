@@ -17,7 +17,7 @@ never has to keep its own table of service ids. `category` says what kind of
 service this is and is required. `country` is an ISO 3166-1 alpha-2 code and is
 optional — set it when the service is national, leave it out when the connector
 reaches the same API from anywhere. Leaving it out is a declaration, not a gap:
-`playtomic` has no country because one account plays in a dozen of them, and
+the parked `playtomic` connector had no country because one account plays in a dozen of them, and
 writing `ES` there would hide a working connector from everyone else.
 
 The live catalogue in the panel reads the same two facts from npm, before the
@@ -68,8 +68,40 @@ when the package answers to `@pontix/adapter-<service>`, so a copy still called
 `adapter-template` is silently ignored rather than served under a prefix its
 tools do not use.
 
-Once it builds, `pontix inspect` and `pontix serve` find it. Nothing has to be
-added to `packages/cli/package.json` for a connector in this repository to run.
+Three more things carry the template's name without an `EXAMPLE` marker. The
+first is checked by the contract test; the other two it cannot judge, so check them yourself:
+
+- `ADAPTER_ID` in `src/mappers.ts` must be `<service>`, the directory name. It
+  is the connector's id and the prefix of every tool name
+  (`template_search_items`). Left alone, `pontix inspect <service>` still finds
+  the package but reports it under the id `template`, and it shadows the
+  template. The contract test fails a publishable adapter whose `ADAPTER_ID` or
+  package name is not its directory.
+- The `env` of each credential (`PONTIX_TEMPLATE_API_KEY`) becomes
+  `PONTIX_<SERVICE>_<FIELD>`, see [section 3](#3-declare-credentials).
+- `pontix.displayName`, `category` and `icon` in `package.json`, and
+  `displayName`, `homepage` and `category` in `src/index.ts`, belong to the
+  service you are writing, not to the template.
+
+The template's `package.json` already declares what the contract wants:
+`@pontix/core` as a peer dependency **and** as a dev dependency, both as
+`workspace:^`. Keep it that way. Never write `workspace:*`: pnpm publishes it as
+an exact pin (see [docs/releasing.md](releasing.md)).
+
+Then, from the repository root:
+
+```bash
+pnpm install                              # links the new workspace package
+pnpm build                                # the CLI only sees a built adapter
+pnpm --filter @pontix/adapter-<service> test
+pnpm --filter @pontix/cli test            # the adapter contract test, over every manifest
+node packages/cli/dist/index.js inspect <service>
+```
+
+`pontix inspect` and `pontix serve` find the adapter once it builds. Nothing has
+to be added to `packages/cli/package.json` for a connector in this repository to
+run. Check the inspect output: the `id`, the tool names, the credential `env`
+names and the `icon` should all be yours.
 
 The template already has the layout every connector uses:
 
@@ -89,7 +121,7 @@ unit a file holds — and it is the unit `docs/connectors.md` documents, so the
 table there maps to files one for one. A transform two tools share moves to
 `shapes.ts`; that is the only reason anything leaves a tool's own file.
 
-`src/index.ts` then holds the manifest alone. Playtomic's was 247 lines with the
+`src/index.ts` then holds the manifest alone. Playtomic's (now in `adapters/_parked`) was 247 lines with the
 tools, the session and the manifest in it; the four tools that came out of it
 average forty.
 
@@ -180,8 +212,10 @@ upstream rotated — see [When the service rotates a credential](#when-the-servi
 
 **Accounts need nothing from you.** Users can run several accounts of your
 connector, and the runtime creates one session per account with that account's
-own `context.credentials`. Write the adapter as if there were one. Two
-consequences:
+own `context.credentials`. Write the adapter as if there were one. The primary
+account is named `principal` (`DEFAULT_ACCOUNT` in `packages/core/src/accounts.ts`);
+`default` is only its legacy alias, so it is never an account name you choose or
+document. Two consequences:
 
 - **Every declared field is per account**, not only the secrets: a base URL or an
   OAuth client id is read from the account's own value, with no fallback to the
@@ -586,6 +620,30 @@ slow, flaky, and rude to the upstream.
 Ship a `README.md` with the status, the source kind, the credential table, and
 the tool table. See `adapters/wallapop/README.md`.
 
+## 10. Release it
+
+Releases are cut by release-please, not by hand. A new adapter is not picked up
+until it is registered in two files. The adapter contract test
+(`packages/cli/src/adapter-contract.test.ts`) fails a publishable adapter that
+is missing from either, or whose manifest version differs from its
+`package.json`:
+
+- `release-please-config.json`: an entry under `packages`, such as
+  `"adapters/<service>": { "component": "@pontix/adapter-<service>" }`.
+- `.release-please-manifest.json`: the version it starts from, such as
+  `"adapters/<service>": "0.1.0"`. Never `0.0.x`, where a caret range pins
+  exactly.
+
+The first publish also needs the maintainer to run `pnpm release:trust`, because
+npm only lets a package that already exists trust the release workflow. That, the
+approval of the `npm-release` run and the rest of the flow are in
+[docs/releasing.md](releasing.md); do not repeat them here.
+
+The pull request title becomes the squash-merge commit that release-please
+reads, so it must be a Conventional Commit, for example
+`feat(<service>): add the <service> connector`. The `pr-title` workflow fails
+anything else; see [Writing the PR title](../CONTRIBUTING.md#writing-the-pr-title).
+
 ## Checklist
 
 - [ ] `sourceKind` is honest
@@ -609,3 +667,6 @@ the tool table. See `adapters/wallapop/README.md`.
 - [ ] Fixtures committed, mappers tested
 - [ ] No live-service calls in tests
 - [ ] README with status, credentials and tools
+- [ ] `ADAPTER_ID` and the package name match the directory, and credential `env` names carry `<service>` (the contract test checks the first two)
+- [ ] Entries in `release-please-config.json` and `.release-please-manifest.json`, at the package's version (the contract test checks it)
+- [ ] PR title is a Conventional Commit (`feat(<service>): ...`)

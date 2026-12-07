@@ -313,3 +313,72 @@ export function pontixMetadataProblems(manifest: unknown): readonly string[] {
   }
   return problems;
 }
+
+/**
+ * Whether an adapter directory ships to npm: not a `_` folder (`_template`,
+ * `_parked`) and not `private`. These are the adapters `release.yml` discovers.
+ */
+export function isPublishableAdapter(directory: string, manifest: unknown): boolean {
+  if (directory.startsWith("_")) return false;
+  const isPrivate =
+    typeof manifest === "object" && manifest !== null && (manifest as Record<string, unknown>)["private"] === true;
+  return !isPrivate;
+}
+
+/**
+ * What is wrong with an adapter's identity, or nothing.
+ *
+ * The CLI serves `adapters/<dir>` only when the package is called
+ * `@pontix/adapter-<dir>`, and every tool is prefixed with the adapter's own
+ * `id`. A copy of the template that kept `id: "template"` is still found by
+ * `pontix inspect`, but under the wrong id, so the three names must agree.
+ */
+export function adapterIdentityProblems(directory: string, manifest: unknown, id: unknown): readonly string[] {
+  const name =
+    typeof manifest === "object" && manifest !== null ? (manifest as Record<string, unknown>)["name"] : undefined;
+  const problems: string[] = [];
+  if (name !== `@pontix/adapter-${directory}`) {
+    problems.push(`package name is ${JSON.stringify(name)}, expected "@pontix/adapter-${directory}"`);
+  }
+  if (id !== directory) {
+    problems.push(`ADAPTER_ID is ${JSON.stringify(id)}, expected "${directory}" (the directory name)`);
+  }
+  return problems;
+}
+
+/**
+ * What is wrong with an adapter's release-please registration, or nothing: an
+ * entry in `release-please-config.json` and one in
+ * `.release-please-manifest.json` whose version is the package's own. Without
+ * both, release-please never releases the adapter and `release.yml` has nothing
+ * to publish.
+ */
+export function releaseRegistrationProblems(
+  directory: string,
+  manifest: unknown,
+  config: unknown,
+  versions: unknown,
+): readonly string[] {
+  const key = `adapters/${directory}`;
+  const packages =
+    typeof config === "object" && config !== null ? (config as Record<string, unknown>)["packages"] : undefined;
+  const registered =
+    typeof packages === "object" && packages !== null && Object.hasOwn(packages, key);
+  const problems: string[] = [];
+  if (!registered) problems.push(`release-please-config.json has no packages["${key}"] entry`);
+
+  const recorded =
+    typeof versions === "object" && versions !== null && Object.hasOwn(versions, key)
+      ? (versions as Record<string, unknown>)[key]
+      : undefined;
+  const own =
+    typeof manifest === "object" && manifest !== null ? (manifest as Record<string, unknown>)["version"] : undefined;
+  if (recorded === undefined) {
+    problems.push(`.release-please-manifest.json has no "${key}" entry`);
+  } else if (recorded !== own) {
+    problems.push(
+      `.release-please-manifest.json has "${key}": ${JSON.stringify(recorded)} but package.json is ${JSON.stringify(own)}`,
+    );
+  }
+  return problems;
+}

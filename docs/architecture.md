@@ -34,7 +34,7 @@ supported:
 - **Published expiry and a refresh endpoint.** Renewal happens *before* a
   request would fail. Renewal being rejected is ordinary — services rotate and
   expire refresh tokens — so it falls back to a full login rather than erroring.
-  `adapters/playtomic` is the worked example.
+  `adapters/wallapop` is the worked example.
 - **No expiry, no refresh.** The only signal is a rejected request, so
   `HttpClient` recovers once on a 401/403 and retries with the new token.
   `adapters/mercadona` is the worked example.
