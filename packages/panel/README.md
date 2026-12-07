@@ -109,8 +109,10 @@ releases of `getpontix/pontix` (one GET, nothing sent but a generic
 `pontix-panel` user agent). The browser never talks to either: the requests are
 made by the panel process, so the page's policy stays `connect-src 'self'`.
 
-- Results are cached in memory for 15 minutes (five minutes after a failure) and the
-  call times out after three seconds. Offline, the answer is "unknown" and the
+- Results are cached in memory, five minutes after a failure; otherwise an hour
+  for the npm check and 15 minutes for the Pontix release check, so a new
+  release shows up soon after it is published. Each call times out after three
+  seconds. Offline, the answer is "unknown" and the
   module list is unaffected. The check runs after the page has drawn, through
   `GET /api/updates`, behind the same session as every other read.
 - A prerelease under `latest` is never offered over a release.
