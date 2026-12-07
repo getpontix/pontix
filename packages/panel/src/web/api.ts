@@ -284,7 +284,11 @@ export interface LoginResult {
  */
 export async function loginModule(id: string, token: string | null, account?: string): Promise<LoginResult> {
   const response = await fetch(`/api/modules/${encodeURIComponent(id)}/login`, accountPost(token, account));
-  if (!response.ok) throw new Error(String(response.status));
+  if (!response.ok) {
+    // The code is what the page branches on (`login_in_progress`), not the status.
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    throw new SignInError(response.status, typeof body.error === "string" ? body.error : `http_${response.status}`);
+  }
   return (await response.json()) as LoginResult;
 }
 
