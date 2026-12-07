@@ -1,7 +1,7 @@
 {
   "packages/core": "0.5.0",
-  "packages/mcp-runtime": "0.6.1",
-  "packages/cli": "0.12.0",
+  "packages/mcp-runtime": "0.6.2",
+  "packages/cli": "0.12.1",
   "packages/panel": "0.6.0",
   "adapters/gcal": "0.5.0",
   "adapters/duin": "0.3.1",
