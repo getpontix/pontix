@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.12.0...@pontix/cli@0.12.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **cli:** make the npm install path work from a fresh install ([#60](https://github.com/getpontix/pontix/issues/60)) ([f8f5548](https://github.com/getpontix/pontix/commit/f8f55488861346669df4968056f0f44c2f14925a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.6.2
+
 ## [0.12.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.11.0...@pontix/cli@0.12.0) (2026-12-06)
 
 
