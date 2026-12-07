@@ -92,6 +92,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry request, and every icon download; the panel then never shows "update available". See below. |
+| `PONTIX_PANEL_PUBLIC_URL` | — | The panel's external base URL, e.g. `https://pontix.example.com`. When set, the OAuth sign-in redirects to `<it>/oauth/callback` instead of `http://127.0.0.1:<port>/oauth/callback`. Must be `https://` (`http://` only for loopback), the bare origin with no path, query, fragment or credentials; anything else refuses to start. Operator-set only, never read from a request. |
 | `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
@@ -201,9 +202,9 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
   panel's own files. All three are mode 0700 and the key never sits beside the
   store. The key and the token are generated on first start; the token is never
   logged, and its path reaches the panel as `PONTIX_HTTP_TOKEN_FILE`.
-- Both ports are published on `127.0.0.1` only, and the panel's port is the same
-  on both sides because the Google Calendar sign-in redirects to
-  `http://127.0.0.1:<port>/oauth/callback`.
+- Both ports are published on `127.0.0.1` only. Without `PONTIX_PANEL_PUBLIC_URL`
+  the panel's port is the same on both sides because the Google Calendar sign-in
+  redirects to `http://127.0.0.1:<port>/oauth/callback`.
 - Docker Compose 2.23.1 or later is required (inline `configs.content`;
   introduced in that version per the Compose file reference).
 - Tags of `ghcr.io/getpontix/pontix`: `latest`, `X.Y.Z` (the `@pontix/cli`
@@ -219,13 +220,25 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
 
 ### Google Calendar sign-in on a remote host
 
-The panel builds the redirect address from the address it is bound to, and a
-wildcard bind (the image binds `0.0.0.0`) becomes `127.0.0.1`, so it is always
-`http://127.0.0.1:7801/oauth/callback` in Docker. It is not configurable. If you
-open the panel from another machine, Google redirects *that* machine's browser to
-its own `127.0.0.1:7801`, where nothing answers. Forward the port while you sign
-in, from the machine whose browser you use, and open the panel through the
-tunnel too:
+By default the panel builds the redirect address from the address it is bound
+to, and a wildcard bind (the image binds `0.0.0.0`) becomes `127.0.0.1`, so the
+sign-in only works from a browser on the Docker host itself. For a panel you
+reach by name, tell it where that is:
+
+```sh
+PONTIX_PANEL_PUBLIC_URL=https://pontix.example.com
+```
+
+The redirect is then `https://pontix.example.com/oauth/callback`. Register that
+exact address on a Google "Web application" client; the step-by-step is in the
+[Google Calendar connector README](../../adapters/gcal/README.md#setting-up-your-google-client).
+The value is the bare origin: the panel is served from `/` and cannot run under
+a path prefix, so a value with a path is refused at start. Put TLS in front of
+the panel and set `PONTIX_PANEL_SECURE_COOKIES=true`.
+
+An SSH tunnel still works without this setting, if you would rather not expose
+the panel: forward the port while you sign in, from the machine whose browser you
+use, and open the panel through the tunnel too.
 
 ```sh
 ssh -L 7801:127.0.0.1:7801 user@docker-host
@@ -233,13 +246,10 @@ ssh -L 7801:127.0.0.1:7801 user@docker-host
 ```
 
 This needs the compose default, which publishes the panel on the host's
-`127.0.0.1:7801`. With the tunnel in place the panel is reached over plain HTTP on
-loopback, so set `PONTIX_PANEL_SECURE_COOKIES=false` for that session (it is meant for
-plain loopback use; with `true` the panel expects HTTPS), or sign in once on the
-Docker host itself. The callback route does not need the panel's
-session cookie; the one-time `state` protects it. Your OAuth client must allow
-that redirect (a "Desktop app" client allows loopback addresses). A configurable
-callback is not implemented.
+`127.0.0.1:7801`, and `PONTIX_PANEL_SECURE_COOKIES=false` for that session (it is
+meant for plain loopback use; with `true` the panel expects HTTPS). The callback
+route does not need the panel's session cookie; the one-time `state` protects it.
+A "Desktop app" client allows that loopback redirect.
 
 ### Connect a client
 

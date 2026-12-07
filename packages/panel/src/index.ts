@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { credentialedViewUrl } from "./login-view-url.js";
+import { readPublicUrl } from "./oauth.js";
 import { createPanel } from "./server.js";
 
 /**
@@ -72,6 +73,8 @@ async function main(): Promise<void> {
   // Where clients reach the MCP server, and the file holding its token. Both
   // come from the image's entrypoint; run the panel alone and neither is set.
   const mcpUrl = readViewUrl(process.env["PONTIX_MCP_PUBLIC_URL"], "PONTIX_MCP_PUBLIC_URL");
+  // Where the operator's browser reaches this panel; the OAuth redirect goes there.
+  const publicUrl = readPublicUrl(process.env["PONTIX_PANEL_PUBLIC_URL"]);
   const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
@@ -110,6 +113,7 @@ async function main(): Promise<void> {
     ...(mcpUrl === undefined && mcpTokenFile === undefined
       ? {}
       : { mcp: { ...(mcpUrl === undefined ? {} : { url: mcpUrl }), ...(mcpTokenFile === undefined ? {} : { tokenFile: mcpTokenFile }) } }),
+    ...(publicUrl === undefined ? {} : { publicUrl }),
     host,
     port,
     // Behind a proxy that terminates TLS, the session cookie should refuse to

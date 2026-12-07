@@ -116,6 +116,12 @@ export interface PanelOptions {
    * runs on its own and the page explains how to start the HTTP server.
    */
   readonly mcp?: McpConnection;
+  /**
+   * The panel's external base URL, from `PONTIX_PANEL_PUBLIC_URL` and already
+   * validated. When set it is the origin of the OAuth `redirect_uri`; unset keeps
+   * the address the panel bound.
+   */
+  readonly publicUrl?: string;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -831,7 +837,7 @@ async function handle(
     send(response, 200, {
       url: authorizationUrl(module.oauth, {
         clientId,
-        redirectUri: redirectUriFor(flow.bound),
+        redirectUri: redirectUriFor(flow.bound, options.publicUrl),
         state,
         challenge,
       }),
@@ -1191,7 +1197,7 @@ async function finishSignIn(
       clientSecret: secret,
       code,
       verifier: redeemed.verifier,
-      redirectUri: redirectUriFor(flow.bound),
+      redirectUri: redirectUriFor(flow.bound, options.publicUrl),
     });
     options.secrets.set(module.id, spec.refreshTokenField, refreshToken, account);
     // Started before the page answers and not waited for: the tab says
