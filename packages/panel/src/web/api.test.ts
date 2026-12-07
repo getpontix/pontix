@@ -268,7 +268,23 @@ describe("logging in through the panel host", () => {
   it("throws when the panel refuses the request", () => {
     serve({ "/api/modules/gcal/login": { status: 404, body: { error: "use_http_oauth" } } });
 
-    return expect(loginModule("gcal", "tok")).rejects.toThrow("404");
+    return expect(loginModule("gcal", "tok")).rejects.toMatchObject({ status: 404, error: "use_http_oauth" });
+  });
+
+  it("carries the server's code when a login is already running", async () => {
+    serve({ "/api/modules/telegram/login": { status: 409, body: { error: "login_in_progress" } } });
+
+    const failure = await loginModule("telegram", "tok").catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(SignInError);
+    expect(failure).toMatchObject({ status: 409, error: "login_in_progress" });
+  });
+
+  it("falls back to the status when the refusal has no readable body", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve({ ok: false, status: 500, json: () => Promise.reject(new Error("not json")) }),
+    );
+
+    await expect(loginModule("gcal", "tok")).rejects.toMatchObject({ status: 500, error: "http_500" });
   });
 });
 

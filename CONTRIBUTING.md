@@ -68,10 +68,30 @@ free, connectors included. No feature is withheld and nothing is sold.
 - **Pull requests** link to an issue (`Closes #123`) and follow the template.
 - Pull requests are **squash-merged**, and the PR title becomes the commit
   message, so write it as a [Conventional Commit](https://www.conventionalcommits.org/).
+- An automated **PR title check** fails a pull request whose title is not a
+  Conventional Commit; see [Writing the PR title](#writing-the-pr-title).
 - An automated **DCO check** fails any pull request with a commit that lacks a
   matching `Signed-off-by:` line; see [Before your first pull request](#before-your-first-pull-request).
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Writing the PR title
+
+The squash-merged title is what release-please reads to pick each package's next
+version and to write its changelog, so the type matters:
+
+| Title | Effect |
+| --- | --- |
+| `fix: ...` | patch release |
+| `feat: ...` | minor release |
+| `feat!: ...` or a `BREAKING CHANGE:` footer | breaking release: a minor bump while a package is `0.x`, a major one after |
+| `docs:`, `chore:`, `test:`, `ci:` | no release by themselves |
+
+The scope names the package a change belongs to in the changelog, for example
+`feat(wallapop): add the favourites tool` or `fix(panel): ...`. A CI check
+(`.github/workflows/pr-title.yml`) fails a title that is not
+`type(scope)?: description`. The full release flow is in
+[docs/releasing.md](docs/releasing.md).
 
 ## Pull requests
 

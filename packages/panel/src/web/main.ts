@@ -699,10 +699,10 @@ async function login(id: string, account: string, button: HTMLButtonElement): Pr
     }
   } catch (error) {
     note.className = "verdict bad";
-    // 409: an earlier sign-in for this account is still waiting, often from
+    // login_in_progress (409): an earlier sign-in for this account is still waiting, often from
     // before a page reload. It is not a failure, and its browser view is
     // exactly where the operator should go, so keep the link and the view.
-    if (error instanceof Error && error.message === "409") {
+    if (error instanceof SignInError && error.error === "login_in_progress") {
       note.textContent = t.loginBusy;
       appendViewLink(note, t);
       return;

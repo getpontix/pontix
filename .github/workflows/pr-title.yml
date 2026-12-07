@@ -1,0 +1,35 @@
+name: pr-title
+
+# Release versions and changelogs are computed from the squash-merged pull
+# request title (docs/releasing.md), so the title must be a Conventional
+# Commit. Runs on pull_request only, with no secrets. The title is read through
+# env and only ever tested as data, never interpolated into the script.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: .+'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "PR title is a Conventional Commit."
+            exit 0
+          fi
+          echo "::error::PR title is not a Conventional Commit: $TITLE"
+          echo
+          echo "Use: type(scope)?: description"
+          echo "Types: build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test"
+          echo "Example: feat(wallapop): add the favourites tool"
+          echo "Edit the title on the pull request page; this check runs again."
+          exit 1
