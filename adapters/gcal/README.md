@@ -70,6 +70,57 @@ Pontix cannot ship an OAuth client. The repository is public, so a client
 secret committed here would not be one — the same reason `gcloud` and `rclone`
 make you create your own.
 
+## Setting up your Google client
+
+Pontix cannot ship a client (see above), so you create one in your own Google
+Cloud project. Google's console menus get renamed now and then; the names below
+are the ones its help pages use at the time of writing.
+
+1. **Create a project** in the [Google Cloud console](https://console.cloud.google.com/)
+   (any name; a personal project is fine).
+2. **Enable the Google Calendar API** for it: *APIs & Services*, *Library*,
+   search for "Google Calendar API", *Enable*.
+3. **Configure the OAuth consent screen** (*Google Auth platform* in newer
+   consoles, *APIs & Services > OAuth consent screen* in older ones). Pick the
+   **External** user type, fill in the app name and your contact email, and add
+   the Google account whose calendar you will connect as a **test user**.
+4. **Create the OAuth client** (*Credentials*, *Create credentials*, *OAuth
+   client ID*). The type depends on where the panel runs:
+
+   | Panel runs | Client type | Redirect |
+   | --- | --- | --- |
+   | On the machine whose browser you use (default, loopback) | **Desktop app** | Nothing to register; Google allows loopback redirects for this type |
+   | On another host, behind a proxy or in Docker on a server | **Web application** | Add `<PONTIX_PANEL_PUBLIC_URL>/oauth/callback` under *Authorized redirect URIs*, character for character |
+
+   For the remote case set `PONTIX_PANEL_PUBLIC_URL` on the panel to its
+   external address (for example `https://pontix.example.com`); the panel then
+   sends exactly `https://pontix.example.com/oauth/callback` as the redirect. A
+   mismatch with the registered URI is refused by Google as `redirect_uri_mismatch`.
+   See the [panel README](../../packages/panel/README.md#google-calendar-sign-in-on-a-remote-host).
+5. **Put the client id and secret where Pontix reads them**: `PONTIX_GCAL_CLIENT_ID`
+   and `PONTIX_GCAL_CLIENT_SECRET` in the environment file (table above), or the
+   same fields in the panel when it manages credentials. Then press *Sign in with
+   Google* in the panel, or obtain the refresh token yourself as described below.
+
+### Testing mode and the 7-day expiry
+
+A new project's consent screen starts in **Testing**. Google states that
+authorizations by a test user expire seven days after consent, and that a
+refresh token received for them expires too
+([consent screen help](https://support.google.com/cloud/answer/15549945)).
+That is the failure you would otherwise hit a week later: the connector answers
+`auth_required`, naming this cause.
+
+To avoid it, set the publishing status to **In production** (*Audience*, *Publish
+app*). Google then no longer limits authorizations to test users. Calendar scopes
+are sensitive, so the app is **unverified**: Google shows a "Google hasn't verified
+this app" warning when you sign in, and you continue through *Advanced*. For a
+client only you use, that warning is expected and you do not need to submit the
+app for verification. Google's pages say verification may be required for
+sensitive scopes if you open the app to other users; this has not been measured
+here beyond the single-account case. After publishing, sign in again to get a
+refresh token that is not tied to the Testing window.
+
 ## Getting a refresh token
 
 There is no browser step at runtime. Create an OAuth client in your own Google

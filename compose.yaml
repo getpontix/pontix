@@ -19,8 +19,9 @@ services:
     # Loopback only by default. Publishing either port beyond the host means
     # putting TLS in front of it and setting PONTIX_PANEL_SECURE_COOKIES=true,
     # because the passphrase and the MCP token then guard someone's real accounts.
-    # The panel's port is the same on both sides on purpose: the Google Calendar
-    # sign-in redirects to http://127.0.0.1:<the panel's bound port>/oauth/callback.
+    # The panel's port is the same on both sides on purpose: unless
+    # PONTIX_PANEL_PUBLIC_URL is set (below), the Google Calendar sign-in
+    # redirects to http://127.0.0.1:<the panel's bound port>/oauth/callback.
     # The MCP server compares the request's whole Host header with its allowed
     # list, so a remapped port or a proxy needs PONTIX_HTTP_ALLOWED_HOSTS (below).
     ports:
@@ -33,6 +34,10 @@ services:
       # cookie would then lack the Secure attribute. Set it to `true` behind
       # TLS, or to `false` for plain loopback use.
       PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:?set to true behind TLS, or false on loopback}
+      # Reaching the panel by name (a proxy, another host)? Set its external
+      # address, e.g. https://pontix.example.com, so OAuth sign-ins redirect
+      # there. Empty keeps the loopback redirect.
+      PONTIX_PANEL_PUBLIC_URL: ${PONTIX_PANEL_PUBLIC_URL:-}
       PONTIX_PANEL_ICONS: /icons
       # Reaching the server by a name other than localhost:7800? List every Host
       # header your clients send, comma-separated. Each entry must equal the
