@@ -29,7 +29,7 @@ changes, so a rename is a JSON edit rather than a release. That includes the
 **login response** — it is the payload with the least confirmed names in any
 connector, because nobody captures a login twice, and reading it with a
 hand-written `??` chain is the one place `pontix capture` cannot see and drift
-cannot report. `adapters/playtomic/src/auth.ts` is the worked example.
+cannot report. `adapters/wallapop/src/auth.ts` is the worked example.
 
 Once the connector talks to a real account:
 

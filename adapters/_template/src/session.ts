@@ -22,7 +22,7 @@ export async function createSession(context: AdapterContext): Promise<TemplateSe
     // recover. Any service that issues a *token* from credentials must go
     // through `AuthFlow`/`AuthSession` instead, with the login response read
     // through `mappers.json` like every other response — see
-    // `adapters/playtomic/src/auth.ts`.
+    // `adapters/wallapop/src/auth.ts`.
     defaultHeaders: {
       authorization: `Bearer ${context.credentials["apiKey"] ?? ""}`,
       accept: "application/json",
