@@ -446,24 +446,31 @@ describe("buildServer", () => {
     ).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  it("refuses to start when the only module cannot resolve its credentials", async () => {
-    // Tolerant per module, but a hub with nothing to serve is a startup
-    // failure: a client would otherwise connect to an empty, silent server.
-    await expect(buildServer([buildAdapter()], { env: {} })).rejects.toMatchObject({
-      code: "auth_required",
-    });
+  it("keeps serving, with pontix_status naming the problem, when no module can start", async () => {
+    // Not a startup failure: a client handed "server failed" cannot see why,
+    // while a running hub answers pontix_status. The HTTP hub always did this.
+    const { server, close, modules } = await buildServer([buildAdapter()], { env: {} });
+    try {
+      expect(modules()).toEqual([expect.objectContaining({ id: buildAdapter().id, state: "unavailable" })]);
+      const client = new Client({ name: "test", version: "0" });
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+      const listed = await client.listTools();
+      expect(listed.tools.map((tool) => tool.name)).toEqual(["pontix_status"]);
+    } finally {
+      await close();
+    }
   });
 
-  it("stays up serving nothing when told a start may serve nothing", async () => {
-    // The HTTP hub: a module switched on in the panel before its credentials
-    // are in must not stop the server, or the container restarts in a loop.
-    const started = await startModules([buildAdapter()], { env: {} }, false);
+  it("reports the given version as the server version", async () => {
+    const { server, close } = await buildServer([buildAdapter()], { env: { ...ENV }, version: "1.2.3" });
     try {
-      expect(started.modules()).toEqual([
-        expect.objectContaining({ id: buildAdapter().id, state: "unavailable" }),
-      ]);
+      const client = new Client({ name: "test", version: "0" });
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+      expect(client.getServerVersion()).toMatchObject({ name: "pontix", version: "1.2.3" });
     } finally {
-      await started.close();
+      await close();
     }
   });
 });

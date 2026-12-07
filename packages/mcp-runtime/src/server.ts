@@ -104,14 +104,6 @@ interface Slot {
 export async function startModules(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-  /**
-   * Whether a start that serves nothing is a failure. True for a server an MCP
-   * client spawns, which would otherwise hand that client an empty hub. False
-   * for the long-lived HTTP hub: there the panel switches a module on before
-   * its credentials are in, and exiting would take the panel's container down
-   * with it. The module is reported unavailable and retried instead.
-   */
-  requireOneServing = true,
 ): Promise<StartedModules> {
   if (adapters.length === 0) {
     throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
@@ -279,16 +271,17 @@ export async function startModules(
   running = true;
 
   const stillServing = [...slots.values()].filter((slot) => slot.current?.register !== undefined);
-  if (requireOneServing && stillServing.length === 0 && initial.some((id) => slots.has(id))) {
-    // Nothing to serve is a startup failure, not a degraded server: an MCP
-    // client would otherwise connect to a hub with no tools and no explanation.
-    // Settled, not all: a closer that rejects here must not replace the reason
-    // nothing started with an unrelated cleanup failure.
-    await Promise.allSettled([...slots.values()].map((slot) => slot.current?.accounts?.close()));
-    throw new PontixError(
-      "auth_required",
-      `No module could start. ${currentModules().map((m) => `${m.id}: ${m.problem ?? "unknown"}`).join("; ")}`,
-    );
+  if (stillServing.length === 0 && initial.some((id) => slots.has(id))) {
+    // Not a startup failure: an MCP client that is handed "server failed" cannot
+    // see why, while a server that is up answers `pontix_status` with each
+    // module's problem. The same as the HTTP hub, where the panel switches a
+    // module on before its credentials are in. The reason goes to stderr too,
+    // for whoever reads the client's MCP log, and each module is retried.
+    logger.warn("no module could start; serving pontix_status only. Ask pontix_status for details", {
+      modules: currentModules()
+        .map((m) => `${m.id}: ${m.problem ?? "unknown"}`)
+        .join("; "),
+    });
   }
 
   // A password changed in the panel reaches a server that is already running,
@@ -323,7 +316,7 @@ export async function startModules(
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
     build: () => {
-      const server = new McpServer({ name: "pontix", version: "0.0.0" });
+      const server = new McpServer({ name: "pontix", version: options.version ?? "0.0.0" });
       const handles = new Map<string, RegisteredTool[]>();
       for (const slot of slots.values()) {
         if (slot.enabled && slot.current?.register !== undefined) {

@@ -9,6 +9,8 @@ import { LEGACY_ACCOUNT, PontixError, isAccountName, type LogLevel } from "@pont
  * the code that happens to call it.
  */
 export interface ServeOptions {
+  /** The version reported as the MCP `serverInfo.version`; the host's own, since this package cannot know which CLI embeds it. */
+  readonly version?: string | undefined;
   readonly requestsPerMinute?: number | undefined;
   readonly logLevel?: LogLevel | undefined;
   /**

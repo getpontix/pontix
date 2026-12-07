@@ -33,6 +33,28 @@ export interface AdapterEntry {
 }
 
 /**
+ * The command that adds a connector where this CLI will find it.
+ *
+ * A global npm install (`<prefix>/lib/node_modules/@pontix/cli`, or
+ * `<prefix>\\node_modules\\@pontix\\cli` on Windows) needs `npm install -g`:
+ * `pnpm add` would put the adapter in some project, where this CLI never looks.
+ * Anything else keeps the project-local default.
+ */
+export function installHint(
+  packageName: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+): string {
+  let root: string;
+  try {
+    root = dirname(realpathSync(from));
+  } catch {
+    return `pnpm add ${packageName}`;
+  }
+  const isGlobalNpm = /[\\/](lib|npm)[\\/]node_modules[\\/]@pontix[\\/]cli$/.test(root) && !root.includes(`${sep}.pnpm${sep}`);
+  return isGlobalNpm ? `npm install -g ${packageName}` : `pnpm add ${packageName}`;
+}
+
+/**
  * Finds a module's entrypoint. The one place that decides where a module is, so
  * that loading it and locating its files beside it (`pontix capture --write`
  * reads `mappers.json` from there) can never disagree.
@@ -80,7 +102,7 @@ export function resolveAdapterEntry(
     if (!isPackageAbsent(cause, packageName)) throw cause;
     const path = builtAdapters(from).get(id);
     if (path === undefined) {
-      throw new Error(`Adapter "${id}" is not installed. Try: pnpm add ${packageName}`, { cause });
+      throw new Error(`Adapter "${id}" is not installed. Try: ${installHint(packageName)}`, { cause });
     }
     return { source: "checkout", path };
   }
