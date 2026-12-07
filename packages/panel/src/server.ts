@@ -11,6 +11,7 @@ import { mergeCatalog, readCatalog, type CatalogItem, type InstallDescriptor } f
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
 import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
+import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
 import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
@@ -87,6 +88,15 @@ export interface PanelOptions {
    */
   readonly updates?: UpdateChecker | null;
   /**
+   * The GitHub releases client behind `GET /api/pontix-update`. Absent: a real
+   * one, unless `updates` is `null`, because that one switch
+   * (`PONTIX_PANEL_UPDATE_CHECK=off`) means no outbound request at all. A test
+   * hands in one with a stub `fetch`.
+   */
+  readonly releases?: ReleaseChecker | null;
+  /** The release manifest this build was made from. Found beside the code when absent. */
+  readonly manifestPath?: string;
+  /**
    * Downloads each connector's official icon into the icon directory. Absent:
    * a real one, unless `updates` is `null`, because that switch
    * (`PONTIX_PANEL_UPDATE_CHECK=off`) means no outbound requests at all. A test
@@ -158,6 +168,8 @@ export function createPanel(options: PanelOptions): {
   const loginSessions = new LoginSessions(options.loginSessions);
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
+  const releases =
+    options.releases !== undefined ? options.releases : updates === null ? null : new ReleaseChecker();
   const icons =
     options.iconFetcher !== undefined
       ? options.iconFetcher
@@ -172,7 +184,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, icons, container, updater, loginSessions, confirming }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, updater, loginSessions, confirming }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -254,6 +266,7 @@ async function handle(
   loginsInFlight: Set<string>,
   registry: {
     readonly updates: UpdateChecker | null;
+    readonly releases: ReleaseChecker | null;
     readonly icons: IconFetcher | null;
     readonly container: boolean;
     readonly updater: Updater;
@@ -442,6 +455,21 @@ async function handle(
       updates,
     };
     send(response, 200, answer);
+    return;
+  }
+
+  // Whether Pontix itself has a newer release. Same rules as the route above:
+  // behind the session, off with the one switch, "unknown" on any failure.
+  if (request.method === "GET" && url.pathname === "/api/pontix-update") {
+    send(
+      response,
+      200,
+      await checkPontixUpdate({
+        checker: registry.releases,
+        installed: registry.releases === null ? null : readInstalledVersions(options.manifestPath ?? defaultManifestPath()),
+        container: registry.container,
+      }),
+    );
     return;
   }
 

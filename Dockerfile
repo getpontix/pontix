@@ -7,7 +7,9 @@ WORKDIR /app
 # The pnpm version comes from `packageManager` in package.json, so the image
 # installs with the same one the lockfile was written by.
 RUN corepack enable
-COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
+# The release manifest is baked in so the panel knows which version of every
+# package this image was built from, and can tell when a newer release exists.
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json .release-please-manifest.json ./
 COPY packages ./packages
 COPY adapters ./adapters
 RUN pnpm install --frozen-lockfile && pnpm -r build
