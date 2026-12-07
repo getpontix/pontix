@@ -26,8 +26,11 @@ import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { readEnabledIds, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
+import { storeFor } from "./store.js";
+import { formatSummary } from "./summary.js";
+import { cliVersion } from "./version.js";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
-import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, loadAdapter } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -52,7 +55,8 @@ Usage:
   pontix accounts primary <module> <name> [--accounts-file <path>]
                 [--env-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
-  pontix inspect [<module>...]
+  pontix inspect [<module>...] [--summary]
+  pontix --version
 
 Write-capable tools are off unless allowed. --allow-writes alone allows every
 one; --allow-writes=<name>[,<name>...] allows only those named, where a name is
@@ -90,13 +94,24 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
 
+  if (command === "--version" || command === "-v") {
+    process.stdout.write(`${cliVersion()}\n`);
+    return;
+  }
+
   const { named, flags } = partition(rest);
 
   loadCredentialFile(flags);
 
   if (command === "inspect") {
     // stdout is free here: inspect does not speak MCP.
-    process.stdout.write(`${JSON.stringify(await inspect(named), null, 2)}\n`);
+    // The default is the panel's contract. --summary is for a person.
+    const inspected = await inspect(named);
+    process.stdout.write(
+      flags.includes("--summary")
+        ? `${formatSummary(inspected as Parameters<typeof formatSummary>[0])}\n`
+        : `${JSON.stringify(inspected, null, 2)}\n`,
+    );
     return;
   }
 
@@ -121,7 +136,7 @@ async function main(argv: readonly string[]): Promise<void> {
 
   if (command === "login") {
     const code = await runLogin(named, flags, {
-      openStore: () => openCredentialStore(flags),
+      openStore: () => openCredentialStore(flags, true),
       ...(named.length === 1 ? accountDeps(flags, named[0] as string) : {}),
     });
     if (code !== 0) process.exitCode = code;
@@ -158,6 +173,7 @@ async function main(argv: readonly string[]): Promise<void> {
       join(homedir(), ".config", "pontix", "status.json"),
     // Where connectors that allow one live session per account keep their locks.
     locksDir: process.env["PONTIX_LOCKS_DIR"] ?? join(homedir(), ".config", "pontix", "locks"),
+    version: cliVersion(),
     // Where the primary account of each module is named, read by the runtime.
     accountsPath: resolveAccountsPath(flags),
     // One key for every connector, instead of one variable per field. Read
@@ -256,12 +272,10 @@ async function runCheck(named: readonly string[], flags: readonly string[]): Pro
  * and failed on a machine whose store `check` read fine). Undefined with no key
  * or no file, which leaves the environment as the only source.
  */
-function openCredentialStore(flags: readonly string[]): SecretStore | undefined {
+function openCredentialStore(flags: readonly string[], create = false): SecretStore | undefined {
   const secretsPath = resolveSecretsPath(flags);
   const secretKey = resolveKey(flags, secretsPath);
-  return secretKey === undefined || !SecretStore.exists(secretsPath)
-    ? undefined
-    : SecretStore.open(secretsPath, secretKey);
+  return storeFor(secretsPath, secretKey, create);
 }
 
 /**
@@ -433,7 +447,7 @@ async function resolveModules(
 
   const discovered = discoverAdapterIds();
   if (discovered.length === 0) {
-    throw new Error("No modules installed. Try: pnpm add @pontix/adapter-duin");
+    throw new Error(`No modules installed. Try: ${installHint("@pontix/adapter-duin")}`);
   }
 
   const logger = createLogger(logLevel, "pontix");
@@ -666,6 +680,13 @@ function readNumberFlag(argv: readonly string[], flag: string): number | undefin
   if (!Number.isFinite(value)) throw new Error(`${flag} expects a number, got "${raw}".`);
   return value;
 }
+
+// `pontix inspect | head` closes the pipe while the rest is still being written.
+// That is the reader being done, not a failure: stop caring about stdout, and
+// leave the command's own exit code alone, so a real failure still shows.
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") throw error;
+});
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);

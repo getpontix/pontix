@@ -264,8 +264,10 @@ describe("pontix serve mercadona", () => {
   it("never reads a .env from the directory it happens to run in", async () => {
     const dir = mkdtempSync(`${tmpdir()}/conduit-plant-`);
     writeFileSync(`${dir}/.env`, "PONTIX_MERCADONA_REFRESH_TOKEN=planted\n");
-    // Startup can only succeed if that planted file was read. It must not be.
-    await expect(serve({ cwd: dir, onlyEnv: { PONTIX_MERCADONA_BASE_URL: baseUrl } })).rejects.toThrow();
+    // The module can only come up if that planted file was read. It must not
+    // be, so what is served is `pontix_status` alone.
+    const connected = await serve({ cwd: dir, onlyEnv: { PONTIX_MERCADONA_BASE_URL: baseUrl } });
+    expect((await connected.listTools()).tools.map((tool) => tool.name)).toEqual(["pontix_status"]);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -297,15 +299,12 @@ describe("pontix serve mercadona", () => {
     expect(stderrOutput).toContain("at least one module id");
   });
 
-  it("reports a missing credential as an actionable failure rather than starting", async () => {
-    await expect(serve({ env: { PONTIX_MERCADONA_REFRESH_TOKEN: "" } })).rejects.toThrow();
-    // The child closing is a different event from its stderr ending, so
-    // asserting on the output without this is a race.
-    await stderrDrained;
+  it("keeps serving pontix_status and names a missing credential on stderr", async () => {
+    const connected = await serve({ env: { PONTIX_MERCADONA_REFRESH_TOKEN: "" } });
+    expect((await connected.listTools()).tools.map((tool) => tool.name)).toEqual(["pontix_status"]);
+    await waitForStderr("PONTIX_MERCADONA_REFRESH_TOKEN");
 
-    // Without this the test would pass for any startup crash at all, which is
-    // not what its name claims.
-    expect(stderrOutput).toContain("PONTIX_MERCADONA_REFRESH_TOKEN");
+    expect(stderrOutput).toContain("serving pontix_status only");
     expect(stderrOutput).not.toContain("stub-refresh");
   });
 });

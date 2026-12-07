@@ -160,14 +160,71 @@ credentials in an env file and your client starts `pontix serve` itself.
 
 ```bash
 npm install -g @pontix/cli @pontix/adapter-gcal @pontix/adapter-mercadona
-curl -o pontix.env https://raw.githubusercontent.com/getpontix/pontix/main/.env.example
-                             # fill in only the modules you use
-pontix inspect               # what is installed, and what each one needs
+pontix --version
+pontix inspect --summary     # one line per module: version, install, what it needs
 ```
 
-The connectors are `@pontix/adapter-gcal`, `-duin`, `-mercadona`, `-telegram`
-and `-wallapop`. Then point your MCP client at Pontix, **one entry, every
-module**:
+Use **npm** for a global install, not `pnpm add -g`: pnpm isolates every global
+package in a directory of its own, so the CLI could not find the connectors
+installed beside it. Add a connector later with `npm install -g
+@pontix/adapter-<service>`. The connectors are `@pontix/adapter-gcal`,
+`-duin`, `-infojobs`, `-mercadona`, `-telegram` and `-wallapop`.
+
+`npm install -g` as a normal user fails with a permissions error when npm's
+prefix is a system directory. Do not use `sudo`; give npm a prefix of your own:
+
+```bash
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile   # or ~/.zshrc; open a new shell
+```
+
+or install Node with [nvm](https://github.com/nvm-sh/nvm), whose global
+packages are already yours. An MCP client does not read your shell's startup
+files, so it may not find `pontix`: put the absolute path `which pontix` prints
+in the client's `command`.
+
+**Credentials.** Copy the template, fill in only the modules you use, and
+name it in `--env-file`:
+
+```bash
+curl -o pontix.env https://raw.githubusercontent.com/getpontix/pontix/main/.env.example
+```
+
+**Credentials that a sign-in produces, without the panel.** `pontix login
+<module>` stores what a sign-in returns in the encrypted credential store, which
+needs a key. The key lives in a file **outside** `~/.config/pontix/`, which is
+where the store is backed up (`pontix` refuses a key file in that directory):
+
+```bash
+openssl rand -hex 32 > ~/.config/pontix.key && chmod 600 ~/.config/pontix.key
+pontix login mercadona                       # finds ~/.config/pontix.key by itself
+```
+
+With the key at `~/.config/pontix.key` and the store at its default
+`~/.config/pontix/secrets.json`, nothing needs naming and `pontix serve`
+reads the same store. To keep them elsewhere, name them the same way on every
+command (the flags, or `PONTIX_SECRET_KEY_FILE` and `PONTIX_SECRETS_FILE`):
+
+```bash
+pontix login mercadona --secrets-file ~/pontix/secrets.json --secret-key-file ~/pontix/secret.key
+pontix serve --secrets-file ~/pontix/secrets.json --secret-key-file ~/pontix/secret.key
+```
+
+The store is created by the first `login`. What is in the store is read before
+the env file, so both work together.
+
+**Which logins need a browser.** `pontix login mercadona` and `pontix login
+wallapop` drive a real browser: install `playwright-core` (`npm install -g
+playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
+Chromium or Chrome executable. Pontix installs neither, on purpose.
+`pontix login telegram` runs in the terminal and needs no browser. `duin` takes
+an email and a password, and `infojobs` needs no credential at all. `gcal` has no
+`pontix login` yet: its refresh token comes from the panel's "Sign in with
+Google" (Docker or from source), so for now the client id and secret go in the
+env file but the token comes from the panel (see
+[adapters/gcal](adapters/gcal/README.md#getting-a-refresh-token)).
+
+Then point your MCP client at Pontix, **one entry, every module**:
 
 ```json
 {
@@ -180,6 +237,17 @@ module**:
 }
 ```
 
+**First success.** Before wiring the client, ask one module whether its login
+works. `check` signs in once, calls no tool and reads no data, and exits non-zero
+when the module cannot be used (the verdict is the JSON it prints):
+
+```bash
+pontix check mercadona --env-file pontix.env
+```
+
+Then restart the client and ask it for `pontix_status`: it lists every module
+and whether it came up, with the reason when it did not.
+
 `serve` with no module named loads the modules you enabled in the control panel,
 or every module installed if you have never used it. Switching a module on or
 off in the panel applies to a running server within seconds; installing or
@@ -190,8 +258,9 @@ There is no `env` block, so credentials never enter a synced file, and the file
 must be named: an implicit `.env` in whatever directory you run from could
 redirect where a login carrying your credentials goes. Startup is tolerant: a
 module you have not configured goes unavailable on its own and the rest keep
-serving. Ask `pontix_status` which came up, and name modules to narrow it
-(`pontix serve mercadona`) when debugging one.
+serving, even when none starts, in which case the server stays up with
+`pontix_status` alone and says why on stderr. Ask `pontix_status` which came up,
+and name modules to narrow it (`pontix serve mercadona`) when debugging one.
 
 **From source, for contributors.** In a checkout:
 

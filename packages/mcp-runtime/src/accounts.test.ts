@@ -348,10 +348,15 @@ describe("status and activity per account", () => {
     expect(down.content[0]?.text).toMatch(/Account "principal" of probe is not available/);
   });
 
-  it("is unavailable, with the same message as before, when its only account cannot start", async () => {
-    await expect(buildServer([probe()], { env: {} })).rejects.toThrow(
-      /probe: \[auth_required\] Missing required credentials: PONTIX_PROBE_PASSWORD\./,
-    );
+  it("is unavailable, naming the missing credential, when its only account cannot start", async () => {
+    const { modules, close } = await buildServer([probe()], { env: {} });
+    try {
+      expect(modules()[0]?.problem).toMatch(
+        /\[auth_required\] Missing required credentials: PONTIX_PROBE_PASSWORD\./,
+      );
+    } finally {
+      await close();
+    }
   });
 
   it("records the account on activity for every account but the primary", async () => {
@@ -549,7 +554,7 @@ describe("what a change in the store reconnects", () => {
     const dir = scratch();
     const secretsPath = join(dir, "secrets.json");
     SecretStore.open(secretsPath, KEY).set("other", "token", "unrelated");
-    const started = await startModules([probe()], { env: {}, secretsPath, secretKey: KEY }, false);
+    const started = await startModules([probe()], { env: {}, secretsPath, secretKey: KEY });
     try {
       expect(started.modules()[0]?.state).toBe("unavailable");
       await vi.advanceTimersByTimeAsync(30 * 60_000);
