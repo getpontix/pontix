@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-telegram",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Pontix connector for Telegram: reads your own chats through the user API (MTProto), read-only. Signs in with `pontix login telegram`. Personal use only; see the README for the terms.",
   "keywords": [
     "pontix",

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.12.1...@pontix/cli@0.13.0) (2026-12-07)
+
+
+### Features
+
+* **runtime:** serve third-party data tools the operator allowed per tool ([#65](https://github.com/getpontix/pontix/issues/65)) ([a3df5bd](https://github.com/getpontix/pontix/commit/a3df5bde105898c687e377c5e1705fb4e83f785b))
+* **runtime:** serve third-party data tools the operator consented to in panel.json ([a3df5bd](https://github.com/getpontix/pontix/commit/a3df5bde105898c687e377c5e1705fb4e83f785b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.7.0
+
 ## [0.12.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.12.0...@pontix/cli@0.12.1) (2026-12-07)
 
 
