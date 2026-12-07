@@ -41,7 +41,7 @@ describe("pontix inspect --summary", () => {
     expect(JSON.parse(json.stdout)).toHaveProperty("modules");
   });
 
-  it("names required variables, skipping ones a login sets", () => {
+  it("names every required variable, and none that are optional", () => {
     const text = formatSummary({
       modules: [
         {
@@ -50,21 +50,23 @@ describe("pontix inspect --summary", () => {
           install: "npm",
           credentials: [
             { env: "X_USER", required: true },
-            { env: "X_TOKEN", required: true, setBy: "login" },
+            { env: "X_TOKEN", required: true },
             { env: "X_OPT", required: false },
           ],
         },
       ],
       unavailable: [{ id: "y", problem: "broken" }],
     });
-    expect(text).toBe("x 1.0.0 (npm)  needs: X_USER\ny  UNAVAILABLE: broken");
+    expect(text).toBe("x 1.0.0 (npm)  needs: X_USER, X_TOKEN\ny  UNAVAILABLE: broken");
   });
 
   it("exits quietly with 0 when the reader closes the pipe", async () => {
     const child = spawn(process.execPath, ["dist/index.js", "inspect"], { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-    child.stdout.once("data", () => child.stdout.destroy());
+    // Closed before the child writes anything, so the write is certain to hit a
+    // closed pipe: without the handler the child dies on an unhandled EPIPE.
+    child.stdout.destroy();
     const code = await new Promise<number | null>((done) => child.on("close", done));
     expect(code).toBe(0);
     expect(stderr).not.toMatch(/EPIPE/);

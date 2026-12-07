@@ -682,10 +682,10 @@ function readNumberFlag(argv: readonly string[], flag: string): number | undefin
 }
 
 // `pontix inspect | head` closes the pipe while the rest is still being written.
-// That is the reader being done, not a failure: leave quietly, successfully.
+// That is the reader being done, not a failure: stop caring about stdout, and
+// leave the command's own exit code alone, so a real failure still shows.
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
-  if (error.code === "EPIPE") process.exit(0);
-  throw error;
+  if (error.code !== "EPIPE") throw error;
 });
 
 main(process.argv.slice(2)).catch((error: unknown) => {
