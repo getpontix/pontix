@@ -113,3 +113,79 @@ describe("following the panel's file", () => {
     expect(applied).toEqual([]);
   });
 });
+
+describe("following the panel's third-party consent", () => {
+  let consents: unknown[];
+  const padel = (kinds: string[]) => ({ padel: { roster: kinds } });
+  const writeConsent = (enabled: string[], consent: unknown) =>
+    write({ enabled, thirdPartyConsent: consent, note: "x".repeat(JSON.stringify(consent).length) });
+
+  function watchConsent(initial: unknown = {}): void {
+    consents = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+      thirdPartyConsent: initial as Record<string, Record<string, string[]>>,
+      setThirdPartyConsent: async (consent) => {
+        consents.push(consent);
+      },
+    });
+  }
+
+  it("delivers a consent change without touching the modules", async () => {
+    watchConsent();
+
+    writeConsent(["alpha"], padel(["names"]));
+
+    await vi.waitFor(() => expect(consents).toEqual([padel(["names"])]));
+    expect(applied).toEqual([]);
+  });
+
+  it("delivers a revoked consent, and an emptied file, as no consent", async () => {
+    watchConsent(padel(["names"]));
+
+    writeConsent(["alpha"], {});
+    await vi.waitFor(() => expect(consents).toEqual([{}]));
+  });
+
+  it("treats a deleted file as no consent", async () => {
+    watchConsent(padel(["names"]));
+
+    unlinkSync(path);
+
+    await vi.waitFor(() => expect(consents).toEqual([{}]));
+  });
+
+  it("does not deliver a consent that is already being served", async () => {
+    watchConsent(padel(["email addresses", "names"]));
+
+    writeConsent(["alpha"], padel(["names", "email addresses"]));
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(consents).toEqual([]);
+  });
+
+  it("keeps the current consent for an unreadable file", async () => {
+    watchConsent(padel(["names"]));
+
+    write('{ "enabled": ["alp');
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(consents).toEqual([]);
+  });
+
+  it("delivers a change to the modules and to the consent together", async () => {
+    watchConsent();
+
+    writeConsent(["alpha", "beta"], padel(["names"]));
+
+    await vi.waitFor(() => expect(consents).toEqual([padel(["names"])]));
+    expect(applied).toEqual([["alpha", "beta"]]);
+  });
+});

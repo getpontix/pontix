@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import type { createLogger } from "@pontix/core";
-import { defaultConfigPath, readPanelChoice, selectEnabled } from "./enabled.js";
+import { defaultConfigPath, readPanelChoice, selectEnabled, type PanelConsent } from "./enabled.js";
 
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
 const POLL_MS = 2_000;
@@ -24,6 +24,13 @@ export function watchEnabled(args: {
   /** What is being served now, so a change that selects the same set is not applied. */
   readonly applied: readonly string[];
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
+  /**
+   * The third-party consent being served now, so an unchanged one is not
+   * applied again. With `setThirdPartyConsent` it makes the watcher follow the
+   * file's `thirdPartyConsent` as well; without either, only `enabled` is followed.
+   */
+  readonly thirdPartyConsent?: PanelConsent;
+  readonly setThirdPartyConsent?: (consent: PanelConsent) => Promise<void>;
   readonly logger: ReturnType<typeof createLogger>;
   readonly path?: string;
   readonly pollMs?: number;
@@ -37,6 +44,7 @@ export function watchEnabled(args: {
   const path = args.path ?? defaultConfigPath();
   let seen = args.since ?? stamp(path);
   let current = key(args.applied);
+  let currentConsent = JSON.stringify(sorted(args.thirdPartyConsent ?? {}));
   let running = false;
 
   const timer = setInterval(() => {
@@ -50,27 +58,54 @@ export function watchEnabled(args: {
       return;
     }
     const wanted = choice.state === "none" ? args.installed : selectEnabled(args.installed, choice.ids);
-    if (key(wanted) === current) return;
+    // An absent file records no consent, as it records no choice.
+    const consent = choice.state === "none" ? {} : choice.consent;
+    const consentKey = JSON.stringify(sorted(consent));
+    const enabledChanged = key(wanted) !== current;
+    const consentChanged = args.setThirdPartyConsent !== undefined && consentKey !== currentConsent;
+    if (!enabledChanged && !consentChanged) return;
 
     running = true;
-    void args
-      .setEnabled(wanted)
-      .then(() => {
-        current = key(wanted);
-        args.logger.info("modules changed", { enabled: wanted.join(",") });
-      })
-      .catch((error: unknown) => {
-        args.logger.warn("could not apply the panel's modules", {
-          problem: error instanceof Error ? error.message : String(error),
-        });
-      })
-      .finally(() => {
-        running = false;
-      });
+    void (async () => {
+      // Modules first: a consent for a module that is about to start is read
+      // from the options when it registers, and one for a module going away
+      // has nothing left to re-register.
+      if (enabledChanged) {
+        try {
+          await args.setEnabled(wanted);
+          current = key(wanted);
+          args.logger.info("modules changed", { enabled: wanted.join(",") });
+        } catch (error) {
+          args.logger.warn("could not apply the panel's modules", {
+            problem: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (consentChanged) {
+        try {
+          await args.setThirdPartyConsent?.(consent);
+          currentConsent = consentKey;
+          args.logger.info("third-party consent changed");
+        } catch (error) {
+          args.logger.warn("could not apply the panel's third-party consent", {
+            problem: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    })().finally(() => {
+      running = false;
+    });
   }, args.pollMs ?? POLL_MS);
   timer.unref();
 
   return () => clearInterval(timer);
+}
+
+/** Key order must not make an unchanged consent look changed. */
+function sorted(consent: PanelConsent): unknown {
+  return Object.keys(consent)
+    .sort()
+    .map((id) => [id, Object.keys(consent[id] ?? {}).sort().map((tool) => [tool, [...(consent[id]?.[tool] ?? [])].sort()])]);
 }
 
 const key = (ids: readonly string[]): string => [...ids].sort().join("\0");

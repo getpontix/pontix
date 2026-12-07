@@ -1,0 +1,175 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { defineAdapter, defineTool, type AdapterContext, type AdapterSession } from "@pontix/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { serveHttp } from "./http.js";
+import type { ServeOptions } from "./options.js";
+import { buildServer } from "./server.js";
+
+/**
+ * A tool that returns other people's data, allowed from the panel while the
+ * server runs: seen the way a client sees it, and without touching accounts.
+ */
+
+const KINDS = ["names", "email addresses"];
+
+function padel(kinds: string[] = KINDS) {
+  let opened = 0;
+  let closed = 0;
+  const roster = defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+    name: "roster",
+    description: "Lists the people you play with.",
+    input: z.object({}),
+    readOnly: true,
+    thirdPartyData: kinds,
+    async execute() {
+      return { people: ["someone else"] };
+    },
+  });
+  const courts = defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+    name: "courts",
+    description: "Lists courts.",
+    input: z.object({}),
+    readOnly: true,
+    async execute() {
+      return { courts: 3 };
+    },
+  });
+  const adapter = defineAdapter<AdapterSession>({
+    id: "padel",
+    displayName: "Padel",
+    homepage: "https://example.test",
+    sourceKind: "private_api",
+    category: "other",
+    credentials: { fields: [{ name: "token", env: "PONTIX_PADEL_TOKEN", description: "Token", secret: true, required: true }] },
+    tools: [roster, courts],
+    async createSession(_context: AdapterContext): Promise<AdapterSession> {
+      opened += 1;
+      return {
+        async healthcheck() {},
+        async close() {
+          closed += 1;
+        },
+      };
+    },
+  });
+  return { adapter, opened: () => opened, closed: () => closed };
+}
+
+const teardown: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(teardown.splice(0).map((close) => close()));
+});
+
+async function serve(probe = padel(), options: ServeOptions = {}) {
+  const built = await buildServer([probe.adapter], { env: { PONTIX_PADEL_TOKEN: "t" }, ...options });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  let changes = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    changes += 1;
+  });
+  await Promise.all([built.server.connect(serverTransport), client.connect(clientTransport)]);
+  teardown.push(async () => {
+    await client.close();
+    await built.close();
+  });
+  const names = async () => (await client.listTools()).tools.map((tool) => tool.name).sort();
+  const status = async () => {
+    const result = await client.callTool({ name: "pontix_status", arguments: {} });
+    const [first] = result.content as Array<{ text: string }>;
+    return (JSON.parse(first?.text ?? "{}") as { modules: Array<{ tools: string[] }> }).modules[0]?.tools ?? [];
+  };
+  return { built, probe, client, names, status, changes: () => changes };
+}
+
+describe("consent changing while the server runs", () => {
+  it("registers the tool for a connected client, which is told", async () => {
+    const served = await serve();
+    expect(await served.names()).toEqual(["padel_courts", "pontix_status"]);
+
+    await served.built.setThirdPartyConsent({ padel: { roster: KINDS } });
+
+    await vi.waitFor(() => expect(served.changes()).toBeGreaterThan(0));
+    expect(await served.names()).toEqual(["padel_courts", "padel_roster", "pontix_status"]);
+    const called = await served.client.callTool({ name: "padel_roster", arguments: {} });
+    expect(called.isError).toBeFalsy();
+  });
+
+  it("starts serving it when the server starts with the consent", async () => {
+    const served = await serve(padel(), { thirdPartyConsent: { padel: { roster: KINDS } } });
+
+    expect(await served.names()).toContain("padel_roster");
+  });
+
+  it("removes the tool again when the consent is revoked", async () => {
+    const served = await serve(padel(), { thirdPartyConsent: { padel: { roster: KINDS } } });
+
+    await served.built.setThirdPartyConsent({});
+
+    await vi.waitFor(() => expect(served.changes()).toBeGreaterThan(0));
+    expect(await served.names()).toEqual(["padel_courts", "pontix_status"]);
+  });
+
+  it("leaves the accounts and sessions alone", async () => {
+    const served = await serve();
+
+    await served.built.setThirdPartyConsent({ padel: { roster: KINDS } });
+    await served.built.setThirdPartyConsent({});
+
+    expect(served.probe.opened()).toBe(1);
+    expect(served.probe.closed()).toBe(0);
+  });
+
+  it("does not tell the client when nothing it can see changed", async () => {
+    const served = await serve();
+
+    await served.built.setThirdPartyConsent({ padel: { courts: ["anything"] }, other: { roster: KINDS } });
+    await served.built.setThirdPartyConsent({ padel: { roster: ["names"] } });
+    await new Promise((done) => setTimeout(done, 30));
+
+    expect(served.changes()).toBe(0);
+    expect(await served.names()).toEqual(["padel_courts", "pontix_status"]);
+  });
+
+  it("keeps reporting what is served in the status tool", async () => {
+    const served = await serve();
+    expect(await served.status()).toEqual(["padel_courts"]);
+
+    await served.built.setThirdPartyConsent({ padel: { roster: KINDS } });
+    expect(await served.status()).toEqual(["padel_roster", "padel_courts"]);
+
+    await served.built.setThirdPartyConsent({});
+    expect(await served.status()).toEqual(["padel_courts"]);
+  });
+
+  it("leaves the flag's allowance in place whatever the consent says", async () => {
+    const served = await serve(padel(), { allowThirdPartyData: true });
+
+    await served.built.setThirdPartyConsent({});
+
+    expect(await served.names()).toContain("padel_roster");
+    expect(served.changes()).toBe(0);
+  });
+});
+
+describe("consent over HTTP", () => {
+  it("builds new sessions from the current consent", async () => {
+    const hub = await serveHttp([padel().adapter], { env: { PONTIX_PADEL_TOKEN: "t" }, port: 0 });
+    const { port } = await hub.listen();
+    teardown.push(() => hub.close());
+    const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    const names = async (): Promise<string[]> => {
+      const client = new Client({ name: "http", version: "0.0.0" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)) as unknown as Parameters<Client["connect"]>[0]);
+      teardown.push(() => client.close());
+      return (await client.listTools()).tools.map((tool) => tool.name);
+    };
+
+    expect(await names()).not.toContain("padel_roster");
+    await hub.setThirdPartyConsent({ padel: { roster: KINDS } });
+    expect(await names()).toContain("padel_roster");
+  });
+});

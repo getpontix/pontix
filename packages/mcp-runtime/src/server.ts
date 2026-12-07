@@ -3,10 +3,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
 import type { ModuleAccounts } from "./module-accounts.js";
-import { readRequestsPerMinute, type ModuleStatus, type ServeOptions } from "./options.js";
+import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type ThirdPartyConsent } from "./options.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
-import { start, type StartedModule } from "./startup.js";
+import { servedToolNames, start, type StartedModule } from "./startup.js";
 import { registerStatusTool, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
@@ -29,8 +29,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<{ readonly setEnabled: StartedModules["setEnabled"] }> {
-  const { server, close, setEnabled } = await buildServer(adapters, options);
+): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent">> {
+  const { server, close, setEnabled, setThirdPartyConsent } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -49,7 +49,7 @@ export async function serveAdapters(
   // the next process to find dead.
   process.stdin.once("end", () => void shutdown());
   process.stdin.once("close", () => void shutdown());
-  return { setEnabled };
+  return { setEnabled, setThirdPartyConsent };
 }
 
 /**
@@ -75,6 +75,14 @@ export interface StartedModules {
    * unavailable and tried again later.
    */
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
+  /**
+   * Replaces what the operator consented to for tools that return other
+   * people's data. For each started module whose served tools change, its tools
+   * are removed from every connected server and registered again, so clients
+   * get `tools/list_changed`; accounts and sessions are left alone. New
+   * sessions use the new consent. Resolves once applied; never rejects.
+   */
+  readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -103,8 +111,19 @@ interface Slot {
 
 export async function startModules(
   adapters: readonly Adapter<AdapterSession>[],
-  options: ServeOptions = {},
+  given: ServeOptions = {},
 ): Promise<StartedModules> {
+  // Everything but the consent stays as it was handed in; the consent is read
+  // through this object each time a tool is registered or reported, so a change
+  // reaches sessions opened afterwards without anything being rebuilt.
+  let consent: ThirdPartyConsent = given.thirdPartyConsent ?? {};
+  const options: ServeOptions = {
+    ...given,
+    get thirdPartyConsent() {
+      return consent;
+    },
+  };
+
   if (adapters.length === 0) {
     throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
   }
@@ -226,6 +245,25 @@ export async function startModules(
     await current?.accounts?.retire();
   };
 
+  const applyConsent = async (next: ThirdPartyConsent): Promise<void> => {
+    const previous = consent;
+    consent = next;
+    for (const slot of slots.values()) {
+      const { adapter } = slot.resolved;
+      if (!slot.enabled || slot.current?.register === undefined) continue;
+      const before = servedToolNames(adapter, { ...given, thirdPartyConsent: previous });
+      const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next });
+      if (before.join("\0") === after.join("\0")) continue;
+      // Taken back and registered again rather than patched per tool: the
+      // handles are what remove them, and the SDK says so to each client.
+      for (const [server, handles] of connected) {
+        for (const handle of handles.get(adapter.id) ?? []) handle.remove();
+        handles.set(adapter.id, slot.current.register(server));
+      }
+    }
+    reporter?.modules(currentModules());
+  };
+
   const scheduleRetry = (slot: Slot): void => {
     if (closed || !running || !slot.enabled || slot.retries >= MAX_RETRIES) return;
     slot.retries += 1;
@@ -315,6 +353,7 @@ export async function startModules(
   return {
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
+    setThirdPartyConsent: (next) => (closed ? Promise.resolve() : enqueue(() => applyConsent(next))),
     build: () => {
       const server = new McpServer({ name: "pontix", version: options.version ?? "0.0.0" });
       const handles = new Map<string, RegisteredTool[]>();
@@ -355,7 +394,11 @@ export async function buildServer(
   close: () => Promise<void>;
   modules: () => readonly ModuleStatus[];
   setEnabled: StartedModules["setEnabled"];
+  setThirdPartyConsent: StartedModules["setThirdPartyConsent"];
 }> {
   const started = await startModules(adapters, options);
-  return { server: started.build(), modules: started.modules, close: started.close, setEnabled: started.setEnabled };
+  return { server: started.build(), modules: started.modules, close: started.close,
+    setEnabled: started.setEnabled,
+    setThirdPartyConsent: started.setThirdPartyConsent,
+  };
 }

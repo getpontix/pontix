@@ -51,7 +51,7 @@ export function registerTools(
     if (refused?.gate === "third_party_data") {
       // Named in the log, because "a tool is missing" is not a useful thing to
       // discover, and the kinds are what the operator has to weigh.
-      logger.warn("skipping a tool that returns other people's data; enable it explicitly with allowThirdPartyData", {
+      logger.warn("skipping a tool that returns other people's data; allow it in the control panel, or with allowThirdPartyData", {
         tool: name,
         returns: refused.returns.join(", "),
       });
