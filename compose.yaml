@@ -61,7 +61,6 @@ services:
       # Where *you* watch that browser, from the machine running Docker. The panel
       # links to it while a sign-in is running. Change it with PONTIX_BROWSER_PORT.
       # From another machine it must be https://<host>:3001 (see `browser` below).
-      # it must be https://<host>:3001 (see the browser service below).
       PONTIX_LOGIN_VIEW_URL: ${PONTIX_LOGIN_VIEW_URL:-http://localhost:${PONTIX_BROWSER_PORT:-3000}}
     volumes:
       # /data/secrets, /data/key and /data/state: credentials, the key that

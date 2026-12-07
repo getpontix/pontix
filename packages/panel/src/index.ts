@@ -63,6 +63,8 @@ async function main(): Promise<void> {
   const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   const loginViewUrl = readViewUrl(process.env["PONTIX_LOGIN_VIEW_URL"]);
+  // Plain HTTP to another machine cannot work: the viewer refuses it. Said once, at start.
+  warnInsecureViewUrl(loginViewUrl);
   // The same address with the viewer's login in it, for opening the window
   // only. Kept apart from the plain one, which is what the page draws.
   const loginViewOpenUrl = credentialedViewUrl(
