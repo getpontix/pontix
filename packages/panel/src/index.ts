@@ -3,7 +3,7 @@ import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePat
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
-import { credentialedViewUrl } from "./login-view-url.js";
+import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel } from "./server.js";
 

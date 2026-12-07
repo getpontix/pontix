@@ -302,7 +302,7 @@ Show, and Copy always puts the real one on the clipboard.
 ### Browser sign-in in Docker
 
 `compose.yaml` starts a second container, `browser`: a Chromium with a desktop
-you open in a tab (http://localhost:3000). When you press Connect on Mercadona
+you open in a tab (http://localhost:3000 on the Docker host). When you press Connect on Mercadona
 or Wallapop, the panel shows an "Open the sign-in browser" link; open it and
 sign in there. Solving the reCAPTCHA is yours to do, by hand, in that window:
 pontix only listens for the one response it was told to wait for, and never
@@ -324,10 +324,21 @@ clicks, types or solves anything.
   signed in; the links drawn on the page carry no password, so a link opened any
   other way asks for it. To read it yourself:
   `docker compose exec pontix cat /browser-auth/password`. Basic auth is not
-  encryption: put TLS in front before publishing 3000 beyond the host.
-- Different host port: set `PONTIX_BROWSER_PORT`. A different address for the
+  encryption: never publish 3000 beyond the host without TLS in front.
+- Plain HTTP works only on the Docker host. The desktop refuses to run outside a
+  secure context, and browsers treat `localhost` as one but not a LAN address:
+  `http://192.168.1.120:3000` shows "This application requires a secure
+  connection (HTTPS)". The same container serves HTTPS on 3001 with a certificate
+  it generates (self-signed, so the browser warns once). To sign in from another
+  machine, set `PONTIX_BROWSER_ADDRESS` to the Docker host's LAN address (default
+  `127.0.0.1`; it moves 3001 only, 3000 always stays on the host) and `PONTIX_LOGIN_VIEW_URL` to
+  `https://<host>:3001`. The panel logs a warning at start when
+  `PONTIX_LOGIN_VIEW_URL` is `http://` to any host other than loopback.
+- Different host ports: `PONTIX_BROWSER_PORT` (HTTP, default 3000) and
+  `PONTIX_BROWSER_HTTPS_PORT` (HTTPS, default 3001). A different address for the
   link (a reverse proxy, say): set `PONTIX_LOGIN_VIEW_URL`.
-- Behind an HTTPS proxy: `PONTIX_LOGIN_VIEW_URL` accepts any `http://` or
+- Behind an HTTPS proxy (forward to 3001 with scheme https; a proxy on the same
+  host may also use 3000): `PONTIX_LOGIN_VIEW_URL` accepts any `http://` or
   `https://` address, so `https://signin.example.com` is a valid value and the
   panel builds the link from it. The password is added to that URL as basic-auth
   userinfo (`https://pontix:<password>@signin.example.com`) by the panel, which

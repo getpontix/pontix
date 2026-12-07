@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { credentialedViewUrl } from "./login-view-url.js";
+import { credentialedViewUrl, isInsecureRemoteViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 
 let dir: string;
 beforeEach(() => {
@@ -54,6 +54,51 @@ describe("credentialedViewUrl", () => {
 
     expect(credentialedViewUrl("http://localhost:3000/", undefined, "pontix", warn)).toBeUndefined();
     expect(credentialedViewUrl(undefined, file, "pontix", warn)).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("isInsecureRemoteViewUrl", () => {
+  it.each([
+    "http://localhost:3000",
+    "http://app.localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://127.5.6.7:3000",
+    "http://[::1]:3000",
+    "https://192.168.1.120:3001",
+    "https://signin.example.com",
+  ])("accepts %s", (value) => {
+    expect(isInsecureRemoteViewUrl(value)).toBe(false);
+  });
+
+  it.each([
+    "http://192.168.1.120:3000",
+    "http://homelab.lan:3000",
+    "http://signin.example.com",
+    "http://128.0.0.1:3000",
+  ])("flags %s", (value) => {
+    expect(isInsecureRemoteViewUrl(value)).toBe(true);
+  });
+
+  it("ignores an unset or unparsable address", () => {
+    expect(isInsecureRemoteViewUrl(undefined)).toBe(false);
+    expect(isInsecureRemoteViewUrl("not a url")).toBe(false);
+  });
+});
+
+describe("warnInsecureViewUrl", () => {
+  it("warns once for plain http to another host, never naming a credential", () => {
+    const warn = vi.fn();
+    warnInsecureViewUrl("http://192.168.1.120:3000/", warn);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("3001");
+  });
+
+  it("stays quiet for loopback and https", () => {
+    const warn = vi.fn();
+    warnInsecureViewUrl("http://localhost:3000/", warn);
+    warnInsecureViewUrl("https://192.168.1.120:3001/", warn);
+    warnInsecureViewUrl(undefined, warn);
     expect(warn).not.toHaveBeenCalled();
   });
 });

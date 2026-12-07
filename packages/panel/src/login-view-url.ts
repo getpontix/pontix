@@ -40,3 +40,35 @@ export function credentialedViewUrl(
   url.password = password;
   return url.toString();
 }
+
+/**
+ * Whether the sign-in viewer would refuse this address: the desktop only accepts
+ * plain HTTP where the browser treats the page as a secure context, which means
+ * loopback (localhost, *.localhost, 127.0.0.0/8, ::1). Anywhere else it needs HTTPS.
+ */
+export function isInsecureRemoteViewUrl(viewUrl: string | undefined): boolean {
+  if (viewUrl === undefined) return false;
+  let url: URL;
+  try {
+    url = new URL(viewUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:") return false;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (host === "[::1]" || host === "::1") return false;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return false;
+  return true;
+}
+
+/** Logs one warning when the viewer address is plain HTTP to another machine. */
+export function warnInsecureViewUrl(
+  viewUrl: string | undefined,
+  warn: (message: string) => void = console.warn,
+): void {
+  if (!isInsecureRemoteViewUrl(viewUrl)) return;
+  warn(
+    "PONTIX_LOGIN_VIEW_URL is plain http:// to a host other than this machine. The sign-in browser only accepts plain HTTP on the Docker host itself; from anywhere else it shows \"This application requires a secure connection (HTTPS)\". Use https (port 3001 of the browser service, or a reverse proxy).",
+  );
+}
