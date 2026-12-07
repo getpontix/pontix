@@ -184,6 +184,13 @@ export interface Strings {
   readonly updateFailed: string;
   readonly othersData: string;
   readonly othersDataWhy: string;
+  readonly consentAllow: string;
+  readonly consentRevoke: string;
+  readonly consentAllowed: string;
+  readonly consentStale: string;
+  readonly consentSaved: string;
+  readonly consentRevoked: string;
+  readonly consentFailed: string;
   readonly enableAria: string;
   readonly switchedOn: string;
   readonly switchedOff: string;
@@ -457,7 +464,14 @@ export const STRINGS: Record<Locale, Strings> = {
     updateFailed: "The update failed:",
     othersData: "other people's data",
     othersDataWhy:
-      "{a} is left out unless pontix is started with --allow-third-party-data. What a tool returns goes to your model provider, and a third party's name cannot be taken back.",
+      "{a}: off until you allow it here, tool by tool. What a tool returns goes to your model provider, and a third party's name cannot be taken back. Starting pontix with --allow-third-party-data allows every tool instead.",
+    consentAllow: "Allow",
+    consentRevoke: "Revoke",
+    consentAllowed: "allowed",
+    consentStale: "needs consent again",
+    consentSaved: "{a} allowed",
+    consentRevoked: "{a} revoked",
+    consentFailed: "Could not save. Reloading.",
     enableAria: "Enable {a}",
     switchedOn: "{a} enabled — restart pontix to apply",
     switchedOff: "{a} disabled — restart pontix to apply",
@@ -716,7 +730,14 @@ export const STRINGS: Record<Locale, Strings> = {
     updateFailed: "La actualización falló:",
     othersData: "datos de otras personas",
     othersDataWhy:
-      "{a} se excluye salvo que pontix arranque con --allow-third-party-data. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar.",
+      "{a}: desactivada hasta que la permitas aquí, herramienta por herramienta. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar. Arrancar pontix con --allow-third-party-data permite todas las herramientas en su lugar.",
+    consentAllow: "Permitir",
+    consentRevoke: "Revocar",
+    consentAllowed: "permitida",
+    consentStale: "requiere un nuevo permiso",
+    consentSaved: "{a} permitida",
+    consentRevoked: "{a} revocada",
+    consentFailed: "No se pudo guardar. Recargando.",
     enableAria: "Activar {a}",
     switchedOn: "{a} activado — reinicia pontix para aplicar",
     switchedOff: "{a} desactivado — reinicia pontix para aplicar",

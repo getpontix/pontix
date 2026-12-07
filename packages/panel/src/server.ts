@@ -3,7 +3,7 @@ import { accountEnvName, canonicalAccount, isAccountName, reservedAccountName, s
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
-import { ID, readConfig, toggle, writeConfig } from "./config.js";
+import { ID, bareToolName, readConfig, setConsent, toggle, writeConfig } from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
 import { needsConfirmation } from "./confirmations.js";
 import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInstall, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
@@ -874,6 +874,7 @@ async function handle(
   }
 
   const switching = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/enabled$/.exec(url.pathname);
+  const consenting = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/consent$/.exec(url.pathname);
   const checking = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/check$/.exec(url.pathname);
   if (request.method === "POST" && checking !== null) {
     if (!signedIn) {
@@ -1112,6 +1113,48 @@ async function handle(
       restartRequired: true,
       modules: refreshed,
     });
+    return;
+  }
+
+  if (request.method === "POST" && consenting !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+
+    const id = consenting[1] as string;
+    if (!ID.test(id)) {
+      send(response, 400, { error: "bad_module_id" });
+      return;
+    }
+
+    const body = await readJson(request);
+    const asked = body?.["tool"];
+    if (typeof asked !== "string" || typeof body?.["allowed"] !== "boolean") {
+      send(response, 400, { error: "bad_request" });
+      return;
+    }
+
+    // The kinds come from what the installed adapter declares now, never from
+    // the request: what the operator agrees to is what this tool returns today.
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    const tool = module?.tools.find((candidate) => bareToolName(id, candidate.name) === asked);
+    if (module === undefined || tool === undefined) {
+      send(response, 404, { error: "unknown_tool" });
+      return;
+    }
+    if (tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0) {
+      send(response, 400, { error: "no_third_party_data" });
+      return;
+    }
+
+    writeConfig(
+      options.configPath,
+      setConsent(readConfig(options.configPath), id, asked, body["allowed"] === true ? tool.thirdPartyData : undefined),
+    );
+    send(response, 200, { modules: await listModules(readConfig(options.configPath), options.sources, options.secrets) });
     return;
   }
 

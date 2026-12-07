@@ -256,8 +256,48 @@ describe("the modules pane", () => {
 
     expect(html).toContain("other people&#39;s data: names, addresses");
     expect(about).toBeDefined();
-    expect(about).toContain("is left out unless");
+    expect(about).toContain("off until you allow it here");
+    expect(about).toContain("--allow-third-party-data");
     expect(about).not.toContain("mercadona_get_customer");
+  });
+
+  it("offers Allow on a third-party tool, Revoke once allowed, and Allow again when stale", () => {
+    const withConsent = (consent?: "allowed" | "stale" | "none"): PanelModule => ({
+      ...MERCADONA,
+      tools: MERCADONA.tools.map((tool) =>
+        tool.thirdPartyData === undefined
+          ? tool
+          : { ...tool, consentKey: "list_recipients", ...(consent === undefined ? {} : { consent }) },
+      ),
+    });
+
+    const none = modulesView(state({ modules: [withConsent("none")] }));
+    expect(none).toContain('data-consent="mercadona" data-tool="list_recipients" data-allow="1">Allow<');
+    expect(none).not.toContain("needs consent again");
+
+    const allowed = modulesView(state({ modules: [withConsent("allowed")] }));
+    expect(allowed).toContain('data-tool="list_recipients" data-allow="0">Revoke<');
+    expect(allowed).toContain(">allowed<");
+
+    const stale = modulesView(state({ modules: [withConsent("stale")] }));
+    expect(stale).toContain("needs consent again");
+    expect(stale).toContain('data-allow="1">Allow<');
+
+    // A tool that returns nobody else's data has no control at all.
+    expect(none.match(/data-consent=/g)).toHaveLength(1);
+  });
+
+  it("words the consent control in Spanish", () => {
+    const html = modulesView(
+      state({
+        locale: "es",
+        modules: [
+          { ...MERCADONA, tools: MERCADONA.tools.map((tool) => (tool.consentKey === undefined && tool.thirdPartyData ? { ...tool, consentKey: "x", consent: "stale" as const } : tool)) },
+        ],
+      }),
+    );
+    expect(html).toContain("requiere un nuevo permiso");
+    expect(html).toContain(">Permitir<");
   });
 
   it("offers no boxes at all when credentials cannot be stored", () => {

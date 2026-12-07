@@ -60,7 +60,8 @@ value would be shadowed by the variable. Unset it and log in again.
 | `telegram_search_messages` | yes | Messages matching a text, in one chat or in all (1-50), with `since` and `until`; `topic` narrows to one forum topic and requires `chat` |
 
 The three chat tools return other people's names and messages, so they declare third-party data
-and stay unregistered until you start the server with `--allow-third-party-data`.
+and stay unregistered until you allow each one in the control panel (or start the server with
+`--allow-third-party-data`, which allows every tool).
 
 A chat is referred to by the `id` from `telegram_list_chats` (negative for groups and channels) or
 by a public `@username`.

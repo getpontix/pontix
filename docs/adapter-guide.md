@@ -471,8 +471,8 @@ connector away from a second client for nothing.
 - Start with `readOnly: true`. Always.
 - **Declare `thirdPartyData` when a tool can return anything about anyone but
   the operator**, naming the kinds: `["names", "levels"]`. The runtime leaves
-  such a tool unregistered unless the operator opts in, the panel shows the
-  kinds, and `pontix inspect` reports them. Nothing can detect a missing
+  such a tool unregistered unless the operator allows that tool in the panel, which shows the
+  kinds (a kind added later needs consent again), and `pontix inspect` reports them. Nothing can detect a missing
   declaration, which is why it is a rule rather than a feature — the same as
   `sourceKind`.
 - **Never include the operator.** A result behind that gate must be about other

@@ -64,7 +64,9 @@ you need — the request you do not make is the data you do not send.
 **So it is declared, and off by default.** A tool that can return anything about
 anyone but you says so in its own definition — `thirdPartyData: ["names",
 "levels"]` — and the runtime leaves it **unregistered** unless the operator
-passes `--allow-third-party-data`. `pontix inspect` reports the declaration and
+allows that tool in the control panel (consent covers the kinds it declares now,
+so a new kind needs consent again) or passes `--allow-third-party-data`, which
+allows every tool. `pontix inspect` reports the declaration and
 the control panel shows it beside the tool, with the kinds named, because "this
 returns personal data" is not something anybody can weigh and "names and phone
 numbers" is.

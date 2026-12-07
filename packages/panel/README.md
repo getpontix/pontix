@@ -526,7 +526,13 @@ already running when its connector is switched off finishes first. Switching
 every connector off leaves only `pontix_status` rather than refusing to start.
 
 **Installing, updating or removing an adapter package still needs a restart**,
-and so does changing `--allow-writes` or `--allow-third-party-data`. A server
+and so does changing `--allow-writes`. Third-party data does not: a tool that
+returns other people's data stays unregistered until you press **Allow** beside
+it, and registers within seconds. The panel stores the kinds the tool declares
+at that moment in `panel.json`; if an update adds a kind the tool shows "needs
+consent again" and is withdrawn until you allow it again. **Revoke** removes it
+the same way. Starting `pontix serve` with `--allow-third-party-data` allows
+every tool instead. A server
 started with modules named (`pontix serve <module>`) serves exactly those and
 does not follow the panel.
 

@@ -401,7 +401,8 @@ a name: lowercase letters and digits, starting with a letter, up to 24
    does not register it.
 2. **Other people's data is declared, and off by default.** A tool that can
    return anything about anyone but you says so, names the kinds, and stays
-   unregistered without `--allow-third-party-data`. What a tool returns goes to
+   unregistered until you allow that tool in the panel (or start with
+   `--allow-third-party-data`, which allows every tool). What a tool returns goes to
    your model provider, and a third party's name cannot be taken back.
 3. **Your credentials, your machine.** Nothing is committed, proxied, or
    shared between adapters. Either as environment variables, or typed into the

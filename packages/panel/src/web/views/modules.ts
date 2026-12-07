@@ -415,12 +415,31 @@ function fieldLabel(key: string, t: Strings): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * The operator's say over one tool that returns other people's data.
+ *
+ * Revoke only when the agreement still covers what the tool declares: a stale
+ * one is offered as Allow again, because agreeing is what it is waiting for.
+ */
+function consentControl(id: string, tool: PanelModule["tools"][number], t: Strings): string {
+  if (tool.consentKey === undefined) return "";
+  const allowed = tool.consent === "allowed";
+  const state =
+    tool.consent === "allowed" ? t.consentAllowed : tool.consent === "stale" ? t.consentStale : "";
+  return (
+    `<br><span class="consent">${state === "" ? "" : `<span class="others">${esc(state)}</span> `}` +
+    `<button class="quiet narrow" data-consent="${esc(id)}" data-tool="${esc(tool.consentKey)}" ` +
+    `data-allow="${allowed ? "0" : "1"}">${esc(allowed ? t.consentRevoke : t.consentAllow)}</button></span>`
+  );
+}
+
 function tools(module: PanelModule, state: AppState, t: Strings): string {
   const rows = module.tools
     .map((tool) => {
       const others =
         tool.thirdPartyData !== undefined && tool.thirdPartyData.length > 0
-          ? `<br><span class="others">${esc(t.othersData)}: ${esc(tool.thirdPartyData.join(", "))}</span>`
+          ? `<br><span class="others">${esc(t.othersData)}: ${esc(tool.thirdPartyData.join(", "))}</span>` +
+            consentControl(module.id, tool, t)
           : "";
       // The adapter's first sentence. It is written for a model and is the only
       // description there is, so shortening it here beats a second field that

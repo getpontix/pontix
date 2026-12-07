@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readConfig, writeConfig } from "./config.js";
+import { consentState, readConfig, setConsent, toggle, writeConfig } from "./config.js";
 
 /**
  * `pontix serve` follows this file while it runs, so how it is written matters
@@ -61,5 +61,58 @@ describe("writing the panel config", () => {
 
     expect(readdirSync(dir)).toEqual(["panel.json"]);
     expect(readdirSync(path)).toEqual(["keep"]);
+  });
+});
+
+describe("third-party consent in the panel config", () => {
+  it("round-trips and keeps keys it does not own", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: ["infojobs"], theme: "dark" }));
+
+    writeConfig(path, setConsent(readConfig(path), "infojobs", "search_offers", ["offer text"]));
+
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      enabled: ["infojobs"],
+      theme: "dark",
+      thirdPartyConsent: { infojobs: { search_offers: ["offer text"] } },
+    });
+    expect(readConfig(path).thirdPartyConsent).toEqual({ infojobs: { search_offers: ["offer text"] } });
+  });
+
+  it("keeps consent when enabled changes, and enabled when consent changes", () => {
+    const path = join(dir, "panel.json");
+    writeConfig(path, setConsent({ enabled: ["infojobs"] }, "infojobs", "search_offers", ["a"]));
+
+    writeConfig(path, toggle(readConfig(path), "gcal", true));
+    expect(readConfig(path)).toEqual({ enabled: ["gcal", "infojobs"], thirdPartyConsent: { infojobs: { search_offers: ["a"] } } });
+
+    writeConfig(path, setConsent(readConfig(path), "infojobs", "search_offers", undefined));
+    expect(readConfig(path)).toEqual({ enabled: ["gcal", "infojobs"] });
+    expect(JSON.parse(readFileSync(path, "utf8"))).not.toHaveProperty("thirdPartyConsent");
+  });
+
+  it("drops empty module objects on revoke but keeps the other tools", () => {
+    const base = setConsent(setConsent({ enabled: [] }, "m", "a", ["x"]), "m", "b", ["y"]);
+
+    expect(setConsent(base, "m", "a", undefined).thirdPartyConsent).toEqual({ m: { b: ["y"] } });
+    expect(setConsent(setConsent(base, "m", "a", undefined), "m", "b", undefined).thirdPartyConsent).toBeUndefined();
+  });
+
+  it("reads only well-formed consent", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(
+      path,
+      JSON.stringify({ enabled: [], thirdPartyConsent: { ok: { a: ["x"], bad: ["x", 1], worse: "x" }, "../no": { a: ["x"] }, list: [] } }),
+    );
+
+    expect(readConfig(path).thirdPartyConsent).toEqual({ ok: { a: ["x"] } });
+  });
+
+  it("tells allowed, stale and none apart", () => {
+    const config = setConsent({ enabled: [] }, "m", "t", ["names"]);
+
+    expect(consentState(config, "m", "t", ["names"])).toBe("allowed");
+    expect(consentState(config, "m", "t", ["names", "addresses"])).toBe("stale");
+    expect(consentState(config, "m", "other", ["names"])).toBe("none");
   });
 });
