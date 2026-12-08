@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.7.0...@pontix/mcp-runtime@0.8.0) (2026-12-08)
+
+
+### Features
+
+* **runtime:** swap a module's adapter live when the module layer changes ([#78](https://github.com/getpontix/pontix/issues/78)) ([ce77573](https://github.com/getpontix/pontix/commit/ce775731b333ff823219d0c4a5bb4f1a8e427797))
+
 ## [0.7.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.6.2...@pontix/mcp-runtime@0.7.0) (2026-12-07)
 
 

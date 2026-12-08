@@ -1,8 +1,8 @@
 {
   "packages/core": "0.5.0",
-  "packages/mcp-runtime": "0.7.0",
-  "packages/cli": "0.13.0",
-  "packages/panel": "0.7.1",
+  "packages/mcp-runtime": "0.8.0",
+  "packages/cli": "0.14.0",
+  "packages/panel": "0.8.0",
   "adapters/gcal": "0.5.0",
   "adapters/duin": "0.3.1",
   "adapters/wallapop": "0.5.0",

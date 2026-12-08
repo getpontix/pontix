@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.13.0...@pontix/cli@0.14.0) (2026-12-08)
+
+
+### Features
+
+* **cli:** resolve adapters from a module layer in the data volume ([#73](https://github.com/getpontix/pontix/issues/73)) ([121cbf8](https://github.com/getpontix/pontix/commit/121cbf80434d4120ec47aac83c7a5aa1014c56c1))
+* **runtime:** swap a module's adapter live when the module layer changes ([#78](https://github.com/getpontix/pontix/issues/78)) ([ce77573](https://github.com/getpontix/pontix/commit/ce775731b333ff823219d0c4a5bb4f1a8e427797))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.8.0
+
 ## [0.13.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.12.1...@pontix/cli@0.13.0) (2026-12-07)
 
 
