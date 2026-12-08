@@ -171,7 +171,7 @@ const manifest = (name: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("listing the official connectors", () => {
-  it("searches the scope and reads each official package's latest manifest", async () => {
+  it("searches by the adapter keyword and reads each official package's latest manifest", async () => {
     const fetcher = scope(["@pontix/adapter-gcal"], {
       "@pontix/adapter-gcal": manifest("@pontix/adapter-gcal", {
         pontix: { displayName: "Google Calendar", category: "calendar" },
@@ -191,9 +191,47 @@ describe("listing the official connectors", () => {
 
     const urls = fetcher.mock.calls.map(([url]) => String(url));
     expect(urls).toEqual([
-      "https://registry.npmjs.org/-/v1/search?text=scope:pontix&size=250",
+      "https://registry.npmjs.org/-/v1/search?text=keywords:pontix-adapter&size=250&from=0",
       "https://registry.npmjs.org/@pontix%2fadapter-gcal/latest",
     ]);
+  });
+
+  it("answers unknown, not an empty catalog, when the search finds nothing at all", async () => {
+    // What npm's index did for scope:pontix: a 200 with no objects. Read as
+    // "no official connectors", it emptied the catalog of everything not installed.
+    const fetcher = scope([], {});
+    expect(await checker(fetcher).listOfficial()).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads past a page that other people's packages filled", async () => {
+    // The keyword is open: a full first page of strangers must not hide ours.
+    const strangers = Array.from({ length: 250 }, (_, i) => ({ package: { name: `stranger-${i}` } }));
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/-/v1/search")) {
+        const objects = url.endsWith("&from=0") ? strangers : [{ package: { name: "@pontix/adapter-gcal" } }];
+        return new Response(JSON.stringify({ objects }), { status: 200 });
+      }
+      return new Response(JSON.stringify(manifest("@pontix/adapter-gcal")), { status: 200 });
+    });
+
+    expect((await checker(fetcher).listOfficial())?.map((c) => c.id)).toEqual(["gcal"]);
+    const searches = fetcher.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/-/v1/search"));
+    expect(searches.map((url) => new URL(url).searchParams.get("from"))).toEqual(["0", "250"]);
+  });
+
+  it("answers unknown when a later page cannot be read, never a partial catalog", async () => {
+    const strangers = Array.from({ length: 250 }, (_, i) => ({ package: { name: `stranger-${i}` } }));
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("&from=0")) {
+        return new Response(JSON.stringify({ objects: [{ package: { name: "@pontix/adapter-gcal" } }, ...strangers.slice(1)] }));
+      }
+      return new Response("not json", { status: 503 });
+    });
+
+    expect(await checker(fetcher).listOfficial()).toBeNull();
   });
 
   it("keeps pontix.icon only when it is a URL the panel may fetch", async () => {
@@ -289,8 +327,12 @@ describe("listing the official connectors", () => {
     expect(await checker(fetcher).listOfficial()).toBeNull();
   });
 
-  it("answers an empty list for a scope with nothing official in it", async () => {
-    expect(await checker(scope(["@pontix/cli"], {})).listOfficial()).toEqual([]);
+  it("answers unknown when the hits hold nothing official, whoever carries the keyword", async () => {
+    // Anyone can tag a package pontix-adapter. Hits that are all someone
+    // else's say the index is not finding ours, not that there are none.
+    const fetcher = scope(["@pontix/cli", "pontix-adapter-evil", "@evil/adapter-gcal"], {});
+    expect(await checker(fetcher).listOfficial()).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("remembers a listing for an hour and a failure for five minutes", async () => {
