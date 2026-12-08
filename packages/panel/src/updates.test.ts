@@ -297,8 +297,12 @@ describe("listing the official connectors", () => {
     expect(await checker(fetcher).listOfficial()).toBeNull();
   });
 
-  it("answers an empty list for a scope with nothing official in it", async () => {
-    expect(await checker(scope(["@pontix/cli"], {})).listOfficial()).toEqual([]);
+  it("answers unknown when the hits hold nothing official, whoever carries the keyword", async () => {
+    // Anyone can tag a package pontix-adapter. Hits that are all someone
+    // else's say the index is not finding ours, not that there are none.
+    const fetcher = scope(["@pontix/cli", "pontix-adapter-evil", "@evil/adapter-gcal"], {});
+    expect(await checker(fetcher).listOfficial()).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("remembers a listing for an hour and a failure for five minutes", async () => {

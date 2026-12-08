@@ -288,9 +288,7 @@ export class UpdateChecker {
         "application/json",
       );
       const objects = isRecord(search) && Array.isArray(search["objects"]) ? search["objects"] : null;
-      // No hit at all is the search index failing, not a scope with no
-      // connectors: say "unknown" so the bundled catalog stays on screen.
-      if (objects === null || objects.length === 0) return null;
+      if (objects === null) return null;
 
       const names = new Set<string>();
       for (const object of objects) {
@@ -299,6 +297,11 @@ export class UpdateChecker {
           names.add(name);
         }
       }
+      // Official adapters exist, so a search that finds none of them is the
+      // index failing (empty, or only other people's packages carrying the
+      // keyword), never an empty scope: say "unknown" so the bundled catalog
+      // stays on screen instead of an empty live one.
+      if (names.size === 0) return null;
       const wanted = [...names].sort().slice(0, LISTING_LIMIT);
 
       const found: (OfficialConnector | null)[] = new Array<OfficialConnector | null>(wanted.length).fill(null);
