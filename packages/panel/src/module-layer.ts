@@ -48,6 +48,7 @@ export type RefusalCode =
   | "not_newer"
   | "no_provenance"
   | "provenance_invalid"
+  | "verifier_unavailable"
   | "identity_mismatch"
   | "integrity_mismatch"
   | "unsafe_archive"
@@ -143,8 +144,10 @@ export function moduleLayerDir(env: Readonly<Record<string, string | undefined>>
  * Checks a Sigstore bundle's signature, certificate chain, transparency log
  * entry and signer identity. Resolves when the bundle is trusted; throws
  * `LayerRefusal("identity_mismatch")` for a valid bundle from the wrong signer,
- * `LayerRefusal("network")` when trust roots could not be fetched, and
- * `LayerRefusal("provenance_invalid")` for anything else.
+ * `LayerRefusal("network")` when trust roots could not be fetched,
+ * `LayerRefusal("io")` when the TUF cache directory is not writable,
+ * `LayerRefusal("verifier_unavailable")` when the `sigstore` package itself
+ * cannot be loaded, and `LayerRefusal("provenance_invalid")` for anything else.
  *
  * An interface so tests inject a fake; `sigstoreVerifier` is the real one.
  */
@@ -152,31 +155,76 @@ export interface ProvenanceVerifier {
   verify(bundle: unknown): Promise<void>;
 }
 
+/** The part of the `sigstore` package the verifier uses. Tests inject a fake. */
+export interface SigstoreModule {
+  readonly verify: (bundle: never, options: Record<string, unknown>) => Promise<unknown>;
+  readonly PolicyError?: unknown;
+  readonly TUFError?: unknown;
+}
+
+const FILESYSTEM_CODES = new Set(["EACCES", "EPERM", "EROFS", "ENOENT", "ENOTDIR", "ENOSPC"]);
+
+function isFilesystemError(error: unknown): boolean {
+  for (let current: unknown = error, depth = 0; current instanceof Error && depth < 4; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && FILESYSTEM_CODES.has(code)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+/** `instanceof` against an export that may be missing in this version of the package. */
+function isInstance(error: unknown, constructor: unknown): boolean {
+  return typeof constructor === "function" && error instanceof (constructor as new (...args: never[]) => unknown);
+}
+
+function refusalFor(error: unknown, sigstore: SigstoreModule): LayerRefusal {
+  if (error instanceof LayerRefusal) return error;
+  if (isInstance(error, sigstore.PolicyError)) {
+    return new LayerRefusal("identity_mismatch", "The provenance was signed by someone other than this project's release workflow.");
+  }
+  if (isFilesystemError(error)) {
+    return new LayerRefusal("io", "The signing trust root cache could not be written; the data volume must be writable.");
+  }
+  if (isInstance(error, sigstore.TUFError)) {
+    return new LayerRefusal("network", "Could not fetch the signing trust roots to verify the release.");
+  }
+  return new LayerRefusal("provenance_invalid", "The release's provenance did not verify.");
+}
+
 /**
  * The real verifier, on the `sigstore` package, with the issuer and SAN pinned.
  * The trusted root is fetched through TUF into `tufCachePath`, which must be a
- * writable directory: the image's root filesystem is not.
+ * writable directory: the image's root filesystem is not. `load` defaults to
+ * importing `sigstore`; tests inject a fake module.
  */
-export function sigstoreVerifier(tufCachePath: string): ProvenanceVerifier {
+export function sigstoreVerifier(
+  tufCachePath: string,
+  load: () => Promise<SigstoreModule> = () => import("sigstore") as unknown as Promise<SigstoreModule>,
+): ProvenanceVerifier {
   return {
     async verify(bundle) {
-      const sigstore = await import("sigstore");
+      let sigstore: SigstoreModule;
+      try {
+        sigstore = await load();
+        if (typeof sigstore.verify !== "function") throw new Error("no verify");
+      } catch {
+        throw new LayerRefusal("verifier_unavailable", "The signature verifier could not be loaded, so nothing can be installed.");
+      }
       try {
         await mkdir(tufCachePath, { recursive: true });
-        await sigstore.verify(bundle as Parameters<typeof sigstore.verify>[0], {
+      } catch {
+        throw new LayerRefusal("io", "The signing trust root cache could not be created; the data volume must be writable.");
+      }
+      try {
+        await sigstore.verify(bundle as never, {
           certificateIssuer: CERTIFICATE_ISSUER,
           certificateIdentityURI: CERTIFICATE_IDENTITY,
           tufCachePath,
           timeout: 15_000,
         });
       } catch (error) {
-        if (error instanceof sigstore.PolicyError) {
-          throw new LayerRefusal("identity_mismatch", "The provenance was signed by someone other than this project's release workflow.");
-        }
-        if (error instanceof sigstore.TUFError) {
-          throw new LayerRefusal("network", "Could not fetch the signing trust roots to verify the release.");
-        }
-        throw new LayerRefusal("provenance_invalid", "The release's provenance did not verify.");
+        throw refusalFor(error, sigstore);
       }
     },
   };
@@ -527,7 +575,8 @@ export class ModuleLayer {
       const kept: Record<string, string> = {};
       for (const [id, version] of Object.entries(active)) {
         const baked = this.#bakedVersion(id);
-        if (baked !== null && (compareVersions(version, baked) ?? -1) <= 0) dropped.push(`${id}@${version}`);
+        // A baked version that cannot be compared keeps the entry, as install treats the layer as newer.
+        if (baked !== null && (compareVersions(version, baked) ?? 1) <= 0) dropped.push(`${id}@${version}`);
         else kept[id] = version;
       }
       if (dropped.length > 0) await this.#writeActive(kept);
@@ -573,7 +622,16 @@ export class ModuleLayer {
     const finalDir = join(this.#layer, finalName);
     await mkdir(this.#layer, { recursive: true });
 
-    if (!(await this.#complete(finalDir, name, version))) {
+    if (await this.#complete(finalDir, name, version)) {
+      // Complete is not the same as still fitting this image: an image upgrade can move
+      // core or a library, so the reused directory gets every check and fresh links.
+      await this.#check(finalDir, id, name, version);
+      try {
+        await this.#link(finalDir, id, await this.#manifestOf(finalDir));
+      } catch (error) {
+        throw error instanceof LayerRefusal ? error : new LayerRefusal("io", "The package's links could not be refreshed in the module layer.");
+      }
+    } else {
       const tarball = await this.#download(integrity.tarball, integrity.hex);
       const files = readPackageTarball(tarball);
       const temp = join(this.#layer, `.tmp-${randomBytes(8).toString("hex")}`);
@@ -840,6 +898,8 @@ export class ModuleLayer {
     for (const [dependency, target] of links) {
       const at = join(directory, "node_modules", ...dependency.split("/"));
       await mkdir(dirname(at), { recursive: true });
+      // A reused directory has links from an earlier image; removing a symlink never touches its target.
+      await rm(at, { recursive: true, force: true });
       await symlink(target, at, "dir");
     }
   }

@@ -423,10 +423,16 @@ and refuses (writing nothing) at the first failure:
    image's own, and the image's `@mtcute/node` for telegram.
 
 `active.json` is then rewritten atomically (temp file and rename), keeping every
-other id. **Rollback** removes the id from `active.json`, then deletes its version
-directories. **Cleanup** deletes version directories `active.json` does not
-reference, interrupted temp directories, and entries whose version is not newer
-than the image's: a newer image always wins over an older layer.
+other id. **Rollback** only removes the id from `active.json`: the version directory stays,
+because the running server may still be using it until it swaps back. **Cleanup**,
+at the next start, deletes version directories `active.json` does not reference,
+interrupted temp directories, and entries whose version is not newer than the
+image's (a newer image always wins over an older layer); an image version that
+cannot be compared keeps the entry. Installing a version whose directory already
+exists does not skip the checks: its manifest is checked again against the current
+image (peer range, pinned libraries) and its links are re-pointed at the image's
+copies. If the signature verifier cannot be loaded the install is refused
+(`verifier_unavailable`); an unwritable trust root cache is refused as `io`.
 
 **Trust model.** Turning this on means whoever holds the panel passphrase can
 change which official, provenance-verified connector version runs in the

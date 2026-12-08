@@ -320,6 +320,65 @@ describe("install", () => {
     expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
   });
 
+  it("installs when the image's baked version cannot be compared, treating the layer as newer", async () => {
+    baked.set("wallapop", bake("wallapop", "not-a-version"));
+    const pkg = { id: "wallapop", version: "0.6.0" };
+
+    await expect(layer({ fetch: registryFor(pkg).fetch }).install(pkg)).resolves.toMatchObject({ version: "0.6.0" });
+  });
+
+  describe("a reused version directory", () => {
+    const wallapop = { id: "wallapop", version: "0.6.0" };
+
+    async function installThenRollback(pkg: Package): Promise<void> {
+      const target = layer({ fetch: registryFor(pkg).fetch });
+      await target.install(pkg);
+      await target.rollback(pkg.id);
+    }
+
+    it("is refused when the image's core no longer satisfies its peer range, and is not activated", async () => {
+      await installThenRollback(wallapop);
+      writeJson(join(imageCore, "package.json"), { name: "@pontix/core", version: "0.6.0" });
+
+      const again = registryFor(wallapop);
+      expect((await refusal(layer({ fetch: again.fetch }).install(wallapop))).code).toBe("core_incompatible");
+
+      expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
+      expect(existsSync(join(layerDir, "active.json")) ? activeJson() : {}).toEqual({});
+    });
+
+    it("is refused when the image's copy of a pinned library moved to another version", async () => {
+      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      await installThenRollback(telegram);
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.21.0" }));
+
+      await expect(layer({ fetch: registryFor(telegram).fetch }).install(telegram)).rejects.toMatchObject({ code: "dependency_changed" });
+      expect(existsSync(join(layerDir, "active.json")) ? activeJson() : {}).toEqual({});
+    });
+
+    it("re-points its links at the current image's copies", async () => {
+      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      await installThenRollback(telegram);
+
+      // The image moved: same versions, other paths.
+      const movedCore = join(root, "image2", "core");
+      writeJson(join(movedCore, "package.json"), { name: "@pontix/core", version: "0.5.2" });
+      const movedAdapter = join(root, "image2", "adapter-telegram");
+      writeJson(join(movedAdapter, "package.json"), { name: "@pontix/adapter-telegram", version: "0.4.0" });
+      writeJson(join(movedAdapter, "node_modules", "@mtcute", "node", "package.json"), { name: "@mtcute/node", version: "0.20.0" });
+      baked.set("telegram", movedAdapter);
+
+      await layer({ fetch: registryFor(telegram).fetch, imageCoreDir: movedCore }).install(telegram);
+
+      const modules = join(layerDir, "adapter-telegram@0.5.0", "node_modules");
+      expect(readlinkSync(join(modules, "@pontix", "core"))).toBe(movedCore);
+      expect(realpathSync(join(modules, "@mtcute", "node"))).toBe(realpathSync(join(movedAdapter, "node_modules", "@mtcute", "node")));
+      expect(activeJson()).toEqual({ telegram: "0.5.0" });
+    });
+  });
+
   it("installs the real wallapop 0.5.0 release from its recorded registry answers", async () => {
     const tarball = fixture("wallapop-0.5.0.tgz");
     const manifest = fixture("manifest.json").toString("utf8");
@@ -699,14 +758,18 @@ describe("concurrency", () => {
     );
   });
 
-  it("keeps working after a refused install", async () => {
+  it("keeps working after a refused install, on the same instance", async () => {
     const bad = { id: "wallapop", version: "0.6.0" };
-    const target = layer({ fetch: registryFor(bad, { noAttestations: true }).fetch });
-    await refusal(target.install(bad));
-
     const good = { id: "telegram", version: "0.5.0" };
-    const next = layer({ fetch: registryFor(good).fetch });
-    await expect(next.install(good)).resolves.toMatchObject({ version: "0.5.0" });
+    const badRegistry = registryFor(bad, { noAttestations: true });
+    const goodRegistry = registryFor(good);
+    const fetchBoth = ((input: string | URL | Request) =>
+      String(input).includes("wallapop") ? badRegistry.fetch(input) : goodRegistry.fetch(input)) as typeof fetch;
+    const target = layer({ fetch: fetchBoth });
+
+    await expectRefused("no_provenance", target.install(bad));
+    await expect(target.install(good)).resolves.toMatchObject({ version: "0.5.0" });
+    expect(activeJson()).toEqual({ telegram: "0.5.0" });
   });
 });
 
@@ -770,6 +833,17 @@ describe("cleanup", () => {
     expect(readFileSync(join(layerDir, "active.json"), "utf8")).toBe(before);
   });
 
+  it("keeps a layer entry when the image's version cannot be compared, as install treats the layer as newer", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+    baked.set("wallapop", bake("wallapop", "not-a-version"));
+
+    const result = await layer({ fetch: registryFor(pkg).fetch }).cleanup();
+
+    expect(result).toEqual({ removed: [], dropped: [] });
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+  });
+
   it("is harmless on a layer that does not exist", async () => {
     await expect(layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup()).resolves.toEqual({ removed: [], dropped: [] });
   });
@@ -816,6 +890,61 @@ describe("switches and paths", () => {
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data" })).toBe("/data/modules");
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data", PONTIX_MODULES_DIR: "/m" })).toBe("/m");
     expect(moduleLayerDir({})).toBeUndefined();
+  });
+});
+
+describe("sigstoreVerifier error mapping (offline, fake sigstore)", () => {
+  class FakePolicyError extends Error {}
+  class FakeTUFError extends Error {}
+
+  const withModule = (verify: () => Promise<unknown>, extra: Record<string, unknown> = {}): ProvenanceVerifier =>
+    sigstoreVerifier(join(root, "tuf"), () =>
+      Promise.resolve({ verify, PolicyError: FakePolicyError, TUFError: FakeTUFError, ...extra }),
+    );
+
+  it("passes the pinned issuer and identity to sigstore", async () => {
+    let received: Record<string, unknown> | undefined;
+    const verifier = sigstoreVerifier(join(root, "tuf"), () =>
+      Promise.resolve({
+        verify: (_bundle: never, options: Record<string, unknown>) => {
+          received = options;
+          return Promise.resolve();
+        },
+      }),
+    );
+    await verifier.verify({});
+    expect(received).toMatchObject({ certificateIdentityURI: CERTIFICATE_IDENTITY, tufCachePath: join(root, "tuf") });
+  });
+
+  it.each<[string, () => Promise<unknown>, RefusalCode]>([
+    ["a policy error is another signer", () => Promise.reject(new FakePolicyError("x")), "identity_mismatch"],
+    ["a TUF error is the trust roots being unreachable", () => Promise.reject(new FakeTUFError("x")), "network"],
+    ["an unwritable cache is io", () => Promise.reject(Object.assign(new Error("denied"), { code: "EACCES" })), "io"],
+    ["a read-only filesystem is io", () => Promise.reject(Object.assign(new Error("ro"), { code: "EROFS" })), "io"],
+    [
+      "a missing cache directory wrapped in a TUF error is io",
+      () => Promise.reject(Object.assign(new FakeTUFError("wrapped"), { cause: Object.assign(new Error("gone"), { code: "ENOENT" }) })),
+      "io",
+    ],
+    ["anything else is an invalid provenance", () => Promise.reject(new Error("bad signature")), "provenance_invalid"],
+  ])("%s", async (_name, verify, code) => {
+    expect((await refusal(withModule(verify).verify({}))).code).toBe(code);
+  });
+
+  it("does not throw a TypeError when the package lacks its error classes", async () => {
+    const verifier = withModule(() => Promise.reject(new Error("bad")), { PolicyError: undefined, TUFError: undefined });
+    expect((await refusal(verifier.verify({}))).code).toBe("provenance_invalid");
+  });
+
+  it("refuses with verifier_unavailable when the package cannot be imported", async () => {
+    const verifier = sigstoreVerifier(join(root, "tuf"), () => Promise.reject(new Error("Cannot find package 'sigstore'")));
+    expect((await refusal(verifier.verify({}))).code).toBe("verifier_unavailable");
+  });
+
+  it("refuses with io when the cache directory cannot be created", async () => {
+    writeFileSync(join(root, "a-file"), "x");
+    const verifier = sigstoreVerifier(join(root, "a-file", "tuf"), () => Promise.resolve({ verify: () => Promise.resolve() }));
+    expect((await refusal(verifier.verify({}))).code).toBe("io");
   });
 });
 
