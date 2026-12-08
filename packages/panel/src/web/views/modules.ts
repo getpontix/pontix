@@ -79,6 +79,7 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
         )}</p>`
       : "") +
     fieldNamesNote(module, t) +
+    layerNotice(module, state, t) +
     (update === undefined ? "" : updateNotice(module, update.latest, state, t)) +
     accounts(module, state, t) +
     tools(module, state, t) +
@@ -145,8 +146,17 @@ function pendingUpdate(
  * the operator did not already do by hand.
  */
 function updateNotice(module: PanelModule, latest: string, state: AppState, t: Strings): string {
+  if (state.container && state.moduleUpdates && state.updates[module.id]?.layer === true) {
+    return (
+      `<div class="update" data-update="${esc(module.id)}" data-install="layer">` +
+      `<p>${esc(fmt(t.updateLayer, { a: latest }))}</p>` +
+      `<span data-update-action="${esc(module.id)}">` +
+      `<button class="primary narrow" data-update-run="${esc(module.id)}">${esc(t.updateButton)}</button>` +
+      `<span class="verdict" data-update-note="${esc(module.id)}"></span></span></div>`
+    );
+  }
   const how = state.container
-    ? `<p>${esc(t.updateContainer)}</p>`
+    ? `<p>${esc(state.moduleUpdates ? t.updateContainer : t.updateContainerOff)}</p>`
     : module.install === "npm"
       ? npmUpdate(module, state.updates[module.id], latest, t)
       : `<p>${esc(t.updateCheckout)}</p><p><code>git pull &amp;&amp; pnpm install &amp;&amp; pnpm -r build</code></p>`;
@@ -154,6 +164,27 @@ function updateNotice(module: PanelModule, latest: string, state: AppState, t: S
     `<div class="update" data-update="${esc(module.id)}" data-install="${esc(module.install ?? "checkout")}">` +
     how +
     `<p class="sub">${esc(t.updateRestart)}</p></div>`
+  );
+}
+
+/**
+ * A connector running from the module layer says so, and with updates on
+ * offers the way back to the copy baked into the image.
+ */
+function layerNotice(module: PanelModule, state: AppState, t: Strings): string {
+  if (module.install !== "layer" || module.version === undefined) return "";
+  const running =
+    module.imageVersion === undefined
+      ? fmt(t.layerRunningNoImage, { a: module.version })
+      : fmt(t.layerRunning, { a: module.version, b: module.imageVersion });
+  return (
+    `<div class="update" data-layer="${esc(module.id)}"><p>${esc(running)}</p>` +
+    (state.moduleUpdates
+      ? `<span data-rollback-action="${esc(module.id)}">` +
+        `<button class="quiet narrow" data-rollback-run="${esc(module.id)}">${esc(t.rollbackButton)}</button>` +
+        `<span class="verdict" data-rollback-note="${esc(module.id)}"></span></span>`
+      : "") +
+    `</div>`
   );
 }
 

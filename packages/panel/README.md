@@ -121,9 +121,12 @@ made by the panel process, so the page's policy stays `connect-src 'self'`.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; in a container (detected from `/.dockerenv` or
-  `/run/.containerenv`), rebuild the image; from npm, an **Update** button. In
-  every case the new version applies once your MCP client restarts `pontix serve`:
-  installing or updating an adapter package is never picked up by a running server.
+  `/run/.containerenv`), an **Update** button that installs the verified release in
+  place (see "Container updates" below), or, with `PONTIX_PANEL_MODULE_UPDATES=false`,
+  the instruction to rebuild the image; from npm, an **Update** button. Outside a
+  container the new version applies once your MCP client restarts `pontix serve`:
+  an adapter package installed by a package manager is never picked up by a running
+  server. A container update is applied live, with no restart.
 
 ### Updating Pontix itself
 
@@ -161,7 +164,9 @@ in `pontix inspect`):
 | Any other project | `npm install --no-audit --no-fund @pontix/adapter-<id>@<version>` in that project |
 | npm's global prefix | `npm install --global --no-audit --no-fund @pontix/adapter-<id>@<version>` |
 
-A checkout, or a panel inside a container, gets instructions and no button. If
+A checkout gets instructions and no button; so does a panel inside a container
+with `PONTIX_PANEL_MODULE_UPDATES=false` (a container with it on updates in place,
+see "Container updates"). If
 the install fails, the last lines of its error output are shown in the row. A
 running `pontix serve` keeps the old code in memory, so after a successful
 update **restart your MCP client**; the panel says so.
@@ -207,9 +212,11 @@ old code in memory, so **restart your MCP client** to load the new connector.
 A checkout or a layout the panel does not recognise gets the command to run by
 hand instead of a button.
 
-Inside Docker the container is read-only, so there is no button. Every official
-connector already in the image is available; one published later arrives with
-the next image. Run `docker compose pull` and recreate the container.
+Inside Docker the container is read-only, so there is no **Install** button.
+Every official connector already in the image is available; one published later
+arrives with the next image. Run `docker compose pull` and recreate the
+container. (Updating a connector the image already has is different: see
+"Container updates".)
 
 ## Docker
 
@@ -382,6 +389,25 @@ clicks, types or solves anything.
   not probe port 3000, which answers 401 without the viewer's login.
 
 ### Container updates: how a connector is verified before it runs
+
+**In the panel.** In a container the **Update** button on a connector with a
+newer official release downloads, verifies and installs it into the module layer,
+then the running server swaps it in within a couple of seconds: the row says
+"Updated to vX; applied live, no restart needed." The version installed is always
+the registry's `latest`, read by the panel; the request carries only the
+connector id. A connector running from the layer shows "Running vX from the
+module layer (image has vY)" and a **Back to the image's version** button
+(`POST /api/modules/<id>/rollback`), which also applies live. A refusal (wrong
+signer, no provenance, checksum mismatch, a core or dependency the image does
+not satisfy, no network) is shown in the row with its reason, and nothing is
+written. Set `PONTIX_PANEL_MODULE_UPDATES=false` to turn this off: the panel then
+says there is no button and to rebuild the image. The layer (`/data/modules`) and
+the Sigstore trust-root cache (`/data/tuf`) live in the data volume, so they
+survive a container being recreated and are cleaned up once, at panel start.
+
+Trust model: whoever holds the panel passphrase can change which *official,
+verified* connector version runs, without access to the host. They cannot install
+anything that was not built and signed by this repository's release workflow.
 
 In a container a connector is normally updated by pulling a new image. The panel
 can also install a newer **official** connector into the module layer

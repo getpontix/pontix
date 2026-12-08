@@ -188,3 +188,13 @@ export function linkParts(text: string): TextPart[] {
   if (last < text.length) parts.push({ text: text.slice(last) });
   return parts;
 }
+
+/**
+ * What to tell the operator when the module layer refused an install or a
+ * rollback: the sentence for its code, or the generic one for a code this page
+ * does not know (a newer server than the page).
+ */
+export function layerRefusalText(t: Strings, code: string | undefined, fallback?: string): string {
+  const known = code === undefined ? undefined : Object.hasOwn(t.layerRefusals, code) ? t.layerRefusals[code] : undefined;
+  return known ?? fallback ?? t.layerRefusals["other"] ?? "";
+}

@@ -5,11 +5,13 @@ import {
   installConnector,
   loadAll,
   loadConnect,
+  loadModules,
   loadUpdates,
   loadPontixUpdate,
   loginModule,
   startInteractiveLogin,
   removeAccount,
+  rollbackModule,
   renamePrimary,
   saveCredentials,
   signIn,
@@ -23,7 +25,7 @@ import {
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
-import { checkVerdict } from "./format.js";
+import { checkVerdict, layerRefusalText } from "./format.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
@@ -190,6 +192,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-remove]")) {
     button.addEventListener("click", () => {
       void remove(button.getAttribute("data-remove") ?? "", accountOf(button));
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rollback-run]")) {
+    button.addEventListener("click", () => {
+      void rollback(button.getAttribute("data-rollback-run") ?? "", button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-update-run]")) {
@@ -850,10 +857,12 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
   const known = state.updates[id];
-  if (module === undefined || known?.latest == null || known.command === undefined) return;
-  if (!window.confirm(fmt(t.updateConfirm, { a: module.displayName, b: module.version ?? "", c: known.latest, d: known.command }))) {
-    return;
-  }
+  const inPlace = known?.layer === true;
+  if (module === undefined || known?.latest == null || (known.command === undefined && !inPlace)) return;
+  const question = inPlace
+    ? fmt(t.updateLayerConfirm, { a: module.displayName, b: module.version ?? "", c: known.latest })
+    : fmt(t.updateConfirm, { a: module.displayName, b: module.version ?? "", c: known.latest, d: known.command ?? "" });
+  if (!window.confirm(question)) return;
 
   const note = document.querySelector<HTMLElement>(`[data-update-note="${id}"]`);
   button.disabled = true;
@@ -875,7 +884,7 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
     button.textContent = t.updateButton;
     if (note !== null) {
       note.className = "verdict bad";
-      note.textContent = `${t.updateFailed} ${result.message}`;
+      note.textContent = `${t.updateFailed} ${inPlace ? layerRefusalText(t, result.error, result.message) : result.message}`;
       if (result.output !== undefined) {
         const output = document.createElement("pre");
         output.textContent = result.output;
@@ -896,7 +905,9 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
   for (const row of document.querySelectorAll<HTMLElement>(".row")) {
     if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
   }
-  const done = `${fmt(t.updateDone, { a: result.version ?? known.latest })} ${t.updateRestartNow}`;
+  const done = inPlace
+    ? fmt(t.updateLayerDone, { a: result.version ?? known.latest })
+    : `${fmt(t.updateDone, { a: result.version ?? known.latest })} ${t.updateRestartNow}`;
   // In the row as well as a toast: the restart is what the operator must not miss.
   const body = document.querySelector<HTMLElement>(`.row[data-id="${id}"] .body`);
   if (body !== null) {
@@ -907,6 +918,53 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
   }
   toast(done);
   void refreshUpdates();
+  if (inPlace) void settleModules();
+}
+
+/**
+ * After a live swap, asks for the modules twice more: the running server loads
+ * the new adapter within about two seconds, and the row should show the
+ * version that is running rather than the one that was asked for.
+ */
+async function settleModules(): Promise<void> {
+  for (const wait of [1500, 1500]) {
+    await new Promise<void>((done) => setTimeout(done, wait));
+    const modules = await loadModules();
+    if (modules === null) return;
+    state.modules = modules;
+    redrawKeepingOpen();
+  }
+  void refreshUpdates();
+}
+
+/** Returns a layer connector to the copy baked into the image, after the operator confirms. */
+async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const module = state.modules.find((candidate) => candidate.id === id);
+  if (module === undefined) return;
+  if (!window.confirm(fmt(t.rollbackConfirm, { a: module.displayName }))) return;
+  const note = document.querySelector<HTMLElement>(`[data-rollback-note="${id}"]`);
+  button.disabled = true;
+  button.textContent = t.rollbackRunning;
+  let result;
+  try {
+    result = await rollbackModule(id, state.token);
+  } catch {
+    result = { ok: false as const, message: t.rollbackFailed };
+  }
+  if (!result.ok) {
+    button.disabled = false;
+    button.textContent = t.rollbackButton;
+    if (note !== null) {
+      note.className = "verdict bad";
+      note.textContent = `${t.rollbackFailed} ${layerRefusalText(t, "error" in result ? result.error : undefined, result.message)}`;
+    }
+    return;
+  }
+  state.modules = result.modules;
+  redrawKeepingOpen();
+  toast(t.rollbackDone);
+  void settleModules();
 }
 
 /**
@@ -1065,6 +1123,7 @@ async function refreshUpdates(): Promise<void> {
   );
   state.updates = answer.updates;
   state.container = answer.container;
+  state.moduleUpdates = answer.moduleUpdates === true;
   redraw();
   for (const row of document.querySelectorAll<HTMLElement>(".row")) {
     if (open.has(row.getAttribute("data-id"))) row.classList.add("open");

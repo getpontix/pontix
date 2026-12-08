@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
-import { createPanel } from "./server.js";
+import { createPanel, inContainer } from "./server.js";
+import { startModuleLayer } from "./layer-start.js";
+import { existsSync } from "node:fs";
 
 /**
  * Local control panel for pontix.
@@ -80,7 +82,11 @@ async function main(): Promise<void> {
   const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
+  const container = inContainer();
+  const moduleLayer = await startModuleLayer({ container });
   const { listen } = createPanel({
+    container,
+    ...(moduleLayer === undefined ? {} : { moduleLayer }),
     ...(passphrase === undefined ? {} : { passphrase }),
     openAccess,
     // Beside the config, so a restart keeps you signed in. Delete it to sign
