@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.9.0...@pontix/panel@0.9.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **panel:** find official connectors on npm by keyword, not scope ([#84](https://github.com/getpontix/pontix/issues/84)) ([b319efe](https://github.com/getpontix/pontix/commit/b319efe01df5875437f15c990baff79ecae5c2dc))
+
 ## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.8.0...@pontix/panel@0.9.0) (2026-12-08)
 
 
