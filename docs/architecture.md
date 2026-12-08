@@ -213,6 +213,19 @@ an installed one resolves. Inside this workspace the two are the same bytes —
 the installed copy is a symlink to the checkout — so the rule only bites where
 they could genuinely differ, and there the deliberate install wins.
 
+**The module layer sits above both.** A directory named by `PONTIX_MODULES_DIR`
+(default `$PONTIX_DATA_DIR/modules`, so `/data/modules` in the image; unset
+means no layer) may hold `active.json`, `{ "<id>": "<version>" }`, and a copy of
+that adapter in `adapter-<id>@<version>/`. The copy is used only when its version
+is strictly newer than the one baked into the image, so a newer image always
+beats a stale layer. The layer only updates ids the image already has: an
+adapter present solely in the layer is neither resolved nor discovered. Any
+defect in it (bad JSON, a version that is not a plain release, a package whose
+name or version disagrees with its directory, an entrypoint outside the version
+directory, a missing file) is ignored and the baked copy loads. `pontix inspect`
+reports such a module as `install: "layer"`, with `imageVersion` for the copy it
+replaces.
+
 Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
 
