@@ -74,6 +74,8 @@ export interface PanelModule {
   readonly category: string;
   /** Where the service's own icon lives (`pontix.icon`), when `inspect` says and it is fetchable. */
   readonly icon?: string;
+  /** The adapter package's own description, when `inspect` is new enough to say. */
+  readonly description?: string;
   /** The npm package this connector ships as, when `inspect` is new enough to say. */
   readonly package?: string;
   /** Its installed version. Absent when `inspect` predates it or the manifest is unreadable. */
@@ -175,6 +177,7 @@ interface InspectOutput {
     category: string;
     package?: unknown;
     icon?: unknown;
+    description?: unknown;
     version?: unknown;
     install?: unknown;
     imageVersion?: unknown;
@@ -400,6 +403,9 @@ function moduleList(
         // here ends up in an install command's text.
         ...(typeof module.package === "string" && OFFICIAL_PACKAGE.test(module.package)
           ? { package: module.package }
+          : {}),
+        ...(typeof module.description === "string" && module.description.trim() !== ""
+          ? { description: module.description.trim().slice(0, 300) }
           : {}),
         ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
         ...(typeof module.version === "string" && VERSION.test(module.version)

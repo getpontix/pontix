@@ -157,14 +157,15 @@ function groupMarkup(group: Group, members: readonly Row[], state: AppState, t: 
 function allRows(state: AppState): readonly Row[] {
   const installed: Row[] = state.modules.map((module) => {
     const registry = state.catalog.find((entry) => entry.id === module.id);
+    const description = module.description ?? registry?.description;
     return {
       kind: "installed",
       id: module.id,
       name: module.displayName,
       category: module.category,
       action: module.enabled ? "remove" : "add",
-      // The module carries no summary of its own; the registry's is the one there is.
-      ...(registry?.description === undefined ? {} : { description: registry.description }),
+      // Its own package's description first; the registry's only when inspect did not give one.
+      ...(description === undefined ? {} : { description }),
       ...(module.version === undefined ? {} : { version: module.version }),
     };
   });

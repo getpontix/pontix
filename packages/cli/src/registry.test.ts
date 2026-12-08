@@ -342,6 +342,24 @@ describe("describing an install", () => {
     });
   });
 
+  it("reports the manifest's description, trimmed and capped, and omits a missing or non-string one", () => {
+    workspace();
+    const describeWith = (id: string, description: unknown) => {
+      adapter(id);
+      writeFileSync(
+        join(root, "adapters", id, "package.json"),
+        JSON.stringify({ name: `@pontix/adapter-${id}`, main: "./dist/index.js", version: "1.0.0", description }),
+      );
+      return describeInstall(id, deepInside());
+    };
+
+    expect(describeWith("desc-ok", "  Weekly shop.  ").description).toBe("Weekly shop.");
+    expect(describeWith("desc-long", "x".repeat(400)).description).toHaveLength(300);
+    expect(describeWith("desc-num", 7)).not.toHaveProperty("description");
+    expect(describeWith("desc-blank", "   ")).not.toHaveProperty("description");
+    expect(describeWith("desc-none", undefined)).not.toHaveProperty("description");
+  });
+
   it("calls a package under node_modules an npm install", () => {
     const { id, dir } = installed("npm-kind", "export default {};");
     writeFileSync(

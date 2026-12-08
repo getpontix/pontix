@@ -667,6 +667,18 @@ describe("the catalogue as tiles to search and narrow", () => {
     expect(html).not.toContain('<p class="ctile-desc"></p>');
   });
 
+  it("prefers an installed module's own description over the registry's, and has none without either", () => {
+    const registry = { id: "mercadona", name: "Mercadona", category: "supermarket", status: "installable", installed: true, description: "From npm." } as CatalogItem;
+    const own = catalogView(state({ modules: [{ ...MERCADONA, description: "From the package." }], catalog: [registry] }));
+    const fallback = catalogView(state({ modules: [MERCADONA], catalog: [registry] }));
+    const none = catalogView(state({ modules: [MERCADONA], catalog: [] }));
+
+    expect(own).toContain("From the package.");
+    expect(own).not.toContain("From npm.");
+    expect(fallback).toContain("From npm.");
+    expect(none).not.toContain("ctile-desc");
+  });
+
   it("shows a disabled Installing button, and no Install, while an install runs", () => {
     const item: CatalogItem = {
       id: "wallapop", name: "Wallapop", category: "marketplace", status: "installable",

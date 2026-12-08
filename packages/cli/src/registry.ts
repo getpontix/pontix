@@ -264,7 +264,12 @@ export interface AdapterInstall {
    * icon lives. Absent when undeclared or not an https raster URL.
    */
   readonly icon?: string;
+  /** The package manifest's `description`, trimmed and capped; absent when missing or not a string. */
+  readonly description?: string;
 }
+
+/** What a tile can show; a manifest is another party's text, so it is bounded. */
+const DESCRIPTION_MAX = 300;
 
 /**
  * The project directory above the `node_modules` that holds a package.
@@ -336,11 +341,17 @@ export function describeInstall(
 
   let version: string | null = null;
   let icon: string | undefined;
+  let description: string | undefined;
   try {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       version?: unknown;
+      description?: unknown;
       pontix?: { icon?: unknown } | null;
     };
+    if (typeof manifest.description === "string") {
+      const trimmed = manifest.description.trim().slice(0, DESCRIPTION_MAX);
+      if (trimmed !== "") description = trimmed;
+    }
     if (typeof manifest.version === "string") version = manifest.version;
     // The panel downloads this URL, so only the shape the contract allows
     // leaves the CLI: https, raster extension, nothing else.
@@ -364,6 +375,7 @@ export function describeInstall(
     installRoot: install === "npm" ? installRootOf(root, id) : null,
     ...(install === "layer" ? { imageVersion: entryVersion(resolveBakedEntry(id, from).path) } : {}),
     ...(icon === undefined ? {} : { icon }),
+    ...(description === undefined ? {} : { description }),
   };
 }
 
