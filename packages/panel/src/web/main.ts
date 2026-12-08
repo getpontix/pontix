@@ -930,7 +930,7 @@ async function settleModules(): Promise<void> {
   for (const wait of [1500, 1500]) {
     await new Promise<void>((done) => setTimeout(done, wait));
     const modules = await loadModules();
-    if (modules === null) return;
+    if (modules === null) break;
     state.modules = modules;
     redrawKeepingOpen();
   }

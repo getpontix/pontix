@@ -116,6 +116,14 @@ describe("GET /api/updates with the module layer on", () => {
     expect((await panel.updates())["updates"]["beta"]).toMatchObject({ updateAvailable: true, layer: true });
   });
 
+  it("does not mark a module the route would refuse, and the route refuses it the same way", async () => {
+    const panel = await start([module("alpha", "0.4.0", "npm", { package: "left-pad" })]);
+    expect((await panel.updates())["updates"]["alpha"]?.layer).toBeUndefined();
+    const response = await panel.post("/api/modules/alpha/update");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "not_layer_installable" });
+  });
+
   it("does not offer a checkout, and offers nothing when the layer is off", async () => {
     const checkout = await start([module("alpha", "0.4.0", "checkout")]);
     expect((await checkout.updates())["updates"]["alpha"]).not.toHaveProperty("layer");
@@ -146,6 +154,20 @@ describe("POST /api/modules/:id/update in a container with the module layer", ()
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: "no_update" });
     expect(panel.layer?.install).not.toHaveBeenCalled();
+  });
+
+  it("logs an unexpected layer failure with the route and module, never the body", async () => {
+    const layer = fakeLayer();
+    layer.install.mockRejectedValueOnce(new TypeError("boom"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const panel = await start([module("alpha", "0.4.0", "npm")], { layer });
+    const response = await panel.post("/api/modules/alpha/update", undefined, { secret: "hunter2" });
+    const logged = spy.mock.calls.map((call) => String(call[0])).join("\n");
+    spy.mockRestore();
+
+    expect(response.status).toBe(500);
+    expect(logged).toContain("update to 0.6.0 alpha: unexpected failure: TypeError: boom");
+    expect(logged).not.toContain("hunter2");
   });
 
   it("refuses a checkout install", async () => {

@@ -18,6 +18,12 @@ describe("startModuleLayer", () => {
     expect(log.mock.calls.join(" ")).toContain("1 stale directories removed");
   });
 
+  it("puts the TUF cache next to the layer when only PONTIX_MODULES_DIR is set", async () => {
+    const create = vi.fn(() => fake());
+    await startModuleLayer({ container: true, env: { PONTIX_MODULES_DIR: "/srv/mods/modules" }, create, log: vi.fn() });
+    expect(create).toHaveBeenCalledWith({ layerDir: "/srv/mods/modules", tufCachePath: "/srv/mods/tuf" });
+  });
+
   it("is off outside a container and with the switch off, and builds nothing", async () => {
     const create = vi.fn(() => fake());
     expect(await startModuleLayer({ container: false, env: { PONTIX_DATA_DIR: "/data" }, create })).toBeUndefined();

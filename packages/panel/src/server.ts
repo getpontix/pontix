@@ -448,7 +448,7 @@ async function handle(
     const updates: Record<string, ModuleUpdate> = {};
     for (const [id, update] of Object.entries(found)) {
       const module = modules.find((candidate) => candidate.id === id);
-      if (update.updateAvailable && registry.layer !== undefined && (module?.install === "npm" || module?.install === "layer")) {
+      if (update.updateAvailable && registry.layer !== undefined && module !== undefined && layerInstallable(module)) {
         updates[id] = { ...update, layer: true };
         continue;
       }
@@ -1408,6 +1408,24 @@ function askedAccount(body: Record<string, unknown> | undefined): string | undef
 }
 
 /**
+ * The one rule for "this connector can be updated in place": the page marks
+ * it and the route enforces it, so a button is never shown that the server
+ * would refuse.
+ */
+function layerInstallable(module: PanelModule): boolean {
+  return (
+    (module.install === "npm" || module.install === "layer") &&
+    module.package !== undefined &&
+    OFFICIAL_PACKAGE.test(module.package) &&
+    module.version !== undefined
+  );
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/**
  * The update button in a container with the module layer on: installs the
  * registry's own `latest` (never anything the request says) and answers that
  * it is live, because the running server swaps the adapter without a restart.
@@ -1419,17 +1437,13 @@ async function updateInPlace(
   module: PanelModule,
 ): Promise<void> {
   const { id } = module;
-  if (
-    (module.install !== "npm" && module.install !== "layer") ||
-    module.package === undefined ||
-    !OFFICIAL_PACKAGE.test(module.package) ||
-    module.version === undefined
-  ) {
+  if (!layerInstallable(module)) {
     send(response, 409, { error: "not_layer_installable", message: "Pontix cannot update this connector in place." });
     return;
   }
-  const latest = registry.updates === null ? null : await registry.updates.latest(module.package);
-  const order = latest === null ? null : compareVersions(module.version, latest);
+  const { package: packageName, version: running } = module as PanelModule & { package: string; version: string };
+  const latest = registry.updates === null ? null : await registry.updates.latest(packageName);
+  const order = latest === null ? null : compareVersions(running, latest);
   if (latest === null || order === null || order >= 0) {
     send(response, 409, { error: "no_update", message: "There is no newer version to install." });
     return;
@@ -1440,15 +1454,25 @@ async function updateInPlace(
     refuseLayer(response, id, `update to ${latest}`, error);
     return;
   }
-  console.error(`pontix-panel: update ${id} ${module.version} -> ${latest}: ok (module layer)`);
-  registry.updates?.forget(module.package);
-  const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
-  send(response, 200, { ok: true, id, from: module.version, to: latest, version: latest, live: true, modules: refreshed });
+  console.error(`pontix-panel: update ${id} ${running} -> ${latest}: ok (module layer)`);
+  registry.updates?.forget(packageName);
+  // The install is done; a failed re-list must not turn it into a failure.
+  try {
+    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+    send(response, 200, { ok: true, id, from: running, to: latest, version: latest, live: true, modules: refreshed });
+  } catch (error) {
+    console.error(`pontix-panel: update ${id}: installed, but listing modules failed: ${describeError(error)}`);
+    send(response, 200, { ok: true, id, from: running, to: latest, version: latest, live: true, refreshed: false });
+  }
 }
 
 /** A layer refusal is an answer with its code; anything else is not ours to describe. */
 function refuseLayer(response: ServerResponse, id: string, what: string, error: unknown): void {
-  if (!(error instanceof LayerRefusal)) throw error;
+  if (!(error instanceof LayerRefusal)) {
+    // Not ours to describe to the page, but never silent: route and module only, no request data.
+    console.error(`pontix-panel: ${what} ${id}: unexpected failure: ${describeError(error)}`);
+    throw error;
+  }
   console.error(`pontix-panel: ${what} ${id}: refused (${error.code})`);
   const status = error.code === "network" ? 502 : error.code === "io" ? 500 : error.code === "not_newer" ? 409 : 422;
   send(response, status, { ok: false, error: error.code, message: error.message });
