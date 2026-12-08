@@ -125,7 +125,8 @@ the one the proxy sends upstream.
 **2. Set up the services.** Open <http://localhost:7801> and sign in with the
 passphrase. Switch on the modules you want, then sign in to each service from
 its row. Mercadona and Wallapop sign in through a browser: the panel shows an
-"Open the sign-in browser" link to <http://localhost:3000>, which opens already
+"Open the sign-in browser" link to <http://localhost:3000> (plain HTTP works only on the Docker host; for
+another machine see the panel README), which opens already
 signed in to a password Pontix generated for it, and you sign in there by hand.
 Credentials are typed into the panel and stored encrypted in the
 `pontix-data` volume; the key is generated for you.

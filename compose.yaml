@@ -60,6 +60,7 @@ services:
       PONTIX_LOGIN_CDP_URL: http://browser:9223
       # Where *you* watch that browser, from the machine running Docker. The panel
       # links to it while a sign-in is running. Change it with PONTIX_BROWSER_PORT.
+      # From another machine it must be https://<host>:3001 (see `browser` below).
       PONTIX_LOGIN_VIEW_URL: ${PONTIX_LOGIN_VIEW_URL:-http://localhost:${PONTIX_BROWSER_PORT:-3000}}
     volumes:
       # /data/secrets, /data/key and /data/state: credentials, the key that
@@ -99,14 +100,22 @@ services:
   # types or solves anything: it only listens for the one response it was told to
   # wait for.
   #
-  # Two ports, two exposures:
-  #  - 3000, the desktop you look at, is published on 127.0.0.1 only and asks for
-  #    a password. Pontix generates it on first start into the `browser-auth`
-  #    volume (user `pontix`); this service and the pontix service read it from
-  #    there, and the panel opens the viewer already signed in, so you never type
-  #    it. Basic auth is not encryption: before publishing 3000 beyond the host,
-  #    put TLS in front of it. To read the password yourself:
+  # Three ports, two exposures:
+  #  - 3000 and 3001 are the desktop you look at, and both ask for a password.
+  #    3000 is always published on 127.0.0.1; 3001 too unless
+  #    PONTIX_BROWSER_ADDRESS says otherwise. Pontix
+  #    generates it on first start into the `browser-auth` volume (user `pontix`);
+  #    this service and the pontix service read it from there, and the panel opens
+  #    the viewer already signed in, so you never type it. To read it yourself:
   #    docker compose exec pontix cat /browser-auth/password
+  #    3000 is plain HTTP, and the desktop only accepts that on the Docker host
+  #    itself (browsers treat localhost as a secure context). 3001 is HTTPS with a
+  #    certificate the image generates: self-signed, so the browser warns once.
+  #    For another machine, set PONTIX_BROWSER_ADDRESS to the host's LAN address
+  #    and PONTIX_LOGIN_VIEW_URL to https://<host>:3001, or put a reverse proxy
+  #    with a real certificate in front of 3001. 3000 never leaves the host:
+  #    basic auth is not encryption, and over plain HTTP the password would
+  #    cross the network in the clear.
   #  - 9223, DevTools, is not published at all. Whoever reaches it controls the
   #    browser, so only the compose network can (see the proxy below).
   browser:
@@ -118,6 +127,7 @@ services:
     image: lscr.io/linuxserver/chromium:b8f70cfa-ls65@sha256:03e51eb010a4c3ff93ae0440c5b5d22ff5ae0a3c2898e292cf4d0bcd1ef9088e
     ports:
       - "127.0.0.1:${PONTIX_BROWSER_PORT:-3000}:3000"
+      - "${PONTIX_BROWSER_ADDRESS:-127.0.0.1}:${PONTIX_BROWSER_HTTPS_PORT:-3001}:3001"
     environment:
       PUID: "1000"
       PGID: "1000"
