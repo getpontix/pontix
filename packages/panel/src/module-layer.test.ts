@@ -754,7 +754,7 @@ describe("concurrency", () => {
 
     expect(activeJson()).toEqual({ telegram: "0.5.0", wallapop: "0.6.0" });
     expect(requests.findIndex((url) => url.includes("telegram"))).toBeGreaterThan(
-      requests.findLastIndex((url) => url.includes("wallapop")),
+      requests.map((url) => url.includes("wallapop")).lastIndexOf(true),
     );
   });
 
