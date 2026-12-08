@@ -943,6 +943,15 @@ describe("the sidebar", () => {
     expect(navMarkup(state())).toContain('class="badge">0/1<');
   });
 
+  it("counts each catalogue connector once, installed or not", () => {
+    // The catalogue lists an installed connector too; it is one tile, so one in the count.
+    const installedTwice = { ...CATALOG[0]!, id: MERCADONA.id, installed: true };
+    const s = state({ catalog: [...CATALOG, installedTwice] });
+    const ids = new Set([...s.modules.map((m) => m.id), ...s.catalog.map((c) => c.id)]);
+    expect(navMarkup(s)).toContain(`class="badge">${ids.size}<`);
+    expect(ids.size).toBeLessThan(s.modules.length + s.catalog.length);
+  });
+
   it("offers every section, and only sections with data", () => {
     // The sections must match the endpoints the panel serves: a section with no
     // endpoint behind it is an empty pane, and an endpoint with no section is
