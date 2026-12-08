@@ -240,10 +240,12 @@ credentials are resolved before anything is taken down; if that fails, the
 running version is untouched. If the new version then does not start, the
 previous one is put back and brought up again, and the swap is refused. (A
 module that was not serving before the swap keeps the new version and retries
-as any unavailable module does.) A version that fails to load, or that the
-runtime refuses, is logged once and the running one keeps serving; it is tried
-again with a doubling wait (from two seconds up to five minutes) without waiting
-for `active.json` to change, and a change to it starts the wait over. Removing
+as any unavailable module does.) A version that fails to load is logged once
+and the running one keeps serving; it is tried again with a doubling wait (from
+two seconds up to five minutes) without waiting for `active.json` to change. A
+version the runtime refuses is logged once and not retried on a timer, because
+every attempt takes the serving version down and signs in twice; rewriting
+`active.json` tries it again. A change to `active.json` starts every wait over. Removing
 an id from `active.json` swaps the image's copy back in. Consent is applied
 afresh to the new tools, so a tool whose declared third-party data kinds changed
 stays off until the operator allows the new kinds.

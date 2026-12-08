@@ -159,12 +159,12 @@ describe("following the module layer", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the running adapter when the runtime refuses the swap, backing off and logging once", async () => {
+  it("keeps the running adapter when the runtime refuses the swap, and does not retry it on a timer", async () => {
     refuse = new Error("refused");
     watch();
     activate("1.1.0");
 
-    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(3), { timeout: 3_000 });
+    await vi.waitFor(() => expect(attempts.length).toBe(1), { timeout: 3_000 });
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
     expect(attempts.every((tag) => tag === "layer-1.1.0")).toBe(true);
     expect(replaced).toEqual([]);
@@ -173,20 +173,23 @@ describe("following the module layer", () => {
     );
     expect(JSON.stringify(warn.mock.calls[0]?.[1])).toMatch(/refused/);
 
-    // Bounded backoff: a retry on every 10 ms poll would be dozens by now.
-    const before = attempts.length;
+    // Each attempt would take the serving version down and back up: a refused
+    // switch waits for the operator to change active.json, however long.
     await sleep(400);
-    expect(attempts.length - before).toBeLessThanOrEqual(6);
+    expect(attempts.length).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("swaps a refused version in later without active.json changing, when the runtime stops refusing", async () => {
+  it("tries a refused version again only when active.json is rewritten", async () => {
     refuse = new Error("refused");
     watch();
     activate("1.1.0");
-    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(1));
+    await vi.waitFor(() => expect(attempts.length).toBe(1));
 
     refuse = undefined;
+    await sleep(200);
+    expect(replaced).toEqual([]);
+    activate("1.1.0");
     await vi.waitFor(() => expect(replaced).toEqual([{ id: ID, tag: "layer-1.1.0" }]), { timeout: 3_000 });
   });
 
@@ -194,7 +197,7 @@ describe("following the module layer", () => {
     refuse = new Error("refused");
     watch();
     activate("1.1.0");
-    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(4), { timeout: 3_000 });
+    await vi.waitFor(() => expect(attempts.length).toBe(1), { timeout: 3_000 });
 
     refuse = undefined;
     activate("1.2.0");
