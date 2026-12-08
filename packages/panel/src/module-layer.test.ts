@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CERTIFICATE_IDENTITY,
+  defaultBakedAdapterDir,
   LayerRefusal,
   ModuleLayer,
   moduleLayerDir,
@@ -890,6 +891,21 @@ describe("switches and paths", () => {
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data" })).toBe("/data/modules");
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data", PONTIX_MODULES_DIR: "/m" })).toBe("/m");
     expect(moduleLayerDir({})).toBeUndefined();
+  });
+
+  it("finds a baked adapter in the workspace's adapters/ directory (the image's layout)", () => {
+    const app = mkdtempSync(join(tmpdir(), "layout-"));
+    try {
+      const adapter = join(app, "adapters", "wallapop");
+      mkdirSync(adapter, { recursive: true });
+      writeFileSync(join(adapter, "package.json"), JSON.stringify({ name: "@pontix/adapter-wallapop", version: "0.5.0" }));
+      const from = join(app, "packages", "panel", "dist");
+      mkdirSync(from, { recursive: true });
+      expect(defaultBakedAdapterDir("wallapop", from)).toBe(realpathSync(adapter));
+      expect(defaultBakedAdapterDir("nope", from)).toBeUndefined();
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
   });
 });
 

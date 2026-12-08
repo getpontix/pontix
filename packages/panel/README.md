@@ -118,6 +118,12 @@ made by the panel process, so the page's policy stays `connect-src 'self'`.
   `GET /api/updates`, behind the same session as every other read.
 - A prerelease under `latest` is never offered over a release.
 - Set `PONTIX_PANEL_UPDATE_CHECK=off` to make no request at all, to npm or GitHub.
+- In a container, installing an update (see "Container updates") also contacts
+  `registry.npmjs.org` (manifest, attestations, tarball) and
+  `tuf-repo-cdn.sigstore.dev` (the Sigstore trust root, cached in `/data/tuf`).
+  Verification itself is offline: the signed bundle comes from the registry.
+  `PONTIX_PANEL_UPDATE_CHECK=off` does not stop it, because it only runs when you
+  press Update; `PONTIX_PANEL_MODULE_UPDATES=false` removes the button.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; in a container (detected from `/.dockerenv` or
