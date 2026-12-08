@@ -10,7 +10,8 @@ import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInst
 import { mergeCatalog, readCatalog, type CatalogItem, type InstallDescriptor } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
-import { UpdateChecker, checkUpdates, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
+import { OFFICIAL_PACKAGE, UpdateChecker, checkUpdates, compareVersions, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
+import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
 import { IconFetcher } from "./icon-fetch.js";
@@ -105,6 +106,12 @@ export interface PanelOptions {
   readonly iconFetcher?: IconFetcher | null;
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
+  /**
+   * Installs connector updates into the module layer and rolls them back, in a
+   * container. Absent or `null`: updates in place are off. `index.ts` builds
+   * one (and runs its cleanup once) when the switch allows; a test hands in a fake.
+   */
+  readonly moduleLayer?: Pick<ModuleLayer, "install" | "rollback"> | null;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
   /**
@@ -177,6 +184,8 @@ export function createPanel(options: PanelOptions): {
         ? null
         : new IconFetcher({ dir: options.sources.iconDir });
   const container = options.container ?? inContainer();
+  // The layer exists only for a container: anywhere else the package manager updates.
+  const layer = container ? (options.moduleLayer ?? undefined) : undefined;
   const updater = new Updater({
     checker: updates,
     container,
@@ -184,7 +193,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, updater, loginSessions, confirming }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch(() => {
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -269,6 +278,7 @@ async function handle(
     readonly releases: ReleaseChecker | null;
     readonly icons: IconFetcher | null;
     readonly container: boolean;
+    readonly layer: Pick<ModuleLayer, "install" | "rollback"> | undefined;
     readonly updater: Updater;
     readonly loginSessions: LoginSessions;
     readonly confirming: BackgroundConfirmations;
@@ -438,6 +448,10 @@ async function handle(
     const updates: Record<string, ModuleUpdate> = {};
     for (const [id, update] of Object.entries(found)) {
       const module = modules.find((candidate) => candidate.id === id);
+      if (update.updateAvailable && registry.layer !== undefined && module !== undefined && layerInstallable(module)) {
+        updates[id] = { ...update, layer: true };
+        continue;
+      }
       if (!update.updateAvailable || module?.install !== "npm") {
         updates[id] = update;
         continue;
@@ -452,6 +466,7 @@ async function handle(
     const answer: UpdatesAnswer = {
       enabled: registry.updates !== null,
       container: registry.container,
+      moduleUpdates: registry.layer !== undefined,
       updates,
     };
     send(response, 200, answer);
@@ -1085,6 +1100,10 @@ async function handle(
       send(response, 404, { error: "unknown_module" });
       return;
     }
+    if (registry.layer !== undefined) {
+      await updateInPlace(response, options, registry, module);
+      return;
+    }
     const planned = await registry.updater.plan(module);
     if (!planned.ok) {
       send(response, 409, { error: planned.error, message: planned.message });
@@ -1112,6 +1131,45 @@ async function handle(
       // `pontix serve` imported the old code at start; only a restart loads the new.
       restartRequired: true,
       modules: refreshed,
+    });
+    return;
+  }
+
+  const rollingBack = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/rollback$/.exec(url.pathname);
+  if (request.method === "POST" && rollingBack !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = rollingBack[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (registry.layer === undefined) {
+      send(response, 409, { error: "module_updates_off", message: "In-place connector updates are off on this panel." });
+      return;
+    }
+    if (module.install !== "layer") {
+      send(response, 409, { error: "not_layer", message: "This connector runs the image's own version." });
+      return;
+    }
+    try {
+      const { removed } = await registry.layer.rollback(id);
+      console.error(`pontix-panel: rollback ${id}${removed === null ? "" : ` from ${removed}`}: ok`);
+    } catch (error) {
+      refuseLayer(response, id, "rollback", error);
+      return;
+    }
+    send(response, 200, {
+      ok: true,
+      id,
+      // The running server swaps within a couple of seconds; the page asks again.
+      live: true,
+      modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
     });
     return;
   }
@@ -1349,7 +1407,83 @@ function askedAccount(body: Record<string, unknown> | undefined): string | undef
   return typeof asked === "string" && isAccountName(asked) ? asked : null;
 }
 
+/**
+ * The one rule for "this connector can be updated in place": the page marks
+ * it and the route enforces it, so a button is never shown that the server
+ * would refuse.
+ */
+/**
+ * Whether the module layer may update this module in place. The layer only
+ * exists in a container, where the baked adapters are a workspace checkout
+ * under /app/adapters: so `checkout` counts too, and the official package name
+ * is the gate, not how the image laid the adapter out.
+ */
+function layerInstallable(module: PanelModule): boolean {
+  return (
+    module.package !== undefined &&
+    OFFICIAL_PACKAGE.test(module.package) &&
+    module.version !== undefined
+  );
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/**
+ * The update button in a container with the module layer on: installs the
+ * registry's own `latest` (never anything the request says) and answers that
+ * it is live, because the running server swaps the adapter without a restart.
+ */
+async function updateInPlace(
+  response: ServerResponse,
+  options: PanelOptions,
+  registry: { readonly updates: UpdateChecker | null; readonly layer: Pick<ModuleLayer, "install"> | undefined },
+  module: PanelModule,
+): Promise<void> {
+  const { id } = module;
+  if (!layerInstallable(module)) {
+    send(response, 409, { error: "not_layer_installable", message: "Pontix cannot update this connector in place." });
+    return;
+  }
+  const { package: packageName, version: running } = module as PanelModule & { package: string; version: string };
+  const latest = registry.updates === null ? null : await registry.updates.latest(packageName);
+  const order = latest === null ? null : compareVersions(running, latest);
+  if (latest === null || order === null || order >= 0) {
+    send(response, 409, { error: "no_update", message: "There is no newer version to install." });
+    return;
+  }
+  try {
+    await (registry.layer as Pick<ModuleLayer, "install">).install({ id, version: latest });
+  } catch (error) {
+    refuseLayer(response, id, `update to ${latest}`, error);
+    return;
+  }
+  console.error(`pontix-panel: update ${id} ${running} -> ${latest}: ok (module layer)`);
+  registry.updates?.forget(packageName);
+  // The install is done; a failed re-list must not turn it into a failure.
+  try {
+    const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+    send(response, 200, { ok: true, id, from: running, to: latest, version: latest, live: true, modules: refreshed });
+  } catch (error) {
+    console.error(`pontix-panel: update ${id}: installed, but listing modules failed: ${describeError(error)}`);
+    send(response, 200, { ok: true, id, from: running, to: latest, version: latest, live: true, refreshed: false });
+  }
+}
+
+/** A layer refusal is an answer with its code; anything else is not ours to describe. */
+function refuseLayer(response: ServerResponse, id: string, what: string, error: unknown): void {
+  if (!(error instanceof LayerRefusal)) {
+    // Not ours to describe to the page, but never silent: route and module only, no request data.
+    console.error(`pontix-panel: ${what} ${id}: unexpected failure: ${describeError(error)}`);
+    throw error;
+  }
+  console.error(`pontix-panel: ${what} ${id}: refused (${error.code})`);
+  const status = error.code === "network" ? 502 : error.code === "io" ? 500 : error.code === "not_newer" ? 409 : 422;
+  send(response, status, { ok: false, error: error.code, message: error.message });
+}
+
 /** Docker and Podman each leave a marker file at the root of the container. */
-function inContainer(): boolean {
+export function inContainer(): boolean {
   return existsSync("/.dockerenv") || existsSync("/run/.containerenv");
 }

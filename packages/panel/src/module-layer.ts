@@ -448,9 +448,9 @@ function findPackageDir(from: string, name: string): string | undefined {
   }
 }
 
-function readManifestSync(directory: string): { version?: unknown } | undefined {
+function readManifestSync(directory: string): { name?: unknown; version?: unknown } | undefined {
   try {
-    return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { version?: unknown };
+    return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
   } catch {
     return undefined;
   }
@@ -976,12 +976,33 @@ export class ModuleLayer {
   }
 }
 
-/** Where the image keeps an adapter: resolved from the panel's own install, or the CLI's. */
-function defaultBakedAdapterDir(id: string): string | undefined {
-  const here = dirname(fileURLToPath(import.meta.url));
+/**
+ * Where the image keeps an adapter, in the order the CLI resolves them: an
+ * install under the panel's or the CLI's `node_modules`, then the workspace
+ * checkout `adapters/<id>` (the image only links `mercadona` into the CLI; the
+ * rest are found there).
+ */
+export function defaultBakedAdapterDir(id: string, from = dirname(fileURLToPath(import.meta.url))): string | undefined {
   const name = `${SCOPE}${id}`;
-  const direct = findPackageDir(here, name);
+  const direct = findPackageDir(from, name);
   if (direct !== undefined) return direct;
-  const cli = findPackageDir(here, "@pontix/cli");
-  return cli === undefined ? undefined : findPackageDir(cli, name);
+  const cli = findPackageDir(from, "@pontix/cli");
+  const viaCli = cli === undefined ? undefined : findPackageDir(cli, name);
+  if (viaCli !== undefined) return viaCli;
+  let dir: string;
+  try {
+    dir = realpathSync(from);
+  } catch {
+    return undefined;
+  }
+  for (;;) {
+    const candidate = join(dir, "adapters", id);
+    // Only the adapter itself: an unrelated `adapters/<id>` higher up must not
+    // become the baseline every comparison, cleanup and rollback trusts.
+    const manifest = readManifestSync(candidate);
+    if (manifest?.name === name && manifest.version !== undefined) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
 }

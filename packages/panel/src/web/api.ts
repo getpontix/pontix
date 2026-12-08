@@ -361,8 +361,14 @@ export async function startSignIn(
 
 /** What `POST /api/modules/:id/update` answered. */
 export type UpdateResult =
-  | { readonly ok: true; readonly version: string | null; readonly modules: readonly PanelModule[] }
-  | { readonly ok: false; readonly message: string; readonly output?: string };
+  | {
+      readonly ok: true;
+      readonly version: string | null;
+      /** True when the server applied it without a restart (the container's module layer). */
+      readonly live: boolean;
+      readonly modules?: readonly PanelModule[];
+    }
+  | { readonly ok: false; readonly message: string; readonly error?: string; readonly output?: string };
 
 /**
  * Asks the panel to update one npm-installed connector. Only the id travels:
@@ -380,19 +386,58 @@ export async function updateModule(id: string, token: string | null): Promise<Up
     version?: unknown;
     modules?: readonly PanelModule[];
     message?: unknown;
+    error?: unknown;
+    live?: unknown;
     output?: unknown;
   };
   if (response.ok) {
     return {
       ok: true,
       version: typeof body.version === "string" ? body.version : null,
-      modules: body.modules ?? [],
+      live: body.live === true,
+      // Absent when the server could not list modules after a success: keep the
+      // page's list rather than blank it; the settle that follows reloads it.
+      ...(body.modules === undefined ? {} : { modules: body.modules }),
     };
   }
   return {
     ok: false,
     message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+    ...(typeof body.error === "string" ? { error: body.error } : {}),
     ...(typeof body.output === "string" && body.output !== "" ? { output: body.output } : {}),
+  };
+}
+
+/** The module list on its own, for the poll after a live swap. Null when it cannot be read. */
+export async function loadModules(): Promise<readonly PanelModule[] | null> {
+  try {
+    return (await readOrNull<{ modules: readonly PanelModule[] }>("/api/modules"))?.modules ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What `POST /api/modules/:id/rollback` answered. */
+export type RollbackResult =
+  | { readonly ok: true; readonly modules?: readonly PanelModule[] }
+  | { readonly ok: false; readonly message: string; readonly error?: string };
+
+/** Asks the panel to return a connector to the copy baked into the image. Only the id travels. */
+export async function rollbackModule(id: string, token: string | null): Promise<RollbackResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/rollback`, {
+    method: "POST",
+    headers: header(token),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    modules?: readonly PanelModule[];
+    message?: unknown;
+    error?: unknown;
+  };
+  if (response.ok) return body.modules === undefined ? { ok: true } : { ok: true, modules: body.modules };
+  return {
+    ok: false,
+    message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+    ...(typeof body.error === "string" ? { error: body.error } : {}),
   };
 }
 

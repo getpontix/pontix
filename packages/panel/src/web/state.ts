@@ -42,6 +42,8 @@ export interface AppState {
   pontixOpen: boolean;
   /** Whether the panel runs in a container, where an update means a rebuild. */
   container: boolean;
+  /** Whether connector updates apply in place (and roll back) here: a container with the module layer on. */
+  moduleUpdates: boolean;
   /**
    * Accounts named in the page but with nothing stored yet, by module id. An
    * account exists once one credential is stored for it; until then it is a
@@ -79,6 +81,7 @@ export function emptyState(locale: Locale): AppState {
     pontix: null,
     pontixOpen: false,
     container: false,
+    moduleUpdates: false,
     drafts: {},
     renaming: null,
     connect: null,

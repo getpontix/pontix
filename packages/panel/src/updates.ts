@@ -75,6 +75,12 @@ export interface ModuleUpdate {
   readonly command?: string;
   /** For an npm install the panel will not update itself (yarn): what to do instead. */
   readonly manual?: string;
+  /**
+   * In a container with module updates on: the Update button installs the
+   * newer verified release into the module layer and applies it live. Set
+   * instead of `command`, which names a package-manager run that never happens.
+   */
+  readonly layer?: true;
 }
 
 /** `GET /api/updates`. */
@@ -83,6 +89,12 @@ export interface UpdatesAnswer {
   readonly enabled: boolean;
   /** Whether the panel runs in a container, where updating means rebuilding. */
   readonly container: boolean;
+  /**
+   * Whether this panel installs connector updates in place (and rolls them
+   * back): a container with the module layer on. Independent of `enabled`,
+   * because a rollback needs no registry request.
+   */
+  readonly moduleUpdates: boolean;
   readonly updates: Readonly<Record<string, ModuleUpdate>>;
 }
 

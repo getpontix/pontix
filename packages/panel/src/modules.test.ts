@@ -208,3 +208,24 @@ describe("readCliInstall", () => {
     }
   });
 });
+
+describe("listModules: the module layer", () => {
+  const base = { displayName: "A", homepage: "https://example.test", sourceKind: "official_api", category: "other", credentials: [], tools: [] };
+  const read = (modules: unknown[]) =>
+    listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify({ modules })}\nEOF`));
+
+  it("carries install layer with the running and the image's version", async () => {
+    const [module] = await read([{ ...base, id: "a", version: "0.5.0", install: "layer", imageVersion: "0.4.0" }]);
+    expect(module).toMatchObject({ install: "layer", version: "0.5.0", imageVersion: "0.4.0" });
+  });
+
+  it("drops an unreadable image version, and never carries one for another install kind", async () => {
+    const [layer, npm] = await read([
+      { ...base, id: "a", version: "0.5.0", install: "layer", imageVersion: "not a version" },
+      { ...base, id: "b", version: "0.5.0", install: "npm", imageVersion: "0.4.0" },
+    ]);
+    expect(layer).toMatchObject({ install: "layer" });
+    expect(layer).not.toHaveProperty("imageVersion");
+    expect(npm).not.toHaveProperty("imageVersion");
+  });
+});

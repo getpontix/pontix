@@ -83,7 +83,12 @@ export interface PanelModule {
    * this repository. Decides how an update is applied, so it is never guessed
    * here: absent means "do not claim either".
    */
-  readonly install?: "npm" | "checkout";
+  readonly install?: "npm" | "checkout" | "layer";
+  /**
+   * For `layer` only: the version of the copy baked into the image, which the
+   * layer replaces and a rollback returns to. Absent when `inspect` cannot read it.
+   */
+  readonly imageVersion?: string;
   /**
    * The directory whose `node_modules` holds this package, for an npm install.
    * Where an update runs; derived by the CLI from the package's real path.
@@ -172,6 +177,7 @@ interface InspectOutput {
     icon?: unknown;
     version?: unknown;
     install?: unknown;
+    imageVersion?: unknown;
     installRoot?: unknown;
     country?: string;
     verifiedAt?: string;
@@ -399,8 +405,11 @@ function moduleList(
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),
-        ...(module.install === "npm" || module.install === "checkout"
+        ...(module.install === "npm" || module.install === "checkout" || module.install === "layer"
           ? { install: module.install }
+          : {}),
+        ...(module.install === "layer" && typeof module.imageVersion === "string" && VERSION.test(module.imageVersion)
+          ? { imageVersion: module.imageVersion }
           : {}),
         ...(typeof module.installRoot === "string" && isAbsolute(module.installRoot) && !module.installRoot.includes("\0")
           ? { installRoot: module.installRoot }

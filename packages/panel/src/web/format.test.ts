@@ -6,6 +6,7 @@ import {
   checkVerdict,
   describes,
   esc,
+  layerRefusalText,
   mark,
   monogram,
   statusOf,
@@ -193,5 +194,25 @@ describe("links in a login's text", () => {
 
   it("keeps plain text whole", () => {
     expect(linkParts("line one\nline two")).toEqual([{ text: "line one\nline two" }]);
+  });
+});
+
+describe("layerRefusalText", () => {
+  it("has a sentence in every language for every code the server sends", () => {
+    const codes = [
+      "verifier_unavailable", "identity_mismatch", "no_provenance", "integrity_mismatch",
+      "core_incompatible", "dependency_changed", "network", "io",
+    ];
+    for (const strings of Object.values(STRINGS)) {
+      for (const code of codes) {
+        expect(layerRefusalText(strings, code)).not.toBe(strings.layerRefusals["other"]);
+      }
+    }
+  });
+
+  it("falls back to the caller's text, then to the generic one, for an unknown code", () => {
+    expect(layerRefusalText(STRINGS.en, "weird", "server said")).toBe("server said");
+    expect(layerRefusalText(STRINGS.en, "weird")).toBe(STRINGS.en.layerRefusals["other"]);
+    expect(layerRefusalText(STRINGS.en, "constructor")).toBe(STRINGS.en.layerRefusals["other"]);
   });
 });

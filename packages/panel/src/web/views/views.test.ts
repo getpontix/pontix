@@ -1146,3 +1146,56 @@ describe("an account a person types values into", () => {
     expect(html).toContain("PONTIX_DUIN_EMAIL");
   });
 });
+
+describe("the module layer in a container", () => {
+  const running = (over: Partial<PanelModule> = {}): PanelModule => ({
+    ...MERCADONA,
+    package: "@pontix/adapter-mercadona",
+    version: "0.5.0",
+    install: "layer",
+    imageVersion: "0.4.0",
+    enabled: true,
+    ...over,
+  });
+  const installable = { mercadona: { latest: "0.6.0", updateAvailable: true, layer: true as const } };
+
+  it("offers the in-place Update button instead of the rebuild text", () => {
+    const html = modulesView(state({ modules: [running()], updates: installable, container: true, moduleUpdates: true }));
+    expect(html).toContain('data-install="layer"');
+    expect(html).toContain('data-update-run="mercadona"');
+    expect(html).toContain("apply it live");
+    expect(html).not.toContain("Rebuild the image");
+    expect(html).not.toContain("restarts the pontix server");
+  });
+
+  it("says what runs and offers the way back to the image", () => {
+    const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: true }));
+    expect(html).toContain("Running v0.5.0 from the module layer (image has v0.4.0).");
+    expect(html).toContain('data-rollback-run="mercadona"');
+    expect(html).toContain("Back to the image&#39;s version");
+  });
+
+  it("still says what runs, without the button, when updates are off", () => {
+    const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: false }));
+    expect(html).toContain("from the module layer");
+    expect(html).not.toContain("data-rollback-run");
+  });
+
+  it("says plainly there is no button when updates are off", () => {
+    const html = modulesView(
+      state({ modules: [running({ install: "npm" })], updates: { mercadona: { latest: "0.6.0", updateAvailable: true } }, container: true }),
+    );
+    expect(html).toContain("there is no Update button");
+    expect(html).toContain("Rebuild the image");
+    expect(html).not.toContain("data-update-run");
+  });
+
+  it("speaks Spanish too", () => {
+    const html = modulesView(
+      state({ locale: "es", modules: [running()], updates: installable, container: true, moduleUpdates: true }),
+    );
+    expect(html).toContain("Ejecutando v0.5.0 desde la capa de módulos (la imagen trae v0.4.0).");
+    expect(html).toContain("Volver a la versión de la imagen");
+    expect(html).toContain("lo aplicará en vivo");
+  });
+});

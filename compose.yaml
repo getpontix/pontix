@@ -39,6 +39,13 @@ services:
       # there. Empty keeps the loopback redirect.
       PONTIX_PANEL_PUBLIC_URL: ${PONTIX_PANEL_PUBLIC_URL:-}
       PONTIX_PANEL_ICONS: /icons
+      # The panel's Update button installs a newer official connector into
+      # /data/modules (verified against its npm provenance) and the running
+      # server swaps it in, with no new image. On by default in this image; set
+      # to false to make the image the only source of connector code. It needs
+      # outbound HTTPS to registry.npmjs.org and tuf-repo-cdn.sigstore.dev (the
+      # Sigstore trust root, cached in /data/tuf). Nothing else is contacted.
+      # PONTIX_PANEL_MODULE_UPDATES: "false"
       # Reaching the server by a name other than localhost:7800? List every Host
       # header your clients send, comma-separated. Each entry must equal the
       # header exactly (case-sensitive); the port is part of the header only when

@@ -253,6 +253,69 @@ stays off until the operator allows the new kinds.
 Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
 
+### The module layer: updating a connector in a container
+
+The image bakes every adapter and runs with a read-only root, so a connector
+release on npm could not reach a running panel until a new image was built. The
+module layer closes that gap without a Docker socket, root or a second image.
+
+**Layout.** In the data volume: `/data/modules/adapter-<id>@<version>/` (the
+package's files plus `node_modules/@pontix/core`, a symlink to the image's core,
+and links to the image's copy of any allowed dependency), `/data/modules/active.json`
+(`{ "<id>": "<version>" }`, written by temp file and rename) and `/data/tuf` (the
+Sigstore trust-root cache). The directory is versioned because Node caches ESM by
+URL: a swap needs a new path. `PONTIX_DATA_DIR=/data` is set in the image and
+reaches both processes the entrypoint starts; `PONTIX_MODULES_DIR` overrides the
+layer's location.
+
+**Resolution.** Covered above: the CLI uses the layer's copy only when its version
+is strictly newer than the baked one, and ignores any defect in it. The panel
+finds the baked copy the same way: an install under `node_modules`, then
+`/app/adapters/<id>` (the image links only `mercadona` into the CLI's
+dependencies; the rest are found as checkouts).
+
+**Live swap.** The panel only writes `active.json`; `pontix serve` follows it and
+swaps the module through `replaceModule` with no restart (rules above: nothing
+broken replaces something working; a refused version is not retried on a timer).
+
+**Installer verification chain** (`packages/panel/src/module-layer.ts`), refusing
+and writing nothing at the first failure: the request names only a connector id
+and a plain release; the registry manifest and attestations are fetched by
+the panel; `sigstore.verify` checks the bundle against the TUF-delivered trust
+root with the identity pinned (issuer `https://token.actions.githubusercontent.com`,
+SAN `release.yml@refs/heads/main` of `getpontix/pontix`); the signed SLSA
+statement must name this package and version, carry the sha512 the registry
+publishes, and record that workflow as its build; the tarball is downloaded once
+(at most 20 MB), its sha512 compared, and unpacked from those same bytes with
+no symlinks, absolute paths or traversal; the adapter's `@pontix/core` peer range
+must accept the image's core, and no dependency beyond the contract's one
+exception (`telegram` and `@mtcute/node`, at the exact version the image has) is
+allowed, otherwise the answer is "needs a new image". No lifecycle script runs and
+`npm` is never invoked.
+
+**Rollback and cleanup.** Rollback removes the id from `active.json`, so the
+server swaps the image's copy back in; the version directory stays, because a
+running server may import files from it lazily. Cleanup runs once, when the panel
+starts (before anything is served): it deletes directories `active.json` does not
+reference, interrupted temp directories and entries not newer than the image's, so
+a newer image always wins over an old layer. The panel's start-up log reports it
+(`module layer ready: N stale directories removed, M entries dropped`).
+
+**Trust model.** Without this, changing the code that runs needs the host. With
+it, whoever holds the panel passphrase can change which official,
+provenance-verified connector version runs. They cannot run anything this
+repository's release workflow on `main` did not build and sign; the guarantee is
+only as strong as that workflow and the npm account behind it, and it says the
+code is authentic, not harmless.
+
+**Off switch and network.** `PONTIX_PANEL_MODULE_UPDATES=false` removes the
+button and makes the image the only source of connector code; outside a
+container the layer is off. Installing contacts `registry.npmjs.org` and
+`tuf-repo-cdn.sigstore.dev` (the trust root, cached under `/data/tuf`), nothing
+else: the signed bundle travels with the registry's attestations, so
+verification needs no further request. The update check itself (`registry.npmjs.org`,
+`api.github.com`) is separate and is switched off by `PONTIX_PANEL_UPDATE_CHECK=off`.
+
 ### Versions and what a published manifest pins
 
 Inside this workspace every sibling dependency goes through pnpm's workspace

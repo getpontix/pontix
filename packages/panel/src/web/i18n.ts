@@ -182,6 +182,19 @@ export interface Strings {
   readonly updateDone: string;
   readonly updateRestartNow: string;
   readonly updateFailed: string;
+  readonly updateContainerOff: string;
+  readonly updateLayer: string;
+  readonly updateLayerConfirm: string;
+  readonly updateLayerDone: string;
+  readonly layerRunning: string;
+  readonly layerRunningNoImage: string;
+  readonly rollbackButton: string;
+  readonly rollbackConfirm: string;
+  readonly rollbackRunning: string;
+  readonly rollbackDone: string;
+  readonly rollbackFailed: string;
+  /** Why an in-place install or rollback was refused, by the server's refusal code; `other` is the fallback. */
+  readonly layerRefusals: Readonly<Record<string, string>>;
   readonly othersData: string;
   readonly othersDataWhy: string;
   readonly consentAllow: string;
@@ -462,6 +475,31 @@ export const STRINGS: Record<Locale, Strings> = {
     updateDone: "Updated to v{a}.",
     updateRestartNow: "Restart your MCP client to use it.",
     updateFailed: "The update failed:",
+    updateContainerOff:
+      "This panel runs in a container and in-place connector updates are turned off, so there is no Update button here. Rebuild the image and recreate the container to update.",
+    updateLayer: "Pontix will download the verified official package for v{a} into the data volume and apply it live.",
+    updateLayerConfirm:
+      "Update {a} from v{b} to v{c}? Pontix downloads the official package, verifies it was built by the Pontix release workflow, and applies it live. No restart needed.",
+    updateLayerDone: "Updated to v{a}; applied live, no restart needed.",
+    layerRunning: "Running v{a} from the module layer (image has v{b}).",
+    layerRunningNoImage: "Running v{a} from the module layer.",
+    rollbackButton: "Back to the image's version",
+    rollbackConfirm: "Return {a} to the version baked into the image? It applies live, no restart needed.",
+    rollbackRunning: "Rolling back…",
+    rollbackDone: "Back to the image's version; applied live, no restart needed.",
+    rollbackFailed: "The rollback failed:",
+    layerRefusals: {
+      verifier_unavailable: "The signature checker could not be loaded, so nothing was installed.",
+      identity_mismatch: "The package was not signed by the Pontix release workflow, so it was refused.",
+      no_provenance: "The package has no build provenance, so it was refused.",
+      provenance_invalid: "The package's build provenance did not verify, so it was refused.",
+      integrity_mismatch: "The downloaded package does not match the registry's checksum, so it was refused.",
+      core_incompatible: "This version needs a newer Pontix core than this image has. Pull a new image.",
+      dependency_changed: "This version changes a dependency the image bundles. Pull a new image.",
+      network: "Could not reach the registry or the signing trust roots. Try again in a moment.",
+      io: "Could not write to the data volume. Check that it is writable.",
+      other: "The package was refused.",
+    },
     othersData: "other people's data",
     othersDataWhy:
       "{a}: off until you allow it here, tool by tool. What a tool returns goes to your model provider, and a third party's name cannot be taken back. Starting pontix with --allow-third-party-data allows every tool instead.",
@@ -728,6 +766,31 @@ export const STRINGS: Record<Locale, Strings> = {
     updateDone: "Actualizado a v{a}.",
     updateRestartNow: "Reinicia tu cliente MCP para usarlo.",
     updateFailed: "La actualización falló:",
+    updateContainerOff:
+      "Este panel corre en un contenedor y las actualizaciones de conectores en el mismo contenedor están desactivadas, así que aquí no hay botón de actualizar. Reconstruye la imagen y recrea el contenedor para actualizar.",
+    updateLayer: "Pontix descargará el paquete oficial verificado de v{a} al volumen de datos y lo aplicará en vivo.",
+    updateLayerConfirm:
+      "¿Actualizar {a} de v{b} a v{c}? Pontix descarga el paquete oficial, verifica que lo construyó el flujo de publicación de Pontix y lo aplica en vivo. No hace falta reiniciar.",
+    updateLayerDone: "Actualizado a v{a}; aplicado en vivo, sin reiniciar.",
+    layerRunning: "Ejecutando v{a} desde la capa de módulos (la imagen trae v{b}).",
+    layerRunningNoImage: "Ejecutando v{a} desde la capa de módulos.",
+    rollbackButton: "Volver a la versión de la imagen",
+    rollbackConfirm: "¿Devolver {a} a la versión incluida en la imagen? Se aplica en vivo, sin reiniciar.",
+    rollbackRunning: "Volviendo…",
+    rollbackDone: "De vuelta a la versión de la imagen; aplicado en vivo, sin reiniciar.",
+    rollbackFailed: "No se pudo volver atrás:",
+    layerRefusals: {
+      verifier_unavailable: "No se pudo cargar el verificador de firmas, así que no se instaló nada.",
+      identity_mismatch: "El paquete no está firmado por el flujo de publicación de Pontix, así que se rechazó.",
+      no_provenance: "El paquete no tiene procedencia de compilación, así que se rechazó.",
+      provenance_invalid: "La procedencia de compilación del paquete no se pudo verificar, así que se rechazó.",
+      integrity_mismatch: "El paquete descargado no coincide con la suma de comprobación del registro, así que se rechazó.",
+      core_incompatible: "Esta versión necesita un núcleo de Pontix más nuevo que el de esta imagen. Descarga una imagen nueva.",
+      dependency_changed: "Esta versión cambia una dependencia que incluye la imagen. Descarga una imagen nueva.",
+      network: "No se pudo contactar con el registro ni con las raíces de confianza de firma. Inténtalo de nuevo en un momento.",
+      io: "No se pudo escribir en el volumen de datos. Comprueba que sea escribible.",
+      other: "Se rechazó el paquete.",
+    },
     othersData: "datos de otras personas",
     othersDataWhy:
       "{a}: desactivada hasta que la permitas aquí, herramienta por herramienta. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar. Arrancar pontix con --allow-third-party-data permite todas las herramientas en su lugar.",
