@@ -903,6 +903,12 @@ describe("switches and paths", () => {
       mkdirSync(from, { recursive: true });
       expect(defaultBakedAdapterDir("wallapop", from)).toBe(realpathSync(adapter));
       expect(defaultBakedAdapterDir("nope", from)).toBeUndefined();
+
+      // A directory of the same shape that is not the adapter is not the baseline.
+      const other = join(app, "adapters", "telegram");
+      mkdirSync(other, { recursive: true });
+      writeFileSync(join(other, "package.json"), JSON.stringify({ name: "something-else", version: "9.9.9" }));
+      expect(defaultBakedAdapterDir("telegram", from)).toBeUndefined();
     } finally {
       rmSync(app, { recursive: true, force: true });
     }

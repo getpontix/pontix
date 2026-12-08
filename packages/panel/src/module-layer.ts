@@ -448,9 +448,9 @@ function findPackageDir(from: string, name: string): string | undefined {
   }
 }
 
-function readManifestSync(directory: string): { version?: unknown } | undefined {
+function readManifestSync(directory: string): { name?: unknown; version?: unknown } | undefined {
   try {
-    return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { version?: unknown };
+    return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
   } catch {
     return undefined;
   }
@@ -997,7 +997,10 @@ export function defaultBakedAdapterDir(id: string, from = dirname(fileURLToPath(
   }
   for (;;) {
     const candidate = join(dir, "adapters", id);
-    if (readManifestSync(candidate)?.version !== undefined) return candidate;
+    // Only the adapter itself: an unrelated `adapters/<id>` higher up must not
+    // become the baseline every comparison, cleanup and rollback trusts.
+    const manifest = readManifestSync(candidate);
+    if (manifest?.name === name && manifest.version !== undefined) return candidate;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;

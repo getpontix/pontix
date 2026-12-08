@@ -366,7 +366,7 @@ export type UpdateResult =
       readonly version: string | null;
       /** True when the server applied it without a restart (the container's module layer). */
       readonly live: boolean;
-      readonly modules: readonly PanelModule[];
+      readonly modules?: readonly PanelModule[];
     }
   | { readonly ok: false; readonly message: string; readonly error?: string; readonly output?: string };
 
@@ -395,7 +395,9 @@ export async function updateModule(id: string, token: string | null): Promise<Up
       ok: true,
       version: typeof body.version === "string" ? body.version : null,
       live: body.live === true,
-      modules: body.modules ?? [],
+      // Absent when the server could not list modules after a success: keep the
+      // page's list rather than blank it; the settle that follows reloads it.
+      ...(body.modules === undefined ? {} : { modules: body.modules }),
     };
   }
   return {
@@ -417,7 +419,7 @@ export async function loadModules(): Promise<readonly PanelModule[] | null> {
 
 /** What `POST /api/modules/:id/rollback` answered. */
 export type RollbackResult =
-  | { readonly ok: true; readonly modules: readonly PanelModule[] }
+  | { readonly ok: true; readonly modules?: readonly PanelModule[] }
   | { readonly ok: false; readonly message: string; readonly error?: string };
 
 /** Asks the panel to return a connector to the copy baked into the image. Only the id travels. */
@@ -431,7 +433,7 @@ export async function rollbackModule(id: string, token: string | null): Promise<
     message?: unknown;
     error?: unknown;
   };
-  if (response.ok) return { ok: true, modules: body.modules ?? [] };
+  if (response.ok) return body.modules === undefined ? { ok: true } : { ok: true, modules: body.modules };
   return {
     ok: false,
     message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,

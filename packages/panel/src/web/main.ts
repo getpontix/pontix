@@ -897,7 +897,7 @@ async function update(id: string, button: HTMLButtonElement): Promise<void> {
   const open = new Set(
     [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
   );
-  state.modules = result.modules;
+  if (result.modules !== undefined) state.modules = result.modules;
   // The new version is installed, so the old verdict no longer applies; the
   // refresh below asks again and the badge goes with it.
   state.updates = { ...state.updates, [id]: { latest: known.latest, updateAvailable: false } };
@@ -961,7 +961,7 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
     }
     return;
   }
-  state.modules = result.modules;
+  if (result.modules !== undefined) state.modules = result.modules;
   redrawKeepingOpen();
   toast(t.rollbackDone);
   void settleModules();
