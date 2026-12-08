@@ -75,7 +75,8 @@ export function catalogResults(state: AppState): string {
   const t = stringsFor(state);
   const rows = allRows(state);
   const searched = rows.filter((row) => matches(row, state.catalogQuery, t));
-  const shown = state.catalogCategory === null ? searched : searched.filter((row) => categoryOf(row) === state.catalogCategory);
+  const active = activeCategory(rows, state);
+  const shown = active === null ? searched : searched.filter((row) => categoryOf(row) === active);
 
   const body =
     shown.length === 0
@@ -83,7 +84,18 @@ export function catalogResults(state: AppState): string {
       : groupsOf(shown)
           .map(([group, members]) => groupMarkup(group, members, state, t))
           .join("");
-  return chips(rows, searched, state, t) + body;
+  return chips(rows, searched, active, t) + body;
+}
+
+/**
+ * The chosen category, unless it has since left the list (an uninstall, a
+ * refreshed registry): a pressed chip that does not exist would filter
+ * everything out with nothing to un-press, so it reads as All.
+ */
+function activeCategory(rows: readonly Row[], state: AppState): string | null {
+  return state.catalogCategory !== null && rows.some((row) => categoryOf(row) === state.catalogCategory)
+    ? state.catalogCategory
+    : null;
 }
 
 function categoryOf(row: Row): string {
@@ -104,14 +116,14 @@ function matches(row: Row, query: string, t: Strings): boolean {
  * many a click would leave is only true if the other chips do not move with it.
  * The chips themselves come from every row, so one does not vanish mid-search.
  */
-function chips(all: readonly Row[], searched: readonly Row[], state: AppState, t: Strings): string {
+function chips(all: readonly Row[], searched: readonly Row[], active: string | null, t: Strings): string {
   const counts = new Map<string, number>();
   for (const row of searched) counts.set(categoryOf(row), (counts.get(categoryOf(row)) ?? 0) + 1);
   const present = [...new Set(all.map(categoryOf))].sort((a, b) => a.localeCompare(b));
 
   const chip = (value: string | null, label: string, count: number): string =>
     `<button type="button" class="cchip" data-cat-filter="${value === null ? "" : esc(value)}" ` +
-    `aria-pressed="${state.catalogCategory === value}">${esc(label)}<span class="n">${count}</span></button>`;
+    `aria-pressed="${active === value}">${esc(label)}<span class="n">${count}</span></button>`;
 
   return (
     `<div class="cchips" role="group" aria-label="${esc(t.catalogFilterBy)}">` +
@@ -195,7 +207,7 @@ function entry(row: Row, group: Group, state: AppState, t: Strings): string {
     state.icons,
   );
 
-  const trailing = row.kind === "installed" ? installedAction(row, t) : knownStatus(row, t);
+  const trailing = row.kind === "installed" ? installedAction(row, t) : knownStatus(row, state, t);
   const meta = [categoryLabel(t, categoryOf(row)), row.version === undefined ? "" : `v${row.version}`]
     .filter((part) => part !== "")
     .join(" · ");
@@ -222,7 +234,7 @@ function installedAction(row: Extract<Row, { kind: "installed" }>, t: Strings): 
  * done about it. The button exists only for `button`: the other kinds are
  * instructions, because the panel will not run them.
  */
-function knownStatus(row: Extract<Row, { kind: "known" }>, t: Strings): string {
+function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: Strings): string {
   if (row.restartPending) return `<span class="pill">${esc(t.catalogInstalledRestart)}</span>`;
   const install = row.install;
   if (install === undefined) {
@@ -232,13 +244,18 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, t: Strings): string {
     );
   }
   switch (install.kind) {
-    case "button":
+    case "button": {
+      const running = state.catalogInstalling.includes(row.id);
       return (
         `<span class="inst" data-install-box="${esc(row.id)}">` +
         `<code title="${esc(t.catalogInstallRuns)} ${esc(install.command)}">${esc(install.command)}</code>` +
-        `<button class="primary narrow" data-install-run="${esc(row.id)}">${esc(t.catalogInstall)}</button>` +
-        `<span class="verdict" data-install-note="${esc(row.id)}"></span></span>`
+        (running
+          ? `<button class="primary narrow" data-install-run="${esc(row.id)}" disabled>${esc(t.catalogInstalling)}</button>`
+          : `<button class="primary narrow" data-install-run="${esc(row.id)}">${esc(t.catalogInstall)}</button>`) +
+        failureNote(row.id, state, t) +
+        `</span>`
       );
+    }
     case "image":
       return `<span class="inst"><span class="pill">${esc(t.catalogImage)}</span><code>${esc(install.command)}</code></span>`;
     case "manual":
@@ -247,6 +264,19 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, t: Strings): string {
         `${install.command === undefined ? "" : `<code>${esc(install.command)}</code>`}</span>`
       );
   }
+}
+
+/** The note beside Install: empty until an install fails, then what went wrong and what it printed. */
+function failureNote(id: string, state: AppState, t: Strings): string {
+  const failure = state.catalogFailures[id];
+  if (failure === undefined) return `<span class="verdict" data-install-note="${esc(id)}"></span>`;
+  return (
+    `<span class="verdict bad" data-install-note="${esc(id)}">${esc(`${t.catalogInstallFailed} ${failure.message}`)}` +
+    (failure.output === undefined
+      ? ""
+      : `<details><summary>${esc(t.catalogOutput)}</summary><pre>${esc(failure.output)}</pre></details>`) +
+    `</span>`
+  );
 }
 
 /** An installed connector's colours still come from the registry. See modules.ts. */

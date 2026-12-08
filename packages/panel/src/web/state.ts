@@ -42,6 +42,10 @@ export interface AppState {
   catalogQuery: string;
   /** The category chip that is pressed; null is "All". */
   catalogCategory: string | null;
+  /** Ids whose install is running. Kept here because the tile is redrawn while it runs. */
+  catalogInstalling: readonly string[];
+  /** Why the last install of an id failed, and what the command printed. */
+  catalogFailures: Readonly<Record<string, { readonly message: string; readonly output?: string }>>;
   /** Whether the what's-new dialog is open. */
   pontixOpen: boolean;
   /** Whether the panel runs in a container, where an update means a rebuild. */
@@ -85,6 +89,8 @@ export function emptyState(locale: Locale): AppState {
     pontix: null,
     catalogQuery: "",
     catalogCategory: null,
+    catalogInstalling: [],
+    catalogFailures: {},
     pontixOpen: false,
     container: false,
     moduleUpdates: false,

@@ -667,6 +667,37 @@ describe("the catalogue as tiles to search and narrow", () => {
     expect(html).not.toContain('<p class="ctile-desc"></p>');
   });
 
+  it("shows a disabled Installing button, and no Install, while an install runs", () => {
+    const item: CatalogItem = {
+      id: "wallapop", name: "Wallapop", category: "marketplace", status: "installable",
+      package: "@pontix/adapter-wallapop", installed: false, install: { kind: "button", command: "pnpm add x" },
+    };
+    const html = catalogView(state({ modules: [], catalog: [item], catalogInstalling: ["wallapop"] }));
+
+    expect(html).toMatch(/<button class="primary narrow" data-install-run="wallapop" disabled>Installing…<\/button>/);
+    expect(html).not.toContain(">Install</button>");
+  });
+
+  it("keeps a failed install's message and output through a redraw", () => {
+    const item: CatalogItem = {
+      id: "wallapop", name: "Wallapop", category: "marketplace", status: "installable",
+      package: "@pontix/adapter-wallapop", installed: false, install: { kind: "button", command: "pnpm add x" },
+    };
+    const html = catalogView(state({ modules: [], catalog: [item], catalogFailures: { wallapop: { message: "boom", output: "<E>" } } }));
+
+    expect(html).toContain("boom");
+    expect(html).toContain("<pre>&lt;E&gt;</pre>");
+    expect(html).toContain(">Install</button>");
+  });
+
+  it("treats a category that is no longer listed as All", () => {
+    const html = catalogView(state({ catalogCategory: "gone" }));
+
+    expect(ids(html)).toEqual(["mercadona", "playtomic", "masmovil", "lupa"]);
+    expect(html).toMatch(/data-cat-filter="" aria-pressed="true"/);
+    expect(html).not.toContain('aria-pressed="true"><');
+  });
+
   it("keeps the same results container id the page redraws", () => {
     expect(catalogView(state())).toContain(`<div id="${CATALOG_RESULTS_ID}">${catalogResults(state())}</div>`);
   });
