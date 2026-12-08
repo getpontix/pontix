@@ -124,9 +124,9 @@ describe("GET /api/updates with the module layer on", () => {
     expect(await response.json()).toMatchObject({ error: "not_layer_installable" });
   });
 
-  it("does not offer a checkout, and offers nothing when the layer is off", async () => {
+  it("offers a baked checkout, as the image lays adapters out, and nothing when the layer is off", async () => {
     const checkout = await start([module("alpha", "0.4.0", "checkout")]);
-    expect((await checkout.updates())["updates"]["alpha"]).not.toHaveProperty("layer");
+    expect((await checkout.updates())["updates"]["alpha"]).toMatchObject({ updateAvailable: true, layer: true });
     await stop();
 
     const off = await start([module("alpha", "0.4.0", "npm")], { layer: null });
@@ -170,12 +170,12 @@ describe("POST /api/modules/:id/update in a container with the module layer", ()
     expect(logged).not.toContain("hunter2");
   });
 
-  it("refuses a checkout install", async () => {
+  it("installs over a baked checkout, which is how the image lays adapters out", async () => {
     const panel = await start([module("alpha", "0.4.0", "checkout")]);
     const response = await panel.post("/api/modules/alpha/update");
 
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "not_layer_installable" });
+    expect(response.status).toBe(200);
+    expect(panel.layer?.install).toHaveBeenCalledExactlyOnceWith({ id: "alpha", version: "0.6.0" });
   });
 
   it.each([

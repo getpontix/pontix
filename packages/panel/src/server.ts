@@ -1412,9 +1412,14 @@ function askedAccount(body: Record<string, unknown> | undefined): string | undef
  * it and the route enforces it, so a button is never shown that the server
  * would refuse.
  */
+/**
+ * Whether the module layer may update this module in place. The layer only
+ * exists in a container, where the baked adapters are a workspace checkout
+ * under /app/adapters: so `checkout` counts too, and the official package name
+ * is the gate, not how the image laid the adapter out.
+ */
 function layerInstallable(module: PanelModule): boolean {
   return (
-    (module.install === "npm" || module.install === "layer") &&
     module.package !== undefined &&
     OFFICIAL_PACKAGE.test(module.package) &&
     module.version !== undefined
