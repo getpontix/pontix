@@ -226,6 +226,17 @@ directory, a missing file) is ignored and the baked copy loads. `pontix inspect`
 reports such a module as `install: "layer"`, with `imageVersion` for the copy it
 replaces.
 
+A running `pontix serve` follows `active.json` (polled every two seconds, and
+free when no layer is configured). When a module's resolved entry changes it
+imports the new version and swaps it in through the runtime's `replaceModule`:
+the module's tools leave every connected client and return from the new code,
+clients get `tools/list_changed`, and the old sessions close once calls in
+flight return. No restart is needed. A version that fails to load, or that the
+runtime refuses, is logged and the running one keeps serving; removing an id
+from `active.json` swaps the image's copy back in. Consent is applied afresh to
+the new tools, so a tool whose declared third-party data kinds changed stays off
+until the operator allows the new kinds.
+
 Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
 

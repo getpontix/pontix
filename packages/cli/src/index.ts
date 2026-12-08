@@ -30,6 +30,7 @@ import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
+import { watchModuleLayer } from "./watch-layer.js";
 import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -184,23 +185,38 @@ async function main(argv: readonly string[]): Promise<void> {
   };
   const { adapters, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
   const serveOptions = { ...shared, thirdPartyConsent, ...(enabled === undefined ? {} : { enabled }) };
-  // Only when nothing was named: naming modules is the escape hatch from the
-  // panel, so the panel does not get to change them afterwards either.
+  // The panel's choice is followed only when nothing was named: naming modules
+  // is the escape hatch from the panel, so the panel does not get to change them
+  // afterwards either.
   const watch = (served: {
     setEnabled: (ids: readonly string[]) => Promise<void>;
     setThirdPartyConsent: (consent: PanelConsent) => Promise<void>;
-  }): (() => void) =>
-    follow === undefined || enabled === undefined
-      ? () => undefined
-      : watchEnabled({
-          installed: adapters.map((adapter) => adapter.id),
-          applied: enabled,
-          ...(since === undefined ? {} : { since }),
-          setEnabled: served.setEnabled,
-          thirdPartyConsent,
-          setThirdPartyConsent: served.setThirdPartyConsent,
-          logger: createLogger(logLevel, "pontix"),
-        });
+    replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
+  }): (() => void) => {
+    // Independent of the panel's choice: even modules named on the command line
+    // run the layer's version when the process starts, so they follow it too.
+    const stopLayer = watchModuleLayer({
+      installed: adapters.map((adapter) => adapter.id),
+      replaceModule: served.replaceModule,
+      logger: createLogger(logLevel, "pontix"),
+    });
+    const stopPanel =
+      follow === undefined || enabled === undefined
+        ? () => undefined
+        : watchEnabled({
+            installed: adapters.map((adapter) => adapter.id),
+            applied: enabled,
+            ...(since === undefined ? {} : { since }),
+            setEnabled: served.setEnabled,
+            thirdPartyConsent,
+            setThirdPartyConsent: served.setThirdPartyConsent,
+            logger: createLogger(logLevel, "pontix"),
+          });
+    return () => {
+      stopLayer();
+      stopPanel();
+    };
+  };
 
   if (!flags.includes("--http")) {
     const served = await serveAdapters(adapters, serveOptions);
