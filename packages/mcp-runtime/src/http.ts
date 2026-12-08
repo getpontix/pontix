@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Adapter, AdapterSession } from "@pontix/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
 import type { ServeOptions, ThirdPartyConsent } from "./options.js";
-import { startModules } from "./server.js";
+import { startModules, type StartedModules } from "./server.js";
 
 export interface HttpOptions extends ServeOptions {
   /** 127.0.0.1 by default. Anything else requires a token. */
@@ -34,6 +34,8 @@ export interface HttpHub {
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
   /** See `StartedModules.setThirdPartyConsent`. */
   readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
+  /** See `StartedModules.replaceModule`. */
+  readonly replaceModule: StartedModules["replaceModule"];
   readonly close: () => Promise<void>;
 }
 
@@ -211,6 +213,7 @@ export async function serveHttp(
     server: httpServer,
     setEnabled: started.setEnabled,
     setThirdPartyConsent: started.setThirdPartyConsent,
+    replaceModule: started.replaceModule,
     listen: () =>
       new Promise((ready) => {
         httpServer.listen(mode.port, mode.host, () => {
