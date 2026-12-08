@@ -218,7 +218,7 @@ function entry(row: Row, group: Group, state: AppState, t: Strings): string {
     `<span class="ctile-names"><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span></span>` +
     (group === "added" ? `<span class="pill live">${esc(t.catalogActive)}</span>` : "") +
     `</div>` +
-    (row.description === undefined ? "" : `<p class="ctile-desc">${esc(row.description)}</p>`) +
+    (row.description === undefined ? "" : `<p class="ctile-desc">${esc(tileDescription(row.description))}</p>`) +
     `<div class="ctile-foot"><span class="meta">${esc(meta)}</span>${trailing}</div></article>`
   );
 }
@@ -283,4 +283,14 @@ function failureNote(id: string, state: AppState, t: Strings): string {
 /** An installed connector's colours still come from the registry. See modules.ts. */
 function brandFor(state: AppState, id: string): Readonly<Record<string, string>> | undefined {
   return state.catalog.find((entry) => entry.id === id)?.brand;
+}
+
+/**
+ * A package description as a tile shows it. Official adapters open with
+ * "Pontix connector for <Service>: ", which repeats the tile's own name and
+ * would spend half of its two lines; the full text stays searchable.
+ */
+export function tileDescription(description: string): string {
+  const rest = description.replace(/^pontix connector for [^:]{1,60}:\s*/i, "");
+  return rest === "" ? description : rest.charAt(0).toUpperCase() + rest.slice(1);
 }

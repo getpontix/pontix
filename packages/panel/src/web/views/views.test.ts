@@ -3,7 +3,7 @@ import type { CatalogItem, PanelModule } from "../contract.js";
 import { LOCALES, type Locale } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
 import { activityView } from "./activity.js";
-import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./catalog.js";
+import { CATALOG_RESULTS_ID, catalogResults, catalogView, tileDescription } from "./catalog.js";
 import { connectSelector } from "../selectors.js";
 import { modulesView } from "./modules.js";
 import { navMarkup } from "./nav.js";
@@ -1348,5 +1348,16 @@ describe("the module layer in a container", () => {
     expect(html).toContain("Ejecutando v0.5.0 desde la capa de módulos (la imagen trae v0.4.0).");
     expect(html).toContain("Volver a la versión de la imagen");
     expect(html).toContain("lo aplicará en vivo");
+  });
+});
+
+describe("tileDescription", () => {
+  it("drops the official prefix that repeats the tile's name", () => {
+    expect(tileDescription("Pontix connector for InfoJobs: searches public job offers.")).toBe("Searches public job offers.");
+  });
+
+  it("keeps any other description, and the whole text when nothing follows the prefix", () => {
+    expect(tileDescription("Reads your calendar.")).toBe("Reads your calendar.");
+    expect(tileDescription("Pontix connector for X:")).toBe("Pontix connector for X:");
   });
 });
