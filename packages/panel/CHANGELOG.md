@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.7.1...@pontix/panel@0.8.0) (2026-12-08)
+
+
+### Features
+
+* **panel:** install verified adapter versions into the module layer ([#75](https://github.com/getpontix/pontix/issues/75)) ([0fceac9](https://github.com/getpontix/pontix/commit/0fceac97cffb076747139c04284c056776bf4536))
+* **panel:** update and roll back connectors in place in a container ([#76](https://github.com/getpontix/pontix/issues/76)) ([afd7d87](https://github.com/getpontix/pontix/commit/afd7d8793329443dc08cab2373fc576a9757f71a))
+
 ## [0.7.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.7.0...@pontix/panel@0.7.1) (2026-12-08)
 
 
