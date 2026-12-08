@@ -378,6 +378,26 @@ export async function loadAdapter(
   from = dirname(fileURLToPath(import.meta.url)),
   env: Env = process.env,
 ): Promise<Adapter<AdapterSession>> {
+  return (await loadAdapterEntry(id, from, env)).adapter;
+}
+
+/**
+ * `loadAdapter`, also saying which entry was imported. The module layer's
+ * watcher needs exactly that: what a running server loaded is the baseline it
+ * compares later resolutions against, and re-resolving afterwards could name
+ * something the server never imported.
+ */
+export async function loadAdapterEntry(
+  id: string,
+  from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
+  /**
+   * Node keeps a module whose import failed, and rethrows the same error for
+   * that URL for the life of the process. A retry of a failed load therefore
+   * asks under a different URL, or it could never succeed.
+   */
+  retry = 0,
+): Promise<{ adapter: Adapter<AdapterSession>; entry: AdapterEntry }> {
   const entry = resolveAdapterEntry(id, from, env);
   const origin =
     entry.source === "installed"
@@ -385,13 +405,14 @@ export async function loadAdapter(
       : entry.source === "layer"
         ? `Package ${PACKAGE_PREFIX}${id}@${entry.version} (module layer)`
         : entry.path;
-  const module = (await import(pathToFileURL(entry.path).href)) as { default?: unknown };
+  const href = pathToFileURL(entry.path).href;
+  const module = (await import(retry > 0 ? `${href}?retry=${retry}` : href)) as { default?: unknown };
 
   const adapter = module.default;
   if (!isAdapter(adapter)) {
     throw new Error(`${origin} does not default-export a valid adapter`);
   }
-  return adapter;
+  return { adapter, entry };
 }
 
 /**

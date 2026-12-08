@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLogger, type Adapter, type AdapterSession } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveAdapterEntry, type AdapterEntry } from "./registry.js";
 import { watchModuleLayer } from "./watch-layer.js";
 
 /**
@@ -17,6 +18,9 @@ let env: Record<string, string>;
 let stop: () => void;
 let replaced: Array<{ id: string; tag: string }>;
 let refuse: Error | undefined;
+/** Every adapter handed to replaceModule, whether or not it was refused. */
+let attempts: string[];
+let warn: ReturnType<typeof vi.fn>;
 let writes = 0;
 
 const source = (tag: string, broken = false): string =>
@@ -45,19 +49,39 @@ const activate = (version: string, broken = false): void => {
 };
 const rollback = (): void => writeFileSync(join(layer, "active.json"), "{}" + " ".repeat(writes++));
 
-function watch(installed: readonly string[] = [ID], environment: Record<string, string> = env): void {
+/** What a server that loaded `ids` right now would have imported. */
+function baseline(ids: readonly string[] = [ID], environment: Record<string, string> = env): Map<string, AdapterEntry> {
+  const entries = new Map<string, AdapterEntry>();
+  for (const id of ids) {
+    try {
+      entries.set(id, resolveAdapterEntry(id, root, environment));
+    } catch {
+      // Not an adapter this fixture has: nothing was loaded for it.
+    }
+  }
+  return entries;
+}
+
+function watch(
+  loaded: ReadonlyMap<string, AdapterEntry> = baseline(),
+  environment: Record<string, string> = env,
+): void {
   stop = watchModuleLayer({
-    installed,
+    loaded,
     from: root,
     env: environment,
     pollMs: 10,
-    logger: createLogger("error", "test"),
+    logger: { ...createLogger("error", "test"), warn } as ReturnType<typeof createLogger>,
     replaceModule: async (id, adapter: Adapter<AdapterSession>) => {
+      const tag = (adapter as unknown as { tag: string }).tag;
+      attempts.push(tag);
       if (refuse !== undefined) throw refuse;
-      replaced.push({ id, tag: (adapter as unknown as { tag: string }).tag });
+      replaced.push({ id, tag });
     },
   });
 }
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "pontix-watch-layer-"));
@@ -66,6 +90,8 @@ beforeEach(() => {
   env = { PONTIX_MODULES_DIR: layer };
   replaced = [];
   refuse = undefined;
+  attempts = [];
+  warn = vi.fn();
   writes = 0;
   bake("1.0.0");
 });
@@ -87,40 +113,92 @@ describe("following the module layer", () => {
     await vi.waitFor(() => expect(replaced).toHaveLength(1));
     activate("1.2.0");
     await vi.waitFor(() => expect(replaced.map((r) => r.tag)).toEqual(["layer-1.1.0", "layer-1.2.0"]));
-    await new Promise((done) => setTimeout(done, 60));
+    await sleep(60);
     expect(replaced).toHaveLength(2);
   });
 
-  it("keeps the running adapter when the new version fails to load, and says so", async () => {
-    const warn = vi.fn();
-    stop = watchModuleLayer({
-      installed: [ID],
-      from: root,
-      env,
-      pollMs: 10,
-      logger: { ...createLogger("error", "test"), warn } as ReturnType<typeof createLogger>,
-      replaceModule: async (id, adapter) => {
-        replaced.push({ id, tag: (adapter as unknown as { tag: string }).tag });
-      },
-    });
+  it("notices a version activated between loading the adapters and starting the watcher", async () => {
+    // What the server imported, before the layer changed...
+    const loaded = baseline();
+    activate("1.1.0");
+    // ...and the watcher starts after the stamp already moved: nothing changes
+    // afterwards, so only comparing with what was loaded can see it.
+    watch(loaded);
+    await vi.waitFor(() => expect(replaced).toEqual([{ id: ID, tag: "layer-1.1.0" }]));
+  });
+
+  it("keeps the running adapter when the new version fails to load, says so once, and keeps trying", async () => {
+    watch();
     activate("1.1.0", true);
 
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    await sleep(150);
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(replaced).toEqual([]);
-    expect(String(warn.mock.calls[0]?.[0])).toMatch(/keeping the one that is running/);
+    expect(String(warn.mock.calls[0]?.[0])).toBe(
+      `could not load module layer version 1.1.0 of ${ID}; still running the image's copy`,
+    );
     expect(JSON.stringify(warn.mock.calls[0]?.[1])).toMatch(/boom while importing/);
   });
 
-  it("keeps the running adapter when the runtime refuses the swap, then recovers on the next change", async () => {
+  it("retries a version that failed to load, and swaps it in once it can be loaded", async () => {
+    watch();
+    // Imports a sibling file that is not there yet: a layer still being written.
+    const dir = join(layer, `adapter-${ID}@1.1.0`);
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `@pontix/adapter-${ID}`, version: "1.1.0", type: "module" }));
+    writeFileSync(join(dir, "dist", "index.js"), `import "./late.js";\n${source("layer-1.1.0")}`);
+    writeFileSync(join(layer, "active.json"), JSON.stringify({ [ID]: "1.1.0" }));
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(replaced).toEqual([]);
+
+    // active.json does not change from here on; only the retry can find it.
+    writeFileSync(join(dir, "dist", "late.js"), "export {};\n");
+    await vi.waitFor(() => expect(replaced).toEqual([{ id: ID, tag: "layer-1.1.0" }]), { timeout: 3_000 });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the running adapter when the runtime refuses the swap, backing off and logging once", async () => {
     refuse = new Error("refused");
     watch();
     activate("1.1.0");
-    await new Promise((done) => setTimeout(done, 80));
+
+    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(3), { timeout: 3_000 });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(attempts.every((tag) => tag === "layer-1.1.0")).toBe(true);
     expect(replaced).toEqual([]);
+    expect(String(warn.mock.calls[0]?.[0])).toBe(
+      `loaded ${ID} (module layer version 1.1.0) but could not switch to it; still running the image's copy`,
+    );
+    expect(JSON.stringify(warn.mock.calls[0]?.[1])).toMatch(/refused/);
+
+    // Bounded backoff: a retry on every 10 ms poll would be dozens by now.
+    const before = attempts.length;
+    await sleep(400);
+    expect(attempts.length - before).toBeLessThanOrEqual(6);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("swaps a refused version in later without active.json changing, when the runtime stops refusing", async () => {
+    refuse = new Error("refused");
+    watch();
+    activate("1.1.0");
+    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(1));
+
+    refuse = undefined;
+    await vi.waitFor(() => expect(replaced).toEqual([{ id: ID, tag: "layer-1.1.0" }]), { timeout: 3_000 });
+  });
+
+  it("recovers on the next active.json change right away, whatever the backoff has reached", async () => {
+    refuse = new Error("refused");
+    watch();
+    activate("1.1.0");
+    await vi.waitFor(() => expect(attempts.length).toBeGreaterThanOrEqual(4), { timeout: 3_000 });
 
     refuse = undefined;
     activate("1.2.0");
-    await vi.waitFor(() => expect(replaced.map((r) => r.tag)).toEqual(["layer-1.2.0"]));
+    await vi.waitFor(() => expect(replaced.map((r) => r.tag)).toEqual(["layer-1.2.0"]), { timeout: 500 });
   });
 
   it("swaps back to the image's copy on rollback", async () => {
@@ -132,29 +210,30 @@ describe("following the module layer", () => {
   });
 
   it("ignores ids the server does not have", async () => {
-    watch(["other"]);
+    watch(baseline(["other"]));
     activate("1.1.0");
-    await new Promise((done) => setTimeout(done, 80));
+    await sleep(80);
     expect(replaced).toEqual([]);
   });
 
   it("does nothing when the layer changes but this module's entry did not", async () => {
     watch();
     writeFileSync(join(layer, "active.json"), JSON.stringify({ unrelated: "9.9.9" }));
-    await new Promise((done) => setTimeout(done, 80));
+    await sleep(80);
     expect(replaced).toEqual([]);
+    expect(attempts).toEqual([]);
   });
 
   it("starts no timer and swaps nothing when no layer is configured", async () => {
     const spy = vi.spyOn(globalThis, "setInterval");
     try {
-      watch([ID], {});
+      watch(baseline(), {});
       expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
     }
     activate("1.1.0");
-    await new Promise((done) => setTimeout(done, 60));
+    await sleep(60);
     expect(replaced).toEqual([]);
   });
 });

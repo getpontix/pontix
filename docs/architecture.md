@@ -227,15 +227,26 @@ reports such a module as `install: "layer"`, with `imageVersion` for the copy it
 replaces.
 
 A running `pontix serve` follows `active.json` (polled every two seconds, and
-free when no layer is configured). When a module's resolved entry changes it
-imports the new version and swaps it in through the runtime's `replaceModule`:
-the module's tools leave every connected client and return from the new code,
-clients get `tools/list_changed`, and the old sessions close once calls in
-flight return. No restart is needed. A version that fails to load, or that the
-runtime refuses, is logged and the running one keeps serving; removing an id
-from `active.json` swaps the image's copy back in. Consent is applied afresh to
-the new tools, so a tool whose declared third-party data kinds changed stays off
-until the operator allows the new kinds.
+free when no layer is configured). It compares what each module resolves to with
+the entry the server actually imported at start, including on the first poll, so
+a version activated while the server was still starting is not missed. When a
+module's resolved entry differs it imports the new version and swaps it in
+through the runtime's `replaceModule`: the module's tools leave every connected
+client and return from the new code, clients get `tools/list_changed`, and the
+old sessions close once calls in flight return. No restart is needed.
+
+A swap never trades a working module for a broken one. The new adapter's
+credentials are resolved before anything is taken down; if that fails, the
+running version is untouched. If the new version then does not start, the
+previous one is put back and brought up again, and the swap is refused. (A
+module that was not serving before the swap keeps the new version and retries
+as any unavailable module does.) A version that fails to load, or that the
+runtime refuses, is logged once and the running one keeps serving; it is tried
+again with a doubling wait (from two seconds up to five minutes) without waiting
+for `active.json` to change, and a change to it starts the wait over. Removing
+an id from `active.json` swaps the image's copy back in. Consent is applied
+afresh to the new tools, so a tool whose declared third-party data kinds changed
+stays off until the operator allows the new kinds.
 
 Adapters under development stay out of the CLI's `dependencies` either way: the
 published CLI ships with no connector, and the boundary above still holds.
