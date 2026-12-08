@@ -94,6 +94,23 @@ describe("the manifests in this checkout", () => {
     );
   });
 
+  it("tags every published official adapter with the keyword the panel searches for", () => {
+    // The panel finds official connectors on npm by `keywords:pontix-adapter`;
+    // an adapter published without it would be left out of the live catalog.
+    const adapters = manifests.filter(({ manifest }) => {
+      const m = manifest as { name?: unknown; private?: unknown };
+      return typeof m.name === "string" && m.name.startsWith("@pontix/adapter-") && m.private !== true;
+    });
+    expect(adapters.length).toBeGreaterThan(0);
+    const untagged = adapters
+      .filter(({ manifest }) => {
+        const keywords = (manifest as { keywords?: unknown }).keywords;
+        return !Array.isArray(keywords) || !keywords.includes("pontix-adapter");
+      })
+      .map(({ location }) => location);
+    expect(untagged).toEqual([]);
+  });
+
   it("covers every directory pnpm-workspace.yaml declares", () => {
     // The globs are spelled in publish-contract.ts rather than parsed. This is
     // what stops that copy from drifting away from the real workspace.

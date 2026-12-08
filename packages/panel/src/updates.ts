@@ -37,6 +37,10 @@ const LISTING_LIMIT = 100;
 const SCOPE_PREFIX = "@pontix/adapter-";
 /** Every official adapter declares it in `keywords`; the template does too. */
 const SEARCH_KEYWORD = "pontix-adapter";
+/** npm's largest search page. */
+const SEARCH_PAGE = 250;
+/** Hits read at most, across pages. */
+const SEARCH_MAX = 1000;
 const MAX_DESCRIPTION = 300;
 const MAX_DISPLAY_NAME = 60;
 /** The shape of a category slug; whether the panel knows it is the page's business. */
@@ -283,12 +287,22 @@ export class UpdateChecker {
       // nothing for the scope while `keywords:pontix-adapter` found every
       // official adapter. The keyword only narrows the search; anyone can add
       // it, so the OFFICIAL_PACKAGE check below stays what makes one official.
-      const search = await this.#get(
-        `${this.#registry}/-/v1/search?text=keywords:${SEARCH_KEYWORD}&size=250`,
-        "application/json",
-      );
-      const objects = isRecord(search) && Array.isArray(search["objects"]) ? search["objects"] : null;
-      if (objects === null) return null;
+      // Paged: the keyword is open, so other people's packages could fill a
+      // single page and push official ones out of it. A page that cannot be
+      // read makes the whole answer unknown rather than a partial catalog
+      // shown as complete. Past SEARCH_MAX hits the listing may be partial;
+      // that many packages carrying our keyword is not a registry we expect.
+      const objects: unknown[] = [];
+      for (let from = 0; from < SEARCH_MAX; from += SEARCH_PAGE) {
+        const search = await this.#get(
+          `${this.#registry}/-/v1/search?text=keywords:${SEARCH_KEYWORD}&size=${SEARCH_PAGE}&from=${from}`,
+          "application/json",
+        );
+        const page = isRecord(search) && Array.isArray(search["objects"]) ? search["objects"] : null;
+        if (page === null) return null;
+        objects.push(...page);
+        if (page.length < SEARCH_PAGE) break;
+      }
 
       const names = new Set<string>();
       for (const object of objects) {

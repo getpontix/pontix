@@ -191,7 +191,7 @@ describe("listing the official connectors", () => {
 
     const urls = fetcher.mock.calls.map(([url]) => String(url));
     expect(urls).toEqual([
-      "https://registry.npmjs.org/-/v1/search?text=keywords:pontix-adapter&size=250",
+      "https://registry.npmjs.org/-/v1/search?text=keywords:pontix-adapter&size=250&from=0",
       "https://registry.npmjs.org/@pontix%2fadapter-gcal/latest",
     ]);
   });
@@ -202,6 +202,36 @@ describe("listing the official connectors", () => {
     const fetcher = scope([], {});
     expect(await checker(fetcher).listOfficial()).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads past a page that other people's packages filled", async () => {
+    // The keyword is open: a full first page of strangers must not hide ours.
+    const strangers = Array.from({ length: 250 }, (_, i) => ({ package: { name: `stranger-${i}` } }));
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/-/v1/search")) {
+        const objects = url.endsWith("&from=0") ? strangers : [{ package: { name: "@pontix/adapter-gcal" } }];
+        return new Response(JSON.stringify({ objects }), { status: 200 });
+      }
+      return new Response(JSON.stringify(manifest("@pontix/adapter-gcal")), { status: 200 });
+    });
+
+    expect((await checker(fetcher).listOfficial())?.map((c) => c.id)).toEqual(["gcal"]);
+    const searches = fetcher.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/-/v1/search"));
+    expect(searches.map((url) => new URL(url).searchParams.get("from"))).toEqual(["0", "250"]);
+  });
+
+  it("answers unknown when a later page cannot be read, never a partial catalog", async () => {
+    const strangers = Array.from({ length: 250 }, (_, i) => ({ package: { name: `stranger-${i}` } }));
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("&from=0")) {
+        return new Response(JSON.stringify({ objects: [{ package: { name: "@pontix/adapter-gcal" } }, ...strangers.slice(1)] }));
+      }
+      return new Response("not json", { status: 503 });
+    });
+
+    expect(await checker(fetcher).listOfficial()).toBeNull();
   });
 
   it("keeps pontix.icon only when it is a URL the panel may fetch", async () => {
