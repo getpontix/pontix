@@ -19,6 +19,8 @@ type Row =
       readonly name: string;
       readonly category: string;
       readonly action: "add" | "remove";
+      readonly version?: string;
+      readonly description?: string;
     }
   | {
       readonly kind: "known";
@@ -35,39 +37,125 @@ type Row =
       readonly restartPending: boolean;
     };
 
-/** Every connector, installed or not, grouped by what kind of service it is. */
+/** The three groups, in the order they are shown: what is on, what could be, what is not built. */
+export type Group = "added" | "available" | "planned";
+const GROUPS: readonly Group[] = ["added", "available", "planned"];
+
+/** Id of the part that re-renders on every keystroke; the input above it never does. */
+export const CATALOG_RESULTS_ID = "catalog-results";
+
+/** Every connector, installed or not, as tiles that can be searched and narrowed by category. */
 export function catalogView(state: AppState): string {
   const t = stringsFor(state);
   const rows = allRows(state);
-  const grouped = byCategory(rows);
+  const categories = new Set(rows.map(categoryOf));
 
   return (
     `<div class="bar"><h1>${esc(t.catalogTitle)}</h1>` +
-    `<div class="summary">${rows.length} · ${grouped.length} ` +
-    `${esc(grouped.length === 1 ? t.categoryOne : t.categoryMany)}</div>` +
+    `<div class="summary">${rows.length} · ${categories.size} ` +
+    `${esc(categories.size === 1 ? t.categoryOne : t.categoryMany)}</div>` +
     `</div><p class="sub">${esc(t.catalogSub)}</p>` +
     // Discreet on purpose: the bundled list is a fine answer, only a stale one.
     (state.registry === "offline" ? `<p class="sub" data-registry="offline">${esc(t.catalogOffline)}</p>` : "") +
-    grouped
-      .map(
-        ([category, members]) =>
-          `<p class="caption group">${esc(categoryLabel(t, category))}` +
-          `<span class="count">${members.length}</span></p>` +
-          members.map((row) => entry(row, state, t)).join(""),
-      )
-      .join("") +
-    `<p class="sub" style="margin-top:1.8rem">${esc(t.catalogFoot)}</p>`
+    `<div class="csearch"><label for="catalog-search">${esc(t.catalogSearch)}</label>` +
+    `<input id="catalog-search" type="search" autocomplete="off" spellcheck="false" ` +
+    `placeholder="${esc(t.catalogSearchPlaceholder)}" value="${esc(state.catalogQuery)}"></div>` +
+    `<div id="${CATALOG_RESULTS_ID}">${catalogResults(state)}</div>` +
+    `<p class="sub foot">${esc(t.catalogFoot)}</p>`
+  );
+}
+
+/**
+ * The chips and the tiles, which are all that a keystroke or a chip click changes.
+ *
+ * Split from the view so the page can redraw only this and leave the search box
+ * alone: replacing the input would drop its focus and caret mid-word.
+ */
+export function catalogResults(state: AppState): string {
+  const t = stringsFor(state);
+  const rows = allRows(state);
+  const searched = rows.filter((row) => matches(row, state.catalogQuery, t));
+  const shown = state.catalogCategory === null ? searched : searched.filter((row) => categoryOf(row) === state.catalogCategory);
+
+  const body =
+    shown.length === 0
+      ? `<div class="cempty" data-empty><p>${esc(t.catalogEmpty)}</p><p>${esc(t.catalogEmptyHint)}</p></div>`
+      : groupsOf(shown)
+          .map(([group, members]) => groupMarkup(group, members, state, t))
+          .join("");
+  return chips(rows, searched, state, t) + body;
+}
+
+function categoryOf(row: Row): string {
+  return row.category || "other";
+}
+
+/** Case-insensitive substring over what a person would type: id, name, category and description. */
+function matches(row: Row, query: string, t: Strings): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [row.id, row.name, categoryLabel(t, categoryOf(row)), row.description ?? ""].some((field) =>
+    field.toLowerCase().includes(needle),
+  );
+}
+
+/**
+ * Counts follow the search but not the chosen category: a chip that shows how
+ * many a click would leave is only true if the other chips do not move with it.
+ * The chips themselves come from every row, so one does not vanish mid-search.
+ */
+function chips(all: readonly Row[], searched: readonly Row[], state: AppState, t: Strings): string {
+  const counts = new Map<string, number>();
+  for (const row of searched) counts.set(categoryOf(row), (counts.get(categoryOf(row)) ?? 0) + 1);
+  const present = [...new Set(all.map(categoryOf))].sort((a, b) => a.localeCompare(b));
+
+  const chip = (value: string | null, label: string, count: number): string =>
+    `<button type="button" class="cchip" data-cat-filter="${value === null ? "" : esc(value)}" ` +
+    `aria-pressed="${state.catalogCategory === value}">${esc(label)}<span class="n">${count}</span></button>`;
+
+  return (
+    `<div class="cchips" role="group" aria-label="${esc(t.catalogFilterBy)}">` +
+    chip(null, t.catalogAll, searched.length) +
+    present.map((category) => chip(category, categoryLabel(t, category), counts.get(category) ?? 0)).join("") +
+    `</div>`
+  );
+}
+
+function groupOf(row: Row): Group {
+  if (row.kind === "installed") return row.action === "remove" ? "added" : "available";
+  return row.status === "statusPlanned" ? "planned" : "available";
+}
+
+/** Empty groups are left out, and each keeps its rows in the order they arrived. */
+function groupsOf(rows: readonly Row[]): readonly [Group, readonly Row[]][] {
+  return GROUPS.map((group): [Group, readonly Row[]] => [group, rows.filter((row) => groupOf(row) === group)]).filter(
+    ([, members]) => members.length > 0,
+  );
+}
+
+function groupMarkup(group: Group, members: readonly Row[], state: AppState, t: Strings): string {
+  const title = group === "added" ? t.catalogGroupAdded : group === "available" ? t.catalogGroupAvailable : t.catalogGroupPlanned;
+  return (
+    `<section class="cgroup" data-group="${group}"><h2 class="cgroup-h">${esc(title)}` +
+    `<span class="n">${members.length}</span></h2>` +
+    `<div class="cgrid">${members.map((row) => entry(row, group, state, t)).join("")}</div></section>`
   );
 }
 
 function allRows(state: AppState): readonly Row[] {
-  const installed: Row[] = state.modules.map((module) => ({
-    kind: "installed",
-    id: module.id,
-    name: module.displayName,
-    category: module.category,
-    action: module.enabled ? "remove" : "add",
-  }));
+  const installed: Row[] = state.modules.map((module) => {
+    const registry = state.catalog.find((entry) => entry.id === module.id);
+    return {
+      kind: "installed",
+      id: module.id,
+      name: module.displayName,
+      category: module.category,
+      action: module.enabled ? "remove" : "add",
+      // The module carries no summary of its own; the registry's is the one there is.
+      ...(registry?.description === undefined ? {} : { description: registry.description }),
+      ...(module.version === undefined ? {} : { version: module.version }),
+    };
+  });
 
   // An installed connector already has its own row above; listing it again
   // here would offer to install what is installed.
@@ -99,24 +187,7 @@ function allRows(state: AppState): readonly Row[] {
   });
 }
 
-/**
- * Grouped by category rather than listed flat.
- *
- * This is the list that grows one connector at a time, and a category is the
- * first thing you look for when deciding what is missing.
- */
-function byCategory(rows: readonly Row[]): readonly [string, readonly Row[]][] {
-  const groups = new Map<string, Row[]>();
-  for (const row of rows) {
-    const key = row.category || "other";
-    const bucket = groups.get(key);
-    if (bucket === undefined) groups.set(key, [row]);
-    else bucket.push(row);
-  }
-  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
-}
-
-function entry(row: Row, state: AppState, t: Strings): string {
+function entry(row: Row, group: Group, state: AppState, t: Strings): string {
   const art = mark(
     row.id,
     row.name,
@@ -125,15 +196,17 @@ function entry(row: Row, state: AppState, t: Strings): string {
   );
 
   const trailing = row.kind === "installed" ? installedAction(row, t) : knownStatus(row, t);
-  const meta =
-    row.kind === "known" && (row.version !== undefined || row.description !== undefined)
-      ? `<span class="meta">${esc([row.version === undefined ? "" : `v${row.version}`, row.description ?? ""].filter((part) => part !== "").join(" · "))}</span>`
-      : "";
+  const meta = [categoryLabel(t, categoryOf(row)), row.version === undefined ? "" : `v${row.version}`]
+    .filter((part) => part !== "")
+    .join(" · ");
 
   return (
-    `<div class="cat" data-id="${esc(row.id)}">${art}` +
-    `<span><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span>${meta}</span>` +
-    `${trailing}</div>`
+    `<article class="ctile" data-id="${esc(row.id)}"><div class="ctile-top">${art}` +
+    `<span class="ctile-names"><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span></span>` +
+    (group === "added" ? `<span class="pill live">${esc(t.catalogActive)}</span>` : "") +
+    `</div>` +
+    (row.description === undefined ? "" : `<p class="ctile-desc">${esc(row.description)}</p>`) +
+    `<div class="ctile-foot"><span class="meta">${esc(meta)}</span>${trailing}</div></article>`
   );
 }
 

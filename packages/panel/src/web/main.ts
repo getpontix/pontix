@@ -30,7 +30,7 @@ import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
-import { catalogView } from "./views/catalog.js";
+import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, type ClientId } from "./client-snippets.js";
@@ -218,18 +218,7 @@ function renderView(): void {
   }
 
   if (state.section === "catalog") {
-    for (const button of view.querySelectorAll<HTMLButtonElement>("[data-install-run]")) {
-      button.addEventListener("click", () => {
-        void install(button.getAttribute("data-install-run") ?? "", button);
-      });
-    }
-    for (const button of view.querySelectorAll<HTMLElement>(".cat .act")) {
-      button.addEventListener("click", () => {
-        const row = button.closest<HTMLElement>(".cat");
-        if (row === null) return;
-        void toggle(row.getAttribute("data-id") ?? "", button.getAttribute("data-add") === "1");
-      });
-    }
+    wireCatalog(view);
     return;
   }
   if (state.section !== "modules") return;
@@ -255,6 +244,51 @@ function renderView(): void {
       });
     }
   }
+}
+
+/**
+ * The catalogue's handlers, bound in two halves because they live in two lives.
+ *
+ * The search box is drawn once per visit and never replaced, so it keeps its
+ * focus and caret while somebody types. The chips and tiles are redrawn on every
+ * keystroke and chip click, so their handlers are bound again each time.
+ */
+function wireCatalog(view: HTMLElement): void {
+  view.querySelector<HTMLInputElement>("#catalog-search")?.addEventListener("input", (event) => {
+    state.catalogQuery = (event.target as HTMLInputElement).value;
+    redrawCatalogResults();
+  });
+  wireCatalogResults(view);
+}
+
+function wireCatalogResults(root: HTMLElement): void {
+  for (const chip of root.querySelectorAll<HTMLButtonElement>("[data-cat-filter]")) {
+    chip.addEventListener("click", () => {
+      const value = chip.getAttribute("data-cat-filter") ?? "";
+      state.catalogCategory = value === "" ? null : value;
+      redrawCatalogResults();
+      // The pressed chip was replaced by the redraw, which would drop a keyboard user's place.
+      root.querySelector<HTMLButtonElement>(`[data-cat-filter="${CSS.escape(value)}"]`)?.focus();
+    });
+  }
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-install-run]")) {
+    button.addEventListener("click", () => {
+      void install(button.getAttribute("data-install-run") ?? "", button);
+    });
+  }
+  for (const button of root.querySelectorAll<HTMLElement>(".ctile .act")) {
+    button.addEventListener("click", () => {
+      const tile = button.closest<HTMLElement>(".ctile");
+      if (tile === null) return;
+      void toggle(tile.getAttribute("data-id") ?? "", button.getAttribute("data-add") === "1");
+    });
+  }
+}
+
+function redrawCatalogResults(): void {
+  const results = el(CATALOG_RESULTS_ID);
+  results.innerHTML = catalogResults(state);
+  wireCatalogResults(results);
 }
 
 function redraw(): void {

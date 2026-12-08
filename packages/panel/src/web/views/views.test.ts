@@ -3,7 +3,7 @@ import type { CatalogItem, PanelModule } from "../contract.js";
 import { LOCALES, type Locale } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
 import { activityView } from "./activity.js";
-import { catalogView } from "./catalog.js";
+import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./catalog.js";
 import { connectSelector } from "../selectors.js";
 import { modulesView } from "./modules.js";
 import { navMarkup } from "./nav.js";
@@ -542,8 +542,8 @@ describe("the catalogue as the place connectors are added", () => {
     }
     // The category comes from the adapter's own manifest via pontix inspect,
     // not from a table in the panel.
-    expect(html).toContain('class="caption group">supermarket');
-    expect(html).toContain('class="caption group">sport');
+    expect(html).toMatch(/data-cat-filter="supermarket"[^>]*>supermarket<span class="n">2<\/span>/);
+    expect(html).toMatch(/data-cat-filter="sport"[^>]*>sport<span class="n">1<\/span>/);
   });
 
   it("offers an action for what is installed and none for what is not built", () => {
@@ -571,6 +571,104 @@ describe("the catalogue as the place connectors are added", () => {
 
     expect(html.match(/data-id="mercadona"/g)).toHaveLength(1);
     expect(html).toMatch(/data-id="mercadona"[\s\S]*?<button/);
+  });
+});
+
+describe("the catalogue as tiles to search and narrow", () => {
+  const withDescriptions = (over: Partial<AppState> = {}): string =>
+    catalogView(
+      state({
+        catalog: [
+          ...CATALOG,
+          { id: "mercadona", name: "Mercadona", category: "supermarket", status: "installable", installed: true, description: "Weekly shop and orders." },
+        ],
+        ...over,
+      }),
+    );
+  const ids = (html: string): string[] => [...html.matchAll(/<article class="ctile" data-id="([^"]+)"/g)].map((m) => m[1] ?? "");
+  const groups = (html: string): string[] => [...html.matchAll(/data-group="([a-z]+)"/g)].map((m) => m[1] ?? "");
+
+  it("groups as Added, Available, Planned, in that order, with counts", () => {
+    const html = catalogView(state());
+
+    expect(groups(html)).toEqual(["added", "available", "planned"]);
+    expect(html).toMatch(/Added<span class="n">1<\/span>/);
+    expect(html).toMatch(/Available<span class="n">2<\/span>/);
+    expect(html).toMatch(/Planned<span class="n">1<\/span>/);
+    expect(ids(html)).toEqual(["mercadona", "playtomic", "masmovil", "lupa"]);
+  });
+
+  it("marks only added connectors as active and leaves out empty groups", () => {
+    const html = catalogView(state({ modules: [PLAYTOMIC], catalog: [] }));
+
+    expect(groups(html)).toEqual(["available"]);
+    expect(html).not.toContain(">active<");
+    expect(catalogView(state())).toContain('<span class="pill live">active</span>');
+  });
+
+  it("gives a planned connector no action at all", () => {
+    const html = catalogView(state({ modules: [], catalog: [CATALOG[0] as CatalogItem] }));
+
+    expect(html).toContain('data-group="planned"');
+    expect(html).not.toContain("<button class=");
+    expect(html).not.toContain("data-install-run");
+  });
+
+  it("counts chips by the search, with All as the total", () => {
+    const html = withDescriptions({ catalogQuery: "mer" });
+
+    expect(html).toMatch(/data-cat-filter=""[^>]*>All<span class="n">1<\/span>/);
+    expect(html).toMatch(/data-cat-filter="supermarket"[^>]*>supermarket<span class="n">1<\/span>/);
+    // A chip stays when its count drops to zero, so the row does not jump while typing.
+    expect(html).toMatch(/data-cat-filter="sport"[^>]*>sport<span class="n">0<\/span>/);
+  });
+
+  it("narrows to a category and says which chip is pressed", () => {
+    const html = catalogView(state({ catalogCategory: "supermarket" }));
+
+    expect(ids(html)).toEqual(["mercadona", "lupa"]);
+    expect(html).toMatch(/data-cat-filter="supermarket" aria-pressed="true"/);
+    expect(html).toMatch(/data-cat-filter="" aria-pressed="false"/);
+    expect(catalogView(state())).toMatch(/data-cat-filter="" aria-pressed="true"/);
+  });
+
+  it("searches id, name, category label and description, ignoring case", () => {
+    expect(ids(withDescriptions({ catalogQuery: "LUPA" }))).toEqual(["lupa"]);
+    expect(ids(withDescriptions({ catalogQuery: "playtom" }))).toEqual(["playtomic"]);
+    expect(ids(withDescriptions({ catalogQuery: "telco" }))).toEqual(["masmovil"]);
+    expect(ids(withDescriptions({ catalogQuery: "weekly shop" }))).toEqual(["mercadona"]);
+  });
+
+  it("shows the search text back in the box, escaped", () => {
+    expect(catalogView(state({ catalogQuery: '"><b>' }))).not.toContain("<b>");
+    expect(catalogView(state({ catalogQuery: "lupa" }))).toContain('value="lupa"');
+  });
+
+  it("has a labelled search input", () => {
+    const html = catalogView(state());
+
+    expect(html).toContain('<label for="catalog-search">Search connectors</label>');
+    expect(html).toContain('<input id="catalog-search" type="search"');
+  });
+
+  it("shows an empty state, and no group, when nothing matches", () => {
+    const html = catalogView(state({ catalogQuery: "zzz" }));
+
+    expect(html).toContain("data-empty");
+    expect(html).toContain("No connector matches.");
+    expect(ids(html)).toEqual([]);
+  });
+
+  it("describes an installed connector from the registry, and an entry from its own text", () => {
+    const html = withDescriptions();
+
+    expect(html).toMatch(/data-id="mercadona"[\s\S]*?Weekly shop and orders\./);
+    // No description anywhere: the tile has no empty paragraph.
+    expect(html).not.toContain('<p class="ctile-desc"></p>');
+  });
+
+  it("keeps the same results container id the page redraws", () => {
+    expect(catalogView(state())).toContain(`<div id="${CATALOG_RESULTS_ID}">${catalogResults(state())}</div>`);
   });
 });
 
@@ -623,7 +721,8 @@ describe("installing from the catalogue", () => {
   it("shows version and description when the registry gave them", () => {
     const html = render(live({ version: "1.2.3", description: "Search and favourites.", install: { kind: "button", command: "x" } }));
 
-    expect(html).toContain("v1.2.3 · Search and favourites.");
+    expect(html).toContain("Search and favourites.");
+    expect(html).toContain("marketplace · v1.2.3");
   });
 
   it("escapes what the registry supplies", () => {

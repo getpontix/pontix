@@ -282,6 +282,16 @@ export interface Strings {
   readonly catalogRemove: string;
   readonly catalogAdded: string;
   readonly catalogAvailable: string;
+  readonly catalogSearch: string;
+  readonly catalogSearchPlaceholder: string;
+  readonly catalogFilterBy: string;
+  readonly catalogAll: string;
+  readonly catalogGroupAdded: string;
+  readonly catalogGroupAvailable: string;
+  readonly catalogGroupPlanned: string;
+  readonly catalogActive: string;
+  readonly catalogEmpty: string;
+  readonly catalogEmptyHint: string;
   readonly catalogInstall: string;
   readonly catalogInstalling: string;
   readonly catalogInstallRuns: string;
@@ -579,6 +589,16 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogRemove: "Remove",
     catalogAdded: "added",
     catalogAvailable: "installed, not added",
+    catalogSearch: "Search connectors",
+    catalogSearchPlaceholder: "id, name, category or description",
+    catalogFilterBy: "Filter by category",
+    catalogAll: "All",
+    catalogGroupAdded: "Added",
+    catalogGroupAvailable: "Available",
+    catalogGroupPlanned: "Planned",
+    catalogActive: "active",
+    catalogEmpty: "No connector matches.",
+    catalogEmptyHint: "Try another word, or clear the search and pick All.",
     catalogInstall: "Install",
     catalogInstalling: "Installing…",
     catalogInstallRuns: "Pontix will run:",
@@ -871,6 +891,16 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogRemove: "Quitar",
     catalogAdded: "añadido",
     catalogAvailable: "instalado, sin añadir",
+    catalogSearch: "Buscar conectores",
+    catalogSearchPlaceholder: "id, nombre, categoría o descripción",
+    catalogFilterBy: "Filtrar por categoría",
+    catalogAll: "Todos",
+    catalogGroupAdded: "Añadidos",
+    catalogGroupAvailable: "Disponibles",
+    catalogGroupPlanned: "Próximamente",
+    catalogActive: "activo",
+    catalogEmpty: "Ningún conector coincide.",
+    catalogEmptyHint: "Prueba con otra palabra, o borra la búsqueda y elige Todos.",
     catalogInstall: "Instalar",
     catalogInstalling: "Instalando…",
     catalogInstallRuns: "Pontix ejecutará:",

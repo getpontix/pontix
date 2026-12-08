@@ -38,6 +38,10 @@ export interface AppState {
   updates: Readonly<Record<string, ModuleUpdate>>;
   /** Whether a newer Pontix was released; null until (and unless) the panel could say. */
   pontix: PontixUpdateAnswer | null;
+  /** What the catalogue search box holds. */
+  catalogQuery: string;
+  /** The category chip that is pressed; null is "All". */
+  catalogCategory: string | null;
   /** Whether the what's-new dialog is open. */
   pontixOpen: boolean;
   /** Whether the panel runs in a container, where an update means a rebuild. */
@@ -79,6 +83,8 @@ export function emptyState(locale: Locale): AppState {
     loginViewUrl: null,
     updates: {},
     pontix: null,
+    catalogQuery: "",
+    catalogCategory: null,
     pontixOpen: false,
     container: false,
     moduleUpdates: false,
