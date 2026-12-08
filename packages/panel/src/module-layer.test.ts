@@ -1,0 +1,839 @@
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  CERTIFICATE_IDENTITY,
+  LayerRefusal,
+  ModuleLayer,
+  moduleLayerDir,
+  moduleUpdatesEnabled,
+  readPackageTarball,
+  satisfiesRange,
+  sigstoreVerifier,
+  type ModuleLayerOptions,
+  type ProvenanceVerifier,
+  type RefusalCode,
+} from "./module-layer.js";
+
+const REGISTRY = "https://registry.test";
+const fixture = (name: string): Buffer => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+
+// ---------------------------------------------------------------------------
+// A tar writer: just enough ustar to build good and hostile archives.
+// ---------------------------------------------------------------------------
+
+interface TarEntry {
+  readonly name: string;
+  readonly data?: string;
+  /** ustar type flag; default a regular file. */
+  readonly type?: string;
+  readonly linkname?: string;
+}
+
+function tarBlock(entry: TarEntry): Buffer {
+  const data = Buffer.from(entry.data ?? "");
+  const header = Buffer.alloc(512);
+  header.write(entry.name, 0, 100);
+  header.write("0000644\0", 100);
+  header.write("0000000\0", 108);
+  header.write("0000000\0", 116);
+  header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124);
+  header.write("00000000000\0", 136);
+  header.write("        ", 148);
+  header.write(entry.type ?? "0", 156);
+  header.write(entry.linkname ?? "", 157, 100);
+  header.write("ustar\x0000", 257);
+  let sum = 0;
+  for (const byte of header) sum += byte;
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+  const padding = Buffer.alloc((512 - (data.length % 512)) % 512);
+  return Buffer.concat([header, data, padding]);
+}
+
+function tgz(entries: readonly TarEntry[]): Buffer {
+  return gzipSync(Buffer.concat([...entries.map(tarBlock), Buffer.alloc(1024)]));
+}
+
+// ---------------------------------------------------------------------------
+// A fake registry: manifest, attestations, tarball.
+// ---------------------------------------------------------------------------
+
+interface Package {
+  readonly id: string;
+  readonly version: string;
+  /** Overrides on the package.json the tarball carries. */
+  readonly manifest?: Record<string, unknown>;
+  readonly extraEntries?: readonly TarEntry[];
+}
+
+interface Tampering {
+  /** Serve these bytes as the tarball instead of the real ones. */
+  readonly tarball?: Buffer;
+  /** The sha512 (hex) the statement attests. */
+  readonly attestedDigest?: string;
+  readonly subjectName?: string;
+  readonly workflow?: Record<string, unknown>;
+  readonly noAttestations?: boolean;
+  readonly noProvenanceInManifest?: boolean;
+  readonly tarballUrl?: string;
+  readonly attestationsUrl?: string;
+  readonly integrity?: string;
+  readonly status?: number;
+}
+
+function packageEntries(pkg: Package): TarEntry[] {
+  const manifest = {
+    name: `@pontix/adapter-${pkg.id}`,
+    version: pkg.version,
+    main: "./dist/index.js",
+    peerDependencies: { "@pontix/core": "^0.5.0" },
+    ...pkg.manifest,
+  };
+  return [
+    { name: "package/package.json", data: JSON.stringify(manifest) },
+    { name: "package/dist/index.js", data: "export default {};\n" },
+    { name: "package/mappers.json", data: "{}" },
+    ...(pkg.extraEntries ?? []),
+  ];
+}
+
+function statement(pkg: Package, tarball: Buffer, tampering: Tampering): string {
+  const digest = tampering.attestedDigest ?? createHash("sha512").update(tarball).digest("hex");
+  return JSON.stringify({
+    _type: "https://in-toto.io/Statement/v1",
+    subject: [{ name: tampering.subjectName ?? `pkg:npm/%40pontix/adapter-${pkg.id}@${pkg.version}`, digest: { sha512: digest } }],
+    predicateType: "https://slsa.dev/provenance/v1",
+    predicate: {
+      buildDefinition: {
+        externalParameters: {
+          workflow: {
+            ref: "refs/heads/main",
+            repository: "https://github.com/getpontix/pontix",
+            path: ".github/workflows/release.yml",
+            ...tampering.workflow,
+          },
+        },
+      },
+    },
+  });
+}
+
+function bundleOf(payload: string): unknown {
+  return {
+    mediaType: "application/vnd.dev.sigstore.bundle.v0.3+json",
+    dsseEnvelope: { payload: Buffer.from(payload).toString("base64"), payloadType: "application/vnd.in-toto+json", signatures: [] },
+    verificationMaterial: {},
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+interface Fake {
+  readonly fetch: typeof fetch;
+  readonly requests: string[];
+}
+
+/** A registry that serves exactly `pkg`, as tampered. Any other URL is a failure of the test. */
+function registryFor(pkg: Package, tampering: Tampering = {}): Fake {
+  const name = `@pontix/adapter-${pkg.id}`;
+  const encoded = name.replace("/", "%2f");
+  const archive = tgz(packageEntries(pkg));
+  const served = tampering.tarball ?? archive;
+  const requests: string[] = [];
+  const integrity = tampering.integrity ?? `sha512-${createHash("sha512").update(archive).digest("base64")}`;
+
+  const handler = async (input: string | URL | Request): Promise<Response> => {
+    const url = String(input);
+    requests.push(url);
+    if (tampering.status !== undefined && url.endsWith(`/${pkg.version}`)) return json({}, tampering.status);
+    if (url === `${REGISTRY}/${encoded}/${pkg.version}`) {
+      return json({
+        name,
+        version: pkg.version,
+        dist: {
+          integrity,
+          tarball: tampering.tarballUrl ?? `${REGISTRY}/${name}/-/adapter-${pkg.id}-${pkg.version}.tgz`,
+          ...(tampering.noProvenanceInManifest
+            ? {}
+            : {
+                attestations: {
+                  url: tampering.attestationsUrl ?? `${REGISTRY}/-/npm/v1/attestations/${encoded}@${pkg.version}`,
+                  provenance: { predicateType: "https://slsa.dev/provenance/v1" },
+                },
+              }),
+        },
+      });
+    }
+    if (url === `${REGISTRY}/-/npm/v1/attestations/${encoded}@${pkg.version}`) {
+      if (tampering.noAttestations) return json({ error: "not found" }, 404);
+      return json({
+        attestations: [
+          { predicateType: "https://github.com/npm/attestation/tree/main/specs/publish/v0.1", bundle: bundleOf("{}") },
+          { predicateType: "https://slsa.dev/provenance/v1", bundle: bundleOf(statement(pkg, archive, tampering)) },
+        ],
+      });
+    }
+    if (url.endsWith(".tgz")) return new Response(new Uint8Array(served), { status: 200 });
+    return new Response("unexpected", { status: 500 });
+  };
+  return { fetch: ((input: string | URL | Request) => handler(input)) as typeof fetch, requests };
+}
+
+const accepting: ProvenanceVerifier = { verify: () => Promise.resolve() };
+
+// ---------------------------------------------------------------------------
+// The image and the layer on disk
+// ---------------------------------------------------------------------------
+
+let root: string;
+let layerDir: string;
+let imageCore: string;
+
+function writeJson(path: string, body: unknown): void {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(body));
+}
+
+/** A baked adapter in the image: its own directory, optionally with a library beside it. */
+function bake(id: string, version: string, libraries: Record<string, string> = {}): string {
+  const directory = join(root, "image", "adapters", `adapter-${id}`);
+  writeJson(join(directory, "package.json"), { name: `@pontix/adapter-${id}`, version });
+  for (const [name, libVersion] of Object.entries(libraries)) {
+    writeJson(join(directory, "node_modules", ...name.split("/"), "package.json"), { name, version: libVersion });
+  }
+  return directory;
+}
+
+const baked = new Map<string, string>();
+
+function layer(overrides: Partial<ModuleLayerOptions> & { fetch: typeof fetch }): ModuleLayer {
+  return new ModuleLayer({
+    layerDir,
+    tufCachePath: join(root, "tuf"),
+    registry: REGISTRY,
+    verifier: accepting,
+    imageCoreDir: imageCore,
+    bakedAdapterDir: (id) => baked.get(id),
+    ...overrides,
+  });
+}
+
+function activeJson(): unknown {
+  return JSON.parse(readFileSync(join(layerDir, "active.json"), "utf8"));
+}
+
+/** Everything under the layer: what a refusal must leave untouched. */
+function snapshot(): string[] {
+  return existsSync(layerDir) ? readdirSync(layerDir).sort() : [];
+}
+
+async function refusal(promise: Promise<unknown>): Promise<LayerRefusal> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(LayerRefusal);
+    return error as LayerRefusal;
+  }
+  throw new Error("expected a refusal");
+}
+
+async function expectRefused(code: RefusalCode, promise: Promise<unknown>): Promise<void> {
+  expect((await refusal(promise)).code).toBe(code);
+  expect(snapshot().filter((name) => name !== "active.json")).toEqual([]);
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "pontix-layer-"));
+  layerDir = join(root, "data", "modules");
+  imageCore = join(root, "image", "core");
+  writeJson(join(imageCore, "package.json"), { name: "@pontix/core", version: "0.5.2" });
+  baked.clear();
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("install", () => {
+  it("writes the version directory, links core, and activates it", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    baked.set("wallapop", bake("wallapop", "0.5.0"));
+    const fake = registryFor(pkg);
+
+    const result = await layer({ fetch: fake.fetch }).install(pkg);
+
+    const directory = join(layerDir, "adapter-wallapop@0.6.0");
+    expect(result).toEqual({ id: "wallapop", version: "0.6.0", previous: null, path: directory });
+    expect(lstatSync(directory).isDirectory()).toBe(true);
+    expect(readFileSync(join(directory, "dist", "index.js"), "utf8")).toBe("export default {};\n");
+    expect(readFileSync(join(directory, "mappers.json"), "utf8")).toBe("{}");
+    const link = join(directory, "node_modules", "@pontix", "core");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(realpathSync(link)).toBe(realpathSync(imageCore));
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    // No temp directory is left behind.
+    expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.6.0"]);
+  });
+
+  it("only ever requests the manifest, attestations and tarball of the one package", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    const fake = registryFor(pkg);
+
+    await layer({ fetch: fake.fetch }).install(pkg);
+
+    expect(fake.requests).toEqual([
+      `${REGISTRY}/@pontix%2fadapter-wallapop/0.6.0`,
+      `${REGISTRY}/-/npm/v1/attestations/@pontix%2fadapter-wallapop@0.6.0`,
+      `${REGISTRY}/@pontix/adapter-wallapop/-/adapter-wallapop-0.6.0.tgz`,
+    ]);
+  });
+
+  it("preserves other ids in active.json and reports the version it replaced", async () => {
+    mkdirSync(layerDir, { recursive: true });
+    writeFileSync(join(layerDir, "active.json"), JSON.stringify({ telegram: "0.4.1", wallapop: "0.5.5" }));
+    const pkg = { id: "wallapop", version: "0.6.0" };
+
+    const result = await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+
+    expect(result.previous).toBe("0.5.5");
+    expect(activeJson()).toEqual({ telegram: "0.4.1", wallapop: "0.6.0" });
+  });
+
+  it("reuses a complete version directory instead of unpacking again", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+    const marker = join(layerDir, "adapter-wallapop@0.6.0", "marker");
+    writeFileSync(marker, "kept");
+    const again = registryFor(pkg);
+
+    await layer({ fetch: again.fetch }).install(pkg);
+
+    expect(readFileSync(marker, "utf8")).toBe("kept");
+    expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
+  });
+
+  it("installs the real wallapop 0.5.0 release from its recorded registry answers", async () => {
+    const tarball = fixture("wallapop-0.5.0.tgz");
+    const manifest = fixture("manifest.json").toString("utf8");
+    const attestations = fixture("attestations.json").toString("utf8");
+    const fetchFixture = ((input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://registry.npmjs.org/@pontix%2fadapter-wallapop/0.5.0") return Promise.resolve(new Response(manifest));
+      if (url === "https://registry.npmjs.org/-/npm/v1/attestations/@pontix%2fadapter-wallapop@0.5.0") {
+        return Promise.resolve(new Response(attestations));
+      }
+      if (url.endsWith("adapter-wallapop-0.5.0.tgz")) return Promise.resolve(new Response(new Uint8Array(tarball)));
+      return Promise.resolve(new Response("unexpected", { status: 500 }));
+    }) as typeof fetch;
+
+    const result = await new ModuleLayer({
+      layerDir,
+      tufCachePath: join(root, "tuf"),
+      verifier: accepting,
+      imageCoreDir: imageCore,
+      bakedAdapterDir: () => undefined,
+      fetch: fetchFixture,
+    }).install({ id: "wallapop", version: "0.5.0" });
+
+    expect(result.version).toBe("0.5.0");
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0", "dist", "index.js"))).toBe(true);
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0", "mappers.json"))).toBe(true);
+  });
+});
+
+describe("what is asked for", () => {
+  const never = (() => Promise.reject(new Error("no request expected"))) as unknown as typeof fetch;
+
+  it.each(["", "Wallapop", "../etc", "wall apop", "a".repeat(41), "1abc", "wall/../x"])(
+    "refuses the id %j as not official, with no request",
+    async (id) => {
+      await expectRefused("not_official", layer({ fetch: never }).install({ id, version: "1.0.0" }));
+    },
+  );
+
+  it.each(["latest", "1.0", "^1.0.0", "1.0.0-rc.1", "1.0.0+build", " 1.0.0", "1.0.0/../x"])(
+    "refuses the version %j, with no request",
+    async (version) => {
+      await expectRefused("bad_version", layer({ fetch: never }).install({ id: "wallapop", version }));
+    },
+  );
+
+  it("refuses a version the image already has or beats", async () => {
+    baked.set("wallapop", bake("wallapop", "0.6.0"));
+    await expectRefused("not_newer", layer({ fetch: never }).install({ id: "wallapop", version: "0.6.0" }));
+    await expectRefused("not_newer", layer({ fetch: never }).install({ id: "wallapop", version: "0.5.9" }));
+  });
+});
+
+describe("registry answers", () => {
+  const pkg = { id: "wallapop", version: "0.6.0" };
+
+  it("refuses a tarball served from another origin", async () => {
+    const fake = registryFor(pkg, { tarballUrl: "https://evil.test/adapter.tgz" });
+    await expectRefused("provenance_invalid", layer({ fetch: fake.fetch }).install(pkg));
+    expect(fake.requests.some((url) => url.includes("evil.test"))).toBe(false);
+  });
+
+  it("refuses attestations advertised on another origin", async () => {
+    const fake = registryFor(pkg, { attestationsUrl: "https://evil.test/attestations" });
+    await expectRefused("provenance_invalid", layer({ fetch: fake.fetch }).install(pkg));
+    expect(fake.requests.some((url) => url.includes("evil.test"))).toBe(false);
+  });
+
+  it("refuses an integrity that is not sha512", async () => {
+    await expectRefused("integrity_mismatch", layer({ fetch: registryFor(pkg, { integrity: "sha1-AAAAAAAAAAAAAAAAAAAAAAAAAAA=" }).fetch }).install(pkg));
+  });
+
+  it("maps a network failure and a registry error to network", async () => {
+    const down = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
+    await expectRefused("network", layer({ fetch: down }).install(pkg));
+    await expectRefused("network", layer({ fetch: registryFor(pkg, { status: 503 }).fetch }).install(pkg));
+  });
+
+  it("refuses an oversized tarball", async () => {
+    const fake = registryFor(pkg);
+    await expectRefused("too_large", layer({ fetch: fake.fetch, maxTarballBytes: 100 }).install(pkg));
+  });
+});
+
+describe("provenance", () => {
+  const pkg = { id: "wallapop", version: "0.6.0" };
+
+  it("refuses a version with no attestations, and one that does not advertise any", async () => {
+    await expectRefused("no_provenance", layer({ fetch: registryFor(pkg, { noAttestations: true }).fetch }).install(pkg));
+    await expectRefused("no_provenance", layer({ fetch: registryFor(pkg, { noProvenanceInManifest: true }).fetch }).install(pkg));
+  });
+
+  it("fails closed when the verifier rejects the bundle", async () => {
+    const rejecting: ProvenanceVerifier = {
+      verify: () => Promise.reject(new LayerRefusal("provenance_invalid", "bad signature")),
+    };
+    const fake = registryFor(pkg);
+    await expectRefused("provenance_invalid", layer({ fetch: fake.fetch, verifier: rejecting }).install(pkg));
+    // The tarball is never even downloaded.
+    expect(fake.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
+  });
+
+  it("surfaces a wrong signer as an identity mismatch", async () => {
+    const wrongSigner: ProvenanceVerifier = {
+      verify: () => Promise.reject(new LayerRefusal("identity_mismatch", "someone else")),
+    };
+    await expectRefused("identity_mismatch", layer({ fetch: registryFor(pkg).fetch, verifier: wrongSigner }).install(pkg));
+  });
+
+  it("hands the verifier the bundle of the SLSA provenance entry, not the publish attestation", async () => {
+    const seen: unknown[] = [];
+    const recording: ProvenanceVerifier = {
+      verify: (bundle) => {
+        seen.push(bundle);
+        return Promise.resolve();
+      },
+    };
+    await layer({ fetch: registryFor(pkg).fetch, verifier: recording }).install(pkg);
+
+    expect(seen).toHaveLength(1);
+    const payload = (seen[0] as { dsseEnvelope: { payload: string } }).dsseEnvelope.payload;
+    expect(JSON.parse(Buffer.from(payload, "base64").toString()).predicateType).toBe("https://slsa.dev/provenance/v1");
+  });
+
+  it("refuses an attested digest that is not the published integrity", async () => {
+    const other = createHash("sha512").update("something else").digest("hex");
+    await expectRefused("integrity_mismatch", layer({ fetch: registryFor(pkg, { attestedDigest: other }).fetch }).install(pkg));
+  });
+
+  it("refuses a statement about another package or version", async () => {
+    await expectRefused(
+      "provenance_invalid",
+      layer({ fetch: registryFor(pkg, { subjectName: "pkg:npm/%40pontix/adapter-telegram@0.6.0" }).fetch }).install(pkg),
+    );
+    await expectRefused(
+      "provenance_invalid",
+      layer({ fetch: registryFor(pkg, { subjectName: "pkg:npm/@pontix/adapter-wallapop@0.6.0" }).fetch }).install(pkg),
+    );
+  });
+
+  it.each([
+    ["repository", { repository: "https://github.com/someone-else/pontix" }],
+    ["path", { path: ".github/workflows/other.yml" }],
+    ["ref", { ref: "refs/heads/feature" }],
+    ["tag ref", { ref: "refs/tags/v1" }],
+  ])("refuses a workflow with the wrong %s", async (_label, workflow) => {
+    await expectRefused("identity_mismatch", layer({ fetch: registryFor(pkg, { workflow }).fetch }).install(pkg));
+  });
+
+  it("pins the signer to this project's release workflow on main", () => {
+    const san = "https://github.com/getpontix/pontix/.github/workflows/release.yml@refs/heads/main";
+    const pattern = new RegExp(CERTIFICATE_IDENTITY);
+    expect(pattern.test(san)).toBe(true);
+    expect(pattern.test(`${san}x`)).toBe(false);
+    expect(pattern.test("https://github.com/getpontix/pontix/.github/workflows/release.yml@refs/heads/dev")).toBe(false);
+    expect(pattern.test("https://github.com/evil/getpontix/pontix/.github/workflows/release.yml@refs/heads/main")).toBe(false);
+  });
+});
+
+describe("integrity", () => {
+  const pkg = { id: "wallapop", version: "0.6.0" };
+
+  it("refuses a tampered tarball and writes nothing", async () => {
+    const tampered = tgz([...packageEntries(pkg), { name: "package/dist/evil.js", data: "steal()" }]);
+    await expectRefused("integrity_mismatch", layer({ fetch: registryFor(pkg, { tarball: tampered }).fetch }).install(pkg));
+  });
+
+  it("refuses the recorded real tarball with one byte changed", async () => {
+    const real = fixture("wallapop-0.5.0.tgz");
+    const flipped = Buffer.from(real);
+    flipped[flipped.length - 20] = (flipped[flipped.length - 20] as number) ^ 0xff;
+    const fetchFixture = ((input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/0.5.0")) return Promise.resolve(new Response(fixture("manifest.json")));
+      if (url.includes("attestations")) return Promise.resolve(new Response(fixture("attestations.json")));
+      return Promise.resolve(new Response(new Uint8Array(flipped)));
+    }) as typeof fetch;
+
+    await expectRefused(
+      "integrity_mismatch",
+      new ModuleLayer({
+        layerDir,
+        tufCachePath: join(root, "tuf"),
+        verifier: accepting,
+        imageCoreDir: imageCore,
+        bakedAdapterDir: () => undefined,
+        fetch: fetchFixture,
+      }).install({ id: "wallapop", version: "0.5.0" }),
+    );
+  });
+});
+
+describe("archive safety", () => {
+  const install = (entries: readonly TarEntry[]): Promise<unknown> => {
+    const pkg = { id: "wallapop", version: "0.6.0", extraEntries: entries };
+    return layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+  };
+
+  it.each([
+    ["a symlink", { name: "package/dist/link.js", type: "2", linkname: "/etc/passwd" }],
+    ["a hardlink", { name: "package/dist/hard.js", type: "1", linkname: "package/dist/index.js" }],
+    ["a device", { name: "package/dist/dev", type: "3" }],
+    ["a fifo", { name: "package/dist/pipe", type: "6" }],
+    ["an absolute path", { name: "/etc/cron.d/x", data: "x" }],
+    ["a traversal", { name: "package/../../escape.js", data: "x" }],
+    ["a traversal in the middle", { name: "package/dist/../../escape.js", data: "x" }],
+    ["an entry outside package/", { name: "other/index.js", data: "x" }],
+    ["a bundled node_modules", { name: "package/node_modules/@pontix/core/index.js", data: "x" }],
+    ["a backslash path", { name: "package/dist\\..\\x.js", data: "x" }],
+  ])("refuses an archive with %s and writes nothing", async (_label, entry) => {
+    await expectRefused("unsafe_archive", install([entry]));
+  });
+
+  it("refuses bytes that are not gzip", async () => {
+    expect(() => readPackageTarball(Buffer.from("not a tarball"))).toThrow(LayerRefusal);
+  });
+
+  it("refuses a header whose checksum does not match", () => {
+    const archive = tgz([{ name: "package/package.json", data: "{}" }]);
+    const raw = gunzipSync(archive);
+    raw[10] = raw[10] === 0x41 ? 0x42 : 0x41;
+    expect(() => readPackageTarball(gzipSync(raw))).toThrow(/checksum/);
+  });
+
+  it("reads a long path from a pax header", () => {
+    const long = `package/${"deep/".repeat(30)}file.js`;
+    const body = `path=${long}\n`;
+    // A pax record is "<length> <key>=<value>\n", the length counting its own digits.
+    let length = body.length + 2;
+    while (String(length).length + 1 + body.length !== length) length += 1;
+    const pax = `${length} ${body}`;
+    const archive = gzipSync(
+      Buffer.concat([
+        tarBlock({ name: "PaxHeader", type: "x", data: pax }),
+        tarBlock({ name: "short", data: "x" }),
+        Buffer.alloc(1024),
+      ]),
+    );
+
+    expect(readPackageTarball(archive).map((file) => file.path)).toEqual([`${"deep/".repeat(30)}file.js`]);
+  });
+});
+
+describe("package checks", () => {
+  it("refuses a package whose manifest names another package or version", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0", manifest: { name: "@pontix/adapter-telegram" } };
+    await expectRefused("invalid_package", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    const other = { id: "wallapop", version: "0.6.0", manifest: { version: "9.9.9" } };
+    await expectRefused("invalid_package", layer({ fetch: registryFor(other).fetch }).install(other));
+  });
+
+  it("refuses a package without its entrypoint or without a core peer", async () => {
+    const noMain = { id: "wallapop", version: "0.6.0", manifest: { main: "./dist/missing.js" } };
+    await expectRefused("invalid_package", layer({ fetch: registryFor(noMain).fetch }).install(noMain));
+    const noPeer = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: {} } };
+    await expectRefused("invalid_package", layer({ fetch: registryFor(noPeer).fetch }).install(noPeer));
+  });
+
+  it("refuses a core peer range the image's core does not satisfy", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: { "@pontix/core": "^0.6.0" } } };
+    const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    expect(refused.code).toBe("core_incompatible");
+    expect(refused.message).toContain("needs a new image");
+    expect(snapshot()).toEqual([]);
+  });
+
+  it("refuses any dependency outside the contract, and any other peer", async () => {
+    const dependency = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { lodash: "4.17.21" } } };
+    await expectRefused("dependency_changed", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
+    const core = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@pontix/core": "0.5.2" } } };
+    await expectRefused("dependency_changed", layer({ fetch: registryFor(core).fetch }).install(core));
+    const peer = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: { "@pontix/core": "^0.5.0", react: "*" } } };
+    await expectRefused("dependency_changed", layer({ fetch: registryFor(peer).fetch }).install(peer));
+    const optional = { id: "wallapop", version: "0.6.0", manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
+    await expectRefused("dependency_changed", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    const bundled = { id: "wallapop", version: "0.6.0", manifest: { bundleDependencies: ["x"] } };
+    await expectRefused("dependency_changed", layer({ fetch: registryFor(bundled).fetch }).install(bundled));
+  });
+
+  it("never runs a lifecycle script", async () => {
+    const marker = join(root, "ran");
+    const pkg = {
+      id: "wallapop",
+      version: "0.6.0",
+      manifest: { scripts: { preinstall: `touch ${marker}`, install: `touch ${marker}`, postinstall: `touch ${marker}` } },
+    };
+
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  describe("telegram and @mtcute/node", () => {
+    const telegram = (mtcute: string) => ({
+      id: "telegram",
+      version: "0.5.0",
+      manifest: { dependencies: { "@mtcute/node": mtcute } },
+    });
+
+    it("accepts the pin the image carries, and links the image's copy", async () => {
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      const pkg = telegram("0.20.0");
+
+      await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+
+      const link = join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@mtcute", "node");
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "node")));
+      expect(readlinkSync(join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@pontix", "core"))).toBe(imageCore);
+    });
+
+    it("refuses a different pin: it needs a new image", async () => {
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      const pkg = telegram("0.21.0");
+      const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+      expect(refused.code).toBe("dependency_changed");
+      expect(refused.message).toContain("needs a new image");
+      expect(snapshot()).toEqual([]);
+    });
+
+    it("refuses a range even when it would admit the image's version", async () => {
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      await expectRefused("dependency_changed", layer({ fetch: registryFor(telegram("^0.20.0")).fetch }).install(telegram("^0.20.0")));
+    });
+
+    it("refuses when the image carries no copy at all", async () => {
+      baked.set("telegram", bake("telegram", "0.4.0"));
+      await expectRefused("dependency_changed", layer({ fetch: registryFor(telegram("0.20.0")).fetch }).install(telegram("0.20.0")));
+    });
+
+    it("does not extend the exception to another adapter", async () => {
+      const pkg = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
+      baked.set("wallapop", bake("wallapop", "0.5.0", { "@mtcute/node": "0.20.0" }));
+      await expectRefused("dependency_changed", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    });
+  });
+});
+
+describe("concurrency", () => {
+  it("serializes installs: the second starts only after the first finished", async () => {
+    const first = { id: "wallapop", version: "0.6.0" };
+    const second = { id: "telegram", version: "0.5.0" };
+    const one = registryFor(first);
+    const two = registryFor(second);
+    const requests: string[] = [];
+    const combined = ((input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      return (url.includes("wallapop") ? one : two).fetch(input);
+    }) as typeof fetch;
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    let held = 0;
+    const gated: ProvenanceVerifier = {
+      verify: async () => {
+        held += 1;
+        if (held === 1) await gate;
+      },
+    };
+    const target = layer({ fetch: combined, verifier: gated });
+
+    const a = target.install(first);
+    const b = target.install(second);
+    await new Promise((resolveTick) => setTimeout(resolveTick, 50));
+    // The first is parked inside the verifier; the second has not asked for anything.
+    expect(requests.filter((url) => url.includes("telegram"))).toEqual([]);
+
+    release();
+    await Promise.all([a, b]);
+
+    expect(activeJson()).toEqual({ telegram: "0.5.0", wallapop: "0.6.0" });
+    expect(requests.findIndex((url) => url.includes("telegram"))).toBeGreaterThan(
+      requests.findLastIndex((url) => url.includes("wallapop")),
+    );
+  });
+
+  it("keeps working after a refused install", async () => {
+    const bad = { id: "wallapop", version: "0.6.0" };
+    const target = layer({ fetch: registryFor(bad, { noAttestations: true }).fetch });
+    await refusal(target.install(bad));
+
+    const good = { id: "telegram", version: "0.5.0" };
+    const next = layer({ fetch: registryFor(good).fetch });
+    await expect(next.install(good)).resolves.toMatchObject({ version: "0.5.0" });
+  });
+});
+
+describe("rollback", () => {
+  it("drops the id from active.json and keeps its directory until cleanup, which a running server may still use", async () => {
+    const wallapop = { id: "wallapop", version: "0.6.0" };
+    const telegram = { id: "telegram", version: "0.5.0" };
+    await layer({ fetch: registryFor(wallapop).fetch }).install(wallapop);
+    await layer({ fetch: registryFor(telegram).fetch }).install(telegram);
+
+    const result = await layer({ fetch: registryFor(wallapop).fetch }).rollback("wallapop");
+
+    expect(result).toEqual({ removed: "0.6.0" });
+    expect(activeJson()).toEqual({ telegram: "0.5.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0", "adapter-wallapop@0.6.0"]);
+
+    await layer({ fetch: registryFor(wallapop).fetch }).cleanup();
+    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0"]);
+  });
+
+  it("is a no-op for an id the layer does not hold", async () => {
+    const result = await layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("wallapop");
+    expect(result).toEqual({ removed: null });
+  });
+
+  it("refuses an id that is not a connector id", async () => {
+    await expectRefused("not_official", layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("../x"));
+  });
+});
+
+describe("cleanup", () => {
+  it("drops entries at or below the image's version and deletes what is unreferenced", async () => {
+    const wallapop = { id: "wallapop", version: "0.6.0" };
+    const telegram = { id: "telegram", version: "0.5.0" };
+    await layer({ fetch: registryFor(wallapop).fetch }).install(wallapop);
+    await layer({ fetch: registryFor(telegram).fetch }).install(telegram);
+    // A newer image arrived: wallapop 0.6.0 is now its own baked version; telegram is still ahead.
+    baked.set("wallapop", bake("wallapop", "0.6.0"));
+    baked.set("telegram", bake("telegram", "0.4.0"));
+    // Leftovers: an old version directory and an interrupted install.
+    mkdirSync(join(layerDir, "adapter-telegram@0.4.5"));
+    mkdirSync(join(layerDir, ".tmp-deadbeef"));
+    writeFileSync(join(layerDir, "notes.txt"), "not ours");
+
+    const result = await layer({ fetch: registryFor(wallapop).fetch }).cleanup();
+
+    expect(result.dropped).toEqual(["wallapop@0.6.0"]);
+    expect([...result.removed].sort()).toEqual([".tmp-deadbeef", "adapter-telegram@0.4.5", "adapter-wallapop@0.6.0"]);
+    expect(activeJson()).toEqual({ telegram: "0.5.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0", "notes.txt"]);
+  });
+
+  it("keeps a layer entry when the image has no copy, and leaves active.json untouched", async () => {
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+    const before = readFileSync(join(layerDir, "active.json"), "utf8");
+
+    const result = await layer({ fetch: registryFor(pkg).fetch }).cleanup();
+
+    expect(result).toEqual({ removed: [], dropped: [] });
+    expect(readFileSync(join(layerDir, "active.json"), "utf8")).toBe(before);
+  });
+
+  it("is harmless on a layer that does not exist", async () => {
+    await expect(layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup()).resolves.toEqual({ removed: [], dropped: [] });
+  });
+});
+
+describe("satisfiesRange", () => {
+  it.each([
+    ["0.5.2", "^0.5.0", true],
+    ["0.6.0", "^0.5.0", false],
+    ["0.4.9", "^0.5.0", false],
+    ["1.4.0", "^1.2.3", true],
+    ["2.0.0", "^1.2.3", false],
+    ["0.0.3", "^0.0.3", true],
+    ["0.0.4", "^0.0.3", false],
+    ["1.2.9", "~1.2.3", true],
+    ["1.3.0", "~1.2.3", false],
+    ["1.2.3", "1.2.3", true],
+    ["1.2.4", "1.2.3", false],
+    ["1.5.0", ">=1.2.0 <2.0.0", true],
+    ["2.0.0", ">=1.2.0 <2.0.0", false],
+    ["0.5.0", "^0.4.0 || ^0.5.0", true],
+    ["0.5.0-rc.1", "^0.5.0", false],
+    ["0.5.0", "*", false],
+    ["0.5.0", "latest", false],
+    ["0.5.0", "", false],
+  ])("%s against %j is %s", (version, range, expected) => {
+    expect(satisfiesRange(version, range)).toBe(expected);
+  });
+});
+
+describe("switches and paths", () => {
+  it("is on in a container unless PONTIX_PANEL_MODULE_UPDATES is false", () => {
+    expect(moduleUpdatesEnabled(true, {})).toBe(true);
+    expect(moduleUpdatesEnabled(true, { PONTIX_PANEL_MODULE_UPDATES: "true" })).toBe(true);
+    expect(moduleUpdatesEnabled(true, { PONTIX_PANEL_MODULE_UPDATES: "false" })).toBe(false);
+    expect(moduleUpdatesEnabled(true, { PONTIX_PANEL_MODULE_UPDATES: " FALSE " })).toBe(false);
+  });
+
+  it("is off outside a container", () => {
+    expect(moduleUpdatesEnabled(false, {})).toBe(false);
+  });
+
+  it("finds the layer where the CLI does", () => {
+    expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data" })).toBe("/data/modules");
+    expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data", PONTIX_MODULES_DIR: "/m" })).toBe("/m");
+    expect(moduleLayerDir({})).toBeUndefined();
+  });
+});
+
+// The real `sigstore.verify` needs the Sigstore trust root, fetched through TUF on
+// first use, so it cannot run offline. It is opt-in: PONTIX_TEST_NETWORK=1 verifies
+// the recorded wallapop 0.5.0 bundle against the live trust root.
+describe.skipIf(process.env["PONTIX_TEST_NETWORK"] !== "1")("sigstore (network)", () => {
+  it("verifies the recorded real bundle and rejects a tampered one", async () => {
+    const attestations = JSON.parse(fixture("attestations.json").toString("utf8")) as {
+      attestations: { predicateType: string; bundle: { dsseEnvelope: { payload: string } } }[];
+    };
+    const entry = attestations.attestations.find((candidate) => candidate.predicateType === "https://slsa.dev/provenance/v1");
+    const verifier = sigstoreVerifier(join(root, "tuf"));
+
+    await expect(verifier.verify(entry?.bundle)).resolves.toBeUndefined();
+
+    const forged = structuredClone(entry?.bundle) as { dsseEnvelope: { payload: string } };
+    forged.dsseEnvelope.payload = Buffer.from(JSON.stringify({ forged: true })).toString("base64");
+    await expect(verifier.verify(forged)).rejects.toBeInstanceOf(LayerRefusal);
+  }, 60_000);
+});
