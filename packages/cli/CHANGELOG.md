@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.14.0...@pontix/cli@0.15.0) (2026-12-08)
+
+
+### Features
+
+* **panel:** filter the catalog by category and search, as tiles ([#80](https://github.com/getpontix/pontix/issues/80)) ([4a8f0d3](https://github.com/getpontix/pontix/commit/4a8f0d352a547a508aa72147745e4114e7e377d1))
+
 ## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.13.0...@pontix/cli@0.14.0) (2026-12-08)
 
 
