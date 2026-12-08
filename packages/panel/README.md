@@ -92,6 +92,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry and GitHub request, and every icon download; the panel then never shows "update available". See below. |
+| `PONTIX_PANEL_MODULE_UPDATES` | on in a container | `false` stops the panel installing connector updates into the module layer (`/data/modules`). See "Container updates" below. |
 | `PONTIX_PANEL_PUBLIC_URL` | — | The panel's external base URL, e.g. `https://pontix.example.com`. When set, the OAuth sign-in redirects to `<it>/oauth/callback` instead of `http://127.0.0.1:<port>/oauth/callback`. Must be `https://` (`http://` only for loopback), the bare origin with no path, query, fragment or credentials; anything else refuses to start. Operator-set only, never read from a request. |
 | `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
@@ -379,6 +380,68 @@ clicks, types or solves anything.
 - The `browser` service has a healthcheck that asks Chromium for
   `http://127.0.0.1:9222/json/version` with `curl`, which the image ships. It does
   not probe port 3000, which answers 401 without the viewer's login.
+
+### Container updates: how a connector is verified before it runs
+
+In a container a connector is normally updated by pulling a new image. The panel
+can also install a newer **official** connector into the module layer
+(`<data dir>/modules`, or `PONTIX_MODULES_DIR`) and the running server swaps it
+in live; **rollback** returns to the copy baked into the image. Directories the
+layer no longer references are deleted at the next start, never while a server
+may still be running from them. The installer
+lives in `src/module-layer.ts`. Before anything is activated it checks, in order,
+and refuses (writing nothing) at the first failure:
+
+1. **What is asked for.** Only `@pontix/adapter-<id>` at a plain release
+   (`1.2.3`: no prerelease, no range, no tag). The name, the registry and every
+   URL come from the installer, never from a request. A version the image
+   already has, or one older, is refused.
+2. **Provenance, fail closed.** The version must carry a Sigstore-signed SLSA
+   provenance statement, verified with the `sigstore` package against the
+   Sigstore trust root (fetched through TUF into `<data dir>/tuf`). The signer is
+   pinned: GitHub Actions' OIDC issuer, and the identity
+   `https://github.com/getpontix/pontix/.github/workflows/release.yml@refs/heads/main`.
+   The signed statement must also name this exact package and version as its
+   subject, carry the same sha512 the registry publishes as `dist.integrity`, and
+   record that very workflow (repository, path, `refs/heads/main`) as its build.
+   No attestation, a bad signature, or another signer or workflow means no install.
+3. **Integrity.** The tarball must come from the registry's own origin. It is
+   downloaded once, into memory (at most 20 MB), its sha512 compared with the
+   attested digest, and unpacked from those same bytes.
+4. **A safe unpack.** The archive may hold files and directories under
+   `package/` and nothing else: a symlink, hardlink, device, absolute path, `..`,
+   anything outside the prefix, or a bundled `node_modules` refuses the whole
+   archive. It is written to a temporary directory inside the layer and renamed
+   into place only when every check has passed.
+5. **It must fit the image.** The package's `@pontix/core` peer range must accept
+   the core the image carries, and it may bring no dependency beyond the
+   adapter contract's one exception (`telegram` and `@mtcute/node`), and then
+   only at the exact version the image already has. Otherwise the answer is
+   "this needs a new image".
+6. **No code runs at install.** `npm` is not used and no lifecycle script runs.
+   There is no second copy of `@pontix/core`: the version directory links the
+   image's own, and the image's `@mtcute/node` for telegram.
+
+`active.json` is then rewritten atomically (temp file and rename), keeping every
+other id. **Rollback** only removes the id from `active.json`: the version directory stays,
+because the running server may still be using it until it swaps back. **Cleanup**,
+at the next start, deletes version directories `active.json` does not reference,
+interrupted temp directories, and entries whose version is not newer than the
+image's (a newer image always wins over an older layer); an image version that
+cannot be compared keeps the entry. Installing a version whose directory already
+exists does not skip the checks: its manifest is checked again against the current
+image (peer range, pinned libraries) and its links are re-pointed at the image's
+copies. If the signature verifier cannot be loaded the install is refused
+(`verifier_unavailable`); an unwritable trust root cache is refused as `io`.
+
+**Trust model.** Turning this on means whoever holds the panel passphrase can
+change which official, provenance-verified connector version runs in the
+container, without a new image. The signature chain guarantees that code came
+from this project's release workflow on `main`; it does not say the code is
+harmless, and it is only as strong as that workflow and the npm account behind
+it. Installs run one at a time, and only the panel ever writes the layer. Set
+`PONTIX_PANEL_MODULE_UPDATES=false` to keep the image the only source of
+connector code.
 
 ## Credentials, typed here instead of in a file
 

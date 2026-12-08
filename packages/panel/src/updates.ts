@@ -25,7 +25,8 @@ export const OFFICIAL_PACKAGE = /^@pontix\/adapter-[a-z][a-z0-9-]{0,39}$/;
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
-const REGISTRY = "https://registry.npmjs.org";
+/** The public npm registry, the default for every request the panel makes. */
+export const REGISTRY = "https://registry.npmjs.org";
 const TIMEOUT_MS = 3_000;
 const HIT_TTL_MS = 60 * 60 * 1000;
 const MISS_TTL_MS = 5 * 60 * 1000;

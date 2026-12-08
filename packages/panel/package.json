@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@pontix/core": "workspace:^",
-    "qr": "0.7.2"
+    "qr": "0.7.2",
+    "sigstore": "4.1.1"
   }
 }
