@@ -4,6 +4,7 @@ import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSessi
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type ThirdPartyConsent } from "./options.js";
+import { describeError } from "./describe-error.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { servedToolNames, start, type StartedModule } from "./startup.js";
@@ -283,20 +284,66 @@ export async function startModules(
 
   const replace = async (slot: Slot, adapter: Adapter<AdapterSession>): Promise<void> => {
     if (closed || slot.resolved.adapter === adapter) return;
+    const previous = slot.resolved;
     const wasEnabled = slot.enabled;
+    const wasServing = slot.current?.register !== undefined;
+
+    // Resolved before anything is taken down, so that a version that cannot be
+    // used leaves the running one exactly as it was. The credentials this
+    // module was started with were scrubbed from the environment, so they are
+    // read back from what was kept for it. A field the new version declares
+    // that the old one did not is still in the environment and is picked up.
+    // The store is the one the slot was resolved with. The write-grant warning
+    // computed at startup is not repeated: it is advice about a typo, and what a
+    // grant opens is decided each time a tool is registered, against these tools.
+    let next: Resolved;
+    try {
+      next = resolve(adapter, { ...env, ...previous.env }, previous.store);
+    } catch (error) {
+      throw new PontixError(
+        "invalid_input",
+        `Cannot switch module "${slot.resolved.adapter.id}" to the new version: ${describeError(error)}. The running version is untouched.`,
+      );
+    }
+    if (wasEnabled && wasServing && next.error !== undefined) {
+      throw new PontixError(
+        "auth_required",
+        `Cannot switch module "${adapter.id}" to the new version: ${describeError(next.error)}. The running version is untouched.`,
+      );
+    }
+
     if (wasEnabled) await takeDown(slot);
-    // The credentials this module was started with were scrubbed from the
-    // environment, so they are read back from what was kept for it. A field the
-    // new version declares that the old one did not is still in the
-    // environment and is picked up, then scrubbed like the rest. The store is
-    // the one the slot was resolved with. The write-grant warning computed at
-    // startup is not repeated: it is advice about a typo, and what a grant
-    // opens is decided each time a tool is registered, against these tools.
-    slot.resolved = resolve(adapter, { ...env, ...slot.resolved.env }, slot.resolved.store);
-    scrubDeclaredCredentials([adapter], env);
-    if (!wasEnabled) return;
+    slot.resolved = next;
+    // A new adapter is a new start: the retries counted so far belonged to the
+    // one that is gone.
+    slot.retries = 0;
+    clearTimeout(slot.retryTimer);
+    if (!wasEnabled) {
+      scrubDeclaredCredentials([adapter], env);
+      return;
+    }
     slot.enabled = true;
     await bringUp(slot);
+    if (slot.current?.register === undefined && wasServing && !closed) {
+      // The new version came down on start and the old one was serving, so it
+      // is the version that is at fault: put the old one back rather than leave
+      // the module off until somebody notices. Not scrubbed, so a later attempt
+      // at the same version can still read what it declared.
+      const problem = slot.current?.status.problem ?? "unknown";
+      await takeDown(slot);
+      slot.resolved = previous;
+      slot.enabled = true;
+      await bringUp(slot);
+      reporter?.modules(currentModules());
+      if (slot.current?.register === undefined) scheduleRetry(slot);
+      throw new PontixError(
+        "upstream_unavailable",
+        `Module "${adapter.id}" did not start on the new version (${problem}); ${
+          slot.current?.register === undefined ? "the previous version could not be restored either and is being retried" : "the previous version was restored"
+        }.`,
+      );
+    }
+    scrubDeclaredCredentials([adapter], env);
     reporter?.modules(currentModules());
     if (slot.current?.register === undefined) scheduleRetry(slot);
   };

@@ -31,7 +31,7 @@ import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
 import { watchModuleLayer } from "./watch-layer.js";
-import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, type AdapterEntry } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -183,7 +183,7 @@ async function main(argv: readonly string[]): Promise<void> {
     secretsPath,
     ...(secretKey === undefined ? {} : { secretKey }),
   };
-  const { adapters, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
+  const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
   const serveOptions = { ...shared, thirdPartyConsent, ...(enabled === undefined ? {} : { enabled }) };
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
@@ -196,7 +196,7 @@ async function main(argv: readonly string[]): Promise<void> {
     // Independent of the panel's choice: even modules named on the command line
     // run the layer's version when the process starts, so they follow it too.
     const stopLayer = watchModuleLayer({
-      installed: adapters.map((adapter) => adapter.id),
+      loaded: loadedEntries,
       replaceModule: served.replaceModule,
       logger: createLogger(logLevel, "pontix"),
     });
@@ -455,6 +455,8 @@ async function resolveModules(
   logLevel: LogLevel,
 ): Promise<{
   adapters: Adapter<AdapterSession>[];
+  /** The entrypoint each of them was imported from: what the layer's watcher compares against. */
+  loadedEntries: ReadonlyMap<string, AdapterEntry>;
   /** Absent when every adapter loaded is to be served. */
   enabled?: readonly string[];
   /** Present when the panel's choice should be followed while serving. */
@@ -467,7 +469,12 @@ async function resolveModules(
   if (named.length > 0) {
     // Not watched in this mode, so read once. Naming modules escapes the
     // panel's choice of modules, not its consent for what they return.
-    return { adapters: await Promise.all(named.map((id) => loadAdapter(id))), thirdPartyConsent: readThirdPartyConsent() };
+    const loaded = await Promise.all(named.map((id) => loadAdapterEntry(id)));
+    return {
+      adapters: loaded.map((one) => one.adapter),
+      loadedEntries: new Map(named.map((id, index) => [id, loaded[index]!.entry])),
+      thirdPartyConsent: readThirdPartyConsent(),
+    };
   }
 
   const discovered = discoverAdapterIds();
@@ -477,9 +484,12 @@ async function resolveModules(
 
   const logger = createLogger(logLevel, "pontix");
   const adapters: Adapter<AdapterSession>[] = [];
+  const loadedEntries = new Map<string, AdapterEntry>();
   for (const id of discovered) {
     try {
-      adapters.push(await loadAdapter(id));
+      const loaded = await loadAdapterEntry(id);
+      adapters.push(loaded.adapter);
+      loadedEntries.set(id, loaded.entry);
     } catch (error) {
       logger.warn("skipping a module that could not be loaded", {
         module: id,
@@ -503,7 +513,7 @@ async function resolveModules(
       installed: discovered.join(", "),
     });
   }
-  return { adapters, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
+  return { adapters, loadedEntries, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
 }
 
 /**

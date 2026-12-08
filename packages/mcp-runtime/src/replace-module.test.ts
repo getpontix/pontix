@@ -19,7 +19,7 @@ interface Version {
 }
 
 /** One module id, two "releases" told apart by their tools. */
-function version(tool: string, options: { kinds?: string[]; gate?: Promise<void> } = {}): Version {
+function version(tool: string, options: { kinds?: string[]; gate?: Promise<void>; failOpen?: boolean; extraField?: boolean } = {}): Version {
   let opened = 0;
   let closed = 0;
   const only = defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
@@ -39,12 +39,18 @@ function version(tool: string, options: { kinds?: string[]; gate?: Promise<void>
     sourceKind: "private_api",
     category: "other",
     credentials: {
-      fields: [{ name: "token", env: "PONTIX_ALPHA_TOKEN", description: "Token", secret: true, required: true }],
+      fields: [
+        { name: "token", env: "PONTIX_ALPHA_TOKEN", description: "Token", secret: true, required: true },
+        ...(options.extraField === true
+          ? [{ name: "extra", env: "PONTIX_ALPHA_EXTRA", description: "Extra", secret: true, required: true }]
+          : []),
+      ],
     },
     tools: [only],
     async createSession(_context: AdapterContext): Promise<AdapterSession> {
       opened += 1;
       if (options.gate !== undefined) await options.gate;
+      if (options.failOpen === true) throw new Error("login refused");
       return {
         async healthcheck() {},
         async close() {
@@ -101,7 +107,7 @@ describe("replacing a module while the server runs", () => {
     expect((await served.status())[0]?.tools).toEqual(["alpha_fresh"]);
   });
 
-  it("only swaps a module that is switched off, so the next switch-on uses the new adapter", async () => {
+  it("swaps a switched-off module without starting it, so the next switch-on uses the new adapter", async () => {
     const v1 = version("old");
     const v2 = version("fresh");
     const served = await serve(v1, { enabled: [] });
@@ -116,6 +122,58 @@ describe("replacing a module while the server runs", () => {
     expect(await served.names()).toEqual(["alpha_fresh", "pontix_status"]);
     expect(v1.opened()).toBe(0);
     expect(v2.opened()).toBe(1);
+  });
+
+  it("keeps the old version running, untouched, when the new one cannot be resolved", async () => {
+    const v1 = version("old");
+    const v2 = version("fresh", { extraField: true });
+    const served = await serve(v1);
+
+    await expect(served.built.replaceModule("alpha", v2.adapter)).rejects.toThrow(/running version is untouched/);
+
+    expect(v1.closed()).toBe(0);
+    expect(v2.opened()).toBe(0);
+    expect(await served.names()).toEqual(["alpha_old", "pontix_status"]);
+    expect((await served.client.callTool({ name: "alpha_old", arguments: {} })).isError).toBeFalsy();
+  });
+
+  it("puts the previous version back when the new one does not start, and says so", async () => {
+    const v1 = version("old");
+    const v2 = version("fresh", { failOpen: true });
+    const served = await serve(v1);
+
+    await expect(served.built.replaceModule("alpha", v2.adapter)).rejects.toThrow(/previous version was restored/);
+
+    expect(v2.closed()).toBe(0);
+    expect(v1.opened()).toBe(2);
+    expect(v1.closed()).toBe(1);
+    expect(await served.names()).toEqual(["alpha_old", "pontix_status"]);
+    expect((await served.status())[0]?.tools).toEqual(["alpha_old"]);
+    expect((await served.client.callTool({ name: "alpha_old", arguments: {} })).isError).toBeFalsy();
+  });
+
+  it("starts the retries over for the new adapter", async () => {
+    vi.useFakeTimers();
+    try {
+      const v1 = version("old", { failOpen: true });
+      const v2 = version("fresh", { failOpen: true });
+      const served = await serve(v1, { enabled: [] });
+      await served.built.setEnabled(["alpha"]);
+      // Two retries of the old adapter are spent: the next would wait 16 s.
+      await vi.advanceTimersByTimeAsync(4_000 + 8_000 + 100);
+      expect(v1.opened()).toBe(3);
+
+      // The old one was not serving, so the new one stays whatever happens.
+      await served.built.replaceModule("alpha", v2.adapter);
+      expect(v2.opened()).toBe(1);
+
+      // The first gap again (4 s), not the 16 s the old adapter had reached.
+      await vi.advanceTimersByTimeAsync(4_000 + 100);
+      expect(v2.opened()).toBe(2);
+      expect(v1.opened()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses an adapter with another id, and an id that was never loaded, changing nothing", async () => {
