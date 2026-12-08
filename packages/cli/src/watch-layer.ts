@@ -75,7 +75,12 @@ export function watchModuleLayer(args: {
     const state = pending.get(id) ?? { failures: 0, retryAt: 0, loadFailures: 0 };
     state.failures += 1;
     state.loadFailures = kind.startsWith("load:") ? state.loadFailures + 1 : 0;
-    state.retryAt = Date.now() + Math.min(pollMs * 2 ** (state.failures - 1), MAX_RETRY_MS);
+    // A refused switch is not retried on a timer: each attempt takes the serving
+    // version down and logs in twice, so only a new active.json tries again.
+    // An import or resolution failure costs the running module nothing, so it is.
+    state.retryAt = kind.startsWith("switch:")
+      ? Infinity
+      : Date.now() + Math.min(pollMs * 2 ** (state.failures - 1), MAX_RETRY_MS);
     pending.set(id, state);
     if (reported.get(id) === kind) return;
     reported.set(id, kind);
