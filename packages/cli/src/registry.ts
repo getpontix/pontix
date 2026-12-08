@@ -21,15 +21,105 @@ const PACKAGE_PREFIX = `${SCOPE}/${ADAPTER_PREFIX}`;
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
- * Where a module's entrypoint is, and which of the two sources it came from.
+ * Where a module's entrypoint is, and which of the three sources it came from.
  *
  * `installed` is `@pontix/adapter-<id>` resolved by Node from this CLI;
- * `checkout` is `adapters/<id>` built beside a workspace root.
+ * `checkout` is `adapters/<id>` built beside a workspace root; `layer` is a
+ * newer copy in the module layer (see `resolveAdapterEntry`).
  */
 export interface AdapterEntry {
-  readonly source: "installed" | "checkout";
+  readonly source: "installed" | "checkout" | "layer";
   /** Absolute path of the built entrypoint. */
   readonly path: string;
+  /** For `layer` only: the version the layer entry was activated at. */
+  readonly version?: string;
+}
+
+/** A plain release version, `1.2.3`: no prerelease, no build metadata, no range. */
+const RELEASE = /^\d+\.\d+\.\d+$/;
+
+/** The environment this module reads; a parameter so tests never touch `process.env`. */
+type Env = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Where the module layer lives, or `undefined` when there is none.
+ *
+ * `PONTIX_MODULES_DIR` wins; otherwise `<PONTIX_DATA_DIR>/modules`, which is
+ * `/data/modules` in the image. With neither set there is no layer and
+ * resolution is exactly what it was before the layer existed.
+ */
+export function moduleLayerDir(env: Env = process.env): string | undefined {
+  const explicit = env.PONTIX_MODULES_DIR;
+  if (explicit !== undefined && explicit !== "") return explicit;
+  const data = env.PONTIX_DATA_DIR;
+  return data !== undefined && data !== "" ? join(data, "modules") : undefined;
+}
+
+/**
+ * Whether the layer's version replaces the baked copy's.
+ *
+ * Only a strictly newer layer wins: an image rebuilt with the same or a newer
+ * adapter must beat a layer left behind by an older one. Both sides must be
+ * plain release versions to be compared. A baked version that cannot be read
+ * (`null`) cannot be compared either, and the decision is the conservative one
+ * for an explicitly activated layer entry: use the layer. A layer version that
+ * is not a release never wins.
+ */
+export function layerWins(layerVersion: string, bakedVersion: string | null): boolean {
+  if (!RELEASE.test(layerVersion)) return false;
+  if (bakedVersion === null || !RELEASE.test(bakedVersion)) return bakedVersion === null;
+  const layer = layerVersion.split(".").map(Number);
+  const baked = bakedVersion.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (layer[i]! !== baked[i]!) return layer[i]! > baked[i]!;
+  }
+  return false;
+}
+
+/**
+ * The layer's active entry for `id`, or nothing.
+ *
+ * Every failure mode is "no entry" and never an error: a missing or corrupt
+ * `active.json`, a bad id or version, a directory that is gone, a manifest that
+ * disagrees about its name or version, an entrypoint that is missing or that
+ * resolves (through `..` or a symlink) outside its version directory. The baked
+ * copy must keep loading whatever state the data volume is in.
+ */
+function layerEntry(id: string, layerDir: string): { path: string; version: string } | undefined {
+  try {
+    const active = JSON.parse(readFileSync(join(layerDir, "active.json"), "utf8")) as unknown;
+    if (typeof active !== "object" || active === null || Array.isArray(active)) return undefined;
+    const version = (active as Record<string, unknown>)[id];
+    if (typeof version !== "string" || !RELEASE.test(version)) return undefined;
+
+    const dir = realpathSync(join(layerDir, `${ADAPTER_PREFIX}${id}@${version}`));
+    // The version directory itself must live in the layer: a link to somewhere
+    // else would load code the installer never verified.
+    if (dirname(dir) !== realpathSync(layerDir)) return undefined;
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+      name?: unknown;
+      version?: unknown;
+      main?: unknown;
+    };
+    if (manifest.name !== `${PACKAGE_PREFIX}${id}` || manifest.version !== version) return undefined;
+
+    const main = typeof manifest.main === "string" ? manifest.main : "dist/index.js";
+    const path = realpathSync(resolve(dir, main));
+    return path.startsWith(dir + sep) ? { path, version } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `version` from the package manifest of the entrypoint (`dist/index.js` layout), if readable. */
+function entryVersion(entryPath: string): string | null {
+  try {
+    const root = dirname(dirname(realpathSync(entryPath)));
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown };
+    return typeof manifest.version === "string" ? manifest.version : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -73,6 +163,14 @@ export function installHint(
  * symlink to the checkout; the rule matters only where they could differ, and
  * there the deliberate install should win.
  *
+ * **The module layer** sits above both. `PONTIX_MODULES_DIR` (default
+ * `<PONTIX_DATA_DIR>/modules`) may hold `active.json`, `{ "<id>": "<version>" }`,
+ * naming a copy of an adapter the image already has, in
+ * `adapter-<id>@<version>/`. It is used only when that version is strictly newer
+ * than the baked one (see `layerWins`), so a newer image beats an old layer, and
+ * it never adds an id: an adapter absent from the image stays absent. Any
+ * defect in the layer falls back to the baked copy silently.
+ *
  * Only an absent package falls through to the checkout. A package that is
  * installed but whose entrypoint cannot be resolved (a `main` pointing at a
  * file that is gone, an `exports` map that does not offer this entry) is a fault
@@ -86,7 +184,19 @@ export function installHint(
 export function resolveAdapterEntry(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
 ): AdapterEntry {
+  const baked = resolveBakedEntry(id, from);
+  const layerDir = moduleLayerDir(env);
+  if (layerDir === undefined) return baked;
+  const layer = layerEntry(id, layerDir);
+  if (layer !== undefined && layerWins(layer.version, entryVersion(baked.path))) {
+    return { source: "layer", path: layer.path, version: layer.version };
+  }
+  return baked;
+}
+
+function resolveBakedEntry(id: string, from: string): AdapterEntry {
   if (!ID.test(id)) {
     throw new Error(
       `"${id}" is not a module id. Ids are lowercase letters, digits and hyphens, e.g. mercadona.`,
@@ -119,8 +229,9 @@ export function resolveAdapterEntry(
 export function adapterMappersPath(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
 ): string {
-  const { path: entry } = resolveAdapterEntry(id, from);
+  const { path: entry } = resolveAdapterEntry(id, from, env);
   // dist/index.js -> ../mappers.json, the layout every adapter uses.
   return join(dirname(dirname(entry)), "mappers.json");
 }
@@ -135,15 +246,19 @@ export interface AdapterInstall {
    * `npm`: a copy a package manager put in `node_modules`, which the registry's
    * newer version can replace. `checkout`: a directory of this repository (a
    * workspace build, or a `node_modules` symlink into one), which is updated by
-   * pulling and rebuilding, never by installing a package over it.
+   * pulling and rebuilding, never by installing a package over it. `layer`: a
+   * newer copy from the module layer in the data volume, running instead of the
+   * copy baked into the image.
    */
-  readonly install: "npm" | "checkout";
+  readonly install: "npm" | "checkout" | "layer";
   /**
    * The directory whose `node_modules` holds the package: where a package
    * manager has to run to replace it. `null` for a checkout, or when the path
    * does not have the shape of a package manager's layout.
    */
   readonly installRoot: string | null;
+  /** For `layer` only: the version of the copy the layer replaces, when readable. */
+  readonly imageVersion?: string | null;
   /**
    * `pontix.icon` from the package's own manifest: where the service's official
    * icon lives. Absent when undeclared or not an https raster URL.
@@ -212,8 +327,9 @@ export function describeCliInstall(from = dirname(fileURLToPath(import.meta.url)
 export function describeInstall(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
 ): AdapterInstall {
-  const entry = resolveAdapterEntry(id, from);
+  const entry = resolveAdapterEntry(id, from, env);
   const real = realpathSync(entry.path);
   // dist/index.js -> the package root, the layout `adapterMappersPath` relies on.
   const root = dirname(dirname(real));
@@ -235,12 +351,18 @@ export function describeInstall(
   }
 
   const underNodeModules = root.split(sep).includes("node_modules");
-  const install = entry.source === "installed" && underNodeModules ? "npm" : "checkout";
+  const install =
+    entry.source === "layer"
+      ? "layer"
+      : entry.source === "installed" && underNodeModules
+        ? "npm"
+        : "checkout";
   return {
     package: `${PACKAGE_PREFIX}${id}`,
     version,
     install,
     installRoot: install === "npm" ? installRootOf(root, id) : null,
+    ...(install === "layer" ? { imageVersion: entryVersion(resolveBakedEntry(id, from).path) } : {}),
     ...(icon === undefined ? {} : { icon }),
   };
 }
@@ -254,9 +376,15 @@ export function describeInstall(
 export async function loadAdapter(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
 ): Promise<Adapter<AdapterSession>> {
-  const entry = resolveAdapterEntry(id, from);
-  const origin = entry.source === "installed" ? `Package ${PACKAGE_PREFIX}${id}` : entry.path;
+  const entry = resolveAdapterEntry(id, from, env);
+  const origin =
+    entry.source === "installed"
+      ? `Package ${PACKAGE_PREFIX}${id}`
+      : entry.source === "layer"
+        ? `Package ${PACKAGE_PREFIX}${id}@${entry.version} (module layer)`
+        : entry.path;
   const module = (await import(pathToFileURL(entry.path).href)) as { default?: unknown };
 
   const adapter = module.default;
