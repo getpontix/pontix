@@ -4,6 +4,7 @@ import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSessi
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type ThirdPartyConsent } from "./options.js";
+import { describeError } from "./describe-error.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { servedToolNames, start, type StartedModule } from "./startup.js";
@@ -29,8 +30,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent">> {
-  const { server, close, setEnabled, setThirdPartyConsent } = await buildServer(adapters, options);
+): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "replaceModule">> {
+  const { server, close, setEnabled, setThirdPartyConsent, replaceModule } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -49,7 +50,7 @@ export async function serveAdapters(
   // the next process to find dead.
   process.stdin.once("end", () => void shutdown());
   process.stdin.once("close", () => void shutdown());
-  return { setEnabled, setThirdPartyConsent };
+  return { setEnabled, setThirdPartyConsent, replaceModule };
 }
 
 /**
@@ -83,6 +84,22 @@ export interface StartedModules {
    * sessions use the new consent. Resolves once applied; never rejects.
    */
   readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
+  /**
+   * Swaps the code behind a loaded module, for a newer version of the same
+   * adapter. Runs in the same queue as `setEnabled`, so the two never overlap.
+   *
+   * A module that is being served is taken down (its tools leave every
+   * connected server, its sessions close once running calls return) and brought
+   * up again with the new adapter, on the same limiter; clients get
+   * `tools/list_changed`. A module that is switched off is only swapped, so the
+   * next switch-on uses the new code. Consent is applied afresh to the new
+   * tools: one whose declared kinds changed is not served until the operator
+   * allows the new kinds.
+   *
+   * Rejects, changing nothing, when `adapter.id` is not `id` or no module with
+   * that id was loaded: this can replace a module's code, never add a module.
+   */
+  readonly replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -95,7 +112,8 @@ export interface StartedModules {
  * opens a session or calls anything upstream.
  */
 interface Slot {
-  readonly resolved: Resolved;
+  /** Mutable only for `replaceModule`; always the adapter the slot's id names. */
+  resolved: Resolved;
   /**
    * Per module id, for the life of the process. Switching a module off and on
    * must not hand it a fresh budget, or flipping the switch would be a way to
@@ -264,6 +282,72 @@ export async function startModules(
     reporter?.modules(currentModules());
   };
 
+  const replace = async (slot: Slot, adapter: Adapter<AdapterSession>): Promise<void> => {
+    if (closed || slot.resolved.adapter === adapter) return;
+    const previous = slot.resolved;
+    const wasEnabled = slot.enabled;
+    const wasServing = slot.current?.register !== undefined;
+
+    // Resolved before anything is taken down, so that a version that cannot be
+    // used leaves the running one exactly as it was. The credentials this
+    // module was started with were scrubbed from the environment, so they are
+    // read back from what was kept for it. A field the new version declares
+    // that the old one did not is still in the environment and is picked up.
+    // The store is the one the slot was resolved with. The write-grant warning
+    // computed at startup is not repeated: it is advice about a typo, and what a
+    // grant opens is decided each time a tool is registered, against these tools.
+    let next: Resolved;
+    try {
+      next = resolve(adapter, { ...env, ...previous.env }, previous.store);
+    } catch (error) {
+      throw new PontixError(
+        "invalid_input",
+        `Cannot switch module "${slot.resolved.adapter.id}" to the new version: ${describeError(error)}. The running version is untouched.`,
+      );
+    }
+    if (wasEnabled && wasServing && next.error !== undefined) {
+      throw new PontixError(
+        "auth_required",
+        `Cannot switch module "${adapter.id}" to the new version: ${describeError(next.error)}. The running version is untouched.`,
+      );
+    }
+
+    if (wasEnabled) await takeDown(slot);
+    slot.resolved = next;
+    // A new adapter is a new start: the retries counted so far belonged to the
+    // one that is gone.
+    slot.retries = 0;
+    clearTimeout(slot.retryTimer);
+    if (!wasEnabled) {
+      scrubDeclaredCredentials([adapter], env);
+      return;
+    }
+    slot.enabled = true;
+    await bringUp(slot);
+    if (slot.current?.register === undefined && wasServing && !closed) {
+      // The new version came down on start and the old one was serving, so it
+      // is the version that is at fault: put the old one back rather than leave
+      // the module off until somebody notices. Not scrubbed, so a later attempt
+      // at the same version can still read what it declared.
+      const problem = slot.current?.status.problem ?? "unknown";
+      await takeDown(slot);
+      slot.resolved = previous;
+      slot.enabled = true;
+      await bringUp(slot);
+      reporter?.modules(currentModules());
+      if (slot.current?.register === undefined) scheduleRetry(slot);
+      throw new PontixError(
+        "upstream_unavailable",
+        `Module "${adapter.id}" did not start on the new version (${problem}); ${
+          slot.current?.register === undefined ? "the previous version could not be restored either and is being retried" : "the previous version was restored"
+        }.`,
+      );
+    }
+    scrubDeclaredCredentials([adapter], env);
+    reporter?.modules(currentModules());
+    if (slot.current?.register === undefined) scheduleRetry(slot);
+  };
+
   const scheduleRetry = (slot: Slot): void => {
     if (closed || !running || !slot.enabled || slot.retries >= MAX_RETRIES) return;
     slot.retries += 1;
@@ -354,6 +438,18 @@ export async function startModules(
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
     setThirdPartyConsent: (next) => (closed ? Promise.resolve() : enqueue(() => applyConsent(next))),
+    replaceModule: (id, adapter) => {
+      const slot = slots.get(id);
+      if (slot === undefined) {
+        return Promise.reject(new PontixError("invalid_input", `Cannot replace module "${id}": it is not loaded.`));
+      }
+      if (adapter.id !== id) {
+        return Promise.reject(
+          new PontixError("invalid_input", `Cannot replace module "${id}" with an adapter whose id is "${adapter.id}".`),
+        );
+      }
+      return closed ? Promise.resolve() : enqueue(() => replace(slot, adapter));
+    },
     build: () => {
       const server = new McpServer({ name: "pontix", version: options.version ?? "0.0.0" });
       const handles = new Map<string, RegisteredTool[]>();
@@ -395,10 +491,12 @@ export async function buildServer(
   modules: () => readonly ModuleStatus[];
   setEnabled: StartedModules["setEnabled"];
   setThirdPartyConsent: StartedModules["setThirdPartyConsent"];
+  replaceModule: StartedModules["replaceModule"];
 }> {
   const started = await startModules(adapters, options);
   return { server: started.build(), modules: started.modules, close: started.close,
     setEnabled: started.setEnabled,
     setThirdPartyConsent: started.setThirdPartyConsent,
+    replaceModule: started.replaceModule,
   };
 }
