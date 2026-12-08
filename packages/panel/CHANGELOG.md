@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.7.0...@pontix/panel@0.7.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **docker:** serve the sign-in viewer over HTTPS for other machines ([#69](https://github.com/getpontix/pontix/issues/69)) ([a5413de](https://github.com/getpontix/pontix/commit/a5413de1b77ef83e716587a6dccb0f0238e8aaac))
+
 ## [0.7.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.6.1...@pontix/panel@0.7.0) (2026-12-07)
 
 
