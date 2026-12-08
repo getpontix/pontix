@@ -54,7 +54,9 @@ export function navMarkup(state: AppState): string {
       id: "catalog",
       label: t.nav.catalog,
       icon: GLYPHS.catalog,
-      badge: String(state.modules.length + state.catalog.length),
+      // Distinct ids: an installed connector is also listed by the catalogue,
+      // and the page shows it once, so the count must too.
+      badge: String(new Set([...state.modules.map((m) => m.id), ...state.catalog.map((c) => c.id)]).size),
       hot: false,
     },
     // No count: there is nothing to tally about a place you copy a snippet from.

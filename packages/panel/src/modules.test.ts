@@ -229,3 +229,27 @@ describe("listModules: the module layer", () => {
     expect(npm).not.toHaveProperty("imageVersion");
   });
 });
+
+describe("listModules: description", () => {
+  const base = { displayName: "A", homepage: "https://example.test", sourceKind: "official_api", category: "other", credentials: [], tools: [] };
+  const read = (modules: unknown[]) =>
+    listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify({ modules })}\nEOF`));
+
+  it("carries the adapter's description, trimmed and capped", async () => {
+    const [a, b] = await read([
+      { ...base, id: "a", description: "  Weekly shop.  " },
+      { ...base, id: "b", description: "x".repeat(400) },
+    ]);
+    expect(a?.description).toBe("Weekly shop.");
+    expect(b?.description).toHaveLength(300);
+  });
+
+  it("drops one that is missing, blank or not a string", async () => {
+    const modules = await read([
+      { ...base, id: "a" },
+      { ...base, id: "b", description: "   " },
+      { ...base, id: "c", description: 5 },
+    ]);
+    for (const module of modules) expect(module).not.toHaveProperty("description");
+  });
+});

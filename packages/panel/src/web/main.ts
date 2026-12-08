@@ -30,7 +30,7 @@ import { format as fmt, type Strings } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
-import { catalogView } from "./views/catalog.js";
+import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, type ClientId } from "./client-snippets.js";
@@ -218,18 +218,7 @@ function renderView(): void {
   }
 
   if (state.section === "catalog") {
-    for (const button of view.querySelectorAll<HTMLButtonElement>("[data-install-run]")) {
-      button.addEventListener("click", () => {
-        void install(button.getAttribute("data-install-run") ?? "", button);
-      });
-    }
-    for (const button of view.querySelectorAll<HTMLElement>(".cat .act")) {
-      button.addEventListener("click", () => {
-        const row = button.closest<HTMLElement>(".cat");
-        if (row === null) return;
-        void toggle(row.getAttribute("data-id") ?? "", button.getAttribute("data-add") === "1");
-      });
-    }
+    wireCatalog(view);
     return;
   }
   if (state.section !== "modules") return;
@@ -255,6 +244,51 @@ function renderView(): void {
       });
     }
   }
+}
+
+/**
+ * The catalogue's handlers, bound in two halves because they live in two lives.
+ *
+ * The search box is drawn once per visit and never replaced, so it keeps its
+ * focus and caret while somebody types. The chips and tiles are redrawn on every
+ * keystroke and chip click, so their handlers are bound again each time.
+ */
+function wireCatalog(view: HTMLElement): void {
+  view.querySelector<HTMLInputElement>("#catalog-search")?.addEventListener("input", (event) => {
+    state.catalogQuery = (event.target as HTMLInputElement).value;
+    redrawCatalogResults();
+  });
+  wireCatalogResults(view);
+}
+
+function wireCatalogResults(root: HTMLElement): void {
+  for (const chip of root.querySelectorAll<HTMLButtonElement>("[data-cat-filter]")) {
+    chip.addEventListener("click", () => {
+      const value = chip.getAttribute("data-cat-filter") ?? "";
+      state.catalogCategory = value === "" ? null : value;
+      redrawCatalogResults();
+      // The pressed chip was replaced by the redraw, which would drop a keyboard user's place.
+      root.querySelector<HTMLButtonElement>(`[data-cat-filter="${CSS.escape(value)}"]`)?.focus();
+    });
+  }
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-install-run]")) {
+    button.addEventListener("click", () => {
+      void install(button.getAttribute("data-install-run") ?? "");
+    });
+  }
+  for (const button of root.querySelectorAll<HTMLElement>(".ctile .act")) {
+    button.addEventListener("click", () => {
+      const tile = button.closest<HTMLElement>(".ctile");
+      if (tile === null) return;
+      void toggle(tile.getAttribute("data-id") ?? "", button.getAttribute("data-add") === "1");
+    });
+  }
+}
+
+function redrawCatalogResults(): void {
+  const results = el(CATALOG_RESULTS_ID);
+  results.innerHTML = catalogResults(state);
+  wireCatalogResults(results);
 }
 
 function redraw(): void {
@@ -969,18 +1003,18 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
 
 /**
  * Installs an official connector from the catalogue. The command is already on
- * the row, so there is no confirm step; the result is written into the row's
- * note, which a redraw would replace, so a success redraws and a failure does not.
+ * the row, so there is no confirm step. Progress and failure live in state and
+ * are drawn by the view, because the tile is rebuilt whenever somebody types in
+ * the search box or presses a chip: a note written into the live element would
+ * be lost, and the rebuilt tile would offer Install again mid-install.
  */
-async function install(id: string, button: HTMLButtonElement): Promise<void> {
+async function install(id: string): Promise<void> {
   const t = stringsFor(state);
-  const note = document.querySelector<HTMLElement>(`[data-install-note="${id}"]`);
-  button.disabled = true;
-  button.textContent = t.catalogInstalling;
-  if (note !== null) {
-    note.className = "verdict";
-    note.textContent = "";
-  }
+  if (state.catalogInstalling.includes(id)) return;
+  state.catalogInstalling = [...state.catalogInstalling, id];
+  const { [id]: _cleared, ...rest } = state.catalogFailures;
+  state.catalogFailures = rest;
+  redrawCatalogIfShown();
 
   let result;
   try {
@@ -988,23 +1022,14 @@ async function install(id: string, button: HTMLButtonElement): Promise<void> {
   } catch {
     result = { ok: false as const, error: "network", message: t.noAnswer };
   }
+  state.catalogInstalling = state.catalogInstalling.filter((other) => other !== id);
 
   if (!result.ok) {
-    button.disabled = false;
-    button.textContent = t.catalogInstall;
-    if (note !== null) {
-      note.className = "verdict bad";
-      note.textContent = `${t.catalogInstallFailed} ${result.message ?? result.error}`;
-      if (result.output !== undefined) {
-        const details = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = t.catalogOutput;
-        const output = document.createElement("pre");
-        output.textContent = result.output;
-        details.append(summary, output);
-        note.append(details);
-      }
-    }
+    state.catalogFailures = {
+      ...state.catalogFailures,
+      [id]: { message: result.message ?? result.error, ...(result.output === undefined ? {} : { output: result.output }) },
+    };
+    redrawCatalogIfShown();
     return;
   }
 
@@ -1014,6 +1039,11 @@ async function install(id: string, button: HTMLButtonElement): Promise<void> {
   if (result.modules !== undefined) state.modules = result.modules;
   redraw();
   toast(`${fmt(t.catalogInstallDone, { a: id })} ${t.updateRestartNow}`);
+}
+
+/** Only the results, and only while the catalogue is what is on screen. */
+function redrawCatalogIfShown(): void {
+  if (state.section === "catalog") redrawCatalogResults();
 }
 
 async function toggle(id: string, enabled: boolean): Promise<void> {

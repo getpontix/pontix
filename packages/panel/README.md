@@ -187,6 +187,11 @@ The Catalogue lists every connector, and a connector is in one of three states:
 | **built, not installed** | The package exists in this project but is not a dependency of wherever Pontix runs. The row shows the `pnpm add` line. | `catalog.json` |
 | **requests captured, adapter not built** | No adapter exists. There is nothing to add, so no button is offered. | `catalog.json` |
 
+Connectors show as tiles under **Added**, **Available** (installed but not
+added, or installable) and **Planned**. A search box (id, name, category,
+description) and category chips with counts narrow them; the counts follow the
+search.
+
 Adding a connector to the catalogue means adding an entry to `catalog.json` —
 never editing the panel. Anything `pontix inspect` can discover must **not** be
 listed there: two sources describing one connector can disagree.
