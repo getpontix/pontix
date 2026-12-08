@@ -35,6 +35,8 @@ const LISTING_CONCURRENCY = 6;
 /** More than this many official connectors is not a catalog the panel can show well. */
 const LISTING_LIMIT = 100;
 const SCOPE_PREFIX = "@pontix/adapter-";
+/** Every official adapter declares it in `keywords`; the template does too. */
+const SEARCH_KEYWORD = "pontix-adapter";
 const MAX_DESCRIPTION = 300;
 const MAX_DISPLAY_NAME = 60;
 /** The shape of a category slug; whether the panel knows it is the page's business. */
@@ -277,12 +279,18 @@ export class UpdateChecker {
 
   async #list(): Promise<readonly OfficialConnector[] | null> {
     try {
+      // By keyword, not `scope:pontix`: on 2026-12-08 npm's search answered
+      // nothing for the scope while `keywords:pontix-adapter` found every
+      // official adapter. The keyword only narrows the search; anyone can add
+      // it, so the OFFICIAL_PACKAGE check below stays what makes one official.
       const search = await this.#get(
-        `${this.#registry}/-/v1/search?text=scope:pontix&size=250`,
+        `${this.#registry}/-/v1/search?text=keywords:${SEARCH_KEYWORD}&size=250`,
         "application/json",
       );
       const objects = isRecord(search) && Array.isArray(search["objects"]) ? search["objects"] : null;
-      if (objects === null) return null;
+      // No hit at all is the search index failing, not a scope with no
+      // connectors: say "unknown" so the bundled catalog stays on screen.
+      if (objects === null || objects.length === 0) return null;
 
       const names = new Set<string>();
       for (const object of objects) {

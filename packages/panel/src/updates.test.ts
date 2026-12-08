@@ -171,7 +171,7 @@ const manifest = (name: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("listing the official connectors", () => {
-  it("searches the scope and reads each official package's latest manifest", async () => {
+  it("searches by the adapter keyword and reads each official package's latest manifest", async () => {
     const fetcher = scope(["@pontix/adapter-gcal"], {
       "@pontix/adapter-gcal": manifest("@pontix/adapter-gcal", {
         pontix: { displayName: "Google Calendar", category: "calendar" },
@@ -191,9 +191,17 @@ describe("listing the official connectors", () => {
 
     const urls = fetcher.mock.calls.map(([url]) => String(url));
     expect(urls).toEqual([
-      "https://registry.npmjs.org/-/v1/search?text=scope:pontix&size=250",
+      "https://registry.npmjs.org/-/v1/search?text=keywords:pontix-adapter&size=250",
       "https://registry.npmjs.org/@pontix%2fadapter-gcal/latest",
     ]);
+  });
+
+  it("answers unknown, not an empty catalog, when the search finds nothing at all", async () => {
+    // What npm's index did for scope:pontix: a 200 with no objects. Read as
+    // "no official connectors", it emptied the catalog of everything not installed.
+    const fetcher = scope([], {});
+    expect(await checker(fetcher).listOfficial()).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("keeps pontix.icon only when it is a URL the panel may fetch", async () => {
