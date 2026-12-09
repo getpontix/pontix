@@ -3,7 +3,16 @@ import { accountEnvName, canonicalAccount, isAccountName, reservedAccountName, s
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
-import { ID, bareToolName, readConfig, setConsent, toggle, writeConfig } from "./config.js";
+import {
+  ConfigUnreadableError,
+  ID,
+  bareToolName,
+  inspectConfig,
+  readConfig,
+  setConsent,
+  toggle,
+  writeConfig,
+} from "./config.js";
 import { BackgroundConfirmations } from "./confirming.js";
 import { needsConfirmation } from "./confirmations.js";
 import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInstall, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
@@ -14,6 +23,7 @@ import { OFFICIAL_PACKAGE, UpdateChecker, checkUpdates, compareVersions, type Mo
 import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, readActivity } from "./status.js";
@@ -193,7 +203,13 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch((error: unknown) => {
+      // panel.json turned unreadable between a route's check and its write:
+      // writeConfig refused, so the answer is the same refusal, not a 500.
+      if (error instanceof ConfigUnreadableError && !response.headersSent) {
+        send(response, 409, { error: "config_unreadable", message: error.message, file: basename(options.configPath) });
+        return;
+      }
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
@@ -426,6 +442,11 @@ async function handle(
     for (const module of listed) registry.icons?.ensure(module.id, module.icon);
     send(response, 200, {
       modules: marked(listed, registry.confirming),
+      // The file name only, never its contents: the page tells the operator what
+      // to fix, and changes made while it is unreadable are refused.
+      ...(inspectConfig(options.configPath).state === "unreadable"
+        ? { configUnreadable: basename(options.configPath) }
+        : {}),
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
@@ -1208,6 +1229,7 @@ async function handle(
       return;
     }
 
+    if (refuseUnreadableConfig(response, options.configPath)) return;
     writeConfig(
       options.configPath,
       setConsent(readConfig(options.configPath), id, asked, body["allowed"] === true ? tool.thirdPartyData : undefined),
@@ -1230,8 +1252,8 @@ async function handle(
 
     const body = await readJson(request);
     const enabled = body?.["enabled"] === true;
-    const config = readConfig(options.configPath);
-    writeConfig(options.configPath, toggle(config, id, enabled));
+    if (refuseUnreadableConfig(response, options.configPath)) return;
+    writeConfig(options.configPath, toggle(readConfig(options.configPath), id, enabled));
     send(response, 200, { modules: await listModules(readConfig(options.configPath), options.sources, options.secrets) });
     return;
   }
@@ -1486,4 +1508,17 @@ function refuseLayer(response: ServerResponse, id: string, what: string, error: 
 /** Docker and Podman each leave a marker file at the root of the container. */
 export function inContainer(): boolean {
   return existsSync("/.dockerenv") || existsSync("/run/.containerenv");
+}
+
+/**
+ * Answers 409 `config_unreadable` and returns true when panel.json exists but
+ * cannot be read. Every route that writes it asks first: a write would replace
+ * the file with everything off and every consent gone. `writeConfig` refuses as
+ * well, so a writer that forgets to ask still cannot overwrite it.
+ */
+function refuseUnreadableConfig(response: ServerResponse, configPath: string): boolean {
+  if (inspectConfig(configPath).state !== "unreadable") return false;
+  const error = new ConfigUnreadableError(configPath);
+  send(response, 409, { error: "config_unreadable", message: error.message, file: basename(configPath) });
+  return true;
 }

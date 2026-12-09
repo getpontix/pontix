@@ -508,6 +508,76 @@ describe("panel board", () => {
       expect(stateOf(listed)).toBe("stale");
     });
 
+    describe("when panel.json cannot be read", () => {
+      const CORRUPT = '{"enabled": ["mercadona"], "thirdPartyConsent": {';
+      const toggleOn = (headers: Record<string, string>) =>
+        fetch(`${base}/api/modules/mercadona/enabled`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ enabled: true }),
+        });
+      const bytes = () => readFileSync(join(dir, "panel.json"), "utf8");
+
+      it("refuses a consent change with config_unreadable and leaves the file as it was", async () => {
+        const { cookie, token } = await signIn();
+        writeFileSync(join(dir, "panel.json"), CORRUPT);
+
+        const response = await consent({ cookie, "x-pontix-token": token }, { tool: "list_recipients", allowed: true });
+
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ error: "config_unreadable", file: "panel.json" });
+        expect(bytes()).toBe(CORRUPT);
+      });
+
+      it("refuses a module switch with config_unreadable and leaves the file as it was", async () => {
+        const { cookie, token } = await signIn();
+        writeFileSync(join(dir, "panel.json"), CORRUPT);
+
+        const response = await toggleOn({ cookie, "x-pontix-token": token });
+
+        expect(response.status).toBe(409);
+        expect(((await response.json()) as { error: string }).error).toBe("config_unreadable");
+        expect(bytes()).toBe(CORRUPT);
+      });
+
+      it("still lists the modules, and says the file is unreadable without showing it", async () => {
+        const { cookie, token } = await signIn();
+        writeFileSync(join(dir, "panel.json"), CORRUPT);
+
+        const response = await fetch(`${base}/api/modules`, { headers: { cookie, "x-pontix-token": token } });
+        const body = (await response.json()) as { modules: unknown[]; configUnreadable?: string };
+
+        expect(response.status).toBe(200);
+        expect(body.configUnreadable).toBe("panel.json");
+        expect(body.modules.length).toBeGreaterThan(0);
+        expect(JSON.stringify(body)).not.toContain("thirdPartyConsent\": {");
+      });
+
+      it("says nothing of the sort for a missing or valid file, and writes as before", async () => {
+        const { cookie, token } = await signIn();
+        const headers = { cookie, "x-pontix-token": token };
+        const flag = async () =>
+          ((await (await fetch(`${base}/api/modules`, { headers })).json()) as { configUnreadable?: string }).configUnreadable;
+
+        expect(await flag()).toBeUndefined();
+        expect((await toggleOn(headers)).status).toBe(200);
+        expect(await flag()).toBeUndefined();
+        expect(stored()["enabled"]).toEqual(["mercadona"]);
+      });
+
+      it("writes again once the file is fixed", async () => {
+        const { cookie, token } = await signIn();
+        const headers = { cookie, "x-pontix-token": token };
+        writeFileSync(join(dir, "panel.json"), CORRUPT);
+        expect((await toggleOn(headers)).status).toBe(409);
+
+        writeFileSync(join(dir, "panel.json"), "{}");
+
+        expect((await toggleOn(headers)).status).toBe(200);
+        expect(stored()["enabled"]).toEqual(["mercadona"]);
+      });
+    });
+
     it("revokes, and leaves what was enabled alone", async () => {
       const { cookie, token } = await signIn();
       const headers = { cookie, "x-pontix-token": token };

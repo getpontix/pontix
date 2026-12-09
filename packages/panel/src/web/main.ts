@@ -20,6 +20,7 @@ import {
   startSignIn,
   setToolConsent,
   switchModule,
+  ConfigUnreadableError,
   updateModule,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
@@ -1063,13 +1064,27 @@ async function toggle(id: string, enabled: boolean): Promise<void> {
     if (answer.canStore !== undefined) state.canStore = answer.canStore;
     redraw();
     toast(fmt(enabled ? t.switchedOn : t.switchedOff, { a: id }));
-  } catch {
+  } catch (error) {
+    if (refusedAsUnreadable(error)) return;
     toast(t.switchFailed);
     // Reloaded rather than left as it looked: the switch has already moved in
     // the browser, and leaving it showing a state the server never accepted is
     // worse than a flicker.
     void load();
   }
+}
+
+/**
+ * The panel refused a change because it cannot read its config file. Nothing
+ * was written, so the page shows the persistent notice and puts the switch back
+ * where the server has it, instead of the generic save failure.
+ */
+function refusedAsUnreadable(error: unknown): boolean {
+  if (!(error instanceof ConfigUnreadableError)) return false;
+  state.configUnreadable = error.file;
+  redraw();
+  void load();
+  return true;
 }
 
 async function consent(id: string, tool: string, allowed: boolean): Promise<void> {
@@ -1079,7 +1094,8 @@ async function consent(id: string, tool: string, allowed: boolean): Promise<void
     state.modules = answer.modules;
     redraw();
     toast(fmt(allowed ? t.consentSaved : t.consentRevoked, { a: `${id}_${tool}` }));
-  } catch {
+  } catch (error) {
+    if (refusedAsUnreadable(error)) return;
     toast(t.consentFailed);
     void load();
   }
@@ -1134,6 +1150,7 @@ async function load(): Promise<void> {
     if (loaded.container !== null) state.container = loaded.container;
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
+    state.configUnreadable = loaded.configUnreadable;
     state.loginViewUrl = loaded.loginViewUrl;
     setLoginViewUrl(loaded.loginViewUrl, loaded.loginViewOpenUrl);
     state.activity = loaded.activity;

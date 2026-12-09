@@ -2,6 +2,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { defineAdapter, defineTool, type AdapterContext, type AdapterSession } from "@pontix/core";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { serveHttp } from "./http.js";
@@ -152,6 +155,132 @@ describe("consent changing while the server runs", () => {
 
     expect(await served.names()).toContain("padel_roster");
     expect(served.changes()).toBe(0);
+  });
+});
+
+/** A second module with a tool of its own that returns other people's data. */
+function module(id: string) {
+  const env = `PONTIX_${id.toUpperCase()}_TOKEN`;
+  const guarded = defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+    name: "guarded",
+    description: "Lists other people.",
+    input: z.object({}),
+    readOnly: true,
+    thirdPartyData: KINDS,
+    async execute() {
+      return {};
+    },
+  });
+  const plain = defineTool<AdapterSession, z.ZodObject<Record<string, never>>>({
+    name: "plain",
+    description: "Lists things.",
+    input: z.object({}),
+    readOnly: true,
+    async execute() {
+      return {};
+    },
+  });
+  // The `input` of the tool is read while it is registered, so making that read
+  // throw is a registration that fails part-way: `plain` is registered first.
+  let broken: "guarded" | "plain" | undefined;
+  for (const tool of [guarded, plain]) {
+    Object.defineProperty(tool, "input", {
+      get() {
+        if (broken === tool.name) throw new Error("cannot register");
+        return z.object({});
+      },
+    });
+  }
+  const adapter = defineAdapter<AdapterSession>({
+    id,
+    displayName: id,
+    homepage: "https://example.test",
+    sourceKind: "private_api",
+    category: "other",
+    credentials: { fields: [{ name: "token", env, description: "Token", secret: true, required: true }] },
+    tools: [plain, guarded],
+    async createSession(): Promise<AdapterSession> {
+      return { async healthcheck() {}, async close() {} };
+    },
+  });
+  return { adapter, env, breakNext: (tool?: "guarded" | "plain") => void (broken = tool) };
+}
+
+describe("a consent change that cannot be applied to a module", () => {
+  type Row = { id: string; state: string; tools: string[]; problem?: string };
+
+  async function serveTwo() {
+    const failing = module("flaky");
+    const healthy = module("steady");
+    const statusFile = join(mkdtempSync(join(tmpdir(), "pontix-consent-")), "status.json");
+    teardown.push(async () => rmSync(dirname(statusFile), { recursive: true, force: true }));
+    const built = await buildServer([failing.adapter, healthy.adapter], {
+      env: { [failing.env]: "t", [healthy.env]: "t" },
+      statusFile,
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([built.server.connect(serverTransport), client.connect(clientTransport)]);
+    teardown.push(async () => {
+      await client.close();
+      await built.close();
+    });
+    const names = async () => (await client.listTools()).tools.map((tool) => tool.name).sort();
+    const modules = async (): Promise<Row[]> => {
+      const result = await client.callTool({ name: "pontix_status", arguments: {} });
+      const [first] = result.content as Array<{ text: string }>;
+      return (JSON.parse(first?.text ?? "{}") as { modules: Row[] }).modules;
+    };
+    const reported = (): Row[] => (JSON.parse(readFileSync(statusFile, "utf8")) as { modules: Row[] }).modules;
+    return { built, failing, client, names, modules, reported };
+  }
+
+  const both = { flaky: { guarded: KINDS }, steady: { guarded: KINDS } };
+
+  it("takes that module down with a visible problem, and still applies the others", async () => {
+    const served = await serveTwo();
+    served.failing.breakNext("guarded");
+
+    await served.built.setThirdPartyConsent(both);
+
+    // Nothing of the failed module is left, not even the tool that registered
+    // before the one that threw; the other module got its new tool.
+    expect(await served.names()).toEqual(["pontix_status", "steady_guarded", "steady_plain"]);
+    const flaky = (await served.modules()).find((m) => m.id === "flaky");
+    expect(flaky).toMatchObject({ state: "unavailable", tools: [] });
+    expect(flaky?.problem).toContain("could not be registered");
+    // The status file the panel reads says the same, and was updated by the apply.
+    expect(served.reported().find((m) => m.id === "flaky")).toMatchObject({ state: "unavailable", tools: [] });
+    expect(served.reported().find((m) => m.id === "steady")?.tools).toContain("steady_guarded");
+  });
+
+  it("never falls back to the tools it served before the change", async () => {
+    const served = await serveTwo();
+    await served.built.setThirdPartyConsent(both);
+    expect(await served.names()).toContain("flaky_guarded");
+    served.failing.breakNext("plain");
+
+    // Revoking `flaky` changes its tools, and re-registering fails: the revoked
+    // `flaky_guarded` must not come back as the "previous" set.
+    await served.built.setThirdPartyConsent({ steady: { guarded: KINDS } });
+
+    expect(await served.names()).toEqual(["pontix_status", "steady_guarded", "steady_plain"]);
+  });
+
+  it("brings the module back on a later successful apply", async () => {
+    const served = await serveTwo();
+    served.failing.breakNext("guarded");
+    await served.built.setThirdPartyConsent(both);
+    expect((await served.modules()).find((m) => m.id === "flaky")?.state).toBe("unavailable");
+
+    served.failing.breakNext();
+    // The same consent again: it is the operator's intent and nothing differs,
+    // yet the module that is down because of it must be started against it.
+    await served.built.setThirdPartyConsent(both);
+
+    expect(await served.names()).toEqual(["flaky_guarded", "flaky_plain", "pontix_status", "steady_guarded", "steady_plain"]);
+    expect((await served.modules()).find((m) => m.id === "flaky")).toMatchObject({ state: "ready" });
+    expect(served.reported().find((m) => m.id === "flaky")?.state).toBe("ready");
   });
 });
 

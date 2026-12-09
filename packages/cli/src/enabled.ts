@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseThirdPartyConsent, type ThirdPartyConsent } from "@pontix/core";
 
 /**
  * Which modules the operator chose to run.
@@ -18,9 +19,8 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
   if (!existsSync(path)) return undefined;
 
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown };
-    if (!Array.isArray(parsed.enabled)) return undefined;
-    return parsed.enabled.filter((id): id is string => typeof id === "string" && id !== "");
+    const document = readDocument(path);
+    return document === undefined ? undefined : ids(document);
   } catch {
     // A half-written or hand-edited file must not stop the server from
     // starting. Falling back to "no choice recorded" serves everything
@@ -44,57 +44,48 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
  */
 export type PanelChoice =
   | { readonly state: "none" }
-  | { readonly state: "chosen"; readonly ids: readonly string[]; readonly consent: PanelConsent }
+  | { readonly state: "chosen"; readonly ids: readonly string[]; readonly consent: ThirdPartyConsent }
   | { readonly state: "unreadable" };
 
 export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
   if (!existsSync(path)) return { state: "none" };
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown } | null;
-    if (parsed === null || !Array.isArray(parsed.enabled)) return { state: "unreadable" };
+    const document = readDocument(path);
+    if (document === undefined) return { state: "unreadable" };
     return {
       state: "chosen",
-      ids: parsed.enabled.filter((id): id is string => typeof id === "string" && id !== ""),
-      consent: parseConsent((parsed as { thirdPartyConsent?: unknown }).thirdPartyConsent),
+      ids: ids(document),
+      consent: parseThirdPartyConsent(document["thirdPartyConsent"]),
     };
   } catch {
     return { state: "unreadable" };
   }
 }
 
-/** Module id, then tool name, then the kinds of other people's data the operator agreed to. */
-export type PanelConsent = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
-
 /**
- * The consent a `panel.json` value holds, keeping only what is well formed.
- *
- * Defensive in one direction: a malformed entry is dropped, never read as
- * consent. A tool whose list holds anything but strings is left out whole
- * rather than trimmed, because a half-understood list is not what the operator
- * agreed to.
+ * The file as the panel reads it: a JSON object whose `enabled`, when present,
+ * is a list. An object without `enabled` (a file holding only consent) is a
+ * choice of no module, as it is to the panel; anything else is not usable.
+ * Throws on a parse error, which callers treat as unreadable.
  */
-export function parseConsent(value: unknown): PanelConsent {
-  if (!isRecord(value)) return {};
-  const consent: Record<string, Record<string, readonly string[]>> = {};
-  for (const [moduleId, tools] of Object.entries(value)) {
-    if (!isRecord(tools)) continue;
-    const kept: Record<string, readonly string[]> = {};
-    for (const [tool, kinds] of Object.entries(tools)) {
-      if (Array.isArray(kinds) && kinds.every((kind) => typeof kind === "string")) kept[tool] = kinds as string[];
-    }
-    if (Object.keys(kept).length > 0) consent[moduleId] = kept;
-  }
-  return consent;
+function readDocument(path: string): Record<string, unknown> | undefined {
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const document = parsed as Record<string, unknown>;
+  if ("enabled" in document && !Array.isArray(document["enabled"])) return undefined;
+  return document;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const ids = (document: Record<string, unknown>): string[] =>
+  (Array.isArray(document["enabled"]) ? document["enabled"] : []).filter(
+    (id): id is string => typeof id === "string" && id !== "",
+  );
 
 /**
  * The consent recorded now, for a server that reads it once at startup.
  * Absent, unreadable or without the key all mean no consent.
  */
-export function readThirdPartyConsent(path = defaultConfigPath()): PanelConsent {
+export function readThirdPartyConsent(path = defaultConfigPath()): ThirdPartyConsent {
   const choice = readPanelChoice(path);
   return choice.state === "chosen" ? choice.consent : {};
 }

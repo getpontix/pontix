@@ -1,4 +1,4 @@
-import { LEGACY_ACCOUNT, PontixError, isAccountName, type LogLevel } from "@pontix/core";
+import { LEGACY_ACCOUNT, PontixError, isAccountName, type LogLevel, type ThirdPartyConsent } from "@pontix/core";
 
 /**
  * What the operator asked the server to do, and what follows from it.
@@ -107,8 +107,8 @@ export interface ServeOptions {
   readonly drainMs?: number | undefined;
 }
 
-/** Module id, then tool name, then the kinds of other people's data agreed to. */
-export type ThirdPartyConsent = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
+// The type lives in core, shared with the panel that writes it and the CLI that reads it.
+export type { ThirdPartyConsent };
 
 /** A lock this process holds. Releasing it is the owner's alone. */
 export interface HeldSessionLock {
@@ -141,6 +141,8 @@ export interface ToolOrigin {
   readonly moduleId: string;
   /** The name a client sees, `<moduleId>_<tool>`. */
   readonly qualifiedName: string;
+  /** The adapter's own name for the tool, which consent is stored under. */
+  readonly toolName: string;
 }
 
 /**
@@ -181,14 +183,9 @@ function consented(
   origin: ToolOrigin,
   options: ServeOptions,
 ): boolean {
-  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[toolNameOf(origin)];
+  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[origin.toolName];
   if (kinds === undefined || tool.thirdPartyData === undefined) return false;
   return tool.thirdPartyData.every((kind) => kinds.includes(kind));
-}
-
-/** The tool's own name: the qualified one without its `<moduleId>_` prefix. */
-function toolNameOf(origin: ToolOrigin): string {
-  return origin.qualifiedName.slice(origin.moduleId.length + 1);
 }
 
 /**

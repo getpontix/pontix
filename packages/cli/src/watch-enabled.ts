@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
-import type { createLogger } from "@pontix/core";
-import { defaultConfigPath, readPanelChoice, selectEnabled, type PanelConsent } from "./enabled.js";
+import type { ThirdPartyConsent, createLogger } from "@pontix/core";
+import { defaultConfigPath, readPanelChoice, selectEnabled } from "./enabled.js";
 
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
 const POLL_MS = 2_000;
@@ -29,8 +29,8 @@ export function watchEnabled(args: {
    * applied again. With `setThirdPartyConsent` it makes the watcher follow the
    * file's `thirdPartyConsent` as well; without either, only `enabled` is followed.
    */
-  readonly thirdPartyConsent?: PanelConsent;
-  readonly setThirdPartyConsent?: (consent: PanelConsent) => Promise<void>;
+  readonly thirdPartyConsent?: ThirdPartyConsent;
+  readonly setThirdPartyConsent?: (consent: ThirdPartyConsent) => Promise<void>;
   readonly logger: ReturnType<typeof createLogger>;
   readonly path?: string;
   readonly pollMs?: number;
@@ -102,7 +102,7 @@ export function watchEnabled(args: {
 }
 
 /** Key order must not make an unchanged consent look changed. */
-function sorted(consent: PanelConsent): unknown {
+function sorted(consent: ThirdPartyConsent): unknown {
   return Object.keys(consent)
     .sort()
     .map((id) => [id, Object.keys(consent[id] ?? {}).sort().map((tool) => [tool, [...(consent[id]?.[tool] ?? [])].sort()])]);

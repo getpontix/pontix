@@ -33,129 +33,137 @@ export function registerTools(
   // the only thing that can remove one.
   const registered: RegisteredTool[] = [];
 
-  for (const tool of adapter.tools) {
-    const name = qualifiedToolName(adapter.id, tool.name);
-    const origin = { moduleId: adapter.id, qualifiedName: name };
+  try {
+    for (const tool of adapter.tools) {
+      const name = qualifiedToolName(adapter.id, tool.name);
+      const origin = { moduleId: adapter.id, qualifiedName: name, toolName: tool.name };
 
-    const refused = refusal(tool, origin, options);
-    if (refused?.gate === "writes") {
-      logger.warn(
-        refused.granted === "nothing"
-          ? "skipping write-capable tool; enable it explicitly with allowWrites"
-          : "skipping write-capable tool; allowWrites names other modules or tools, not this one",
-        { tool: name },
+      const refused = refusal(tool, origin, options);
+      if (refused?.gate === "writes") {
+        logger.warn(
+          refused.granted === "nothing"
+            ? "skipping write-capable tool; enable it explicitly with allowWrites"
+            : "skipping write-capable tool; allowWrites names other modules or tools, not this one",
+          { tool: name },
+        );
+        continue;
+      }
+
+      if (refused?.gate === "third_party_data") {
+        // Named in the log, because "a tool is missing" is not a useful thing to
+        // discover, and the kinds are what the operator has to weigh.
+        logger.warn("skipping a tool that returns other people's data; allow it in the control panel, or with allowThirdPartyData", {
+          tool: name,
+          returns: refused.returns.join(", "),
+        });
+        continue;
+      }
+
+      const known = accounts.names();
+      const routed = withAccount(tool.input, known, accounts.primary());
+      if (routed === undefined) {
+        logger.warn("tool input cannot carry an account argument; it always runs against the primary account", {
+          tool: name,
+        });
+      }
+
+      // `registerTool` (not the deprecated `tool`) is what accepts a full Zod
+      // object schema as `inputSchema`. The older signature wants a raw shape and
+      // throws "expected a Zod schema or ToolAnnotations" on a `z.object(...)`,
+      // which took down the whole server at startup. Covered by server.test.ts.
+      const handle = server.registerTool(
+        name,
+        {
+          description:
+            routed === undefined && known.length > 1
+              ? `${tool.description} Always runs against the primary account.`
+              : tool.description,
+          inputSchema: routed ?? tool.input,
+        },
+        async (raw: unknown) => {
+          // The adapter never sees `account`: it is routing, not input.
+          let input = raw;
+          let asked: string | undefined;
+          if (routed !== undefined && typeof raw === "object" && raw !== null) {
+            const { account: requested, ...rest } = raw as Record<string, unknown>;
+            input = rest;
+            asked = typeof requested === "string" ? requested : undefined;
+          }
+          const startedAt = Date.now();
+          let account: string | undefined;
+          const record = (outcome: "ok" | "error" | "cached", error?: unknown): void => {
+            const described = error === undefined ? undefined : describeError(error);
+            reporter?.record({
+              at: startedAt,
+              module: adapter.id,
+              tool: name,
+              // Absent means the primary account, so a single-account setup
+              // writes exactly what it always did.
+              ...(account === undefined ? {} : { account }),
+              outcome,
+              durationMs: Date.now() - startedAt,
+              ...(error instanceof PontixError ? { code: error.code } : {}),
+              // The mapped message, which for a drifted upstream names the keys
+              // the service actually sent. That is the whole point of recording it.
+              ...(described === undefined ? {} : { detail: described }),
+            });
+          };
+          const fail = (error: unknown) => {
+            record("error", error);
+            return { isError: true, content: [{ type: "text" as const, text: describeError(error) }] };
+          };
+
+          let target: ReturnType<ModuleAccounts["resolve"]>;
+          try {
+            target = accounts.resolve(asked);
+          } catch (error) {
+            return fail(error);
+          }
+          if (!target.primary) account = target.name;
+
+          // Registration let this tool in because some grant matches it; whether
+          // this account is covered can only be asked now.
+          if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary(), accounts.boundLegacyPrimary())) {
+            return fail(
+              new PontixError(
+                "not_supported",
+                `Writes are not enabled for account "${target.name}" of ${adapter.id}. ` +
+                  `Grant it with --allow-writes=${adapter.id}:${target.name}, or ${adapter.id} for every account.`,
+              ),
+            );
+          }
+
+          const { runtime } = target;
+          const lease = runtime.borrow();
+          const run = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
+          // Per account: an answer fetched as one account is never served to another.
+          const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
+          const key = JSON.stringify(input);
+          // Asked before the call so a served-from-cache answer is reported as
+          // such: a panel showing "12 calls" is misleading if 11 never left.
+          const wasCached = cache !== undefined && cache.get(key) !== undefined;
+
+          try {
+            const result = cache ? await cache.wrap(key, run) : await run();
+            record(wasCached ? "cached" : "ok");
+            return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+          } catch (error) {
+            return fail(error);
+          } finally {
+            // Given back whatever happened: a session swapped out while this call
+            // was running is closed only once the last call using it returns.
+            lease.done();
+          }
+        },
       );
-      continue;
+      registered.push(handle);
     }
-
-    if (refused?.gate === "third_party_data") {
-      // Named in the log, because "a tool is missing" is not a useful thing to
-      // discover, and the kinds are what the operator has to weigh.
-      logger.warn("skipping a tool that returns other people's data; allow it in the control panel, or with allowThirdPartyData", {
-        tool: name,
-        returns: refused.returns.join(", "),
-      });
-      continue;
-    }
-
-    const known = accounts.names();
-    const routed = withAccount(tool.input, known, accounts.primary());
-    if (routed === undefined) {
-      logger.warn("tool input cannot carry an account argument; it always runs against the primary account", {
-        tool: name,
-      });
-    }
-
-    // `registerTool` (not the deprecated `tool`) is what accepts a full Zod
-    // object schema as `inputSchema`. The older signature wants a raw shape and
-    // throws "expected a Zod schema or ToolAnnotations" on a `z.object(...)`,
-    // which took down the whole server at startup. Covered by server.test.ts.
-    const handle = server.registerTool(
-      name,
-      {
-        description:
-          routed === undefined && known.length > 1
-            ? `${tool.description} Always runs against the primary account.`
-            : tool.description,
-        inputSchema: routed ?? tool.input,
-      },
-      async (raw: unknown) => {
-        // The adapter never sees `account`: it is routing, not input.
-        let input = raw;
-        let asked: string | undefined;
-        if (routed !== undefined && typeof raw === "object" && raw !== null) {
-          const { account: requested, ...rest } = raw as Record<string, unknown>;
-          input = rest;
-          asked = typeof requested === "string" ? requested : undefined;
-        }
-        const startedAt = Date.now();
-        let account: string | undefined;
-        const record = (outcome: "ok" | "error" | "cached", error?: unknown): void => {
-          const described = error === undefined ? undefined : describeError(error);
-          reporter?.record({
-            at: startedAt,
-            module: adapter.id,
-            tool: name,
-            // Absent means the primary account, so a single-account setup
-            // writes exactly what it always did.
-            ...(account === undefined ? {} : { account }),
-            outcome,
-            durationMs: Date.now() - startedAt,
-            ...(error instanceof PontixError ? { code: error.code } : {}),
-            // The mapped message, which for a drifted upstream names the keys
-            // the service actually sent. That is the whole point of recording it.
-            ...(described === undefined ? {} : { detail: described }),
-          });
-        };
-        const fail = (error: unknown) => {
-          record("error", error);
-          return { isError: true, content: [{ type: "text" as const, text: describeError(error) }] };
-        };
-
-        let target: ReturnType<ModuleAccounts["resolve"]>;
-        try {
-          target = accounts.resolve(asked);
-        } catch (error) {
-          return fail(error);
-        }
-        if (!target.primary) account = target.name;
-
-        // Registration let this tool in because some grant matches it; whether
-        // this account is covered can only be asked now.
-        if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary(), accounts.boundLegacyPrimary())) {
-          return fail(
-            new PontixError(
-              "not_supported",
-              `Writes are not enabled for account "${target.name}" of ${adapter.id}. ` +
-                `Grant it with --allow-writes=${adapter.id}:${target.name}, or ${adapter.id} for every account.`,
-            ),
-          );
-        }
-
-        const { runtime } = target;
-        const lease = runtime.borrow();
-        const run = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
-        // Per account: an answer fetched as one account is never served to another.
-        const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
-        const key = JSON.stringify(input);
-        // Asked before the call so a served-from-cache answer is reported as
-        // such: a panel showing "12 calls" is misleading if 11 never left.
-        const wasCached = cache !== undefined && cache.get(key) !== undefined;
-
-        try {
-          const result = cache ? await cache.wrap(key, run) : await run();
-          record(wasCached ? "cached" : "ok");
-          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
-        } catch (error) {
-          return fail(error);
-        } finally {
-          // Given back whatever happened: a session swapped out while this call
-          // was running is closed only once the last call using it returns.
-          lease.done();
-        }
-      },
-    );
-    registered.push(handle);
+  } catch (error) {
+    // A tool that cannot be registered leaves no half of a module behind: what
+    // was registered before it is taken back, so the caller never has to guess
+    // which handles exist.
+    for (const handle of registered) handle.remove();
+    throw error;
   }
 
   return registered;

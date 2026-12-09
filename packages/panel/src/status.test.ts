@@ -64,3 +64,26 @@ describe("telling whether the server that wrote this is still up", () => {
     expect(readActivity(join(tmpdir(), "conduit-absent", "status.json")).reported).toBe(false);
   });
 });
+
+describe("reading whether the server allows third-party data", () => {
+  function publishWith(extra: Record<string, unknown>): string {
+    const dir = mkdtempSync(join(tmpdir(), "conduit-status-"));
+    const path = join(dir, "status.json");
+    writeFileSync(path, JSON.stringify({ startedAt: 1, updatedAt: 2, pid: process.pid, modules: [], events: [], ...extra }));
+    return path;
+  }
+
+  it("passes the flag through when the server reports it, either way", () => {
+    expect(readActivity(publishWith({ allowThirdPartyData: true })).allowThirdPartyData).toBe(true);
+    expect(readActivity(publishWith({ allowThirdPartyData: false })).allowThirdPartyData).toBe(false);
+  });
+
+  it("leaves it absent for a report from an older server, rather than reading it as off", () => {
+    expect(readActivity(publishWith({})).allowThirdPartyData).toBeUndefined();
+    expect(readActivity(publishWith({})) ).not.toHaveProperty("allowThirdPartyData");
+  });
+
+  it("ignores a value that is not a boolean", () => {
+    expect(readActivity(publishWith({ allowThirdPartyData: "yes" }))).not.toHaveProperty("allowThirdPartyData");
+  });
+});

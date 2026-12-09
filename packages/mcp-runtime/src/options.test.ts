@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWriteGrant, refusal, registrable, type ServeOptions } from "./options.js";
+import { servedToolNames } from "./startup.js";
 
 /**
  * What `--allow-writes` opens, decided one tool at a time.
@@ -12,9 +13,9 @@ import { parseWriteGrant, refusal, registrable, type ServeOptions } from "./opti
 const READ = { readOnly: true } as const;
 const WRITE = { readOnly: false } as const;
 
-const basket = { moduleId: "mercadona", qualifiedName: "mercadona_add_to_cart" } as const;
-const checkout = { moduleId: "mercadona", qualifiedName: "mercadona_pay_for_cart" } as const;
-const event = { moduleId: "google-calendar", qualifiedName: "google-calendar_create_event" } as const;
+const basket = { moduleId: "mercadona", qualifiedName: "mercadona_add_to_cart", toolName: "add_to_cart" } as const;
+const checkout = { moduleId: "mercadona", qualifiedName: "mercadona_pay_for_cart", toolName: "pay_for_cart" } as const;
+const event = { moduleId: "google-calendar", qualifiedName: "google-calendar_create_event", toolName: "create_event" } as const;
 
 const allow = (allowWrites: ServeOptions["allowWrites"]): ServeOptions => ({ allowWrites });
 
@@ -124,7 +125,7 @@ describe("parseWriteGrant", () => {
 
 describe("third-party consent from the panel", () => {
   const roster = { readOnly: true, thirdPartyData: ["names", "email addresses"] } as const;
-  const people = { moduleId: "padel", qualifiedName: "padel_roster" } as const;
+  const people = { moduleId: "padel", qualifiedName: "padel_roster", toolName: "roster" } as const;
   const consent = (kinds: readonly string[], tool = "roster", moduleId = "padel"): ServeOptions => ({
     thirdPartyConsent: { [moduleId]: { [tool]: kinds } },
   });
@@ -157,5 +158,21 @@ describe("third-party consent from the panel", () => {
 
   it("leaves a tool that declares nothing alone", () => {
     expect(registrable(READ, people, {})).toBe(true);
+  });
+
+  it("builds origins that carry the adapter's tool name, for tools whose names hold underscores", () => {
+    const adapter = { id: "padel", tools: [{ name: "find_people", readOnly: true, thirdPartyData: ["names"] }] } as never;
+
+    expect(servedToolNames(adapter, { thirdPartyConsent: { padel: { find_people: ["names"] } } })).toEqual(["padel_find_people"]);
+    expect(servedToolNames(adapter, { thirdPartyConsent: { padel: { people: ["names"] } } })).toEqual([]);
+  });
+
+  it("reads consent under the tool name the origin carries, not one cut from the qualified name", () => {
+    const search = { moduleId: "padel", qualifiedName: "padel_search_courts", toolName: "search_courts" } as const;
+    expect(registrable(roster, search, consent(["names", "email addresses"], "search_courts"))).toBe(true);
+    expect(registrable(roster, search, consent(["names", "email addresses"], "padel_search_courts"))).toBe(false);
+    // The name carried wins even when the qualified one would slice to something else.
+    const odd = { moduleId: "padel", qualifiedName: "renamed", toolName: "roster" } as const;
+    expect(registrable(roster, odd, consent(["names", "email addresses"]))).toBe(true);
   });
 });

@@ -300,6 +300,41 @@ describe("the modules pane", () => {
     expect(html).toContain(">Permitir<");
   });
 
+  it("shows a persistent notice, in both languages, when the config cannot be read", () => {
+    const en = modulesView(state({ configUnreadable: "panel.json" }));
+    const es = modulesView(state({ configUnreadable: "panel.json", locale: "es" }));
+    const empty = modulesView(state({ modules: [], configUnreadable: "panel.json" }));
+
+    expect(en).toContain("panel.json can&#39;t be read, so changes are not saved.");
+    expect(es).toContain("No se puede leer panel.json");
+    expect(empty).toContain('class="note"');
+  });
+
+  it("says, in both languages, that the server runs with --allow-third-party-data", () => {
+    const activity = { reported: true, running: true, events: [], drift: [], allowThirdPartyData: true };
+    const en = modulesView(state({ activity }));
+    const es = modulesView(state({ activity, locale: "es" }));
+    const empty = modulesView(state({ modules: [], activity }));
+
+    expect(en).toContain(
+      "The server runs with --allow-third-party-data: every tool may send other people&#39;s data, whatever is chosen below.",
+    );
+    expect(es).toContain("El servidor se ejecuta con --allow-third-party-data");
+    expect(empty).toContain("--allow-third-party-data");
+  });
+
+  it("shows nothing about it when the flag is off or the server does not report it", () => {
+    const base = { reported: true, running: true, events: [], drift: [] };
+
+    expect(modulesView(state())).not.toContain("The server runs with --allow-third-party-data");
+    expect(modulesView(state({ activity: { ...base, allowThirdPartyData: false } }))).not.toContain("The server runs with --allow-third-party-data");
+    expect(modulesView(state({ activity: base }))).not.toContain("The server runs with --allow-third-party-data");
+  });
+
+  it("shows no such notice when the config reads fine", () => {
+    expect(modulesView(state())).not.toContain("changes are not saved");
+  });
+
   it("offers no boxes at all when credentials cannot be stored", () => {
     const html = modulesView(state({ canStore: false }));
 
