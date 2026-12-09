@@ -200,10 +200,21 @@ function module(id: string) {
     credentials: { fields: [{ name: "token", env, description: "Token", secret: true, required: true }] },
     tools: [plain, guarded],
     async createSession(): Promise<AdapterSession> {
+      await held;
       return { async healthcheck() {}, async close() {} };
     },
   });
-  return { adapter, env, breakNext: (tool?: "guarded" | "plain") => void (broken = tool) };
+  // While held, a start of this module waits: a slow upstream, on demand.
+  let held: Promise<void> = Promise.resolve();
+  const holdStart = (): (() => void) => {
+    let release = (): void => {};
+    held = new Promise((resolve) => (release = resolve));
+    return () => {
+      held = Promise.resolve();
+      release();
+    };
+  };
+  return { adapter, env, breakNext: (tool?: "guarded" | "plain") => void (broken = tool), holdStart };
 }
 
 describe("a consent change that cannot be applied to a module", () => {
@@ -281,6 +292,42 @@ describe("a consent change that cannot be applied to a module", () => {
     expect(await served.names()).toEqual(["flaky_guarded", "flaky_plain", "pontix_status", "steady_guarded", "steady_plain"]);
     expect((await served.modules()).find((m) => m.id === "flaky")).toMatchObject({ state: "ready" });
     expect(served.reported().find((m) => m.id === "flaky")?.state).toBe("ready");
+  });
+
+  it("keeps the module down, with nothing half-registered, when starting it again fails too", async () => {
+    const served = await serveTwo();
+    served.failing.breakNext("guarded");
+    await served.built.setThirdPartyConsent(both);
+
+    // Still broken: the restart registers `plain` and then throws on `guarded`.
+    await served.built.setThirdPartyConsent(both);
+
+    expect(await served.names()).toEqual(["pontix_status", "steady_guarded", "steady_plain"]);
+    const flaky = (await served.modules()).find((m) => m.id === "flaky");
+    expect(flaky).toMatchObject({ state: "unavailable", tools: [] });
+    expect(flaky?.problem).toContain("could not be registered");
+  });
+
+  it("applies a revoke before it waits for a module that is slow to start again", async () => {
+    const served = await serveTwo();
+    served.failing.breakNext("guarded");
+    await served.built.setThirdPartyConsent(both);
+    expect(await served.names()).toContain("steady_guarded");
+    served.failing.breakNext();
+    const release = served.failing.holdStart();
+    // Released even when an assertion fails, so the held start cannot outlive the test.
+    teardown.push(async () => release());
+
+    // Revokes `steady` and restarts `flaky`, whose start now hangs.
+    const applying = served.built.setThirdPartyConsent({ flaky: { guarded: KINDS } });
+    await vi.waitFor(async () => expect(await served.names()).not.toContain("steady_guarded"));
+    expect(await served.names()).not.toContain("flaky_guarded");
+    // The status file already says so while the restart still waits.
+    expect(served.reported().find((m) => m.id === "steady")?.tools).not.toContain("steady_guarded");
+
+    release();
+    await applying;
+    expect(await served.names()).toEqual(["flaky_guarded", "flaky_plain", "pontix_status", "steady_plain"]);
   });
 });
 
