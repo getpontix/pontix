@@ -268,6 +268,12 @@ URL: a swap needs a new path. `PONTIX_DATA_DIR=/data` is set in the image and
 reaches both processes the entrypoint starts; `PONTIX_MODULES_DIR` overrides the
 layer's location.
 
+The same volume holds `/data/files/`, the file store a connector saves into
+through `context.files.save()` (for example a Telegram attachment): one folder per
+module (`<module>[@account]/<ref>/blob`), deleted after `PONTIX_FILES_TTL_DAYS`.
+The connector never gets a path; the panel serves each file behind its session at
+`/files/<module>/<ref>`. The root stays read-only.
+
 **Resolution.** Covered above: the CLI uses the layer's copy only when its version
 is strictly newer than the baked one, and ignores any defect in it. The panel
 finds the baked copy the same way: an install under `node_modules`, then
@@ -377,6 +383,7 @@ regress quietly on the way to a release.
 | One session per account, one limiter per module | Accounts are separate logins, but they share an upstream and an address, so politeness is owed to the service |
 | Primary account keeps the old store key and variables; others are `module@account` and `FIELD__NAME` | Existing stores and env files read unchanged, and AAD ties ciphertext to its account |
 | A refused reload is not retried until the credentials change | A wrong password retried on a timer is a login upstream every few minutes, which is how an account gets locked |
+| Adapters never touch the disk; core hands each one a file store, and the panel serves what it holds | Where a file lives is the host's business (it will move to a folder the owner picks), and a connector that wrote paths could read or overwrite another's files |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

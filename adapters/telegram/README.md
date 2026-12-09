@@ -7,7 +7,9 @@ messages of one chat, search messages. It signs in as **you**, not as a bot.
 - Status: **unverified against a live account.** It is tested against a fake connection only; a
   live run (`pontix login telegram`, `pontix check telegram`) has not happened yet, so
   `verifiedAt` is absent on purpose.
-- Access: read-only. It never sends, edits, deletes, downloads media or marks a chat as read.
+- Access: read-only. It never sends, edits, deletes or marks a chat as read. On request it
+  downloads the attachment of one message into the server's file store (see
+  `telegram_download_media`); nothing else is downloaded.
 
 ## Read this first
 
@@ -56,10 +58,11 @@ value would be shadowed by the variable. Unset it and log in again.
 | `telegram_get_me` | yes | Your id, name and username |
 | `telegram_list_chats` | yes | Chats, most recently active first (1-100, archived optional): id, title, type, username, unread count, pinned, forum or not (`isForum`), a preview of the last message (200 characters) |
 | `telegram_list_topics` | yes | The topics of a forum group (`isForum`): id, title, closed, pinned, last message date; filter by title with `query`. The General topic is id 1 |
-| `telegram_read_messages` | yes | One chat's messages, newest first (1-100), paged with `beforeId`, cut with `since`; one forum topic with `topic`; text cut at 4000 characters and marked; attachment type but no download |
+| `telegram_read_messages` | yes | One chat's messages, newest first (1-100), paged with `beforeId`, cut with `since`; one forum topic with `topic`; text cut at 4000 characters and marked; attachment type, not the attachment (see `telegram_download_media`) |
+| `telegram_download_media` | yes | The attachment of one message (`chat` and `messageId`: photo, document, video, audio, voice note or sticker), stored on the server and returned as a link: name, type, size, `expiresAt` and a `url` you open in the panel, signed in. The model never receives the file. Kept for `PONTIX_FILES_TTL_DAYS` (7 by default); a file over `PONTIX_FILES_MAX_BYTES` (50 MiB) is refused |
 | `telegram_search_messages` | yes | Messages matching a text, in one chat or in all (1-50), with `since` and `until`; `topic` narrows to one forum topic and requires `chat` |
 
-The three chat tools return other people's names and messages, so they declare third-party data
+The chat tools return other people's names, messages and files, so they declare third-party data
 and stay unregistered until you allow each one in the control panel (or start the server with
 `--allow-third-party-data`, which allows every tool).
 

@@ -93,6 +93,14 @@ them:
   else's name. Two tools, so asking the first costs nothing: a single tool
   answering both would put the whole connector behind an opt-in.
 
+**Files written by others.** A connector can fetch one file somebody sent you
+(`telegram_download_media` stores the attachment of a single message). It is kept
+on the owner's own server only, in that connector's area, and deleted after
+`PONTIX_FILES_TTL_DAYS` (7 days by default). It is fetched only on an explicit
+request for that message, never in bulk, and the tool is third-party data like
+the rest: unregistered until the operator allows it, with `files` named among its
+kinds. The model gets a link the owner opens in the panel, not the file.
+
 One more thing worth knowing rather than assuming. Browsing the rosters of a
 club's open matches is strangers, where your own booked match is people you
 know. Legally it is the same data and the same gate; practically it is closer to
