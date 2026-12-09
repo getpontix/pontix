@@ -133,11 +133,12 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
       exportToken(token, platform),
       // `${PONTIX_AUTH}` stays literal: Claude Code expands it when it connects.
       // Command Prompt syntax (the hint says so): `&` runs the add even when there
-      // was nothing to remove, and the remove drops an older entry that would
-      // otherwise make the add refuse and keep a token written in the file.
+      // was nothing to remove. The removes drop older entries: the user one would
+      // make the add refuse, and a local one (what the earlier snippet wrote, with
+      // the token in it) outranks the user scope.
       {
         kind: "terminal",
-        text: `claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+        text: `claude mcp remove -s local pontix 2>nul & claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
       },
     ];
   }
@@ -149,11 +150,13 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
   const helper = `printf '{"Authorization":"Bearer %s"}' "$(${lookup})"`;
   const config = JSON.stringify({ type: "http", url, headersHelper: helper });
   // add-json refuses a name that exists and keeps the old entry, which may be
-  // one with the token written in it: remove first, quietly, then add.
+  // one with the token written in it: remove first, quietly, then add. The
+  // earlier snippet registered at local scope, which outranks user scope, so
+  // that entry goes too (for the directory the command runs in).
   return [
     {
       kind: "terminal",
-      text: `${store} && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${shellQuote(config)}; }`,
+      text: `${store} && { claude mcp remove -s local pontix >/dev/null 2>&1; claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${shellQuote(config)}; }`,
     },
   ];
 }

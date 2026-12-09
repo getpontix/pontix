@@ -40,7 +40,7 @@ describe("client snippets", () => {
     expect(parts).toHaveLength(1);
     const json = JSON.stringify({ type: "http", url: PROD, headersHelper: MAC_HELPER });
     expect(parts[0]?.text).toBe(
-      `security add-generic-password -U -s pontix -a mcp -w && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
+      `security add-generic-password -U -s pontix -a mcp -w && { claude mcp remove -s local pontix >/dev/null 2>&1; claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
     );
     expect(parts[0]?.text).not.toContain(TOKEN);
   });
@@ -55,7 +55,7 @@ describe("client snippets", () => {
     const parts = snippet("claude-code", PROD, TOKEN, "linux");
     const json = JSON.stringify({ type: "http", url: PROD, headersHelper: LINUX_HELPER });
     expect(parts.map((part) => part.text)).toEqual([
-      `secret-tool store --label=Pontix service pontix account mcp && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
+      `secret-tool store --label=Pontix service pontix account mcp && { claude mcp remove -s local pontix >/dev/null 2>&1; claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
     ]);
     expect(copyText(parts)).not.toContain(TOKEN);
   });
@@ -69,7 +69,7 @@ describe("client snippets", () => {
   it("falls back to the variable on Windows for Claude Code", () => {
     expect(snippet("claude-code", PROD, TOKEN, "windows").map((part) => part.text)).toEqual([
       `setx ${TOKEN_VAR} "${TOKEN}"`,
-      `claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+      `claude mcp remove -s local pontix 2>nul & claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
     ]);
   });
 
