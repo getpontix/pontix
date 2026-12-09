@@ -337,7 +337,8 @@ export interface AdapterContext {
    * **Refuses** by throwing `not_supported` when this process is not serving
    * (`pontix check`, `pontix capture`): there is nobody to collect the file.
    * Throws `FileTooLargeError` past the operator's size cap, and leaves nothing
-   * behind when it does.
+   * behind when it does. Throws `invalid_input` when the operator's file
+   * settings are malformed or the store cannot be prepared (see `FileStore`).
    */
   readonly files: FileStore;
 }

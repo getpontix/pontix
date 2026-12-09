@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   FILE_AREA_PATTERN,
@@ -19,6 +19,8 @@ import {
 import type { FileStoreHost } from "./options.js";
 
 const DEFAULT_PANEL_PORT = 7801;
+/** How often a save may start the retention sweep; the start-up sweep is separate. */
+export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const NAME_MAX_CHARS = 100;
 const EXTENSION = /^[A-Za-z0-9]{1,8}$/;
 // C0 and C1 controls, line/paragraph separators, and the bidi overrides that
@@ -70,6 +72,8 @@ export interface FileStoreHostOptions {
   /** Replaceable so a collision can be tested; 32 hex characters. */
   readonly randomRef?: () => string;
   readonly warn?: (message: string, fields: Record<string, unknown>) => void;
+  /** Replaceable so a test can count or stall it. */
+  readonly sweeper?: typeof sweepFiles;
 }
 
 /**
@@ -81,43 +85,59 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
   const now = options.now ?? Date.now;
   const randomRef = options.randomRef ?? (() => randomBytes(16).toString("hex"));
   const warn = options.warn ?? (() => undefined);
+  const sweeper = options.sweeper ?? sweepFiles;
 
-  const config = (): FilesConfig => {
+  /**
+   * Runs something that reads the operator's settings or prepares the store.
+   * What it throws is a setup problem, not "this process serves no files": the
+   * caller gets `invalid_input` with the message that names the variable.
+   */
+  const configured = <T>(read: () => T): T => {
     try {
-      return readFilesConfig(options.env, options.home);
+      return read();
     } catch (error) {
-      throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
+      if (error instanceof PontixError) throw error;
+      throw new PontixError("invalid_input", error instanceof Error ? error.message : String(error), { cause: error });
     }
   };
+  const config = (): FilesConfig => configured(() => readFilesConfig(options.env, options.home));
 
+  let lastSweep: number | undefined;
   const sweep = async (): Promise<void> => {
+    lastSweep = now();
     try {
-      await sweepFiles(config(), now());
+      await sweeper(config(), now());
     } catch (error) {
       warn("file retention sweep failed", { problem: error instanceof Error ? error.message : String(error) });
     }
+  };
+  /** At most one sweep per interval, and never waited for: a save is not slowed by housekeeping. */
+  const sweepIfDue = (): void => {
+    if (lastSweep !== undefined && now() - lastSweep < SWEEP_INTERVAL_MS) return;
+    void sweep();
   };
 
   const forModule = (adapterId: string, account?: string): FileStore => ({
     async save(input: FileSaveInput): Promise<StoredFile> {
       const settings = config();
       const area = fileAreaName(adapterId, account);
-      const base = (() => {
-        try {
-          return filesBaseUrl(options.env);
-        } catch (error) {
-          throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
-        }
-      })();
+      const base = configured(() => filesBaseUrl(options.env));
       if (input.size !== undefined && input.size > settings.maxBytes) {
         throw new FileTooLargeError(settings.maxBytes, { adapterId });
       }
-      await sweep();
+      sweepIfDue();
 
+      // Directories made here are private to the owner. One that already exists
+      // is the operator's choice and keeps whatever mode they gave it.
       const areaDir = join(settings.dir, area);
-      await mkdir(areaDir, { recursive: true, mode: 0o700 });
-      await chmod(settings.dir, 0o700);
-      await chmod(areaDir, 0o700);
+      try {
+        await mkdir(areaDir, { recursive: true, mode: 0o700 });
+      } catch (error) {
+        throw new PontixError("invalid_input", `Cannot prepare the file store at ${settings.dir}: ${error instanceof Error ? error.message : String(error)}`, {
+          adapterId,
+          cause: error,
+        });
+      }
       const { ref, folder } = await claimFolder(areaDir, randomRef);
       try {
         const size = await writeBlob(join(folder, "blob"), input.bytes, settings.maxBytes, adapterId);

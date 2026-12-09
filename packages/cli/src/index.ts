@@ -173,13 +173,13 @@ async function main(argv: readonly string[]): Promise<void> {
       readFlag(flags, "--status-file") ??
       process.env["PONTIX_STATUS_FILE"] ??
       join(homedir(), ".config", "pontix", "status.json"),
-    // Where connectors that allow one live session per account keep their locks.
     // Where a connector's stored files go and how long they stay; see `AdapterContext.files`.
     files: createFileStoreHost({
       env: process.env,
       home: homedir(),
       warn: (message, fields) => process.stderr.write(`${message}: ${JSON.stringify(fields)}\n`),
     }),
+    // Where connectors that allow one live session per account keep their locks.
     locksDir: process.env["PONTIX_LOCKS_DIR"] ?? join(homedir(), ".config", "pontix", "locks"),
     version: cliVersion(),
     // Where the primary account of each module is named, read by the runtime.

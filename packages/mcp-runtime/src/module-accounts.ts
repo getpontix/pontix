@@ -16,8 +16,7 @@ import {
   type RateLimiter,
   type createLogger,
 } from "@pontix/core";
-import type { AccountStatus, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
-import type { FileStoreHost } from "./options.js";
+import type { AccountStatus, FileStoreHost, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
 import type { CredentialWriter, Persistence } from "./persist.js";
 import { ModuleRuntime, isTransient } from "./runtime.js";
 import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
@@ -283,18 +282,15 @@ export class ModuleAccounts {
           return { state: "retired" };
         }
       }
-      const runtime = await ModuleRuntime.open(
-        this.#adapter,
-        this.#env,
-        store,
-        this.#limiter,
-        this.#logger,
-        slot === PRIMARY ? undefined : name,
-        this.#persistence(slot),
-        lock?.acquired === true ? lock : undefined,
-        this.#drainMs,
-        this.#files?.forModule(this.#adapter.id, slot === PRIMARY ? undefined : name),
-      );
+      const account = slot === PRIMARY ? undefined : name;
+      const files = this.#files?.forModule(this.#adapter.id, account);
+      const runtime = await ModuleRuntime.open(this.#adapter, this.#env, store, this.#limiter, this.#logger, {
+        ...(account === undefined ? {} : { account }),
+        persistence: this.#persistence(slot),
+        ...(lock?.acquired === true ? { lock } : {}),
+        ...(this.#drainMs === undefined ? {} : { drainMs: this.#drainMs }),
+        ...(files === undefined ? {} : { files }),
+      });
       // Switched off while it was logging in: `retire` has already taken
       // its snapshot of the running accounts, so this one is nobody's to
       // close but ours. Kept, it would be a live session no one can reach.

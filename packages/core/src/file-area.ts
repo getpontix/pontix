@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { PontixError } from "./errors.js";
 
 /**
  * Where stored files live and how to find one again, shared by the two halves
@@ -37,10 +38,16 @@ export interface StoredFileMeta {
   readonly createdAt: number;
 }
 
-/** The directory name of a connector's area. */
+/**
+ * The directory name of a connector's area.
+ *
+ * @throws PontixError `invalid_input` when the id or account could not be a directory name.
+ */
 export function fileAreaName(adapterId: string, account?: string): string {
   const area = account === undefined ? adapterId : `${adapterId}@${account}`;
-  if (!FILE_AREA_PATTERN.test(area)) throw new Error(`"${area}" cannot be a file area name.`);
+  if (!FILE_AREA_PATTERN.test(area)) {
+    throw new PontixError("invalid_input", `"${area}" cannot be a file area name.`, { adapterId });
+  }
   return area;
 }
 
@@ -55,6 +62,34 @@ function positive(raw: string | undefined, name: string, fallback: number): numb
 }
 
 /**
+ * Where the files live, without looking at any limit. For a reader that only
+ * serves what is there and so must not stop over a value it does not use.
+ */
+export function readFilesDir(env: NodeJS.ProcessEnv, home: string): string {
+  const explicit = env["PONTIX_FILES_DIR"]?.trim() ?? "";
+  const data = env["PONTIX_DATA_DIR"]?.trim() ?? "";
+  const dir =
+    explicit !== "" ? explicit : data !== "" ? join(data, "files") : join(home, ".config", "pontix", "files");
+  return resolve(dir);
+}
+
+/**
+ * What a process that only serves files needs: the directory, and how long a
+ * file stays. It never throws. A malformed retention reads as the default here,
+ * because the server that stores files refuses to save under it, and the panel
+ * must still come up to serve what is already there.
+ */
+export function readFilesServing(env: NodeJS.ProcessEnv, home: string): Pick<FilesConfig, "dir" | "ttlMs"> {
+  let days = DEFAULT_FILES_TTL_DAYS;
+  try {
+    days = positive(env["PONTIX_FILES_TTL_DAYS"], "PONTIX_FILES_TTL_DAYS", DEFAULT_FILES_TTL_DAYS);
+  } catch {
+    // Keep the default; see above.
+  }
+  return { dir: readFilesDir(env, home), ttlMs: days * DAY_MS };
+}
+
+/**
  * The file store's settings from the environment.
  *
  * `PONTIX_FILES_DIR`, else `<PONTIX_DATA_DIR>/files` (the container's volume),
@@ -62,12 +97,8 @@ function positive(raw: string | undefined, name: string, fallback: number): numb
  * so a typo stops the start instead of silently meaning the default.
  */
 export function readFilesConfig(env: NodeJS.ProcessEnv, home: string): FilesConfig {
-  const explicit = env["PONTIX_FILES_DIR"]?.trim() ?? "";
-  const data = env["PONTIX_DATA_DIR"]?.trim() ?? "";
-  const dir =
-    explicit !== "" ? explicit : data !== "" ? join(data, "files") : join(home, ".config", "pontix", "files");
   return {
-    dir: resolve(dir),
+    dir: readFilesDir(env, home),
     maxBytes: positive(env["PONTIX_FILES_MAX_BYTES"], "PONTIX_FILES_MAX_BYTES", DEFAULT_FILES_MAX_BYTES),
     ttlMs: positive(env["PONTIX_FILES_TTL_DAYS"], "PONTIX_FILES_TTL_DAYS", DEFAULT_FILES_TTL_DAYS) * DAY_MS,
   };

@@ -18,6 +18,23 @@ import type { HeldSessionLock } from "./options.js";
 /** How long an exclusive reload waits for calls in flight before closing the session anyway. */
 export const DRAIN_MS = 30_000;
 
+/** What `ModuleRuntime.open` takes beyond the connector, its credentials and its limits. */
+export interface ModuleRuntimeOptions {
+  /** Another account of the same connector; absent for the primary one. */
+  readonly account?: string;
+  /** What `persistCredential` may do; without it the call refuses. */
+  readonly persistence?: Persistence;
+  /**
+   * Already held by the caller. On success the runtime owns it and lets go
+   * after its last close; if this throws, it is still the caller's.
+   */
+  readonly lock?: HeldSessionLock;
+  /** Exclusive connectors only: the bound on draining calls before a reload. */
+  readonly drainMs?: number;
+  /** What `AdapterContext.files` stores into; without it the call refuses. */
+  readonly files?: FileStore;
+}
+
 /** A live session, its context, and the write-backs that session has made. */
 interface Connection {
   session: AdapterSession;
@@ -140,20 +157,9 @@ export class ModuleRuntime {
     store: CredentialSource | undefined,
     limiter: RateLimiter,
     logger: ReturnType<typeof createLogger>,
-    /** Another account of the same connector; absent for the primary one. */
-    account?: string,
-    /** What `persistCredential` may do; without it the call refuses. */
-    persistence?: Persistence,
-    /**
-     * Already held by the caller. On success the runtime owns it and lets go
-     * after its last close; if this throws, it is still the caller's.
-     */
-    lock?: HeldSessionLock,
-    /** Exclusive connectors only: the bound on draining calls before a reload. */
-    drainMs: number = DRAIN_MS,
-    /** What `AdapterContext.files` stores into; without it the call refuses. */
-    files: FileStore = refusingFileStore,
+    options: ModuleRuntimeOptions = {},
   ): Promise<ModuleRuntime> {
+    const { account, persistence, lock, drainMs = DRAIN_MS, files = refusingFileStore } = options;
     const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files);
     return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs, files);
   }

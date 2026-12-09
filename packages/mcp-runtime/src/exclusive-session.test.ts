@@ -411,7 +411,7 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
     };
   }
   const open = (adapter: Adapter<AdapterSession>) =>
-    ModuleRuntime.open(adapter, {}, store, new RateLimiter(600), logger, undefined, undefined, undefined, 20);
+    ModuleRuntime.open(adapter, {}, store, new RateLimiter(600), logger, { drainMs: 20 });
 
   it("serializes overlapping reloads: never two sessions, none orphaned", async () => {
     const probe = gated();
@@ -439,7 +439,7 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
     const probe = gated();
     const released: number[] = [];
     const lock = { acquired: true as const, release: async () => void released.push(1) };
-    const runtime = await ModuleRuntime.open(probe.adapter, {}, store, new RateLimiter(600), logger, undefined, undefined, lock, 20);
+    const runtime = await ModuleRuntime.open(probe.adapter, {}, store, new RateLimiter(600), logger, { lock, drainMs: 20 });
     probe.hold(true);
 
     const reloading = runtime.reload(store);
@@ -480,7 +480,7 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
         };
       },
     });
-    const runtime = await ModuleRuntime.open(stubborn, {}, store, new RateLimiter(600), logger, undefined, undefined, lock, 20);
+    const runtime = await ModuleRuntime.open(stubborn, {}, store, new RateLimiter(600), logger, { lock, drainMs: 20 });
 
     await runtime.close();
 

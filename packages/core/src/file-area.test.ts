@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fileAreaName, locateStoredFile, parseFileMeta, readFilesConfig } from "./file-area.js";
+import { isAccountName } from "./accounts.js";
+import { FILE_AREA_PATTERN, fileAreaName, locateStoredFile, parseFileMeta, readFilesConfig, readFilesDir, readFilesServing } from "./file-area.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const REF = "0123456789abcdef0123456789abcdef";
@@ -13,8 +14,15 @@ describe("fileAreaName", () => {
     expect(fileAreaName("telegram", "work")).toBe("telegram@work");
   });
   it("refuses a name that could be a path", () => {
-    expect(() => fileAreaName("../x")).toThrow();
-    expect(() => fileAreaName("telegram", "a/b")).toThrow();
+    expect(() => fileAreaName("../x")).toThrow(expect.objectContaining({ name: "PontixError", code: "invalid_input" }));
+    expect(() => fileAreaName("telegram", "a/b")).toThrow(expect.objectContaining({ code: "invalid_input" }));
+  });
+  it("accepts exactly the account names the account rule accepts", () => {
+    const names = ["a", "work", "a1", "z".repeat(24), "z".repeat(25), "", "1a", "A", "a-b", "a_b", "a@b", "a b", "a.b", "../x"];
+    for (const name of names) {
+      const accepted = FILE_AREA_PATTERN.test(`telegram@${name}`);
+      expect(accepted, name).toBe(isAccountName(name));
+    }
   });
 });
 
@@ -33,6 +41,21 @@ describe("readFilesConfig", () => {
   });
   it.each(["0", "-1", "1.5", "abc"])("refuses %j, naming the variable", (value) => {
     expect(() => readFilesConfig({ PONTIX_FILES_TTL_DAYS: value }, "/h")).toThrow(/PONTIX_FILES_TTL_DAYS/);
+  });
+});
+
+describe("readFilesDir and readFilesServing", () => {
+  it("reads the directory without looking at the limits", () => {
+    const env = { PONTIX_FILES_DIR: "/srv/f", PONTIX_FILES_MAX_BYTES: "nope", PONTIX_FILES_TTL_DAYS: "-3" };
+    expect(readFilesDir(env, "/h")).toBe("/srv/f");
+    expect(() => readFilesConfig(env, "/h")).toThrow();
+  });
+  it("serves with the default retention when it is malformed, and the set one when it is not", () => {
+    expect(readFilesServing({ PONTIX_FILES_TTL_DAYS: "abc", PONTIX_FILES_MAX_BYTES: "x" }, "/h")).toEqual({
+      dir: "/h/.config/pontix/files",
+      ttlMs: 7 * DAY,
+    });
+    expect(readFilesServing({ PONTIX_FILES_TTL_DAYS: "2" }, "/h").ttlMs).toBe(2 * DAY);
   });
 });
 

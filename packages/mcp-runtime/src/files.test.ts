@@ -1,10 +1,10 @@
-import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileTooLargeError, PontixError } from "@pontix/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SWEEP_INTERVAL_MS, createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -136,6 +136,48 @@ describe("the disk store", () => {
     await expect(store.save({ name: "a.txt", mimeType: "text/plain", bytes: bytes(1) })).rejects.toThrow(/PONTIX_FILES_MAX_BYTES/);
   });
 
+  it("reports a malformed setting as invalid_input, never as not_supported", async () => {
+    const save = (env: NodeJS.ProcessEnv) =>
+      host(env).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    for (const env of [
+      { PONTIX_FILES_MAX_BYTES: "lots" },
+      { PONTIX_FILES_TTL_DAYS: "0" },
+      { PONTIX_PANEL_PUBLIC_URL: "ftp://nope" },
+    ]) {
+      const error = await save(env).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(PontixError);
+      expect(error).toMatchObject({ code: "invalid_input" });
+    }
+  });
+
+  it("reports an invalid connector id as invalid_input", async () => {
+    const attempt = host().forModule("../x").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await expect(attempt).rejects.toMatchObject({ name: "PontixError", code: "invalid_input" });
+  });
+
+  it("reports a root it cannot prepare as a typed error", async () => {
+    const blocker = join(dir, "not-a-directory");
+    writeFileSync(blocker, "x");
+    const attempt = host({ PONTIX_FILES_DIR: join(blocker, "files") })
+      .forModule("telegram")
+      .save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await expect(attempt).rejects.toBeInstanceOf(PontixError);
+    await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("keeps the mode of a root that already exists, and makes a new one private", async () => {
+    const root = join(dir, "operator-root");
+    mkdirSync(root);
+    chmodSync(root, 0o755);
+    const store = host({ PONTIX_FILES_DIR: root }).forModule("telegram");
+    await store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await store.save({ name: "b", mimeType: "x/y", bytes: bytes(1) });
+    expect(statSync(root).mode & 0o777).toBe(0o755);
+
+    await host({ PONTIX_FILES_DIR: join(dir, "fresh") }).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    expect(statSync(join(dir, "fresh")).mode & 0o777).toBe(0o700);
+  });
+
   it("gives every file its own ref, and retries a collision", async () => {
     const store = host().forModule("telegram");
     const refs = new Set<string>();
@@ -192,7 +234,7 @@ describe("the disk store", () => {
   });
 
   describe("retention", () => {
-    it("deletes what is past the TTL on the next save, and keeps what is not", async () => {
+    it("deletes what is past the TTL on a save after the sweep interval, and keeps what is not", async () => {
       const store = host({ PONTIX_FILES_TTL_DAYS: "2" }).forModule("telegram");
       const old = await store.save({ name: "old", mimeType: "x/y", bytes: bytes(1) });
       clock += DAY;
@@ -200,8 +242,9 @@ describe("the disk store", () => {
       clock += DAY + 1000;
       const fresh = await store.save({ name: "fresh", mimeType: "x/y", bytes: bytes(1) });
 
+      // The sweep runs beside the save, so wait for it rather than assume it is done.
+      await vi.waitFor(() => expect(readdirSync(join(dir, "telegram"))).not.toContain(old.ref));
       const left = readdirSync(join(dir, "telegram"));
-      expect(left).not.toContain(old.ref);
       expect(left).toContain(recent.ref);
       expect(left).toContain(fresh.ref);
     });
@@ -235,6 +278,65 @@ describe("the disk store", () => {
 
     it("does nothing when the directory does not exist yet", async () => {
       await expect(sweepFiles({ dir: join(dir, "absent"), ttlMs: DAY }, clock)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("the retention sweep on save", () => {
+    const warnings: string[] = [];
+    const sweeping = (sweeper: typeof sweepFiles) =>
+      createFileStoreHost({
+        env: { PONTIX_FILES_DIR: dir },
+        home: "/nonexistent-home",
+        now: () => clock,
+        warn: (message) => warnings.push(message),
+        sweeper,
+      });
+    const put = (store: { save: (input: { name: string; mimeType: string; bytes: Uint8Array }) => Promise<unknown> }) =>
+      store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    beforeEach(() => {
+      warnings.length = 0;
+    });
+
+    it("sweeps once per interval, not once per save", async () => {
+      let sweeps = 0;
+      const store = sweeping(async () => {
+        sweeps += 1;
+      }).forModule("telegram");
+      await put(store);
+      await put(store);
+      expect(sweeps).toBe(1);
+
+      clock += SWEEP_INTERVAL_MS - 1;
+      await put(store);
+      expect(sweeps).toBe(1);
+
+      clock += 1;
+      await put(store);
+      expect(sweeps).toBe(2);
+    });
+
+    it("counts the start sweep toward the interval", async () => {
+      let sweeps = 0;
+      const host2 = sweeping(async () => {
+        sweeps += 1;
+      });
+      await host2.sweep();
+      await put(host2.forModule("telegram"));
+      expect(sweeps).toBe(1);
+    });
+
+    it("does not make a save wait for a slow sweep", async () => {
+      const store = sweeping(() => new Promise<void>(() => undefined)).forModule("telegram");
+      const stored = await put(store);
+      expect(stored).toMatchObject({ size: 1 });
+      await put(store);
+    });
+
+    it("logs a failing sweep instead of throwing, and still saves", async () => {
+      const store = sweeping(() => Promise.reject(new Error("disk said no"))).forModule("telegram");
+      await expect(put(store)).resolves.toMatchObject({ size: 1 });
+      await new Promise<void>((done) => setTimeout(done, 10));
+      expect(warnings).toEqual(["file retention sweep failed"]);
     });
   });
 

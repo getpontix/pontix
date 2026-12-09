@@ -49,7 +49,11 @@ export interface FileStore {
    * Stores one file and returns how to collect it.
    *
    * @throws FileTooLargeError past the configured cap; nothing is kept.
-   * @throws PontixError `not_supported` where nothing serves files.
+   * @throws PontixError `not_supported` where this process does not serve files
+   *   (`pontix check`, `pontix capture`).
+   * @throws PontixError `invalid_input` when the server's file settings
+   *   (`PONTIX_FILES_*`, `PONTIX_PANEL_PUBLIC_URL`) are malformed, when the
+   *   area cannot be named, or when the store cannot be prepared.
    */
   save(input: FileSaveInput): Promise<StoredFile>;
 }

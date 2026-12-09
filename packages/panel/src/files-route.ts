@@ -1,5 +1,6 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, type ReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import { FILE_AREA_PATTERN, FILE_REF_PATTERN, locateStoredFile, type FilesConfig } from "@pontix/core";
 
 /** Where a stored file is served from. Behind the session gate. */
@@ -52,6 +53,8 @@ export function serveStoredFile(
   response: ServerResponse,
   files: PanelFiles | undefined,
   target: { area: string; ref: string },
+  /** Replaceable so a test can watch the stream it opens. */
+  open: (path: string) => ReadStream = createReadStream,
 ): void {
   const found = files === undefined ? undefined : locateStoredFile(files, target.area, target.ref);
   if (found === undefined) {
@@ -72,9 +75,9 @@ export function serveStoredFile(
     response.end();
     return;
   }
-  const stream = createReadStream(found.blobPath);
-  // Gone between the lookup and the read (the sweep): the headers are out, so
-  // the best that can be done is to end the response short.
-  stream.on("error", () => response.destroy());
-  stream.pipe(response);
+  // `pipeline` tears both ends down when either fails or closes early, so a
+  // client that goes away mid-download cannot leave the file descriptor open.
+  // A file gone between the lookup and the read (the sweep) lands here too: the
+  // headers are out, so the best that can be done is to end the response short.
+  pipeline(open(found.blobPath), response).catch(() => response.destroy());
 }

@@ -69,7 +69,7 @@ describe("the file store on the context", () => {
 
   it("is the one handed in, and survives a reload", async () => {
     const files = { save: async () => ({ ref: "r", name: "a.txt", mimeType: "text/plain", size: 1, expiresAt: new Date(0), url: "u" }) };
-    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, undefined, 20, files);
+    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, { drainMs: 20, files });
     await runtime.reload(store("second"));
     const lease = runtime.borrow();
     expect(lease.context.files).toBe(files);
@@ -218,7 +218,7 @@ describe("the cross-process lock of a runtime", () => {
   it("is kept after a retire until every session, including swapped-out ones, has closed", async () => {
     const log: string[] = [];
     const lock = counted();
-    const runtime = await ModuleRuntime.open(probe(log), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, lock);
+    const runtime = await ModuleRuntime.open(probe(log), {}, store("first"), new RateLimiter(60), logger, { lock });
 
     const old = runtime.borrow();
     await runtime.reload(store("second")); // the first session stays open for `old`
@@ -236,7 +236,7 @@ describe("the cross-process lock of a runtime", () => {
 
   it("is given back when the live session is closed with nothing else open", async () => {
     const lock = counted();
-    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, lock);
+    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, { lock });
 
     await runtime.retire();
 

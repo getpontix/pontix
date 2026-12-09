@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, type ReadStream } from "node:fs";
+import { createServer, get as httpGet } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FILE_AREA_PATTERN, FILE_REF_PATTERN } from "@pontix/core";
-import { contentDisposition, isNavigation, parseFilePath } from "./files-route.js";
+import { contentDisposition, isNavigation, parseFilePath, serveStoredFile } from "./files-route.js";
 import { createPanel } from "./server.js";
 import { AREA, REF, filenameFromDisposition, parseDownloadHash, downloadStored } from "./web/download.js";
 
@@ -162,6 +163,42 @@ describe("GET /files/<area>/<ref>", () => {
     const login = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: PASSPHRASE }) });
     const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect((await fetch(`${base}/files/telegram/${REF_A}`, { headers: { cookie } })).status).toBe(404);
+  });
+});
+
+describe("serveStoredFile on an aborted download", () => {
+  it("destroys the file stream when the client goes away mid-body", async () => {
+    const folder = put("telegram", REF_A);
+    const big = Buffer.alloc(32 * 1024 * 1024, 1);
+    writeFileSync(join(folder, "blob"), big);
+    writeFileSync(
+      join(folder, "meta.json"),
+      JSON.stringify({ name: "big.bin", mimeType: "x/y", size: big.length, createdAt: Date.now() }),
+    );
+    let opened: ReadStream | undefined;
+    const server = createServer((request, response) => {
+      serveStoredFile(request, response, { dir: filesDir, ttlMs: 7 * DAY }, { area: "telegram", ref: REF_A }, (path) => {
+        opened = createReadStream(path);
+        return opened;
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const address = server.address() as { port: number };
+    try {
+      await new Promise<void>((done) => {
+        const request = httpGet({ host: "127.0.0.1", port: address.port, path: "/" }, (response) => {
+          response.once("data", () => {
+            request.destroy();
+            done();
+          });
+        });
+        request.on("error", () => undefined);
+      });
+      await vi.waitFor(() => expect(opened?.destroyed).toBe(true), { timeout: 5000 });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
   });
 });
 

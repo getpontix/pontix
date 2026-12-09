@@ -4,7 +4,7 @@ import { LEGACY_ACCOUNT, PontixError, isAccountName, type FileStore, type LogLev
 export interface FileStoreHost {
   /** The store for one connector account; `account` is absent for the primary. */
   readonly forModule: (adapterId: string, account?: string) => FileStore;
-  /** Deletes what is past retention. Best effort: it never throws. */
+  /** Deletes what is past retention. Best effort: it never throws. Saves also sweep, at most once an hour, without waiting. */
   readonly sweep: () => Promise<void>;
 }
 
