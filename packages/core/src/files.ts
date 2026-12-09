@@ -49,6 +49,9 @@ export interface FileStore {
    * Stores one file and returns how to collect it.
    *
    * @throws FileTooLargeError past the configured cap; nothing is kept.
+   * @throws FileStoreFullError when the whole store is at its cap
+   *   (`PONTIX_FILES_MAX_TOTAL_BYTES`) even after expired files were swept;
+   *   nothing is kept. Code `invalid_input`: do not retry in a loop.
    * @throws PontixError `not_supported` where this process does not serve files
    *   (`pontix check`, `pontix capture`).
    * @throws PontixError `invalid_input` when the server's file settings
@@ -79,5 +82,28 @@ export class FileTooLargeError extends PontixError {
     super("invalid_input", `The file is larger than the ${maxBytes}-byte limit this server allows for stored files.`, options);
     this.name = "FileTooLargeError";
     this.maxBytes = maxBytes;
+  }
+}
+
+/**
+ * The store as a whole is full (`PONTIX_FILES_MAX_TOTAL_BYTES`), even after
+ * what is past retention was deleted.
+ *
+ * Code `invalid_input`, like `FileTooLargeError`: saving again right away
+ * cannot succeed, and a connector (or a model driving it) that retries in a
+ * loop gains nothing. Space comes back as stored files expire. The message
+ * names the variable so the owner knows what to raise.
+ */
+export class FileStoreFullError extends PontixError {
+  readonly maxTotalBytes: number;
+
+  constructor(maxTotalBytes: number, options: { adapterId?: string } = {}) {
+    super(
+      "invalid_input",
+      `The file store is full (${maxTotalBytes}-byte limit, PONTIX_FILES_MAX_TOTAL_BYTES). Stored files are deleted when they expire.`,
+      options,
+    );
+    this.name = "FileStoreFullError";
+    this.maxTotalBytes = maxTotalBytes;
   }
 }

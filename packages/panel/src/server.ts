@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
@@ -229,11 +229,11 @@ export function createPanel(options: PanelOptions): {
     confirmationsIdle: () => confirming.idle(),
     listen: () =>
       new Promise((ready) => {
-        server.listen(options.port ?? 7801, host, () => {
+        server.listen(options.port ?? DEFAULT_PANEL_PORT, host, () => {
           const address = server.address();
           const bound = typeof address === "object" && address !== null
             ? { host: address.address, port: address.port }
-            : { host, port: options.port ?? 7801 };
+            : { host, port: options.port ?? DEFAULT_PANEL_PORT };
           // The redirect URI of a sign-in is derived from this and from nothing
           // a request says. A `Host` header would work too, and would let
           // whoever sends the request decide where a credential flow points.

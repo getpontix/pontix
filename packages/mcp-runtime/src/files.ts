@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   FILE_AREA_PATTERN,
   FILE_REF_PATTERN,
+  DEFAULT_PANEL_PORT,
+  FileStoreFullError,
   FileTooLargeError,
   PontixError,
   fileAreaName,
@@ -18,9 +20,10 @@ import {
 } from "@pontix/core";
 import type { FileStoreHost } from "./options.js";
 
-const DEFAULT_PANEL_PORT = 7801;
 /** How often a save may start the retention sweep; the start-up sweep is separate. */
 export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+/** How many random names a save tries before giving up; a collision is as good as impossible. */
+export const CLAIM_FOLDER_ATTEMPTS = 5;
 const NAME_MAX_CHARS = 100;
 const EXTENSION = /^[A-Za-z0-9]{1,8}$/;
 // C0 and C1 controls, line/paragraph separators, and the bidi overrides that
@@ -74,6 +77,8 @@ export interface FileStoreHostOptions {
   readonly warn?: (message: string, fields: Record<string, unknown>) => void;
   /** Replaceable so a test can count or stall it. */
   readonly sweeper?: typeof sweepFiles;
+  /** Replaceable so a test can make creating a folder fail, whoever runs it. */
+  readonly makeDir?: typeof mkdir;
 }
 
 /**
@@ -86,6 +91,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
   const randomRef = options.randomRef ?? (() => randomBytes(16).toString("hex"));
   const warn = options.warn ?? (() => undefined);
   const sweeper = options.sweeper ?? sweepFiles;
+  const makeDir = options.makeDir ?? mkdir;
 
   /**
    * Runs something that reads the operator's settings or prepares the store.
@@ -102,11 +108,47 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
   };
   const config = (): FilesConfig => configured(() => readFilesConfig(options.env, options.home));
 
+  /**
+   * Bytes held by the whole store. Measured from disk once, on first need, then
+   * kept up to date by saves in this process (the panel only reads) and
+   * measured again after every sweep, which is what corrects any drift.
+   */
+  let total: number | undefined;
+  const knownTotal = async (dir: string): Promise<number> => {
+    total ??= await measureFiles(dir);
+    return total;
+  };
+
+  /**
+   * Measuring from disk while a save is writing would count its bytes twice (or
+   * miss them), so a recount waits for the saves in flight to finish.
+   */
+  let writing = 0;
+  let changes = 0;
+  let stale = false;
+  const recount = async (dir: string): Promise<void> => {
+    for (;;) {
+      if (writing > 0) {
+        stale = true;
+        return;
+      }
+      const seen = changes;
+      const measured = await measureFiles(dir);
+      if (writing === 0 && changes === seen) {
+        total = measured;
+        stale = false;
+        return;
+      }
+    }
+  };
+
   let lastSweep: number | undefined;
   const sweep = async (): Promise<void> => {
     lastSweep = now();
     try {
-      await sweeper(config(), now());
+      const settings = config();
+      await sweeper(settings, now());
+      await recount(settings.dir);
     } catch (error) {
       warn("file retention sweep failed", { problem: error instanceof Error ? error.message : String(error) });
     }
@@ -137,22 +179,57 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
     if (input.size !== undefined && input.size > settings.maxBytes) {
       throw new FileTooLargeError(settings.maxBytes, { adapterId });
     }
+    // Room for the whole store comes before anything is written. Expired files
+    // are the only thing that can make room, so they are swept once, now and
+    // waited for, before a save is refused.
+    if ((await knownTotal(settings.dir)) + (input.size ?? 0) > settings.maxTotalBytes) {
+      await sweep();
+      if ((await knownTotal(settings.dir)) + (input.size ?? 0) > settings.maxTotalBytes) {
+        throw new FileStoreFullError(settings.maxTotalBytes, { adapterId });
+      }
+    }
+    writing += 1;
+    changes += 1;
+    try {
+      return await write(adapterId, area, base, settings, input, source);
+    } finally {
+      writing -= 1;
+      if (writing === 0 && stale) void recount(settings.dir).catch(() => undefined);
+    }
+  };
+
+  const write = async (
+    adapterId: string,
+    area: string,
+    base: string,
+    settings: FilesConfig,
+    input: FileSaveInput,
+    source: ByteSource,
+  ): Promise<StoredFile> => {
     sweepIfDue();
 
     // Directories made here are private to the owner. One that already exists
     // is the operator's choice and keeps whatever mode they gave it.
     const areaDir = join(settings.dir, area);
     try {
-      await mkdir(areaDir, { recursive: true, mode: 0o700 });
+      await makeDir(areaDir, { recursive: true, mode: 0o700 });
     } catch (error) {
       throw new PontixError("invalid_input", `Cannot prepare the file store at ${settings.dir}: ${error instanceof Error ? error.message : String(error)}`, {
         adapterId,
         cause: error,
       });
     }
-    const { ref, folder } = await claimFolder(areaDir, randomRef, adapterId);
+    const { ref, folder } = await claimFolder(areaDir, randomRef, adapterId, makeDir);
+    let charged = 0;
     try {
-      const size = await writeBlob(join(folder, "blob"), source, settings.maxBytes, adapterId);
+      const size = await writeBlob(join(folder, "blob"), source, settings.maxBytes, adapterId, (bytes) => {
+        // Counted as it arrives, so a stream that understated its size (or gave
+        // none) still cannot take the store past its cap.
+        charged += bytes;
+        changes += 1;
+        total = (total ?? 0) + bytes;
+        if (total > settings.maxTotalBytes) throw new FileStoreFullError(settings.maxTotalBytes, { adapterId });
+      });
       const meta: StoredFileMeta = {
         name: sanitizeFileName(input.name),
         mimeType: input.mimeType,
@@ -171,6 +248,8 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
     } catch (error) {
       // Whatever was written is not a file anybody can be given.
       await rm(folder, { recursive: true, force: true });
+      changes += 1;
+      total = Math.max(0, (total ?? 0) - charged);
       throw error;
     }
   };
@@ -220,12 +299,12 @@ function openSource(bytes: Uint8Array | AsyncIterable<Uint8Array>): ByteSource {
 }
 
 /** Makes `<area>/<ref>/` with a ref nobody else has; a collision is as good as impossible, but is not assumed away. */
-async function claimFolder(areaDir: string, randomRef: () => string, adapterId: string): Promise<{ ref: string; folder: string }> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+async function claimFolder(areaDir: string, randomRef: () => string, adapterId: string, makeDir: typeof mkdir): Promise<{ ref: string; folder: string }> {
+  for (let attempt = 0; attempt < CLAIM_FOLDER_ATTEMPTS; attempt += 1) {
     const ref = randomRef();
     const folder = join(areaDir, ref);
     try {
-      await mkdir(folder, { mode: 0o700 });
+      await makeDir(folder, { mode: 0o700 });
       return { ref, folder };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -251,6 +330,7 @@ async function writeBlob(
   source: ByteSource,
   maxBytes: number,
   adapterId: string,
+  charge: (bytes: number) => void,
 ): Promise<number> {
   const part = `${target}.part`;
   const handle = await open(part, "wx", 0o600);
@@ -259,6 +339,7 @@ async function writeBlob(
     for (let next = await source.next(); next.done !== true; next = await source.next()) {
       size += next.value.byteLength;
       if (size > maxBytes) throw new FileTooLargeError(maxBytes, { adapterId });
+      charge(next.value.byteLength);
       await handle.write(next.value);
     }
   } finally {
@@ -304,4 +385,25 @@ export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now
       }
     }
   }
+}
+
+/**
+ * Bytes held under the store, counting every file in every ref folder (a
+ * half-written `blob.part` included). Only folders of the shapes this store
+ * writes are looked at; anything unreadable counts as nothing.
+ */
+export async function measureFiles(dir: string): Promise<number> {
+  let sum = 0;
+  const names = async (path: string): Promise<string[]> => readdir(path).catch(() => []);
+  for (const area of await names(dir)) {
+    if (!FILE_AREA_PATTERN.test(area)) continue;
+    for (const ref of await names(join(dir, area))) {
+      if (!FILE_REF_PATTERN.test(ref)) continue;
+      const folder = join(dir, area, ref);
+      for (const file of await names(folder)) {
+        sum += await stat(join(folder, file)).then((info) => (info.isFile() ? info.size : 0), () => 0);
+      }
+    }
+  }
+  return sum;
 }

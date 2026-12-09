@@ -40,8 +40,9 @@ services:
       PONTIX_PANEL_PUBLIC_URL: ${PONTIX_PANEL_PUBLIC_URL:-}
       # Files a connector stores for you to download (a Telegram attachment, say)
       # go to /data/files and are deleted after the retention below. Empty keeps
-      # the defaults: 50 MiB per file, 7 days. The links use PONTIX_PANEL_PUBLIC_URL.
+      # the defaults: 50 MiB per file, 1 GiB for the whole store, 7 days. The links use PONTIX_PANEL_PUBLIC_URL.
       PONTIX_FILES_MAX_BYTES: ${PONTIX_FILES_MAX_BYTES:-}
+      PONTIX_FILES_MAX_TOTAL_BYTES: ${PONTIX_FILES_MAX_TOTAL_BYTES:-}
       PONTIX_FILES_TTL_DAYS: ${PONTIX_FILES_TTL_DAYS:-}
       PONTIX_PANEL_ICONS: /icons
       # The panel's Update button installs a newer official connector into

@@ -26,6 +26,19 @@ export function parseDownloadHash(hash: string): DownloadTarget | null {
   return AREA.test(area) && REF.test(ref) ? { area, ref } : null;
 }
 
+/**
+ * Takes the pending download out of the address: reads the target and clears
+ * the fragment in the same breath, before anything is awaited. Two `load()`s
+ * overlapping an in-flight download then cannot both see it, so the file is
+ * fetched and saved once.
+ */
+export function takePendingDownload(read: () => string, clear: () => void): DownloadTarget | null {
+  const target = parseDownloadHash(read());
+  if (target === null) return null;
+  clear();
+  return target;
+}
+
 /** The name the server gave in `Content-Disposition`, or `fallback`. Prefers the UTF-8 form. */
 export function filenameFromDisposition(header: string | null, fallback: string): string {
   if (header === null) return fallback;

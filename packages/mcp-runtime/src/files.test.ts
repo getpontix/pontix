@@ -1,10 +1,10 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileTooLargeError, PontixError } from "@pontix/core";
+import { FileStoreFullError, FileTooLargeError, PontixError } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SWEEP_INTERVAL_MS, createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
+import { CLAIM_FOLDER_ATTEMPTS, SWEEP_INTERVAL_MS, createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -63,12 +63,13 @@ describe("the disk store", () => {
   let clock: number;
   const bytes = (n: number): Uint8Array => new Uint8Array(n).fill(7);
 
-  const host = (env: NodeJS.ProcessEnv = {}, randomRef?: () => string) =>
+  const host = (env: NodeJS.ProcessEnv = {}, randomRef?: () => string, makeDir?: typeof mkdir) =>
     createFileStoreHost({
       env: { PONTIX_FILES_DIR: dir, ...env },
       home: "/nonexistent-home",
       now: () => clock,
       ...(randomRef === undefined ? {} : { randomRef }),
+      ...(makeDir === undefined ? {} : { makeDir }),
     });
 
   beforeEach(async () => {
@@ -288,22 +289,85 @@ describe("the disk store", () => {
   });
 
   it("reports a refused directory inside an existing area as invalid_input", async () => {
-    const root = join(dir, "ro-root");
-    mkdirSync(join(root, "telegram"), { recursive: true });
-    chmodSync(join(root, "telegram"), 0o500);
-    try {
-      const attempt = host({ PONTIX_FILES_DIR: root }).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
-      await expect(attempt).rejects.toBeInstanceOf(PontixError);
-      await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
-    } finally {
-      chmodSync(join(root, "telegram"), 0o700);
-    }
+    // Injected rather than a chmod'ed folder, which a root user can write into anyway.
+    const denied = (async () => {
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    }) as unknown as typeof mkdir;
+    const attempt = host({}, undefined, denied).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await expect(attempt).rejects.toBeInstanceOf(PontixError);
+    await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  it("reports five collisions in a row as upstream_unavailable, keeping nothing", async () => {
+  it("reports a refused ref folder (not only the area) as invalid_input", async () => {
+    let calls = 0;
+    const denied = (async (...args: Parameters<typeof mkdir>) => {
+      calls += 1;
+      if (calls === 1) return mkdir(...args);
+      throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    }) as unknown as typeof mkdir;
+    const attempt = host({}, undefined, denied).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it(`reports ${CLAIM_FOLDER_ATTEMPTS} collisions in a row as upstream_unavailable, keeping nothing`, async () => {
     const store = host({}, () => "a".repeat(32)).forModule("gcal");
     await store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
     await expect(store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) })).rejects.toMatchObject({ code: "upstream_unavailable" });
+  });
+
+  describe("the total quota", () => {
+    const FULL = { PONTIX_FILES_MAX_TOTAL_BYTES: "10" };
+    const put = (store: ReturnType<ReturnType<typeof host>["forModule"]>, n: number, size?: number) =>
+      store.save({ name: "a", mimeType: "x/y", bytes: bytes(n), ...(size === undefined ? {} : { size }) });
+
+    it("refuses a save that would pass the cap, naming the variable, and keeps nothing of it", async () => {
+      const store = host(FULL).forModule("telegram");
+      await put(store, 8, 8);
+      const attempt = put(store, 3, 3);
+      await expect(attempt).rejects.toBeInstanceOf(FileStoreFullError);
+      await expect(attempt).rejects.toMatchObject({ code: "invalid_input", maxTotalBytes: 10 });
+      await expect(attempt).rejects.toThrow(/PONTIX_FILES_MAX_TOTAL_BYTES/);
+      expect(readdirSync(join(dir, "telegram"))).toHaveLength(1);
+    });
+
+    it("counts files already on disk when the process starts", async () => {
+      await put(host(FULL).forModule("telegram"), 8, 8);
+      await expect(put(host(FULL).forModule("gcal"), 3, 3)).rejects.toBeInstanceOf(FileStoreFullError);
+    });
+
+    it("sweeps expired files first, and saves when that made room", async () => {
+      const store = host(FULL).forModule("telegram");
+      const old = await put(store, 8, 8);
+      clock += 8 * DAY;
+      const stored = await put(store, 8, 8);
+      expect(stored.size).toBe(8);
+      expect(existsSync(join(dir, "telegram", old.ref))).toBe(false);
+    });
+
+    it("refuses once the store is full even when the size is unknown", async () => {
+      const store = host({ PONTIX_FILES_MAX_TOTAL_BYTES: "8" }).forModule("telegram");
+      await put(store, 8);
+      await expect(put(store, 1)).rejects.toBeInstanceOf(FileStoreFullError);
+    });
+
+    it("stops a stream that takes the store past the cap and removes the partial file", async () => {
+      async function* chunks(): AsyncGenerator<Uint8Array> {
+        yield bytes(6);
+        yield bytes(6);
+        throw new Error("must not be pulled again");
+      }
+      const store = host({ PONTIX_FILES_MAX_TOTAL_BYTES: "10", PONTIX_FILES_MAX_BYTES: "100" }).forModule("telegram");
+      await expect(store.save({ name: "s", mimeType: "x/y", bytes: chunks() })).rejects.toBeInstanceOf(FileStoreFullError);
+      expect(readdirSync(join(dir, "telegram"))).toEqual([]);
+      // The partial was given back: a file that fits still does.
+      await expect(put(store, 10, 10)).resolves.toMatchObject({ size: 10 });
+    });
+
+    it("reports a malformed total cap as invalid_input naming the variable", async () => {
+      const attempt = put(host({ PONTIX_FILES_MAX_TOTAL_BYTES: "lots" }).forModule("telegram"), 1);
+      await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(attempt).rejects.toThrow(/PONTIX_FILES_MAX_TOTAL_BYTES/);
+    });
   });
 
   describe("retention", () => {

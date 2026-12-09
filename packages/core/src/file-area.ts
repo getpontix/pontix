@@ -20,6 +20,13 @@ export const FILE_REF_PATTERN = /^[0-9a-f]{32}$/;
 
 export const DEFAULT_FILES_MAX_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_FILES_TTL_DAYS = 7;
+/** The whole store, every area together: a looping tool must not be able to fill the data volume. */
+export const DEFAULT_FILES_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+/**
+ * The port the panel listens on unless `PONTIX_PANEL_PORT` says otherwise. The
+ * panel binds it and the server builds file links from it, so both read this.
+ */
+export const DEFAULT_PANEL_PORT = 7801;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -27,6 +34,8 @@ export interface FilesConfig {
   /** Absolute directory holding every area. */
   readonly dir: string;
   readonly maxBytes: number;
+  /** Cap on everything stored, all areas together. */
+  readonly maxTotalBytes: number;
   readonly ttlMs: number;
 }
 
@@ -100,6 +109,7 @@ export function readFilesConfig(env: NodeJS.ProcessEnv, home: string): FilesConf
   return {
     dir: readFilesDir(env, home),
     maxBytes: positive(env["PONTIX_FILES_MAX_BYTES"], "PONTIX_FILES_MAX_BYTES", DEFAULT_FILES_MAX_BYTES),
+    maxTotalBytes: positive(env["PONTIX_FILES_MAX_TOTAL_BYTES"], "PONTIX_FILES_MAX_TOTAL_BYTES", DEFAULT_FILES_MAX_TOTAL_BYTES),
     ttlMs: positive(env["PONTIX_FILES_TTL_DAYS"], "PONTIX_FILES_TTL_DAYS", DEFAULT_FILES_TTL_DAYS) * DAY_MS,
   };
 }

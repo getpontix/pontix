@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isAccountName } from "./accounts.js";
-import { FILE_AREA_PATTERN, fileAreaName, locateStoredFile, parseFileMeta, readFilesConfig, readFilesDir, readFilesServing } from "./file-area.js";
+import { DEFAULT_PANEL_PORT, FILE_AREA_PATTERN, fileAreaName, locateStoredFile, parseFileMeta, readFilesConfig, readFilesDir, readFilesServing } from "./file-area.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const REF = "0123456789abcdef0123456789abcdef";
@@ -26,6 +26,12 @@ describe("fileAreaName", () => {
   });
 });
 
+describe("DEFAULT_PANEL_PORT", () => {
+  it("is the port the docs and compose file promise", () => {
+    expect(DEFAULT_PANEL_PORT).toBe(7801);
+  });
+});
+
 describe("readFilesConfig", () => {
   it("prefers PONTIX_FILES_DIR, then <PONTIX_DATA_DIR>/files, then ~/.config/pontix/files", () => {
     expect(readFilesConfig({ PONTIX_FILES_DIR: "/srv/f", PONTIX_DATA_DIR: "/data" }, "/home/u").dir).toBe("/srv/f");
@@ -36,8 +42,15 @@ describe("readFilesConfig", () => {
     const defaults = readFilesConfig({}, "/h");
     expect(defaults.maxBytes).toBe(50 * 1024 * 1024);
     expect(defaults.ttlMs).toBe(7 * DAY);
-    const custom = readFilesConfig({ PONTIX_FILES_MAX_BYTES: "1000", PONTIX_FILES_TTL_DAYS: "1" }, "/h");
-    expect([custom.maxBytes, custom.ttlMs]).toEqual([1000, DAY]);
+    expect(defaults.maxTotalBytes).toBe(1024 * 1024 * 1024);
+    const custom = readFilesConfig(
+      { PONTIX_FILES_MAX_BYTES: "1000", PONTIX_FILES_TTL_DAYS: "1", PONTIX_FILES_MAX_TOTAL_BYTES: "5000" },
+      "/h",
+    );
+    expect([custom.maxBytes, custom.ttlMs, custom.maxTotalBytes]).toEqual([1000, DAY, 5000]);
+  });
+  it.each(["0", "-1", "1.5", "abc"])("refuses a total cap of %j, naming the variable", (value) => {
+    expect(() => readFilesConfig({ PONTIX_FILES_MAX_TOTAL_BYTES: value }, "/h")).toThrow(/PONTIX_FILES_MAX_TOTAL_BYTES/);
   });
   it.each(["0", "-1", "1.5", "abc"])("refuses %j, naming the variable", (value) => {
     expect(() => readFilesConfig({ PONTIX_FILES_TTL_DAYS: value }, "/h")).toThrow(/PONTIX_FILES_TTL_DAYS/);
