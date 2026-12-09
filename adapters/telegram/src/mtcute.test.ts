@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as mt from "@mtcute/node";
 import { TelegramRpcError } from "./port.js";
-import { wrap } from "./mtcute.js";
+import { describeMedia, wrap } from "./mtcute.js";
 
 // The library's real error class, not a stand-in: this is where its text
 // normalization meets our mapping.
@@ -28,5 +28,47 @@ describe("wrap", () => {
   it("passes anything else through", () => {
     const error = new Error("boom");
     expect(wrap(mt, error)).toBe(error);
+  });
+});
+
+describe("describeMedia", () => {
+  it("keeps a document's own file name, type and size", () => {
+    expect(describeMedia({ type: "document", fileName: "Informe.pdf", mimeType: "application/pdf", fileSize: 900 }, 5)).toEqual({
+      name: "Informe.pdf",
+      mimeType: "application/pdf",
+      size: 900,
+    });
+  });
+
+  it("names a photo from its kind and message id, always as a JPEG", () => {
+    expect(describeMedia({ type: "photo", fileSize: 10 }, 42)).toEqual({ name: "photo-42.jpg", mimeType: "image/jpeg", size: 10 });
+  });
+
+  it("guesses the extension from the mime type when the sender gave no name", () => {
+    expect(describeMedia({ type: "voice", fileName: null, mimeType: "audio/ogg" }, 7)).toEqual({
+      name: "voice-7.ogg",
+      mimeType: "audio/ogg",
+    });
+    expect(describeMedia({ type: "video", mimeType: "video/mp4" }, 8).name).toBe("video-8.mp4");
+  });
+
+  it("falls back to a generic type and no extension for an unknown one", () => {
+    expect(describeMedia({ type: "document", fileName: "", mimeType: "" }, 9)).toEqual({
+      name: "document-9",
+      mimeType: "application/octet-stream",
+    });
+  });
+
+  it("leaves the size out when unknown", () => {
+    expect(describeMedia({ type: "document", fileName: "a.txt", mimeType: "text/plain" }, 1)).not.toHaveProperty("size");
+  });
+
+  it("refuses a message without an attachment", () => {
+    expect(() => describeMedia(null, 1)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+  });
+
+  it("refuses an attachment that is not a file", () => {
+    expect(() => describeMedia({ type: "poll" }, 1)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    expect(() => describeMedia({ type: "location" }, 1)).toThrowError(/not a file/);
   });
 });

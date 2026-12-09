@@ -51,6 +51,14 @@ export function fakePort(overrides: Partial<TelegramPort> = {}) {
     history: vi.fn(async () => [message()]),
     search: vi.fn(async () => [message()]),
     listTopics: vi.fn(async () => [topic()]),
+    downloadMedia: vi.fn(async () => ({
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      size: 3,
+      bytes: (async function* () {
+        yield new Uint8Array([1, 2, 3]);
+      })(),
+    })),
     exportSession: vi.fn(async () => "session-1"),
     close: vi.fn(async () => undefined),
     ...overrides,

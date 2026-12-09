@@ -3,6 +3,7 @@ import { runTelegramLogin } from "./login.js";
 import { mtcuteBackend } from "./mtcute.js";
 import type { TelegramBackend } from "./port.js";
 import { createTelegramSession, type TelegramSession } from "./session.js";
+import { downloadMedia } from "./tools/download-media.js";
 import { getMe } from "./tools/get-me.js";
 import { listChats } from "./tools/list-chats.js";
 import { listTopics } from "./tools/list-topics.js";
@@ -64,7 +65,7 @@ export function createTelegramAdapter(backend: TelegramBackend): Adapter<Telegra
       ],
     },
     interactiveLogin: (io, current) => runTelegramLogin(io, current, backend),
-    tools: [getMe, listChats, listTopics, readMessages, searchMessages],
+    tools: [getMe, listChats, listTopics, readMessages, searchMessages, downloadMedia],
     createSession: (context) => createTelegramSession(context, backend),
   });
 }

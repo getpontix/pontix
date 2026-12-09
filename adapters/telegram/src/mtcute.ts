@@ -1,8 +1,10 @@
+import { PontixError } from "@pontix/core/adapter";
 import type {
   ChatDto,
   ChatKind,
   ConnectOptions,
   HistoryOptions,
+  MediaDownload,
   MessageDto,
   PersonDto,
   QrLoginOptions,
@@ -127,6 +129,62 @@ function topic(t: Awaited<ReturnType<Client["getForumTopics"]>>[number]): TopicD
   return { id: t.id, title: t.title, closed: t.isClosed, pinned: t.isPinned, lastMessageDate };
 }
 
+/** The attachment kinds that are a file Telegram can serve; a poll, a contact or a location is not. */
+const DOWNLOADABLE = new Set(["photo", "document", "video", "audio", "voice", "sticker"]);
+
+/** The usual extension for the types Telegram attachments come in; anything else gets none. */
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/ogg": "ogg",
+  "audio/opus": "opus",
+  "application/pdf": "pdf",
+  "application/zip": "zip",
+  "application/x-tgsticker": "tgs",
+  "text/plain": "txt",
+};
+
+/** What `describeMedia` reads from a library media object; the library's own classes satisfy it. */
+export interface MediaFacts {
+  readonly type: string;
+  readonly fileName?: string | null | undefined;
+  readonly mimeType?: string | undefined;
+  readonly fileSize?: number | undefined;
+}
+
+/**
+ * The name, type and size of one attachment, or `invalid_input` when the message
+ * has none that can be downloaded. A photo is always a JPEG; a document keeps
+ * the sender's file name, and any other attachment gets `<kind>-<message id>`
+ * with the extension its mime type usually has.
+ */
+export function describeMedia(media: MediaFacts | null, messageId: number): Omit<MediaDownload, "bytes"> {
+  if (media === null || !DOWNLOADABLE.has(media.type)) {
+    throw new PontixError(
+      "invalid_input",
+      media === null
+        ? "That message has no attachment to download."
+        : `That message's ${media.type} is not a file that can be downloaded.`,
+      { adapterId: "telegram" },
+    );
+  }
+  const mimeType = media.type === "photo" ? "image/jpeg" : media.mimeType || "application/octet-stream";
+  const extension = EXTENSIONS[mimeType.toLowerCase()];
+  const name =
+    media.fileName === undefined || media.fileName === null || media.fileName === ""
+      ? `${media.type}-${messageId}${extension === undefined ? "" : `.${extension}`}`
+      : media.fileName;
+  return { name, mimeType, ...(media.fileSize === undefined ? {} : { size: media.fileSize }) };
+}
+
 /** A marked id stays a number; a username loses its `@`. */
 function chatRef(chat: string): number | string {
   return /^-?\d+$/.test(chat) ? Number(chat) : chat.replace(/^@/, "");
@@ -218,6 +276,29 @@ function port(mt: Mt, tg: Client, initialSession: string): TelegramPort {
         const iterator = tg.iterForumTopics(chatRef(chat), { limit, ...(query === undefined ? {} : { query }) });
         for await (const t of iterator) out.push(topic(t));
         return out;
+      }),
+    downloadMedia: (chat: string, messageId: number) =>
+      guard(async () => {
+        const [found] = await tg.getMessages(chatRef(chat), messageId);
+        if (found === undefined || found === null) {
+          throw new PontixError("invalid_input", "That message was not found in the chat (it may have been deleted).", {
+            adapterId: "telegram",
+          });
+        }
+        const media = found.media;
+        const info = describeMedia(media, messageId);
+        // `describeMedia` has refused everything but the downloadable kinds.
+        const location = media as Extract<NonNullable<typeof media>, { type: "photo" | "document" | "video" | "audio" | "voice" | "sticker" }>;
+        // Memory only: chunks are handed on, never written. Errors raised while
+        // streaming come from the library, so they are mapped here, not by the guard.
+        async function* chunks(): AsyncGenerator<Uint8Array> {
+          try {
+            yield* tg.downloadAsIterable(location);
+          } catch (error) {
+            throw wrap(mt, error);
+          }
+        }
+        return { ...info, bytes: chunks() };
       }),
     // Falls back to the string we started with when the library has nothing newer.
     exportSession: () => guard(async () => (await tg.exportSession()) || initialSession),
