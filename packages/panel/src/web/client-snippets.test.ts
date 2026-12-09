@@ -129,7 +129,7 @@ describe("client snippets", () => {
   });
 });
 
-describe("the keychain helper", () => {
+describe.skipIf(process.platform === "win32")("the keychain helper", () => {
   // Run the helper exactly as Claude Code does (`sh -c`), with the keychain
   // replaced by a function, and check it prints JSON carrying the token intact.
   it.each(["0123abcdef", 'with"quote', "back\\slash", 'both\\"mixed'])("prints valid JSON for %j", (token) => {
