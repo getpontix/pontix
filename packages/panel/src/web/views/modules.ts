@@ -16,11 +16,15 @@ export function modulesView(state: AppState): string {
   // Persistent, not a toast: until the file is fixed, every change is refused.
   const unreadable =
     state.configUnreadable === null ? "" : `<p class="note">${esc(fmt(t.configUnreadable, { a: state.configUnreadable }))}</p>`;
+  // Also persistent: the flag overrides every choice below, so it is said
+  // wherever those choices are made. Only a server that reports it is believed.
+  const allowAll = state.activity.allowThirdPartyData === true ? `<p class="note">${esc(t.allowThirdPartyDataNotice)}</p>` : "";
 
   if (added.length === 0) {
     return (
       `<div class="bar"><h1>${esc(t.modulesTitle)}</h1></div>` +
       unreadable +
+      allowAll +
       `<p class="sub">${esc(t.modulesSub)}</p>` +
       `<p class="empty">${esc(t.modulesEmpty)}</p>`
     );
@@ -31,6 +35,7 @@ export function modulesView(state: AppState): string {
     `<div class="summary"><span class="lamp ${ready > 0 ? "live" : "dark"}"></span>` +
     `${esc(fmt(t.modulesReadyOf, { a: ready, b: added.length }))}</div></div>` +
     unreadable +
+    allowAll +
     `<p class="sub">${esc(t.modulesSub)}</p>` +
     `<div class="board">${added.map((module) => row(module, state, t)).join("")}</div>`
   );

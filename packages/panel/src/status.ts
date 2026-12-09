@@ -30,6 +30,11 @@ export interface Activity {
   readonly running?: boolean;
   /** Absent when the report predates the panel knowing to look for one. */
   readonly pid?: number;
+  /**
+   * Whether the server runs with `--allow-third-party-data`. Absent from a
+   * server that does not report it, which is not the same as off: show nothing.
+   */
+  readonly allowThirdPartyData?: boolean;
 }
 
 /**
@@ -48,6 +53,7 @@ export function readActivity(path: string): Activity {
       startedAt?: number;
       updatedAt?: number;
       pid?: number;
+      allowThirdPartyData?: unknown;
       events?: unknown;
     };
     const events = Array.isArray(parsed.events) ? (parsed.events as CallEvent[]) : [];
@@ -56,6 +62,7 @@ export function readActivity(path: string): Activity {
       ...(typeof parsed.startedAt === "number" ? { startedAt: parsed.startedAt } : {}),
       ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
       ...(typeof parsed.pid === "number" ? { pid: parsed.pid, running: alive(parsed.pid) } : {}),
+      ...(typeof parsed.allowThirdPartyData === "boolean" ? { allowThirdPartyData: parsed.allowThirdPartyData } : {}),
       events,
       ageMs: Date.now() - statSync(path).mtimeMs,
     };

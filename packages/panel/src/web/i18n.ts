@@ -205,6 +205,7 @@ export interface Strings {
   readonly consentSaved: string;
   readonly consentRevoked: string;
   readonly consentFailed: string;
+  readonly allowThirdPartyDataNotice: string;
   readonly enableAria: string;
   readonly switchedOn: string;
   readonly switchedOff: string;
@@ -530,6 +531,8 @@ export const STRINGS: Record<Locale, Strings> = {
     consentSaved: "{a} allowed",
     consentRevoked: "{a} revoked",
     consentFailed: "Could not save. Reloading.",
+    allowThirdPartyDataNotice:
+      "The server runs with --allow-third-party-data: every tool may send other people's data, whatever is chosen below.",
     enableAria: "Enable {a}",
     switchedOn: "{a} enabled — restart pontix to apply",
     switchedOff: "{a} disabled — restart pontix to apply",
@@ -841,6 +844,8 @@ export const STRINGS: Record<Locale, Strings> = {
     consentSaved: "{a} permitida",
     consentRevoked: "{a} revocada",
     consentFailed: "No se pudo guardar. Recargando.",
+    allowThirdPartyDataNotice:
+      "El servidor se ejecuta con --allow-third-party-data: cualquier herramienta puede enviar datos de otras personas, sea cual sea la elección de abajo.",
     enableAria: "Activar {a}",
     switchedOn: "{a} activado — reinicia pontix para aplicar",
     switchedOff: "{a} desactivado — reinicia pontix para aplicar",

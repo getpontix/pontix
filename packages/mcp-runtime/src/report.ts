@@ -30,6 +30,13 @@ export interface StatusReport {
   readonly updatedAt: number;
   readonly pid: number;
   readonly modules: readonly ModuleStatus[];
+  /**
+   * Whether the server runs with `allowThirdPartyData`, which serves every tool
+   * that returns other people's data whatever the operator agreed to per tool.
+   * Written by every server that knows the flag; absent in a report from an
+   * older one, which a reader must take as "not known", not as "off".
+   */
+  readonly allowThirdPartyData?: boolean;
   /** Most recent first. Bounded, because this file is written on every call. */
   readonly events: readonly CallEvent[];
 }
@@ -51,11 +58,13 @@ const MAX_EVENTS = 250;
 export class StatusReporter {
   readonly #path: string;
   readonly #startedAt = Date.now();
+  readonly #allowThirdPartyData: boolean | undefined;
   #modules: readonly ModuleStatus[] = [];
   #events: CallEvent[] = [];
 
-  constructor(path: string) {
+  constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined } = {}) {
     this.#path = path;
+    this.#allowThirdPartyData = options.allowThirdPartyData;
   }
 
   modules(modules: readonly ModuleStatus[]): void {
@@ -81,6 +90,7 @@ export class StatusReporter {
       updatedAt: Date.now(),
       pid: process.pid,
       modules: this.#modules,
+      ...(this.#allowThirdPartyData === undefined ? {} : { allowThirdPartyData: this.#allowThirdPartyData }),
       events: this.#events,
     };
 

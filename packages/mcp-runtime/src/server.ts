@@ -183,7 +183,7 @@ export async function startModules(
   }
 
   const logger = createLogger(options.logLevel ?? "info", "pontix");
-  const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile);
+  const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile, { allowThirdPartyData: options.allowThirdPartyData === true });
 
   const slots = new Map<string, Slot>(
     resolved.map((entry) => [
