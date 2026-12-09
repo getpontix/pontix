@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.9.1...@pontix/panel@0.10.0) (2026-12-09)
+
+
+### Features
+
+* **panel:** show connector descriptions in the panel's language ([#86](https://github.com/getpontix/pontix/issues/86)) ([5edc220](https://github.com/getpontix/pontix/commit/5edc220f8d0c82166ac27944696213915c37d3cf))
+
 ## [0.9.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.9.0...@pontix/panel@0.9.1) (2026-12-08)
 
 

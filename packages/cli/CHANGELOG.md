@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.15.1...@pontix/cli@0.16.0) (2026-12-09)
+
+
+### Features
+
+* **panel:** show connector descriptions in the panel's language ([#86](https://github.com/getpontix/pontix/issues/86)) ([5edc220](https://github.com/getpontix/pontix/commit/5edc220f8d0c82166ac27944696213915c37d3cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.5.0
+
 ## [0.15.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.15.0...@pontix/cli@0.15.1) (2026-12-08)
 
 

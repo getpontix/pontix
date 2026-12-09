@@ -1,6 +1,6 @@
 {
   "name": "@pontix/panel",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "description": "A local control panel for Pontix: choose which modules run and see why a call failed.",
   "keywords": [
