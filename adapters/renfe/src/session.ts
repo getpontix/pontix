@@ -1,10 +1,16 @@
 import { HttpClient, TtlCache, type AdapterContext, type AdapterSession } from "@pontix/core/adapter";
 import type { Gtfs } from "./gtfs.js";
 import { ADAPTER_ID } from "./ids.js";
+import { FEED_PATHS, type FeedName } from "./realtime.js";
 import { loadTimetable, TIMETABLE_PATH } from "./timetable.js";
 
 /** Where the static timetable (GTFS) is published. */
 export const TIMETABLE_ORIGIN = "https://ssl.renfe.com";
+/** Where the real-time feeds are. */
+export const REALTIME_ORIGIN = "https://gtfsrt.renfe.com";
+
+/** The feeds refresh every few seconds; half a minute keeps a chatty model from hammering them. */
+export const FEED_TTL_MS = 30_000;
 
 /** The timetable is regenerated about once a day, so a day is as fresh as it gets. */
 export const TIMETABLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +24,8 @@ export const TIMETABLE_TTL_MS = 24 * 60 * 60 * 1000;
 export interface RenfeSession extends AdapterSession {
   /** The parsed timetable. Shared by concurrent callers and kept for a day. */
   timetable(): Promise<Gtfs>;
+  /** One real-time feed as Renfe published it. Kept for 30 seconds, and shared by concurrent callers. */
+  feed(name: FeedName): Promise<unknown>;
 }
 
 function client(context: AdapterContext, baseUrl: string): HttpClient {
@@ -36,6 +44,29 @@ function client(context: AdapterContext, baseUrl: string): HttpClient {
 
 export async function createSession(context: AdapterContext): Promise<RenfeSession> {
   const staticHttp = client(context, TIMETABLE_ORIGIN);
+  const realtimeHttp = client(context, REALTIME_ORIGIN);
+  const feeds = new TtlCache<unknown>(FEED_TTL_MS, 8);
+  const feedsLoading = new Map<FeedName, Promise<unknown>>();
+
+  function feed(name: FeedName): Promise<unknown> {
+    const cached = feeds.get(name);
+    if (cached !== undefined) return Promise.resolve(cached);
+
+    let pending = feedsLoading.get(name);
+    if (pending === undefined) {
+      pending = realtimeHttp
+        .requestJson<unknown>(FEED_PATHS[name])
+        .then((payload) => {
+          feeds.set(name, payload);
+          return payload;
+        })
+        .finally(() => {
+          feedsLoading.delete(name);
+        });
+      feedsLoading.set(name, pending);
+    }
+    return pending;
+  }
 
   // Per session, never module scope: two accounts of an adapter share a process.
   const parsed = new TtlCache<Gtfs>(TIMETABLE_TTL_MS, 1);
@@ -69,6 +100,7 @@ export async function createSession(context: AdapterContext): Promise<RenfeSessi
 
   return {
     timetable,
+    feed,
     async healthcheck(): Promise<void> {
       // The headers are enough to prove the file is there; the archive itself
       // is only downloaded and parsed when a tool needs it.
@@ -77,6 +109,7 @@ export async function createSession(context: AdapterContext): Promise<RenfeSessi
     },
     async close(): Promise<void> {
       parsed.clear();
+      feeds.clear();
     },
   };
 }

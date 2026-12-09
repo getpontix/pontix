@@ -3,6 +3,8 @@ import { ADAPTER_ID } from "./ids.js";
 import { createSession, type RenfeSession } from "./session.js";
 import { searchStationsTool } from "./tools/search-stations.js";
 import { searchTripsTool } from "./tools/search-trips.js";
+import { serviceAlertsTool } from "./tools/service-alerts.js";
+import { trainStatusTool } from "./tools/train-status.js";
 
 /**
  * Renfe connector.
@@ -28,6 +30,6 @@ export default defineAdapter<RenfeSession>({
   country: "ES",
   verifiedAt: "2026-12-10",
   credentials: { fields: [] },
-  tools: [searchStationsTool, searchTripsTool],
+  tools: [searchStationsTool, searchTripsTool, trainStatusTool, serviceAlertsTool],
   createSession,
 });

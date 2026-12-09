@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GTFS_FIXTURE } from "./__fixtures__/gtfs.js";
 import { makeZip } from "./__fixtures__/zip.js";
 import adapter from "./index.js";
-import { TIMETABLE_TTL_MS } from "./session.js";
+import { FEED_TTL_MS, TIMETABLE_TTL_MS } from "./session.js";
 
 function context(): AdapterContext {
   return {
@@ -105,6 +105,55 @@ describe("the session's timetable", () => {
     const session = await adapter.createSession(context());
     await session.healthcheck();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the session's real-time feeds", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+  it("reads the feed from Renfe's real-time host and shares one request between concurrent callers", async () => {
+    const fetchMock = vi.fn(async (_url: string) => json({ entity: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+    await Promise.all([session.feed("alerts"), session.feed("alerts")]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://gtfsrt.renfe.com/alerts.json");
+  });
+
+  it("keeps a feed for half a minute, per feed", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (_url: string) => json({ entity: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+    await session.feed("trip_updates_LD");
+    await session.feed("vehicle_positions");
+    vi.advanceTimersByTime(FEED_TTL_MS - 1000);
+    await session.feed("trip_updates_LD");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(2000);
+    await session.feed("trip_updates_LD");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "https://gtfsrt.renfe.com/trip_updates_LD.json",
+      "https://gtfsrt.renfe.com/vehicle_positions.json",
+      "https://gtfsrt.renfe.com/trip_updates_LD.json",
+    ]);
+  });
+
+  it("does not remember a failure, and reports a non-JSON answer as upstream_changed", async () => {
+    const fetchMock = vi
+      .fn<(url: string) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response("<html>oops</html>", { status: 200 }))
+      .mockResolvedValue(json({ entity: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await adapter.createSession(context());
+    await expect(session.feed("alerts")).rejects.toMatchObject({ code: "upstream_changed" });
+    await expect(session.feed("alerts")).resolves.toEqual({ entity: [] });
   });
 });
 
