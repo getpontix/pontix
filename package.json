@@ -1,6 +1,6 @@
 {
   "name": "pontix",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "private": true,
   "description": "Community catalog of MCP connectors for services without an official API. Bring your own credentials.",
   "license": "AGPL-3.0-only",

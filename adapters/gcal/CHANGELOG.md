@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-gcal@0.7.0...@pontix/adapter-gcal@0.7.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.6.1
+  * peerDependencies
+    * @pontix/core bumped to 0.6.1
+
 ## [0.7.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-gcal@0.6.0...@pontix/adapter-gcal@0.7.0) (2026-12-09)
 
 

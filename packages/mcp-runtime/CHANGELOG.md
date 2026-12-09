@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.2](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.8.1...@pontix/mcp-runtime@0.8.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **panel:** never overwrite an unreadable panel.json, and close the consent follow-ups ([#99](https://github.com/getpontix/pontix/issues/99)) ([4633aa4](https://github.com/getpontix/pontix/commit/4633aa447cad490a96d1714eafffc431c07bc03c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.6.1
+
 ## [0.8.1](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.8.0...@pontix/mcp-runtime@0.8.1) (2026-12-09)
 
 

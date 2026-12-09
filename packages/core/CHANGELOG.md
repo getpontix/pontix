@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/getpontix/pontix/compare/@pontix/core@0.6.0...@pontix/core@0.6.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **panel:** never overwrite an unreadable panel.json, and close the consent follow-ups ([#99](https://github.com/getpontix/pontix/issues/99)) ([4633aa4](https://github.com/getpontix/pontix/commit/4633aa447cad490a96d1714eafffc431c07bc03c))
+
 ## [0.6.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.5.0...@pontix/core@0.6.0) (2026-12-09)
 
 
