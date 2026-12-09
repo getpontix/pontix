@@ -30,6 +30,7 @@ import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
+import { handleFilesApi, parseFilesRoute } from "./files-api.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
@@ -437,7 +438,9 @@ async function handle(
     // `SameSite=Strict` cookie is withheld even from someone signed in. Send the
     // browser to the panel's own page, which holds the session and fetches the
     // file itself. Anything that is not a navigation gets the plain refusal.
-    if (wantsFile !== undefined && isNavigation(request)) {
+    // Only a connector's file has such a link; an upload is never shared
+    // outside the panel, so it gets the plain refusal like any other route.
+    if (wantsFile !== undefined && wantsFile.kind === "stored" && isNavigation(request)) {
       response.writeHead(302, { location: downloadHash(wantsFile.area, wantsFile.ref) });
       response.end();
       return;
@@ -453,6 +456,27 @@ async function handle(
   // A malformed `/files/...` is a miss like any other, not a route that exists.
   if (FILES_PATH.test(url.pathname)) {
     send(response, 404, { error: "no_file" });
+    return;
+  }
+
+  // The file area: list, upload for a connector, delete. A write needs the CSRF
+  // header like every other write; the upload streams its body to disk.
+  const filesRoute = parseFilesRoute(request.method, url.pathname);
+  if (filesRoute !== undefined) {
+    if (options.files === undefined) {
+      send(response, 501, { error: "no_file_store" });
+      return;
+    }
+    await handleFilesApi(filesRoute, {
+      request,
+      response,
+      files: options.files,
+      csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
+      uploadAreas: async () => {
+        const installed = await listModules(readConfig(options.configPath), options.sources, options.secrets);
+        return new Set(installed.flatMap((module) => module.accounts.map((account) => (account.primary ? module.id : `${module.id}@${account.name}`))));
+      },
+    });
     return;
   }
 
