@@ -497,9 +497,17 @@ return { name: stored.name, size: stored.size, expiresAt: stored.expiresAt.toISO
   retention (`PONTIX_FILES_TTL_DAYS`, 7). Stream with an `AsyncIterable` rather
   than buffering, pass `size` when the service states it, and let the store
   enforce the cap; you do not know it.
-- **Errors.** `FileTooLargeError` (code `invalid_input`, names the limit) when over
-  the cap, nothing kept; `not_supported` where this process serves no files
-  (`pontix check`, `pontix capture`); `invalid_input` for a misconfigured server.
+- **Errors.** Nothing is kept on any of them.
+  - `FileTooLargeError` (code `invalid_input`, names `PONTIX_FILES_MAX_BYTES`):
+    the file is over the per-file cap.
+  - `FileStoreFullError` (code `invalid_input`, names
+    `PONTIX_FILES_MAX_TOTAL_BYTES`): the whole store is full even after expired
+    files were removed. Retrying will not help until files expire.
+  - `not_supported`: this process serves no files (`pontix check`,
+    `pontix capture`).
+  - `invalid_input`: the server is misconfigured, or the store cannot be prepared.
+  - `upstream_unavailable`: no name could be allocated; trying again can succeed.
+
   Let them propagate, or map them like any other.
 - A tool that stores a file is third-party data when the file came from other
   people: declare it (`thirdPartyData: ["names", "files"]`).

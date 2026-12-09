@@ -163,12 +163,6 @@ export interface MediaFacts {
 }
 
 /**
- * The name, type and size of one attachment, or `invalid_input` when the message
- * has none that can be downloaded. A photo is always a JPEG; a document keeps
- * the sender's file name, and any other attachment gets `<kind>-<message id>`
- * with the extension its mime type usually has.
- */
-/**
  * Errors raised while a download streams come from the library after the
  * port's guard has returned, so they are mapped here, chunk by chunk, into the
  * same errors the guard gives (a flood wait keeps its seconds).
@@ -181,6 +175,12 @@ export async function* mapStreamErrors(mt: Mt, source: AsyncIterable<Uint8Array>
   }
 }
 
+/**
+ * The name, type and size of one attachment, or `invalid_input` when the message
+ * has none that can be downloaded. A photo is always a JPEG; a document keeps
+ * the sender's file name, and any other attachment gets `<kind>-<message id>`
+ * with the extension its mime type usually has.
+ */
 export function describeMedia(media: MediaFacts | null, messageId: number): Omit<MediaDownload, "bytes"> {
   if (media === null || !DOWNLOADABLE.has(media.type)) {
     throw new PontixError(
