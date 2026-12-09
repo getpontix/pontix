@@ -17,6 +17,7 @@ import {
   type Adapter,
   type AdapterSession,
   type LogLevel,
+  type ThirdPartyConsent,
 } from "@pontix/core";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,7 +25,7 @@ import { join } from "node:path";
 import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
-import { readPanelChoice, readThirdPartyConsent, selectEnabled, type PanelConsent } from "./enabled.js";
+import { readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
@@ -190,7 +191,7 @@ async function main(argv: readonly string[]): Promise<void> {
   // afterwards either.
   const watch = (served: {
     setEnabled: (ids: readonly string[]) => Promise<void>;
-    setThirdPartyConsent: (consent: PanelConsent) => Promise<void>;
+    setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
     replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
   }): (() => void) => {
     // Independent of the panel's choice: even modules named on the command line
@@ -464,7 +465,7 @@ async function resolveModules(
   /** The panel file's stamp from before it was read, so the watcher misses no change after it. */
   since?: string;
   /** What the panel recorded as allowed for tools that return other people's data. */
-  thirdPartyConsent: PanelConsent;
+  thirdPartyConsent: ThirdPartyConsent;
 }> {
   if (named.length > 0) {
     // Not watched in this mode, so read once. Naming modules escapes the

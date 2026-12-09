@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseThirdPartyConsent, type ThirdPartyConsent } from "@pontix/core";
 
 /**
  * Which modules the operator chose to run.
@@ -44,7 +45,7 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
  */
 export type PanelChoice =
   | { readonly state: "none" }
-  | { readonly state: "chosen"; readonly ids: readonly string[]; readonly consent: PanelConsent }
+  | { readonly state: "chosen"; readonly ids: readonly string[]; readonly consent: ThirdPartyConsent }
   | { readonly state: "unreadable" };
 
 export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
@@ -55,46 +56,18 @@ export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
     return {
       state: "chosen",
       ids: parsed.enabled.filter((id): id is string => typeof id === "string" && id !== ""),
-      consent: parseConsent((parsed as { thirdPartyConsent?: unknown }).thirdPartyConsent),
+      consent: parseThirdPartyConsent((parsed as { thirdPartyConsent?: unknown }).thirdPartyConsent),
     };
   } catch {
     return { state: "unreadable" };
   }
 }
 
-/** Module id, then tool name, then the kinds of other people's data the operator agreed to. */
-export type PanelConsent = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
-
-/**
- * The consent a `panel.json` value holds, keeping only what is well formed.
- *
- * Defensive in one direction: a malformed entry is dropped, never read as
- * consent. A tool whose list holds anything but strings is left out whole
- * rather than trimmed, because a half-understood list is not what the operator
- * agreed to.
- */
-export function parseConsent(value: unknown): PanelConsent {
-  if (!isRecord(value)) return {};
-  const consent: Record<string, Record<string, readonly string[]>> = {};
-  for (const [moduleId, tools] of Object.entries(value)) {
-    if (!isRecord(tools)) continue;
-    const kept: Record<string, readonly string[]> = {};
-    for (const [tool, kinds] of Object.entries(tools)) {
-      if (Array.isArray(kinds) && kinds.every((kind) => typeof kind === "string")) kept[tool] = kinds as string[];
-    }
-    if (Object.keys(kept).length > 0) consent[moduleId] = kept;
-  }
-  return consent;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * The consent recorded now, for a server that reads it once at startup.
  * Absent, unreadable or without the key all mean no consent.
  */
-export function readThirdPartyConsent(path = defaultConfigPath()): PanelConsent {
+export function readThirdPartyConsent(path = defaultConfigPath()): ThirdPartyConsent {
   const choice = readPanelChoice(path);
   return choice.state === "chosen" ? choice.consent : {};
 }

@@ -35,7 +35,7 @@ export function registerTools(
 
   for (const tool of adapter.tools) {
     const name = qualifiedToolName(adapter.id, tool.name);
-    const origin = { moduleId: adapter.id, qualifiedName: name };
+    const origin = { moduleId: adapter.id, qualifiedName: name, toolName: tool.name };
 
     const refused = refusal(tool, origin, options);
     if (refused?.gate === "writes") {

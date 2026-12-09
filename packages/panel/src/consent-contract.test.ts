@@ -1,0 +1,74 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// The CLI does not depend on the panel, and must not: the server cannot carry a
+// web interface it does not need. The panel may depend on the CLI for its tests,
+// which is the direction that makes this contract checkable without a cycle.
+import { readEnabledIds, readPanelChoice, readThirdPartyConsent } from "@pontix/cli/dist/enabled.js";
+import { setConsent, toggle, writeConfig, readConfig, type PanelConfig } from "./config.js";
+
+/**
+ * What the panel writes is what `pontix serve` reads. Each side keeps its own
+ * code for the file, so only a test that runs the real writer into the real
+ * reader notices when one of them changes alone.
+ */
+describe("panel.json: panel writer to `pontix serve` reader", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "pontix-contract-"));
+    path = join(dir, "panel.json");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const KINDS = ["names", "email addresses"];
+
+  it("reads the choice and the consent exactly as the panel wrote them", () => {
+    let config: PanelConfig = { enabled: [] };
+    config = toggle(config, "padel", true);
+    config = toggle(config, "google-calendar", true);
+    config = setConsent(config, "padel", "roster", KINDS);
+    config = setConsent(config, "padel", "search_courts", ["names"]);
+    writeConfig(path, config);
+
+    const expected = { padel: { roster: KINDS, search_courts: ["names"] } };
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["google-calendar", "padel"], consent: expected });
+    expect(readThirdPartyConsent(path)).toEqual(expected);
+    expect(readEnabledIds(path)).toEqual(["google-calendar", "padel"]);
+    // And the panel reads back what it wrote, so the two sides see one consent.
+    expect(readConfig(path).thirdPartyConsent).toEqual(expected);
+  });
+
+  it("reads no consent once the panel has revoked all of it", () => {
+    let config = setConsent(toggle({ enabled: [] }, "padel", true), "padel", "roster", KINDS);
+    writeConfig(path, config);
+    config = setConsent(readConfig(path), "padel", "roster", undefined);
+    writeConfig(path, config);
+
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: {} });
+    expect(readThirdPartyConsent(path)).toEqual({});
+  });
+
+  it("reads an empty choice as chosen, not as nothing recorded", () => {
+    writeConfig(path, { enabled: [] });
+
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {} });
+  });
+
+  it("agrees with the panel on what is not valid: a module id that is not a plain id is no consent to either", () => {
+    // Hand-edited, since the panel's own writer never produces it.
+    writeFileSync(path, JSON.stringify({ enabled: ["padel"], thirdPartyConsent: { "../x": { roster: KINDS }, padel: { roster: KINDS } } }));
+
+    const expected = { padel: { roster: KINDS } };
+    expect(readThirdPartyConsent(path)).toEqual(expected);
+    expect(readConfig(path).thirdPartyConsent).toEqual(expected);
+  });
+
+  it("keeps the keys it does not own through a write, which the server ignores", () => {
+    writeFileSync(path, JSON.stringify({ enabled: ["padel"], futureKey: { a: 1 } }));
+    writeConfig(path, setConsent(readConfig(path), "padel", "roster", KINDS));
+
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: { padel: { roster: KINDS } } });
+  });
+});

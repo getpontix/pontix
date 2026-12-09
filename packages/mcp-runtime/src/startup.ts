@@ -49,7 +49,7 @@ export interface StartedModule {
 export function servedToolNames(adapter: Adapter<AdapterSession>, options: ServeOptions): string[] {
   return adapter.tools
     .map((tool) => ({ tool, qualifiedName: qualifiedToolName(adapter.id, tool.name) }))
-    .filter(({ tool, qualifiedName }) => registrable(tool, { moduleId: adapter.id, qualifiedName }, options))
+    .filter(({ tool, qualifiedName }) => registrable(tool, { moduleId: adapter.id, qualifiedName, toolName: tool.name }, options))
     .map(({ qualifiedName }) => qualifiedName);
 }
 

@@ -94,6 +94,9 @@ describe("following the panel's file", () => {
 
     write('{ "enabled": ["alp');
     await new Promise((done) => setTimeout(done, 100));
+    // The padding makes this file a different size from the truncated one above,
+    // so the watcher's mtime/size stamp differs between the two writes even when
+    // both land inside the same timestamp tick.
     write('{"enabled":"alpha","pad":"xxxxxxxxxxxxxxxx"}');
     await new Promise((done) => setTimeout(done, 100));
 

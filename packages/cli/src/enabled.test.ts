@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseConsent, readEnabledIds, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
+import { readEnabledIds, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 
 /**
  * The file the control panel writes and the server reads.
@@ -118,17 +118,11 @@ describe("reading third-party consent", () => {
   });
 
   it("drops malformed entries instead of failing or granting them", () => {
-    expect(parseConsent("yes")).toEqual({});
-    expect(parseConsent(["padel"])).toEqual({});
-    expect(parseConsent({ padel: "everything" })).toEqual({});
-    expect(parseConsent({ padel: ["roster"] })).toEqual({});
-    expect(parseConsent({ padel: { roster: "names" } })).toEqual({});
-    expect(
-      parseConsent({
-        padel: { roster: ["names", 7], lookup: ["names"], bad: null },
-        tennis: { x: "all" },
-      }),
-    ).toEqual({ padel: { lookup: ["names"] } });
+    expect(readThirdPartyConsent(write({ enabled: ["padel"], thirdPartyConsent: { padel: { roster: ["names", 7], lookup: ["names"] } } }))).toEqual({
+      padel: { lookup: ["names"] },
+    });
+    // The id check is the shared parser's; the full cases live with it, in core.
+    expect(readThirdPartyConsent(write({ enabled: ["padel"], thirdPartyConsent: { "../x": { roster: ["names"] } } }))).toEqual({});
   });
 
   it("keeps serving the modules when the consent is malformed", () => {

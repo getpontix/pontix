@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { MODULE_ID, parseThirdPartyConsent, type ThirdPartyConsent } from "@pontix/core";
 
 /**
  * Which modules the operator has switched on.
@@ -17,11 +18,8 @@ export interface PanelConfig {
    * tool. The tool key is the adapter's own name (`search_offers`), not the
    * qualified one a model sees (`infojobs_search_offers`). Absent means none.
    */
-  readonly thirdPartyConsent?: PanelConsent;
+  readonly thirdPartyConsent?: ThirdPartyConsent;
 }
-
-/** Module id, then the adapter's tool name, then the agreed kinds. */
-export type PanelConsent = Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
 
 const EMPTY: PanelConfig = { enabled: [] };
 
@@ -59,7 +57,7 @@ export function inspectConfig(path: string): ConfigRead {
     const document = parsed as Record<string, unknown>;
     const enabled = "enabled" in document ? document["enabled"] : [];
     if (!Array.isArray(enabled)) return UNREADABLE;
-    const consent = readConsent(document["thirdPartyConsent"]);
+    const consent = parseThirdPartyConsent(document["thirdPartyConsent"]);
     // Ignore anything that is not a plain id: this file is writable by whoever
     // holds the volume, and it feeds a command line further down.
     return {
@@ -84,24 +82,6 @@ const UNREADABLE: ConfigRead = { state: "unreadable", config: EMPTY, document: {
  */
 export function readConfig(path: string): PanelConfig {
   return inspectConfig(path).config;
-}
-
-/**
- * Only well-formed entries: a malformed one is dropped, never read as consent,
- * and a tool whose list holds anything but strings is left out whole.
- */
-function readConsent(value: unknown): PanelConsent {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  const consent: Record<string, Record<string, readonly string[]>> = {};
-  for (const [moduleId, tools] of Object.entries(value)) {
-    if (!ID.test(moduleId) || typeof tools !== "object" || tools === null || Array.isArray(tools)) continue;
-    const kept: Record<string, readonly string[]> = {};
-    for (const [tool, kinds] of Object.entries(tools)) {
-      if (Array.isArray(kinds) && kinds.every((kind) => typeof kind === "string")) kept[tool] = kinds as string[];
-    }
-    if (Object.keys(kept).length > 0) consent[moduleId] = kept;
-  }
-  return consent;
 }
 
 /**
@@ -140,7 +120,7 @@ export function writeConfig(path: string, config: PanelConfig): void {
 }
 
 /** Module ids are package-name segments; nothing else is allowed near a shell. */
-export const ID = /^[a-z][a-z0-9-]{0,39}$/;
+export const ID = MODULE_ID;
 
 export function toggle(config: PanelConfig, id: string, on: boolean): PanelConfig {
   const set = new Set(config.enabled);
