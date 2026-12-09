@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-wallapop@0.6.1...@pontix/adapter-wallapop@0.6.2) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.6.1
+  * peerDependencies
+    * @pontix/core bumped to 0.6.1
+
 ## [0.6.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-wallapop@0.6.0...@pontix/adapter-wallapop@0.6.1) (2026-12-09)
 
 

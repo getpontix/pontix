@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.17.0...@pontix/cli@0.17.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **panel:** never overwrite an unreadable panel.json, and close the consent follow-ups ([#99](https://github.com/getpontix/pontix/issues/99)) ([4633aa4](https://github.com/getpontix/pontix/commit/4633aa447cad490a96d1714eafffc431c07bc03c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.6.1
+    * @pontix/mcp-runtime bumped to 0.8.2
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.5.2
+
 ## [0.17.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.16.0...@pontix/cli@0.17.0) (2026-12-09)
 
 
