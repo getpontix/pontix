@@ -9,9 +9,12 @@ import { readEnabledIds, readPanelChoice, readThirdPartyConsent } from "@pontix/
 import { setConsent, toggle, writeConfig, readConfig, type PanelConfig } from "./config.js";
 
 /**
- * What the panel writes is what `pontix serve` reads. Each side keeps its own
- * code for the file, so only a test that runs the real writer into the real
- * reader notices when one of them changes alone.
+ * What the panel writes is what `pontix serve` reads. Both parse consent with
+ * core's shared parser, but each side still keeps its own code for the rest of
+ * the file (the panel's writer and serializer, the CLI's reader of `enabled`
+ * and of a missing or broken file), so only a test that runs the real writer
+ * into the real reader notices when one of them changes alone. The reader runs
+ * from source (see vitest.config.ts), never from a possibly stale build.
  */
 describe("panel.json: panel writer to `pontix serve` reader", () => {
   let dir: string;
