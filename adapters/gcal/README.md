@@ -131,6 +131,30 @@ covers reading, creating and deleting events — the delete was measured on
 is then a credential like any
 other.
 
+From a terminal, `pontix login gcal` does the sign-in:
+
+```bash
+pontix login gcal [--port <n>] [--account <name>]
+```
+
+It prints a Google authorization address (and tries to open it in a browser; the
+address is printed either way), waits for Google to redirect to
+`http://127.0.0.1:<port>/oauth/callback`, exchanges the code with PKCE and stores
+the refresh token. It waits five minutes, and on a refusal or a timeout it stores
+nothing and exits with status 1. A callback carrying another sign-in's state is
+turned away in the browser and the command keeps waiting. The client id and secret are
+read from `PONTIX_GCAL_CLIENT_ID` and `PONTIX_GCAL_CLIENT_SECRET` (the environment
+or `--env-file`), or from the credential store, where a stored value wins.
+
+- **Desktop app** client (recommended): Google accepts any loopback port, so no
+  flag is needed and the port is chosen for you.
+- **Web application** client: Google requires the redirect to match a registered
+  URI exactly. Register `http://127.0.0.1:<port>/oauth/callback` and pass the same
+  `--port <port>`.
+
+The listener binds `127.0.0.1` only, so the browser must run on the machine where
+you run the command.
+
 **A project in "Testing" publishing status issues refresh tokens that expire
 after 7 days.** This is the failure you will actually hit. When it happens the
 connector answers `auth_required` with a message naming that cause, and does not
