@@ -97,3 +97,17 @@ export function toast(message: string): void {
 }
 
 export { el };
+
+/** Saves a fetched file: a temporary link, clicked once and removed. */
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.style.display = "none";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  // After the click has been handled; revoking at once can cancel the save.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

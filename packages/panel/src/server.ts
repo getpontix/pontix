@@ -30,6 +30,7 @@ import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
+import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
   OAuthDeclarationError,
@@ -61,6 +62,11 @@ export interface PanelOptions {
    * this on any address a network can reach — `index.ts` does.
    */
   readonly openAccess?: boolean;
+  /**
+   * Where stored files are and how long they stay. Without it `/files/...`
+   * answers 404, which is right for a panel with nothing to serve.
+   */
+  readonly files?: PanelFiles;
   /** Where the session signing key lives, so a restart does not sign you out. */
   readonly sessionKeyPath?: string;
   readonly sources: Sources;
@@ -424,8 +430,29 @@ async function handle(
     return;
   }
 
+  const wantsFile = request.method === "GET" || request.method === "HEAD" ? parseFilePath(url.pathname) : undefined;
+
   if (!signedIn) {
+    // A link opened from a chat client is a cross-site navigation, so the
+    // `SameSite=Strict` cookie is withheld even from someone signed in. Send the
+    // browser to the panel's own page, which holds the session and fetches the
+    // file itself. Anything that is not a navigation gets the plain refusal.
+    if (wantsFile !== undefined && isNavigation(request)) {
+      response.writeHead(302, { location: downloadHash(wantsFile.area, wantsFile.ref) });
+      response.end();
+      return;
+    }
     send(response, 401, { error: "sign_in_required" });
+    return;
+  }
+
+  if (wantsFile !== undefined) {
+    serveStoredFile(request, response, options.files, wantsFile);
+    return;
+  }
+  // A malformed `/files/...` is a miss like any other, not a route that exists.
+  if (FILES_PATH.test(url.pathname)) {
+    send(response, 404, { error: "no_file" });
     return;
   }
 

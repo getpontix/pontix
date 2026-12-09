@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, resolveSecretKey } from "@pontix/core";
+import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, readFilesConfig, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
@@ -99,6 +99,8 @@ async function main(): Promise<void> {
       ? {}
       : { sourceUrl: process.env["PONTIX_PANEL_SOURCE_URL"] }),
     configPath,
+    // The same directory the server writes into; the container entrypoint sets it for both.
+    files: readFilesConfig(process.env, homedir()),
     sources: {
       cli: process.env["PONTIX_CLI"] ?? "pontix",
       envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),

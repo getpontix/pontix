@@ -23,11 +23,12 @@ import {
   ConfigUnreadableError,
   updateModule,
 } from "./api.js";
-import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom.js";
+import { applyLocale, el, fillLanguagePicker, openTab, saveBlob, show, toast } from "./dom.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
 import { checkVerdict, layerRefusalText } from "./format.js";
 import { format as fmt } from "./i18n.js";
+import { downloadStored, parseDownloadHash } from "./download.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
@@ -1024,9 +1025,26 @@ async function load(): Promise<void> {
     void refreshPontixUpdate();
     // A page opened (or reloaded) while a confirmation runs picks it up.
     for (const module of state.modules) if (module.confirming === true) watchConfirming(module.id);
+    void runPendingDownload();
   } catch {
     toast(stringsFor(state).cannotRead);
   }
+}
+
+/**
+ * A link to a stored file, opened outside the panel, lands here as
+ * `#download=<area>/<ref>` (see `download.ts`). Runs once there is a session:
+ * from `load`, so a first visit and a visit that had to sign in both end up here.
+ * The fragment is cleared whatever the outcome, so a reload never repeats it.
+ */
+async function runPendingDownload(): Promise<void> {
+  const target = parseDownloadHash(location.hash);
+  if (target === null) return;
+  const t = stringsFor(state);
+  const result = await downloadStored(target, saveBlob);
+  history.replaceState(null, "", location.pathname + location.search);
+  if (result.outcome === "saved") toast(fmt(t.downloadSaved, { a: result.name }));
+  else toast(result.outcome === "missing" ? t.downloadMissing : t.downloadFailed);
 }
 
 /**

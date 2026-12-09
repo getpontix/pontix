@@ -193,6 +193,9 @@ export interface Strings {
   readonly rollbackConfirm: string;
   readonly rollbackRunning: string;
   readonly rollbackDone: string;
+  readonly downloadSaved: string;
+  readonly downloadMissing: string;
+  readonly downloadFailed: string;
   readonly rollbackFailed: string;
   /** Why an in-place install or rollback was refused, by the server's refusal code; `other` is the fallback. */
   readonly layerRefusals: Readonly<Record<string, string>>;
@@ -508,6 +511,9 @@ export const STRINGS: Record<Locale, Strings> = {
     rollbackConfirm: "Return {a} to the version baked into the image? It applies live, no restart needed.",
     rollbackRunning: "Rolling back…",
     rollbackDone: "Back to the image's version; applied live, no restart needed.",
+    downloadSaved: "Downloaded {a}",
+    downloadMissing: "That file is no longer available. Stored files are deleted after a few days.",
+    downloadFailed: "The file could not be downloaded.",
     rollbackFailed: "The rollback failed:",
     layerRefusals: {
       verifier_unavailable: "The signature checker could not be loaded, so nothing was installed.",
@@ -821,6 +827,9 @@ export const STRINGS: Record<Locale, Strings> = {
     rollbackConfirm: "¿Devolver {a} a la versión incluida en la imagen? Se aplica en vivo, sin reiniciar.",
     rollbackRunning: "Volviendo…",
     rollbackDone: "De vuelta a la versión de la imagen; aplicado en vivo, sin reiniciar.",
+    downloadSaved: "Descargado {a}",
+    downloadMissing: "Ese archivo ya no está disponible. Los archivos guardados se borran a los pocos días.",
+    downloadFailed: "No se pudo descargar el archivo.",
     rollbackFailed: "No se pudo volver atrás:",
     layerRefusals: {
       verifier_unavailable: "No se pudo cargar el verificador de firmas, así que no se instaló nada.",
