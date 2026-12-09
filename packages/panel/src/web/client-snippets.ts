@@ -56,6 +56,25 @@ export function detectPlatform(nav: {
 
 /** Whether the address points at this machine, where cloud connectors cannot follow. */
 export function isLoopbackUrl(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return false;
+  }
+  // The whole 127/8 block and `*.localhost` resolve to this machine, and 0.0.0.0
+  // is a bind address no cloud can dial.
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    /^127(\.\d{1,3}){3}$/.test(host) ||
+    host === "[::1]" ||
+    host === "0.0.0.0"
+  );
+}
+
+/** The hosts mcp-remote itself accepts over plain http without `--allow-http`. */
+function mcpRemoteAllowsHttp(url: string): boolean {
   try {
     return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
   } catch {
@@ -83,7 +102,7 @@ function json(value: unknown): string {
  */
 function needsAllowHttp(url: string): boolean {
   try {
-    return new URL(url).protocol === "http:" && !isLoopbackUrl(url);
+    return new URL(url).protocol === "http:" && !mcpRemoteAllowsHttp(url);
   } catch {
     return false;
   }
@@ -107,7 +126,7 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
     return [
       exportToken(token, platform),
       // `${PONTIX_AUTH}` stays literal: Claude Code expands it when it connects.
-      { kind: "terminal", text: `claude mcp add --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"` },
+      { kind: "terminal", text: `claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"` },
     ];
   }
   const mac = platform === "macos";

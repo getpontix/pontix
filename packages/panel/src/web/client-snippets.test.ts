@@ -69,7 +69,7 @@ describe("client snippets", () => {
   it("falls back to the variable on Windows for Claude Code", () => {
     expect(snippet("claude-code", PROD, TOKEN, "windows").map((part) => part.text)).toEqual([
       `setx ${TOKEN_VAR} "${TOKEN}"`,
-      `claude mcp add --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+      `claude mcp add -s user --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
     ]);
   });
 
@@ -148,6 +148,11 @@ describe("loopback addresses", () => {
     ["http://localhost:7800/mcp", true],
     ["http://127.0.0.1:7800/mcp", true],
     ["http://[::1]:7800/mcp", true],
+    ["http://127.0.1.1:7800/mcp", true],
+    ["http://0.0.0.0:7800/mcp", true],
+    ["http://localhost.:7800/mcp", true],
+    ["http://pontix.localhost:7800/mcp", true],
+    ["http://127.example.com/mcp", false],
     ["https://pontix-mcp.ravenlab.dev/mcp", false],
     ["http://nas.lan:7800/mcp", false],
     ["not a url", false],
