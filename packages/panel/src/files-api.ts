@@ -98,17 +98,30 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 /** Answers one files route. Never throws: a failure is a status the page can read. */
 export async function handleFilesApi(route: FilesRoute, context: FilesApiContext): Promise<void> {
   const { response, files } = context;
+  // A failure on disk, or in the lookup of installed connectors, is a status the
+  // page can read. What went wrong stays out of the answer: it can hold paths.
+  const failed = (status: number, error: string): void => {
+    if (!response.headersSent) send(response, status, { error });
+    else response.destroy();
+  };
+
   if (route.action === "list") {
-    const [list, usedBytes] = await Promise.all([listStoredFiles(files), measureFiles(files.dir)]);
-    const answer: FilesAnswer = {
-      dir: files.dir,
-      maxBytes: files.maxBytes,
-      maxTotalBytes: files.maxTotalBytes,
-      usedBytes,
-      ttlMs: files.ttlMs,
-      files: list,
-    };
-    send(response, 200, answer);
+    try {
+      // One after the other: if the second throws on the spot, the first would be left a rejection nobody handles.
+      const list = await listStoredFiles(files);
+      const usedBytes = await measureFiles(files.dir);
+      const answer: FilesAnswer = {
+        dir: files.dir,
+        maxBytes: files.maxBytes,
+        maxTotalBytes: files.maxTotalBytes,
+        usedBytes,
+        ttlMs: files.ttlMs,
+        files: list,
+      };
+      send(response, 200, answer);
+    } catch {
+      failed(500, "files_unreadable");
+    }
     return;
   }
 
@@ -119,23 +132,57 @@ export async function handleFilesApi(route: FilesRoute, context: FilesApiContext
   }
 
   if (route.action === "delete") {
-    const removed = await deleteStoredFile(files, route.area, route.ref, route.kind);
-    if (removed) send(response, 200, { deleted: true });
-    else send(response, 404, { error: "no_file" });
+    try {
+      const removed = await deleteStoredFile(files, route.area, route.ref, route.kind);
+      if (removed) send(response, 200, { deleted: true });
+      else send(response, 404, { error: "no_file" });
+    } catch {
+      failed(500, "delete_failed");
+    }
     return;
   }
 
   // Only a connector that is installed (and an account it has) has an area to
   // upload into; a typo or a removed connector must not grow a folder.
-  if (!(await context.uploadAreas()).has(route.area)) {
+  let areas: ReadonlySet<string>;
+  try {
+    areas = await context.uploadAreas();
+  } catch {
+    // The list comes from the CLI; it being unavailable is not the request's fault.
+    failed(502, "connectors_unavailable");
+    return;
+  }
+  if (!areas.has(route.area)) {
     send(response, 404, { error: "unknown_area" });
     return;
   }
-  await receiveUpload(context.request, response, files, route.area);
+  try {
+    await receiveUpload(context.request, response, files, route.area);
+  } catch {
+    failed(500, "upload_failed");
+  }
 }
 
-/** Bytes the uploads in flight in this process have written so far; the disk count cannot see them all yet. */
-let inFlightBytes = 0;
+/**
+ * Bytes the uploads in flight have written so far; the disk count cannot see
+ * them all yet. Kept per panel (keyed by its `files` settings object), so two
+ * panels over different folders never charge each other.
+ */
+const ledgers = new WeakMap<PanelFiles, { bytes: number }>();
+
+function ledgerOf(files: PanelFiles): { bytes: number } {
+  let ledger = ledgers.get(files);
+  if (ledger === undefined) {
+    ledger = { bytes: 0 };
+    ledgers.set(files, ledger);
+  }
+  return ledger;
+}
+
+/** Bytes of uploads running right now for this panel's store: zero when none is. */
+export function uploadsInFlight(files: PanelFiles): number {
+  return ledgerOf(files).bytes;
+}
 
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/i;
 
@@ -166,13 +213,37 @@ async function isNotPlainDirectory(path: string): Promise<boolean> {
   }
 }
 
-/** Ends the exchange without leaving a client uploading into a closed door unannounced. */
+/** The most of a refused upload's body that is read and thrown away, and for how long, before the socket is dropped. */
+const DRAIN_MAX_BYTES = 8 * 1024 * 1024;
+const DRAIN_MAX_MS = 5000;
+
+/**
+ * Answers a refusal while the client may still be sending.
+ *
+ * Destroying the request at once would reset the connection and the client
+ * would see a network error instead of the reason, and so would closing the
+ * connection (`Connection: close` shuts the socket under a client that is still
+ * writing: EPIPE). So the answer goes out on the open connection and the rest of
+ * the body is read and discarded, up to a limit, before the socket is dropped.
+ */
 function refuse(request: IncomingMessage, response: ServerResponse, status: number, error: string): void {
   if (!response.headersSent) {
-    response.writeHead(status, { "content-type": "application/json; charset=utf-8", connection: "close" });
+    response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   }
-  // The rest of the body is not wanted: let the answer out, then drop the socket.
-  response.end(JSON.stringify({ error }), () => setImmediate(() => request.destroy()));
+  response.end(JSON.stringify({ error }), () => {
+    if (request.destroyed || request.readableEnded) return;
+    let seen = 0;
+    const timer = setTimeout(() => request.destroy(), DRAIN_MAX_MS);
+    timer.unref();
+    request.on("data", (chunk: Buffer) => {
+      seen += chunk.byteLength;
+      if (seen > DRAIN_MAX_BYTES) request.destroy();
+    });
+    request.on("close", () => clearTimeout(timer));
+    request.on("end", () => clearTimeout(timer));
+    request.on("error", () => undefined);
+    request.resume();
+  });
 }
 
 class UploadRefused extends Error {
@@ -203,14 +274,15 @@ async function receiveUpload(request: IncomingMessage, response: ServerResponse,
     return;
   }
 
+  const ledger = ledgerOf(files);
   let folder: string | undefined;
   let charged = 0;
   try {
     // What the disk holds when this upload begins. Uploads already running have
-    // partly counted themselves in it and are added again through `inFlightBytes`:
+    // partly counted themselves in it and are added again through the ledger:
     // an over-estimate on purpose, because the cap is the thing not to cross.
     const base = await measureFiles(files.dir);
-    if (base + inFlightBytes + (known ?? 0) > files.maxTotalBytes) throw new UploadRefused(507, "store_full");
+    if (base + ledger.bytes + (known ?? 0) > files.maxTotalBytes) throw new UploadRefused(507, "store_full");
 
     const root = resolve(files.dir);
     const areaDir = join(root, area);
@@ -242,13 +314,15 @@ async function receiveUpload(request: IncomingMessage, response: ServerResponse,
     const handle = await open(join(folder, "blob.part"), "wx", 0o600);
     let size = 0;
     try {
-      for await (const chunk of request as AsyncIterable<Buffer>) {
+      // `destroyOnReturn: false`: leaving the loop on a refusal must not destroy
+      // the request, or the answer would be lost to a reset (see `refuse`).
+      for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
         size += chunk.byteLength;
         if (size > files.maxBytes) throw new UploadRefused(413, "file_too_large");
         charged += chunk.byteLength;
-        inFlightBytes += chunk.byteLength;
+        ledger.bytes += chunk.byteLength;
         // Counted as it arrives, so a client that lied about its length cannot pass the cap.
-        if (base + inFlightBytes > files.maxTotalBytes) throw new UploadRefused(507, "store_full");
+        if (base + ledger.bytes > files.maxTotalBytes) throw new UploadRefused(507, "store_full");
         await handle.write(chunk);
       }
     } finally {
@@ -269,9 +343,11 @@ async function receiveUpload(request: IncomingMessage, response: ServerResponse,
   } catch (error) {
     if (folder !== undefined) await rm(folder, { recursive: true, force: true }).catch(() => undefined);
     if (error instanceof UploadRefused) refuse(request, response, error.status, error.code);
-    // A client that went away mid-upload has nobody to answer; anything else is ours.
-    else if (!request.destroyed && !response.headersSent) send(response, 500, { error: "upload_failed" });
+    // A client that went away mid-upload has nobody to answer (its response is
+    // destroyed with the socket); anything else is ours. The request being
+    // destroyed says nothing: Node does that once the body has been read.
+    else if (!response.destroyed && !response.headersSent) send(response, 500, { error: "upload_failed" });
   } finally {
-    inFlightBytes -= charged;
+    ledger.bytes -= charged;
   }
 }
