@@ -93,16 +93,19 @@ jobs:
       - name: Refuse a version tag that already exists
         env:
           TAG: ${{ steps.version.outputs.image }}
-          REPO: ${{ github.repository }}
+          # The same name the push below uses, lowercase as GHCR requires.
+          REPO: getpontix/pontix
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           token=$(curl -fsS -u "$ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$REPO:pull" | jq -er .token)
+          # Every manifest type the registry may hold for a tag, so an existing
+          # one answers 200 whatever format it was pushed in.
           status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
             -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-            "https://ghcr.io/v2/$REPO/manifests/$TAG")
+            "https://ghcr.io/v2/$REPO/manifests/$TAG" || true)
           case "$status" in
             404) echo "ghcr.io/$REPO:$TAG is new" ;;
             200)
