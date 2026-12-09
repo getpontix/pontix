@@ -313,9 +313,19 @@ export async function startModules(
     await current?.accounts?.retire();
   };
 
+  /** A fresh retry budget for a slot that just went down. */
+  const restartRetries = (slot: Slot): void => {
+    clearTimeout(slot.retryTimer);
+    slot.retries = 0;
+    scheduleRetry(slot);
+  };
+
   const applyConsent = async (next: ThirdPartyConsent): Promise<void> => {
     const previous = consent;
     consent = next;
+    // Modules to start again run after every running module has its tools
+    // changed: a start can be slow, and a revoke must not wait behind it.
+    const revive: Slot[] = [];
     try {
       for (const slot of slots.values()) {
         const { adapter } = slot.resolved;
@@ -323,10 +333,7 @@ export async function startModules(
         if (slot.registrationFailed === true && slot.current?.register === undefined) {
           // Down because of an earlier change: the file's consent is what the
           // operator wants now, so start it again against it, diff or not.
-          clearTimeout(slot.retryTimer);
-          slot.retries = 0;
-          await bringUp(slot);
-          if (slot.current?.register === undefined) scheduleRetry(slot);
+          revive.push(slot);
           continue;
         }
         if (slot.current?.register === undefined) continue;
@@ -344,10 +351,15 @@ export async function startModules(
         } catch (error) {
           // One module failing must not stop the others from being applied.
           await failRegistration(slot, error);
-          clearTimeout(slot.retryTimer);
-          slot.retries = 0;
-          scheduleRetry(slot);
+          restartRetries(slot);
         }
+      }
+      for (const slot of revive) {
+        if (closed || !slot.enabled) continue;
+        clearTimeout(slot.retryTimer);
+        slot.retries = 0;
+        await bringUp(slot);
+        if (slot.current?.register === undefined) scheduleRetry(slot);
       }
     } finally {
       reporter?.modules(currentModules());
