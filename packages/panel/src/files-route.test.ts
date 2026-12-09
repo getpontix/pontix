@@ -77,6 +77,17 @@ describe("GET /files/<area>/<ref>", () => {
     expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
   });
 
+  it("sends the blob's real size as Content-Length, whatever meta.json claims", async () => {
+    const folder = put("telegram", REF_A);
+    writeFileSync(join(folder, "meta.json"), JSON.stringify({ name: "a.bin", mimeType: "x/y", size: 3, createdAt: Date.now() }));
+    const { base, cookie } = await start();
+
+    const response = await fetch(`${base}/files/telegram/${REF_A}`, { headers: { cookie } });
+
+    expect(response.headers.get("content-length")).toBe(String(BYTES.length));
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
+  });
+
   it("serves an account's area, @ and all", async () => {
     put("telegram@work", REF_A);
     const { base, cookie } = await start();

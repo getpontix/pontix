@@ -95,6 +95,11 @@ describe("locateStoredFile", () => {
     expect(found?.blobPath).toBe(join(dir, "telegram", REF, "blob"));
     expect(found?.meta.name).toBe("n.txt");
   });
+  it("reports the blob's real size, not the one meta.json claims", () => {
+    put("telegram", REF); // meta says 5, blob is 5 bytes
+    writeFileSync(join(dir, "telegram", REF, "blob"), "twelve bytes");
+    expect(locateStoredFile(config(), "telegram", REF, now)?.blobSize).toBe(12);
+  });
   it("refuses malformed names without touching the disk", () => {
     put("telegram", REF);
     for (const [area, ref] of [["..", REF], ["telegram", ".."], ["telegram", REF.toUpperCase()], ["tele/gram", REF], ["telegram", `${REF}/..`]] as const) {

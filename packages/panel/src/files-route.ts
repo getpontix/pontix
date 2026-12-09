@@ -69,7 +69,7 @@ export function serveStoredFile(
   response.writeHead(200, {
     "content-type": "application/octet-stream",
     "content-disposition": contentDisposition(found.meta.name),
-    "content-length": String(found.meta.size),
+    "content-length": String(found.blobSize),
   });
   if (request.method === "HEAD") {
     response.end();

@@ -338,7 +338,9 @@ export interface AdapterContext {
    * (`pontix check`, `pontix capture`): there is nobody to collect the file.
    * Throws `FileTooLargeError` past the operator's size cap, and leaves nothing
    * behind when it does. Throws `invalid_input` when the operator's file
-   * settings are malformed or the store cannot be prepared (see `FileStore`).
+   * settings are malformed or the store cannot be prepared (see `FileStore`),
+   * and `upstream_unavailable` if no free name could be allocated (retryable).
+   * A source stream not read to its end is closed on every refusal.
    */
   readonly files: FileStore;
 }

@@ -131,21 +131,21 @@ export function locateStoredFile(
   area: string,
   ref: string,
   now: number = Date.now(),
-): { readonly blobPath: string; readonly meta: StoredFileMeta } | undefined {
+): { readonly blobPath: string; readonly meta: StoredFileMeta; readonly blobSize: number } | undefined {
   if (!FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)) return undefined;
   const root = resolve(config.dir);
   const folder = resolve(root, area, ref);
   // Belt and braces: both patterns already exclude separators and dots.
   if (!folder.startsWith(root + sep)) return undefined;
   try {
-    for (const path of [join(root, area), folder, join(folder, "meta.json"), join(folder, "blob")]) {
-      const info = lstatSync(path);
-      if (info.isSymbolicLink()) return undefined;
+    for (const path of [join(root, area), folder, join(folder, "meta.json")]) {
+      if (lstatSync(path).isSymbolicLink()) return undefined;
     }
-    if (!lstatSync(join(folder, "blob")).isFile()) return undefined;
+    const blob = lstatSync(join(folder, "blob"));
+    if (blob.isSymbolicLink() || !blob.isFile()) return undefined;
     const meta = parseFileMeta(readFileSync(join(folder, "meta.json"), "utf8"));
     if (meta === undefined || meta.createdAt + config.ttlMs <= now) return undefined;
-    return { blobPath: join(folder, "blob"), meta };
+    return { blobPath: join(folder, "blob"), meta, blobSize: blob.size };
   } catch {
     return undefined;
   }

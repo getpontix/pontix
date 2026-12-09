@@ -53,7 +53,15 @@ export interface FileStore {
    *   (`pontix check`, `pontix capture`).
    * @throws PontixError `invalid_input` when the server's file settings
    *   (`PONTIX_FILES_*`, `PONTIX_PANEL_PUBLIC_URL`) are malformed, when the
-   *   area cannot be named, or when the store cannot be prepared.
+   *   area cannot be named, or when the store cannot be prepared (including
+   *   a directory that cannot be created, such as a permission error).
+   * @throws PontixError `upstream_unavailable` in the practically impossible
+   *   case that no free name could be allocated after several attempts;
+   *   nothing is kept and saving again can succeed.
+   *
+   * Whatever it throws, an `AsyncIterable` source that was not read to its end
+   * is closed (its `return()` is called), so a refused save leaves no upstream
+   * download open.
    */
   save(input: FileSaveInput): Promise<StoredFile>;
 }

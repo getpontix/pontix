@@ -233,6 +233,79 @@ describe("the disk store", () => {
     });
   });
 
+  describe("releasing the source", () => {
+    const spied = () => {
+      const returned = vi.fn(async () => ({ done: true as const, value: undefined }));
+      const source: AsyncIterable<Uint8Array> = {
+        [Symbol.asyncIterator]: () => ({ next: async () => ({ done: false as const, value: bytes(1) }), return: returned }),
+      };
+      return { source, returned };
+    };
+    const input = (source: AsyncIterable<Uint8Array>, size?: number) => ({
+      name: "a",
+      mimeType: "x/y",
+      bytes: source,
+      ...(size === undefined ? {} : { size }),
+    });
+
+    it("closes it once when the declared size is over the cap", async () => {
+      const { source, returned } = spied();
+      await expect(host({ PONTIX_FILES_MAX_BYTES: "10" }).forModule("telegram").save(input(source, 11))).rejects.toBeInstanceOf(FileTooLargeError);
+      expect(returned).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it once when the settings are invalid", async () => {
+      const { source, returned } = spied();
+      await expect(host({ PONTIX_FILES_MAX_BYTES: "lots" }).forModule("telegram").save(input(source))).rejects.toMatchObject({ code: "invalid_input" });
+      expect(returned).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it once when the area is invalid", async () => {
+      const { source, returned } = spied();
+      await expect(host().forModule("../x").save(input(source))).rejects.toMatchObject({ code: "invalid_input" });
+      expect(returned).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it once when the stream outgrows the cap, and ignores a failing return()", async () => {
+      const { source, returned } = spied();
+      returned.mockRejectedValue(new Error("boom"));
+      await expect(host({ PONTIX_FILES_MAX_BYTES: "3" }).forModule("telegram").save(input(source))).rejects.toBeInstanceOf(FileTooLargeError);
+      expect(returned).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not close a source that was read to its end", async () => {
+      const returned = vi.fn();
+      let sent = false;
+      const source: AsyncIterable<Uint8Array> = {
+        [Symbol.asyncIterator]: () => ({
+          next: async () => (sent ? { done: true as const, value: undefined } : ((sent = true), { done: false as const, value: bytes(2) })),
+          return: returned,
+        }),
+      };
+      await host().forModule("telegram").save(input(source));
+      expect(returned).not.toHaveBeenCalled();
+    });
+  });
+
+  it("reports a refused directory inside an existing area as invalid_input", async () => {
+    const root = join(dir, "ro-root");
+    mkdirSync(join(root, "telegram"), { recursive: true });
+    chmodSync(join(root, "telegram"), 0o500);
+    try {
+      const attempt = host({ PONTIX_FILES_DIR: root }).forModule("telegram").save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+      await expect(attempt).rejects.toBeInstanceOf(PontixError);
+      await expect(attempt).rejects.toMatchObject({ code: "invalid_input" });
+    } finally {
+      chmodSync(join(root, "telegram"), 0o700);
+    }
+  });
+
+  it("reports five collisions in a row as upstream_unavailable, keeping nothing", async () => {
+    const store = host({}, () => "a".repeat(32)).forModule("gcal");
+    await store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) });
+    await expect(store.save({ name: "a", mimeType: "x/y", bytes: bytes(1) })).rejects.toMatchObject({ code: "upstream_unavailable" });
+  });
+
   describe("retention", () => {
     it("deletes what is past the TTL on a save after the sweep interval, and keeps what is not", async () => {
       const store = host({ PONTIX_FILES_TTL_DAYS: "2" }).forModule("telegram");

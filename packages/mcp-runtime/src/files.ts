@@ -119,56 +119,108 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
 
   const forModule = (adapterId: string, account?: string): FileStore => ({
     async save(input: FileSaveInput): Promise<StoredFile> {
-      const settings = config();
-      const area = fileAreaName(adapterId, account);
-      const base = configured(() => filesBaseUrl(options.env));
-      if (input.size !== undefined && input.size > settings.maxBytes) {
-        throw new FileTooLargeError(settings.maxBytes, { adapterId });
-      }
-      sweepIfDue();
-
-      // Directories made here are private to the owner. One that already exists
-      // is the operator's choice and keeps whatever mode they gave it.
-      const areaDir = join(settings.dir, area);
+      const source = openSource(input.bytes);
       try {
-        await mkdir(areaDir, { recursive: true, mode: 0o700 });
-      } catch (error) {
-        throw new PontixError("invalid_input", `Cannot prepare the file store at ${settings.dir}: ${error instanceof Error ? error.message : String(error)}`, {
-          adapterId,
-          cause: error,
-        });
-      }
-      const { ref, folder } = await claimFolder(areaDir, randomRef);
-      try {
-        const size = await writeBlob(join(folder, "blob"), input.bytes, settings.maxBytes, adapterId);
-        const meta: StoredFileMeta = {
-          name: sanitizeFileName(input.name),
-          mimeType: input.mimeType,
-          size,
-          createdAt: now(),
-        };
-        await writeFile(join(folder, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
-        return {
-          ref,
-          name: meta.name,
-          mimeType: meta.mimeType,
-          size,
-          expiresAt: new Date(meta.createdAt + settings.ttlMs),
-          url: `${base}/files/${area}/${ref}`,
-        };
-      } catch (error) {
-        // Whatever was written is not a file anybody can be given.
-        await rm(folder, { recursive: true, force: true });
-        throw error;
+        return await store(adapterId, account, input, source);
+      } finally {
+        // Whatever the outcome, a source that was not read to its end is let
+        // go: an upstream download must not stay open because a save was refused.
+        await source.release();
       }
     },
   });
 
+  const store = async (adapterId: string, account: string | undefined, input: FileSaveInput, source: ByteSource): Promise<StoredFile> => {
+    const settings = config();
+    const area = fileAreaName(adapterId, account);
+    const base = configured(() => filesBaseUrl(options.env));
+    if (input.size !== undefined && input.size > settings.maxBytes) {
+      throw new FileTooLargeError(settings.maxBytes, { adapterId });
+    }
+    sweepIfDue();
+
+    // Directories made here are private to the owner. One that already exists
+    // is the operator's choice and keeps whatever mode they gave it.
+    const areaDir = join(settings.dir, area);
+    try {
+      await mkdir(areaDir, { recursive: true, mode: 0o700 });
+    } catch (error) {
+      throw new PontixError("invalid_input", `Cannot prepare the file store at ${settings.dir}: ${error instanceof Error ? error.message : String(error)}`, {
+        adapterId,
+        cause: error,
+      });
+    }
+    const { ref, folder } = await claimFolder(areaDir, randomRef, adapterId);
+    try {
+      const size = await writeBlob(join(folder, "blob"), source, settings.maxBytes, adapterId);
+      const meta: StoredFileMeta = {
+        name: sanitizeFileName(input.name),
+        mimeType: input.mimeType,
+        size,
+        createdAt: now(),
+      };
+      await writeFile(join(folder, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
+      return {
+        ref,
+        name: meta.name,
+        mimeType: meta.mimeType,
+        size,
+        expiresAt: new Date(meta.createdAt + settings.ttlMs),
+        url: `${base}/files/${area}/${ref}`,
+      };
+    } catch (error) {
+      // Whatever was written is not a file anybody can be given.
+      await rm(folder, { recursive: true, force: true });
+      throw error;
+    }
+  };
+
   return { forModule, sweep };
 }
 
+interface ByteSource {
+  next(): Promise<IteratorResult<Uint8Array>>;
+  /** Lets go of the source unless it was read to its end; calls `return()` at most once and ignores its errors. */
+  release(): Promise<void>;
+}
+
+function openSource(bytes: Uint8Array | AsyncIterable<Uint8Array>): ByteSource {
+  if (bytes instanceof Uint8Array) {
+    let given = false;
+    return {
+      next: async () => (given ? { done: true, value: undefined } : ((given = true), { done: false, value: bytes })),
+      release: async () => undefined,
+    };
+  }
+  let iterator: AsyncIterator<Uint8Array> | undefined;
+  let ended = false;
+  let released = false;
+  const open = (): AsyncIterator<Uint8Array> => (iterator ??= bytes[Symbol.asyncIterator]());
+  return {
+    async next() {
+      try {
+        const result = await open().next();
+        if (result.done === true) ended = true;
+        return result;
+      } catch (error) {
+        ended = true; // a source that threw is finished; `return()` is not owed
+        throw error;
+      }
+    },
+    async release() {
+      if (released || ended) return;
+      released = true;
+      try {
+        await open().return?.();
+      } catch {
+        // Closing is best effort; the save's own outcome is what matters.
+      }
+    },
+  };
+}
+
 /** Makes `<area>/<ref>/` with a ref nobody else has; a collision is as good as impossible, but is not assumed away. */
-async function claimFolder(areaDir: string, randomRef: () => string): Promise<{ ref: string; folder: string }> {
+async function claimFolder(areaDir: string, randomRef: () => string, adapterId: string): Promise<{ ref: string; folder: string }> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const ref = randomRef();
     const folder = join(areaDir, ref);
@@ -176,10 +228,17 @@ async function claimFolder(areaDir: string, randomRef: () => string): Promise<{ 
       await mkdir(folder, { mode: 0o700 });
       return { ref, folder };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw new PontixError("invalid_input", `Cannot prepare the file store at ${areaDir}: ${error instanceof Error ? error.message : String(error)}`, {
+          adapterId,
+          cause: error,
+        });
+      }
     }
   }
-  throw new PontixError("upstream_unavailable", "Could not allocate a name for the file; try again.");
+  // Not the caller's input and not an upstream, but the one code that says
+  // "nothing was stored and trying again can succeed" (see PontixErrorCode).
+  throw new PontixError("upstream_unavailable", "Could not allocate a name for the file; try again.", { adapterId });
 }
 
 /**
@@ -189,7 +248,7 @@ async function claimFolder(areaDir: string, randomRef: () => string): Promise<{ 
  */
 async function writeBlob(
   target: string,
-  bytes: Uint8Array | AsyncIterable<Uint8Array>,
+  source: ByteSource,
   maxBytes: number,
   adapterId: string,
 ): Promise<number> {
@@ -197,12 +256,10 @@ async function writeBlob(
   const handle = await open(part, "wx", 0o600);
   let size = 0;
   try {
-    const chunks: AsyncIterable<Uint8Array> =
-      bytes instanceof Uint8Array ? (async function* () { yield bytes; })() : bytes;
-    for await (const chunk of chunks) {
-      size += chunk.byteLength;
+    for (let next = await source.next(); next.done !== true; next = await source.next()) {
+      size += next.value.byteLength;
       if (size > maxBytes) throw new FileTooLargeError(maxBytes, { adapterId });
-      await handle.write(chunk);
+      await handle.write(next.value);
     }
   } finally {
     await handle.close();

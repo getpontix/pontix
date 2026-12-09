@@ -152,9 +152,9 @@ export async function startModules(
     throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
   }
 
-  // Files past their retention go at start as well as on every save, so a
-  // server that stores nothing for a week still frees the disk. Not awaited:
-  // it is housekeeping, and it never throws.
+  // Files past their retention go at start as well as, at most once an hour,
+  // when a file is saved, so a server that stores nothing for a week still
+  // frees the disk. Not awaited: it is housekeeping, and it never throws.
   void options.files?.sweep();
 
   const env = options.env ?? process.env;
