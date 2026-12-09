@@ -354,6 +354,8 @@ export async function startModules(
           restartRetries(slot);
         }
       }
+      // Report the changed tools now, not only once a slow restart is done.
+      if (revive.length > 0) reporter?.modules(currentModules());
       for (const slot of revive) {
         if (closed || !slot.enabled) continue;
         clearTimeout(slot.retryTimer);

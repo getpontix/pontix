@@ -315,11 +315,15 @@ describe("a consent change that cannot be applied to a module", () => {
     expect(await served.names()).toContain("steady_guarded");
     served.failing.breakNext();
     const release = served.failing.holdStart();
+    // Released even when an assertion fails, so the held start cannot outlive the test.
+    teardown.push(async () => release());
 
     // Revokes `steady` and restarts `flaky`, whose start now hangs.
     const applying = served.built.setThirdPartyConsent({ flaky: { guarded: KINDS } });
     await vi.waitFor(async () => expect(await served.names()).not.toContain("steady_guarded"));
     expect(await served.names()).not.toContain("flaky_guarded");
+    // The status file already says so while the restart still waits.
+    expect(served.reported().find((m) => m.id === "steady")?.tools).not.toContain("steady_guarded");
 
     release();
     await applying;
