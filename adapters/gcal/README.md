@@ -140,8 +140,9 @@ pontix login gcal [--port <n>] [--account <name>]
 It prints a Google authorization address (and tries to open it in a browser; the
 address is printed either way), waits for Google to redirect to
 `http://127.0.0.1:<port>/oauth/callback`, exchanges the code with PKCE and stores
-the refresh token. It waits five minutes, and on a refusal, a mismatched state or
-a timeout it stores nothing and exits with status 1. The client id and secret are
+the refresh token. It waits five minutes, and on a refusal or a timeout it stores
+nothing and exits with status 1. A callback carrying another sign-in's state is
+turned away in the browser and the command keeps waiting. The client id and secret are
 read from `PONTIX_GCAL_CLIENT_ID` and `PONTIX_GCAL_CLIENT_SECRET` (the environment
 or `--env-file`), or from the credential store, where a stored value wins.
 

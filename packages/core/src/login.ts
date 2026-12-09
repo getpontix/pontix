@@ -38,10 +38,11 @@ export interface LoginDeps {
   readonly pending?: PendingAuthorizations;
 }
 
-/** The path every loopback redirect uses; the same one the panel's callback serves. */
-/** The path a loopback redirect lands on; the CLI's listener serves only this one. */
+/** The path a loopback redirect lands on, and the only one the CLI's listener serves. */
 export const LOOPBACK_CALLBACK_PATH = "/oauth/callback";
-const LOOPBACK_REDIRECT = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/oauth\/callback$/;
+const LOOPBACK_REDIRECT = new RegExp(
+  `^http://127\\.0\\.0\\.1:([1-9][0-9]{0,4})${LOOPBACK_CALLBACK_PATH.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`,
+);
 
 /**
  * The redirect URI of a loopback sign-in (RFC 8252 section 7.3): the IP literal,

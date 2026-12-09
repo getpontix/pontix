@@ -269,18 +269,23 @@ async function runLoginIn(
   // the field's environment variable (an --env-file included). A stored value
   // wins, as it does when the server reads credentials.
   const env = deps.env ?? process.env;
+  /** The variable a declared field is read from, for this account. */
+  const variableFor = (name: string): string | undefined => {
+    const declared = adapter.credentials.fields.find((field) => field.name === name);
+    if (declared === undefined) return undefined;
+    return account === undefined ? declared.env : accountEnvName(declared.env, account);
+  };
   const credential = (name: string): string | undefined => {
     const stored = store?.get(id, name, account);
     if (stored !== undefined && stored !== "") return stored;
-    const declared = adapter.credentials.fields.find((field) => field.name === name);
-    if (declared === undefined) return undefined;
-    const fromVariable = env[account === undefined ? declared.env : accountEnvName(declared.env, account)];
+    const variable = variableFor(name);
+    const fromVariable = variable === undefined ? undefined : env[variable];
     return fromVariable === "" ? undefined : fromVariable;
   };
   const clientId = resolveClientId(spec, credential);
   if (clientId === undefined || clientId === "") {
-    const declared = adapter.credentials.fields.find((field) => field.name === spec.clientIdField);
-    const variable = declared === undefined ? "" : ` or ${account === undefined ? declared.env : accountEnvName(declared.env, account)}`;
+    const named = spec.clientIdField === undefined ? undefined : variableFor(spec.clientIdField);
+    const variable = named === undefined ? "" : ` or ${named}`;
     io.err(
       `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}"${variable} before logging in.`,
     );

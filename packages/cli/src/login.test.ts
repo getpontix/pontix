@@ -1785,7 +1785,7 @@ describe("pontix login: loopback sign-in (no redirect declared)", () => {
     expect(code).toBe(1);
     expect(secrets.written.size).toBe(0);
     expect(exchanged).toEqual([]);
-    expect(b.redirects[0]?.status).toBe(400);
+    await vi.waitFor(() => expect(b.redirects[0]?.status).toBe(400));
     expect(h.err.join("\n")).toContain("No sign-in came back");
   });
 
