@@ -27,7 +27,7 @@ import { applyLocale, el, fillLanguagePicker, openTab, show, toast } from "./dom
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
 import { checkVerdict, layerRefusalText } from "./format.js";
-import { format as fmt, type Strings } from "./i18n.js";
+import { format as fmt } from "./i18n.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
@@ -39,6 +39,7 @@ import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
 import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
+import { createSignIn, type ButtonView, type NoteView, type Ui } from "./signin.js";
 
 /**
  * The panel, assembled.
@@ -607,42 +608,76 @@ async function check(id: string, account: string, button: HTMLButtonElement): Pr
   }
 }
 
-/**
- * The sign-in that is waiting for its owner to come back, if there is one.
- *
- * Held so that starting a second sign-in can take the first one's listener
- * away: each press would otherwise leave another behind, and one return to the
- * page would reload it once per press.
- */
-let awaiting: { readonly id: string; readonly listener: () => void } | undefined;
-
-/**
- * Reloads once, the next time this page is looked at again.
- *
- * The sign-in finishes in another tab, which this page cannot see into, and
- * polling for it would keep a timer running for a sign-in somebody may never
- * finish. Coming back is the moment the answer is wanted, so that is when to ask.
- */
-function reloadOnReturn(id: string): void {
-  if (awaiting !== undefined) window.removeEventListener("focus", awaiting.listener);
-  const listener = (): void => {
-    window.removeEventListener("focus", listener);
-    awaiting = undefined;
-    // A reload redraws every row closed, and the row the operator was working in
-    // is the one they came back to.
-    const open = new Set(
-      [...document.querySelectorAll<HTMLElement>(".row.open")].map((row) => row.getAttribute("data-id")),
-    );
-    open.add(id);
-    void load().then(() => {
-      for (const row of document.querySelectorAll<HTMLElement>(".row")) {
-        if (open.has(row.getAttribute("data-id"))) row.classList.add("open");
-      }
-    });
+/** A note of a row as the sign-in flow writes to it; every text goes in as text, never as markup. */
+function noteView(element: HTMLElement): NoteView {
+  const link = (href: string, label: string): HTMLAnchorElement => {
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    anchor.textContent = label;
+    return anchor;
   };
-  awaiting = { id, listener };
-  window.addEventListener("focus", listener);
+  return {
+    text: () => element.textContent ?? "",
+    setText: (text) => void (element.textContent = text),
+    setTone: (tone) => void (element.className = tone === "plain" ? "verdict" : `verdict ${tone}`),
+    appendText: (text) => element.append(text),
+    appendLink: (href, label) => element.append(link(href, label)),
+    // Built from an address the server already limited to http(s), and checked
+    // again by the flow: it ends up in an `href`.
+    appendViewLink: (href, label) => {
+      const anchor = link(href, label);
+      routeThroughLoginView(anchor);
+      element.append(anchor);
+    },
+  };
 }
+
+function buttonView(element: HTMLButtonElement): ButtonView {
+  return {
+    setDisabled: (disabled) => void (element.disabled = disabled),
+    setLabel: (label) => void (element.textContent = label),
+  };
+}
+
+/** The sign-in flow, wired to this page's viewer, tabs, focus and clock. */
+const signInFlow = createSignIn({
+  viewer: {
+    url: () => state.loginViewUrl,
+    open: openLoginView,
+    close: closeLoginView,
+    isOpen: isLoginViewOpen,
+  },
+  openTab,
+  reload: reloadKeepingOpen,
+  onFocus: (listener) => {
+    window.addEventListener("focus", listener);
+    return () => window.removeEventListener("focus", listener);
+  },
+  setInterval: (callback, ms) => window.setInterval(callback, ms),
+  clearInterval: (handle) => window.clearInterval(handle as number | undefined),
+});
+
+/** What a row offers the flow, looked up again whenever the flow asks, since a reload redraws it. */
+function signInUi(note: HTMLElement, button: HTMLButtonElement, noteSelector: string, buttonSelector?: string): Ui {
+  const find = <T extends HTMLElement>(selector: string | undefined): T | null =>
+    selector === undefined ? null : document.querySelector<T>(selector);
+  return {
+    note: noteView(note),
+    button: buttonView(button),
+    freshNote: () => {
+      const fresh = find(noteSelector);
+      return fresh === null ? null : noteView(fresh);
+    },
+    freshButton: () => {
+      const fresh = find<HTMLButtonElement>(buttonSelector);
+      return fresh === null ? null : buttonView(fresh);
+    },
+  };
+}
+
+const signInNoteSelector = (id: string, account: string): string => `[data-signin-note="${id}"][data-account="${account}"]`;
 
 /**
  * Opens the provider's sign-in page for a connector, and waits for the return.
@@ -650,71 +685,17 @@ function reloadOnReturn(id: string): void {
  * Named apart from `signIn`, which is the panel's own passphrase gate.
  */
 async function connect(id: string, account: string, button: HTMLButtonElement): Promise<void> {
-  const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
-  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
+  const note = document.querySelector<HTMLElement>(signInNoteSelector(id, account));
   if (module === undefined || note === null) return;
-
-  button.disabled = true;
-  button.textContent = t.signInStarting;
-  note.className = "verdict";
-  note.textContent = "";
-
-  try {
-    const { url } = await startSignIn(id, state.token, wireAccount(id, account));
-    if (openTab(url)) {
-      // Armed only once a tab actually opened, and nothing is missed by
-      // waiting: `openTab` is synchronous, so no event can reach this page
-      // between it returning and this line. Arming it unconditionally cost the
-      // blocked case its only way out — coming back to this page for any
-      // reason would run `load()`, redraw the row, and take the fallback link
-      // below with it, with the listener already spent.
-      reloadOnReturn(id);
-      note.textContent = fmt(t.signInOpened, { a: module.displayName });
-    } else {
-      // The request came after an await, which is exactly when a popup blocker
-      // acts. Doing nothing would look like a button that does not work.
-      note.textContent = `${t.signInBlocked} `;
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = fmt(t.signInOpenLink, { a: module.displayName });
-      note.append(link);
-    }
-  } catch (error) {
-    note.className = "verdict bad";
-    if (error instanceof SignInError && error.error === "client_id_missing") {
-      // The table names variables, not fields, so that is the name the operator
-      // can find on the page.
-      const env = module.credentials.find((field) => field.name === error.field)?.env;
-      note.textContent = fmt(t.signInClientMissing, { a: env ?? error.field ?? "" });
-    } else {
-      note.textContent = t.signInFailed;
-    }
-  } finally {
-    button.disabled = false;
-    button.textContent = fmt(t.signInWith, { a: module.displayName });
-  }
-}
-
-/**
- * A link to the browser a sign-in runs in, when it is not on this machine's own
- * screen (the Docker sidecar). Built with DOM APIs from an address the server
- * already limited to http(s); the check here is the second line, since it ends
- * up in an `href`.
- */
-function appendViewLink(into: HTMLElement, t: Strings): void {
-  const url = state.loginViewUrl;
-  if (url === null || !/^https?:\/\//i.test(url)) return;
-  if (into.textContent !== "") into.append(" ");
-  const link = document.createElement("a");
-  link.href = url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.textContent = t.loginViewOpen;
-  routeThroughLoginView(link);
-  into.append(link);
+  await signInFlow.redirect({
+    id,
+    displayName: module.displayName,
+    credentials: module.credentials,
+    t: stringsFor(state),
+    ui: signInUi(note, button, signInNoteSelector(id, account)),
+    start: () => startSignIn(id, state.token, wireAccount(id, account)),
+  });
 }
 
 /**
@@ -724,66 +705,16 @@ function appendViewLink(into: HTMLElement, t: Strings): void {
  * button stays disabled and the note says where to look.
  */
 async function login(id: string, account: string, button: HTMLButtonElement): Promise<void> {
-  const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
-  const note = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
+  const note = document.querySelector<HTMLElement>(signInNoteSelector(id, account));
   if (module === undefined || note === null) return;
-
-  button.disabled = true;
-  button.textContent = t.signInStarting;
-  note.className = "verdict";
-  note.textContent = t.loginRunning;
-  // Opened here, before the first await, while the click still counts as the
-  // operator's gesture: later, a popup blocker would stop it.
-  if (state.loginViewUrl !== null && /^https?:\/\//i.test(state.loginViewUrl)) openLoginView(state.loginViewUrl);
-  // A link next to a window that is already open is one step too many. It
-  // appears only when there is no window: blocked now, or closed before the
-  // sign-in ended, which would otherwise leave the operator waiting it out.
-  let linked = false;
-  const offerLink = (): void => {
-    if (linked || isLoginViewOpen()) return;
-    linked = true;
-    appendViewLink(note, t);
-  };
-  if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
-  offerLink();
-  const watch = state.loginViewUrl === null ? undefined : window.setInterval(offerLink, 1000);
-
-  let stored = false;
-  try {
-    const result = await loginModule(id, state.token, wireAccount(id, account));
-    if (result.ok) {
-      stored = true;
-    } else {
-      note.className = "verdict bad";
-      note.textContent = result.message ?? t.loginFailed;
-    }
-  } catch (error) {
-    note.className = "verdict bad";
-    // login_in_progress (409): an earlier sign-in for this account is still waiting, often from
-    // before a page reload. It is not a failure, and its browser view is
-    // exactly where the operator should go, so keep the link and the view.
-    if (error instanceof SignInError && error.error === "login_in_progress") {
-      note.textContent = t.loginBusy;
-      appendViewLink(note, t);
-      return;
-    }
-    note.textContent = t.loginFailed;
-  } finally {
-    window.clearInterval(watch);
-    button.disabled = false;
-    button.textContent = fmt(t.signInWith, { a: module.displayName });
-  }
-  // The sign-in browser is done, so its view has nothing left to show.
-  closeLoginView();
-
-  if (!stored) return;
-  await reloadKeepingOpen(id);
-  const fresh = document.querySelector<HTMLElement>(`[data-signin-note="${id}"][data-account="${account}"]`);
-  if (fresh !== null) {
-    fresh.className = "verdict ok";
-    fresh.textContent = t.loginDone;
-  }
+  await signInFlow.cli({
+    id,
+    displayName: module.displayName,
+    t: stringsFor(state),
+    ui: signInUi(note, button, signInNoteSelector(id, account)),
+    run: () => loginModule(id, state.token, wireAccount(id, account)),
+  });
 }
 
 /**
@@ -810,84 +741,16 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
   const t = stringsFor(state);
   const note = document.querySelector<HTMLElement>(connectSelector("note", id, account));
   if (note === null) return;
-
-  // A redraw gives this account a fresh button; a second press must not start another.
-  if (isRunning(id, account)) return;
-  button.disabled = true;
-  note.className = "verdict";
-  note.textContent = t.connectStarting;
-  // A sign-in that runs in the browser opens it with this click, before the
-  // first await, while a popup blocker still counts it as the operator's own.
-  const inBrowser =
-    state.modules.find((module) => module.id === id)?.browserLogin === true &&
-    state.loginViewUrl !== null &&
-    /^https?:\/\//i.test(state.loginViewUrl);
-  if (inBrowser && state.loginViewUrl !== null) openLoginView(state.loginViewUrl);
-  let session: string;
-  try {
-    session = (await startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale)).session;
-  } catch (error) {
-    if (error instanceof SignInError && error.error === "login_in_progress" && error.session !== undefined) {
-      // This panel session started it and the page lost track (a reload, a
-      // dropped connection): pick it up rather than make the operator wait out
-      // its timeout. Another session's login names no id, and says busy below.
-      session = error.session;
-    } else {
-      note.className = "verdict bad";
-      note.textContent = error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed;
-      // Nothing started, so the window opened for it has nothing to show.
-      if (inBrowser) closeLoginView();
-      button.disabled = false;
-      return;
-    }
-  }
-  note.textContent = "";
-  // The link only when there is no window to look at: blocked, or closed
-  // before the sign-in ended. A QR or code login never needs the browser.
-  let watch: number | undefined;
-  if (inBrowser) {
-    let linked = false;
-    const offerLink = (): void => {
-      if (linked || isLoginViewOpen()) return;
-      linked = true;
-      const current = document.querySelector<HTMLElement>(connectSelector("note", id, account));
-      if (current === null) return;
-      current.textContent = `${t.loginViewHint} `;
-      appendViewLink(current, t);
-    };
-    if (isLoginViewOpen()) note.textContent = t.loginWindowOpen;
-    offerLink();
-    watch = window.setInterval(offerLink, 1000);
-  }
-  startRun({
+  const module = state.modules.find((candidate) => candidate.id === id);
+  await signInFlow.interactive({
     id,
-    account,
-    session,
-    token: state.token,
+    displayName: module?.displayName ?? id,
     t,
-    // Looked up now, not captured: the row has most likely been redrawn since.
-    onDone: (ok, message, cancelled) => {
-      window.clearInterval(watch);
-      closeLoginView();
-      const noteNow = document.querySelector<HTMLElement>(connectSelector("note", id, account));
-      const buttonNow = document.querySelector<HTMLButtonElement>(connectSelector("button", id, account));
-      if (buttonNow !== null) buttonNow.disabled = false;
-      // Cancelled: the step view is closed and the row is as it was.
-      if (cancelled) return;
-      if (!ok) {
-        if (noteNow !== null) {
-          noteNow.className = "verdict bad";
-          noteNow.textContent = message === "" ? t.connectFailed : message;
-        }
-        return;
-      }
-      void reloadKeepingOpen(id).then(() => {
-        const fresh = document.querySelector<HTMLElement>(connectSelector("note", id, account));
-        if (fresh === null) return;
-        fresh.className = "verdict ok";
-        fresh.textContent = t.connectDone;
-      });
-    },
+    ui: signInUi(note, button, connectSelector("note", id, account), connectSelector("button", id, account)),
+    browserLogin: module?.browserLogin === true,
+    isRunning: () => isRunning(id, account),
+    start: () => startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale),
+    carry: (session, onDone) => startRun({ id, account, session, token: state.token, t, onDone }),
   });
 }
 
