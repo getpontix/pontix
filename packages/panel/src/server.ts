@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
@@ -30,6 +30,7 @@ import { drift, readActivity } from "./status.js";
 import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
+import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
   OAuthDeclarationError,
@@ -61,6 +62,11 @@ export interface PanelOptions {
    * this on any address a network can reach — `index.ts` does.
    */
   readonly openAccess?: boolean;
+  /**
+   * Where stored files are and how long they stay. Without it `/files/...`
+   * answers 404, which is right for a panel with nothing to serve.
+   */
+  readonly files?: PanelFiles;
   /** Where the session signing key lives, so a restart does not sign you out. */
   readonly sessionKeyPath?: string;
   readonly sources: Sources;
@@ -223,11 +229,11 @@ export function createPanel(options: PanelOptions): {
     confirmationsIdle: () => confirming.idle(),
     listen: () =>
       new Promise((ready) => {
-        server.listen(options.port ?? 7801, host, () => {
+        server.listen(options.port ?? DEFAULT_PANEL_PORT, host, () => {
           const address = server.address();
           const bound = typeof address === "object" && address !== null
             ? { host: address.address, port: address.port }
-            : { host, port: options.port ?? 7801 };
+            : { host, port: options.port ?? DEFAULT_PANEL_PORT };
           // The redirect URI of a sign-in is derived from this and from nothing
           // a request says. A `Host` header would work too, and would let
           // whoever sends the request decide where a credential flow points.
@@ -424,8 +430,29 @@ async function handle(
     return;
   }
 
+  const wantsFile = request.method === "GET" || request.method === "HEAD" ? parseFilePath(url.pathname) : undefined;
+
   if (!signedIn) {
+    // A link opened from a chat client is a cross-site navigation, so the
+    // `SameSite=Strict` cookie is withheld even from someone signed in. Send the
+    // browser to the panel's own page, which holds the session and fetches the
+    // file itself. Anything that is not a navigation gets the plain refusal.
+    if (wantsFile !== undefined && isNavigation(request)) {
+      response.writeHead(302, { location: downloadHash(wantsFile.area, wantsFile.ref) });
+      response.end();
+      return;
+    }
     send(response, 401, { error: "sign_in_required" });
+    return;
+  }
+
+  if (wantsFile !== undefined) {
+    serveStoredFile(request, response, options.files, wantsFile);
+    return;
+  }
+  // A malformed `/files/...` is a miss like any other, not a route that exists.
+  if (FILES_PATH.test(url.pathname)) {
+    send(response, 404, { error: "no_file" });
     return;
   }
 

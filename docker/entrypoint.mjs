@@ -14,10 +14,14 @@ const data = process.env.PONTIX_DATA_DIR ?? "/data";
 const secretsDir = join(data, "secrets");
 const keyDir = join(data, "key");
 const stateDir = join(data, "state");
+// Files a connector stores for the owner to download (see AdapterContext.files).
+// An operator who points PONTIX_FILES_DIR elsewhere keeps their choice; both
+// processes read the same path, so it is exported below either way.
+const filesDir = process.env.PONTIX_FILES_DIR?.trim() || join(data, "files");
 
 // Separate directories because the store refuses a key file that sits beside
 // it: a key in the directory that is backed up with the secrets protects nothing.
-for (const dir of [secretsDir, keyDir, stateDir]) {
+for (const dir of [secretsDir, keyDir, stateDir, filesDir]) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // mkdir leaves an existing directory's mode alone, and a volume created by an
   // older run may be looser.
@@ -68,6 +72,7 @@ const paths = {
   PONTIX_STATUS_FILE: join(stateDir, "status.json"),
   PONTIX_CONFIRMATIONS_FILE: join(stateDir, "confirmations.json"),
   PONTIX_LOCKS_DIR: join(stateDir, "locks"),
+  PONTIX_FILES_DIR: filesDir,
 };
 // The panel shows the token from this file. When the operator set their own
 // token, a file left by an earlier run holds one the server no longer accepts,

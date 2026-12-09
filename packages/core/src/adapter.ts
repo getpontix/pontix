@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { CredentialSpec, ResolvedCredentials } from "./credentials.js";
+import type { FileStore } from "./files.js";
 import type { Logger } from "./logger.js";
 import type { RateLimiter } from "./rate-limit.js";
 
@@ -328,6 +329,21 @@ export interface AdapterContext {
    * Concurrent refreshes inside one adapter are the adapter's to serialize.
    */
   persistCredential(field: string, value: string): Promise<void>;
+  /**
+   * Where a connector keeps a file for its owner to collect (a downloaded
+   * attachment, say). See `FileStore`: the adapter never sees a path, it hands
+   * over bytes and gets back a link.
+   *
+   * **Refuses** by throwing `not_supported` when this process is not serving
+   * (`pontix check`, `pontix capture`): there is nobody to collect the file.
+   * Throws `FileTooLargeError` past the operator's size cap and
+   * `FileStoreFullError` when the whole store is at its cap, and leaves nothing
+   * behind when either does (both are `invalid_input`: do not retry in a loop). Throws `invalid_input` when the operator's file
+   * settings are malformed or the store cannot be prepared (see `FileStore`),
+   * and `upstream_unavailable` if no free name could be allocated (retryable).
+   * A source stream not read to its end is closed on every refusal.
+   */
+  readonly files: FileStore;
 }
 
 export interface AdapterSession {

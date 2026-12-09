@@ -74,6 +74,8 @@ export interface FakeContext {
   context: AdapterContext;
   warn: Mock;
   persistCredential: Mock<() => Promise<undefined>>;
+  /** `context.files.save`: unset, so a test that stores a file says what comes back. */
+  saveFile: Mock;
   acquire: Mock<() => Promise<undefined>>;
 }
 
@@ -83,11 +85,13 @@ export function fakeContext(
   const warn = vi.fn();
   const persistCredential = vi.fn(async () => undefined);
   const acquire = vi.fn(async () => undefined);
+  const saveFile = vi.fn();
   const context = {
     credentials,
     logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
     limiter: { acquire },
     persistCredential,
+    files: { save: saveFile },
   } as unknown as AdapterContext;
-  return { context, warn, persistCredential, acquire };
+  return { context, warn, persistCredential, acquire, saveFile };
 }

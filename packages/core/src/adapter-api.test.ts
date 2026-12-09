@@ -48,6 +48,7 @@ describe("@pontix/core/adapter", () => {
       "AuthSession",
       "PontixError",
       "naiveUtcNow",
+      "FileTooLargeError",
       "z",
     ]) {
       expect(Object.keys(adapterApi)).toContain(name);

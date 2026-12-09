@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, resolveSecretKey } from "@pontix/core";
+import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, DEFAULT_PANEL_PORT, readFilesServing, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
@@ -99,6 +99,9 @@ async function main(): Promise<void> {
       ? {}
       : { sourceUrl: process.env["PONTIX_PANEL_SOURCE_URL"] }),
     configPath,
+    // The same directory the server writes into; the container entrypoint sets it for both.
+    // Only the directory and retention: a malformed size limit is the server's to refuse, not a reason for the panel not to start.
+    files: readFilesServing(process.env, homedir()),
     sources: {
       cli: process.env["PONTIX_CLI"] ?? "pontix",
       envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),
@@ -150,7 +153,7 @@ async function main(): Promise<void> {
 }
 
 function readPort(raw: string | undefined): number {
-  if (raw === undefined || raw === "") return 7801;
+  if (raw === undefined || raw === "") return DEFAULT_PANEL_PORT;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
     throw new Error(`PONTIX_PANEL_PORT must be a port number, got "${raw}"`);

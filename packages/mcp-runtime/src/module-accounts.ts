@@ -16,7 +16,7 @@ import {
   type RateLimiter,
   type createLogger,
 } from "@pontix/core";
-import type { AccountStatus, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
+import type { AccountStatus, FileStoreHost, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
 import type { CredentialWriter, Persistence } from "./persist.js";
 import { ModuleRuntime, isTransient } from "./runtime.js";
 import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
@@ -69,6 +69,8 @@ export interface ModuleAccountsOptions {
   readonly lockPollMs?: number;
   /** How long an exclusive reload waits for calls in flight before closing anyway. */
   readonly drainMs?: number;
+  /** Where each account's `files` stores; absent means it refuses. */
+  readonly files?: FileStoreHost;
   /** Told when a background ask changed what an account reports, so published status follows. */
   readonly changed?: () => void;
 }
@@ -121,6 +123,7 @@ export class ModuleAccounts {
   readonly #locks: SessionLocks | undefined;
   readonly #lockPollMs: number;
   readonly #drainMs: number | undefined;
+  readonly #files: FileStoreHost | undefined;
   readonly #changed: () => void;
   #store: CredentialSource | undefined;
   #primary: string = DEFAULT_ACCOUNT;
@@ -145,6 +148,7 @@ export class ModuleAccounts {
     this.#lockPollMs = options.lockPollMs ?? POLL_MS;
     this.#drainMs = options.drainMs;
     this.#writer = options.writer;
+    this.#files = options.files;
     this.#adapter = adapter;
     this.#env = env;
     this.#limiter = limiter;
@@ -278,17 +282,15 @@ export class ModuleAccounts {
           return { state: "retired" };
         }
       }
-      const runtime = await ModuleRuntime.open(
-        this.#adapter,
-        this.#env,
-        store,
-        this.#limiter,
-        this.#logger,
-        slot === PRIMARY ? undefined : name,
-        this.#persistence(slot),
-        lock?.acquired === true ? lock : undefined,
-        this.#drainMs,
-      );
+      const account = slot === PRIMARY ? undefined : name;
+      const files = this.#files?.forModule(this.#adapter.id, account);
+      const runtime = await ModuleRuntime.open(this.#adapter, this.#env, store, this.#limiter, this.#logger, {
+        ...(account === undefined ? {} : { account }),
+        persistence: this.#persistence(slot),
+        ...(lock?.acquired === true ? { lock } : {}),
+        ...(this.#drainMs === undefined ? {} : { drainMs: this.#drainMs }),
+        ...(files === undefined ? {} : { files }),
+      });
       // Switched off while it was logging in: `retire` has already taken
       // its snapshot of the running accounts, so this one is nobody's to
       // close but ours. Kept, it would be a live session no one can reach.
