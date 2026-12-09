@@ -116,6 +116,14 @@ function needsAllowHttp(url: string): boolean {
  */
 const WINDOWS_SAFE_TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
 
+/** Shown instead of an address Command Prompt would cut short or expand. */
+export const ADDRESS_PLACEHOLDER = "<MCP address>";
+
+/** A double quote, `%`, `^` or a space would break or expand a double-quoted cmd argument. */
+function windowsSafe(value: string, placeholder: string): string {
+  return /["%^\s]/.test(value) ? placeholder : value;
+}
+
 function exportToken(token: string, platform: Platform): Part {
   if (platform !== "windows") return { kind: "terminal", text: `export ${TOKEN_VAR}=${shellQuote(token)}` };
   const value = WINDOWS_SAFE_TOKEN.test(token) ? token : PLACEHOLDER;
@@ -138,7 +146,7 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
       // the token in it) outranks the user scope.
       {
         kind: "terminal",
-        text: `claude mcp remove -s local pontix 2>nul & claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+        text: `claude mcp remove -s local pontix 2>nul & claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${windowsSafe(url, ADDRESS_PLACEHOLDER)}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
       },
     ];
   }
@@ -147,7 +155,9 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
     ? "security add-generic-password -U -s pontix -a mcp -w"
     : "secret-tool store --label=Pontix service pontix account mcp";
   const lookup = mac ? "security find-generic-password -s pontix -a mcp -w" : "secret-tool lookup service pontix account mcp";
-  const helper = `printf '{"Authorization":"Bearer %s"}' "$(${lookup})"`;
+  // The helper prints JSON, so a `"` or `\` in a self-supplied token is escaped
+  // on the way out; Pontix's own tokens are hex and pass through untouched.
+  const helper = `printf '{"Authorization":"Bearer %s"}' "$(${lookup} | sed 's/[\\\\"]/\\\\&/g')"`;
   const config = JSON.stringify({ type: "http", url, headersHelper: helper });
   // add-json refuses a name that exists and keeps the old entry, which may be
   // one with the token written in it: remove first, quietly, then add. The

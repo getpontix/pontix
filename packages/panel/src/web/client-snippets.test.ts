@@ -1,12 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { CLIENTS, MASK, PLACEHOLDER, PLATFORMS, TOKEN_VAR, copyText, detectPlatform, isLoopbackUrl, snippet } from "./client-snippets.js";
+import { ADDRESS_PLACEHOLDER, CLIENTS, MASK, PLACEHOLDER, PLATFORMS, TOKEN_VAR, copyText, detectPlatform, isLoopbackUrl, snippet } from "./client-snippets.js";
 
 const URL_ = "http://localhost:7800/mcp";
 const PROD = "https://pontix-mcp.ravenlab.dev/mcp";
 const TOKEN = "t0ken-abcdef0123456789";
 
-const MAC_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(security find-generic-password -s pontix -a mcp -w)"`;
-const LINUX_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(secret-tool lookup service pontix account mcp)"`;
+const ESCAPE = `sed 's/[\\\\"]/\\\\&/g'`;
+const MAC_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(security find-generic-password -s pontix -a mcp -w | ${ESCAPE})"`;
+const LINUX_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(secret-tool lookup service pontix account mcp | ${ESCAPE})"`;
 
 /** Single-quotes for a POSIX shell, written out independently of the implementation. */
 function quoted(value: string): string {
@@ -127,6 +129,19 @@ describe("client snippets", () => {
   });
 });
 
+describe("the keychain helper", () => {
+  // Run the helper exactly as Claude Code does (`sh -c`), with the keychain
+  // replaced by a function, and check it prints JSON carrying the token intact.
+  it.each(["0123abcdef", 'with"quote', "back\\slash", 'both\\"mixed'])("prints valid JSON for %j", (token) => {
+    const stub = `security() { printf '%s\\n' "$KEYCHAIN_VALUE"; }; `;
+    const out = execFileSync("sh", ["-c", stub + MAC_HELPER], {
+      encoding: "utf8",
+      env: { ...process.env, KEYCHAIN_VALUE: token },
+    });
+    expect(JSON.parse(out)).toEqual({ Authorization: `Bearer ${token}` });
+  });
+});
+
 describe("the Windows variable", () => {
   it("passes a token Command Prompt and PowerShell leave alone", () => {
     expect(snippet("codex", PROD, TOKEN, "windows").at(-1)?.text).toBe(`setx ${TOKEN_VAR} "${TOKEN}"`);
@@ -136,6 +151,14 @@ describe("the Windows variable", () => {
     const text = snippet("codex", PROD, token, "windows").at(-1)?.text ?? "";
     expect(text).toBe(`setx ${TOKEN_VAR} "${PLACEHOLDER}"`);
     expect(text).not.toContain(token);
+  });
+});
+
+describe("the Windows address", () => {
+  it.each(['http://h/a"b', "http://h/a%20b", "http://h/a^b"])("leaves a placeholder for %s", (url) => {
+    const text = snippet("claude-code", url, TOKEN, "windows").at(-1)?.text ?? "";
+    expect(text).toContain(`"${ADDRESS_PLACEHOLDER}"`);
+    expect(text).not.toContain(url);
   });
 });
 
