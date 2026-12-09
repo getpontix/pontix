@@ -12,7 +12,11 @@
   "pontix": {
     "displayName": "Wallapop",
     "category": "marketplace",
-    "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png"
+    "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png",
+    "descriptions": {
+      "en": "Searches listings, reads profiles and manages your favourites.",
+      "es": "Busca anuncios, consulta perfiles y gestiona tus favoritos."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {
