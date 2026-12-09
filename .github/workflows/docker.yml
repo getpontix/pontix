@@ -67,6 +67,10 @@ jobs:
     permissions:
       contents: read
       packages: write # push to ghcr.io; BuildKit attaches provenance and SBOM itself
+    env:
+      # The one image name every step below probes, re-tags and pushes; GHCR
+      # wants it lowercase.
+      IMAGE_REPO: getpontix/pontix
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,8 +102,7 @@ jobs:
         id: guard
         env:
           TAG: ${{ steps.version.outputs.image }}
-          # The same name the push below uses, lowercase as GHCR requires.
-          REPO: getpontix/pontix
+          REPO: ${{ env.IMAGE_REPO }}
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -116,6 +119,7 @@ jobs:
             exit 1
           }
           # The commit an existing tag was built from, from its revision label.
+          # Reads $token, set before it is called.
           # Every step returns explicitly: `set -e` does not reach into a
           # function called as `x=$(f) || ...`.
           revision_of() {
@@ -170,14 +174,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # A re-run of a commit whose version tag exists: write the other two tags
-      # onto that image, unchanged, instead of building a different one.
+      # onto that image, unchanged, instead of building a different one. A dry
+      # run resolves the same command without pushing, so the path is exercised.
       - name: Point the sha and latest tags at the existing image
-        if: ${{ steps.guard.outputs.reuse == 'true' && !inputs.dry_run }}
+        if: ${{ steps.guard.outputs.reuse == 'true' }}
         env:
-          IMAGE: ghcr.io/getpontix/pontix
+          IMAGE: ghcr.io/${{ env.IMAGE_REPO }}
           TAG: ${{ steps.version.outputs.image }}
           SHA: ${{ github.sha }}
-        run: docker buildx imagetools create -t "$IMAGE:sha-$SHA" -t "$IMAGE:latest" "$IMAGE:$TAG"
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          dry=()
+          if [ "$DRY_RUN" = "true" ]; then dry=(--dry-run); fi
+          docker buildx imagetools create "${dry[@]}" -t "$IMAGE:sha-$SHA" -t "$IMAGE:latest" "$IMAGE:$TAG"
 
       - uses: docker/build-push-action@v6
         if: ${{ inputs.dry_run || steps.guard.outputs.reuse != 'true' }}
@@ -190,9 +199,9 @@ jobs:
           # The version tag is pushed once (checked above); latest moves; the
           # sha tag names the commit it was built from.
           tags: |
-            ghcr.io/getpontix/pontix:${{ steps.version.outputs.image }}
-            ghcr.io/getpontix/pontix:sha-${{ github.sha }}
-            ghcr.io/getpontix/pontix:latest
+            ghcr.io/${{ env.IMAGE_REPO }}:${{ steps.version.outputs.image }}
+            ghcr.io/${{ env.IMAGE_REPO }}:sha-${{ github.sha }}
+            ghcr.io/${{ env.IMAGE_REPO }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/getpontix/pontix
             org.opencontainers.image.licenses=AGPL-3.0-only
