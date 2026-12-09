@@ -29,10 +29,34 @@ export interface LoginDeps {
    * so it is passed through rather than assumed absent.
    */
   readonly clientSecret?: string | undefined;
-  /** The connector's declared, fixed custom-scheme redirect. */
+  /**
+   * The connector's declared, fixed custom-scheme redirect or, for a connector
+   * that declares none, a loopback redirect (`loopbackRedirectUri`).
+   */
   readonly redirectUri: string;
   readonly capture: LoginCapture;
   readonly pending?: PendingAuthorizations;
+}
+
+/** The path every loopback redirect uses; the same one the panel's callback serves. */
+const LOOPBACK_CALLBACK_PATH = "/oauth/callback";
+const LOOPBACK_REDIRECT = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/oauth\/callback$/;
+
+/**
+ * The redirect URI of a loopback sign-in (RFC 8252 section 7.3): the IP literal,
+ * not `localhost`, so nothing but this machine's loopback interface can answer.
+ */
+export function loopbackRedirectUri(port: number): string {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new OAuthDeclarationError("A loopback redirect needs a port between 1 and 65535.");
+  }
+  return `http://127.0.0.1:${port}${LOOPBACK_CALLBACK_PATH}`;
+}
+
+/** Whether `uri` is exactly what `loopbackRedirectUri` builds: no other host, path, query or fragment. */
+export function isLoopbackRedirect(uri: string): boolean {
+  const port = LOOPBACK_REDIRECT.exec(uri)?.[1];
+  return port !== undefined && Number(port) <= 65535;
 }
 
 /** The state that came back is not one this login started, or was already used. */
@@ -46,8 +70,9 @@ export class LoginStateError extends Error {
 /**
  * Drives one browser sign-in to a refresh token.
  *
- * Only for connectors that declare a custom-scheme `redirectUri`: the panel's
- * HTTP callback path never goes through here. The state is checked before the
+ * For connectors that declare a custom-scheme `redirectUri`, which must be the
+ * one used, and for connectors that declare none, which sign in through a
+ * loopback redirect. The panel's HTTP callback path never goes through here. The state is checked before the
  * code is exchanged, so a redirect this login did not start never reaches the
  * token endpoint.
  */
@@ -57,11 +82,14 @@ export async function performLogin(deps: LoginDeps): Promise<{ refreshToken: str
   checkEndpoints(spec);
 
   if (spec.redirectUri === undefined) {
-    throw new OAuthDeclarationError(
-      "This connector declares no custom-scheme redirectUri, so a browser login cannot capture its sign-in.",
-    );
-  }
-  if (redirectUri !== spec.redirectUri) {
+    // The loopback allowance is only for a connector that declares no redirect;
+    // one that does declare one keeps the exact-match rule below.
+    if (!isLoopbackRedirect(redirectUri)) {
+      throw new OAuthDeclarationError(
+        `This connector declares no redirectUri, so only a loopback redirect (http://127.0.0.1:<port>${LOOPBACK_CALLBACK_PATH}) can capture its sign-in.`,
+      );
+    }
+  } else if (redirectUri !== spec.redirectUri) {
     throw new OAuthDeclarationError("The redirect URI given does not match the one the connector declares.");
   }
 
