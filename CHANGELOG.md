@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2](https://github.com/getpontix/pontix/compare/pontix@0.18.1...pontix@0.18.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mcp-runtime:** apply consent revokes before restarting a module that was down ([#102](https://github.com/getpontix/pontix/issues/102)) ([000d878](https://github.com/getpontix/pontix/commit/000d87840a87364c7f5f437d7dd821b8545690e8))
+
 ## [0.18.1](https://github.com/getpontix/pontix/compare/pontix@0.18.0...pontix@0.18.1) (2026-12-09)
 
 

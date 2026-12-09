@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.3](https://github.com/getpontix/pontix/compare/@pontix/panel@0.12.2...@pontix/panel@0.12.3) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/cli bumped to 0.17.2
+
 ## [0.12.2](https://github.com/getpontix/pontix/compare/@pontix/panel@0.12.1...@pontix/panel@0.12.2) (2026-12-09)
 
 
