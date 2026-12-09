@@ -15,6 +15,7 @@ function context(): AdapterContext {
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     limiter: new RateLimiter(600),
     persistCredential: async () => undefined,
+    files: { save: () => Promise.reject(new Error("no file store in this test")) },
   };
 }
 

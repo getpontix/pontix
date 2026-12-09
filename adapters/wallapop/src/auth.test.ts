@@ -10,6 +10,7 @@ function context(persistCredential: AdapterContext["persistCredential"] = async 
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     limiter: new RateLimiter(600),
     persistCredential,
+    files: { save: () => Promise.reject(new Error("no file store in this test")) },
   };
 }
 

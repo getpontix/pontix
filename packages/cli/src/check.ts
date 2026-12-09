@@ -9,7 +9,7 @@ import {
   type CredentialSource,
   type LogLevel,
 } from "@pontix/core";
-import { persistFor, type CredentialWriter } from "@pontix/mcp-runtime";
+import { persistFor, refusingFileStore, type CredentialWriter } from "@pontix/mcp-runtime";
 
 /**
  * Does this connector's login actually work, right now?
@@ -85,6 +85,8 @@ export async function checkModule(
         writer: () => writer,
         alive: () => true,
       }).persist,
+      // Nothing here serves a download link, so there is nowhere to collect a file.
+      files: refusingFileStore,
     };
 
     session = await adapter.createSession(context);

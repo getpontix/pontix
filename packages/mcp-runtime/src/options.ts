@@ -1,4 +1,12 @@
-import { LEGACY_ACCOUNT, PontixError, isAccountName, type LogLevel, type ThirdPartyConsent } from "@pontix/core";
+import { LEGACY_ACCOUNT, PontixError, isAccountName, type FileStore, type LogLevel, type ThirdPartyConsent } from "@pontix/core";
+
+/** Everything the server needs from the file store: one store per connector, and the sweep. */
+export interface FileStoreHost {
+  /** The store for one connector account; `account` is absent for the primary. */
+  readonly forModule: (adapterId: string, account?: string) => FileStore;
+  /** Deletes what is past retention. Best effort: it never throws. */
+  readonly sweep: () => Promise<void>;
+}
 
 /**
  * What the operator asked the server to do, and what follows from it.
@@ -99,6 +107,11 @@ export interface ServeOptions {
    * call hermetic; the CLI passes `~/.config/pontix/locks`.
    */
   readonly locksDir?: string | undefined;
+  /**
+   * Where `AdapterContext.files` stores. Omit it and every save refuses, which
+   * keeps a bare library call from writing into the user's home.
+   */
+  readonly files?: FileStoreHost | undefined;
   /** A ready-made lock provider, in place of `locksDir`. For tests. */
   readonly sessionLocks?: SessionLocks | undefined;
   /** How often an account waiting on another process's lock asks again, in ms. */

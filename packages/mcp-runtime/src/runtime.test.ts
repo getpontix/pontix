@@ -57,6 +57,26 @@ function probe(log: string[], refuse: () => boolean = () => false): Adapter<Adap
 const open = (adapter: Adapter<AdapterSession>, password: string) =>
   ModuleRuntime.open(adapter, {}, store(password), new RateLimiter(60), logger);
 
+describe("the file store on the context", () => {
+  const saved = { name: "a.txt", mimeType: "text/plain", bytes: new Uint8Array(1) };
+
+  it("refuses by default, so a runtime nobody configured never writes to disk", async () => {
+    const runtime = await open(probe([]), "first");
+    const lease = runtime.borrow();
+    await expect(lease.context.files.save(saved)).rejects.toMatchObject({ code: "not_supported" });
+    lease.done();
+  });
+
+  it("is the one handed in, and survives a reload", async () => {
+    const files = { save: async () => ({ ref: "r", name: "a.txt", mimeType: "text/plain", size: 1, expiresAt: new Date(0), url: "u" }) };
+    const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, undefined, undefined, undefined, 20, files);
+    await runtime.reload(store("second"));
+    const lease = runtime.borrow();
+    expect(lease.context.files).toBe(files);
+    lease.done();
+  });
+});
+
 describe("replacing a session while the server runs", () => {
   it("hands out the new one once the credentials changed", async () => {
     const log: string[] = [];

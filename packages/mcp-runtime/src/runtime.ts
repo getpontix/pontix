@@ -9,7 +9,9 @@ import {
   type AdapterContext,
   type AdapterSession,
   type CredentialSource,
+  type FileStore,
 } from "@pontix/core";
+import { refusingFileStore } from "./files.js";
 import { persistFor, type Persistence } from "./persist.js";
 import type { HeldSessionLock } from "./options.js";
 
@@ -63,6 +65,8 @@ export class ModuleRuntime {
   readonly #account: string | undefined;
   /** Where `persistCredential` writes, and who hears about it. Absent: nowhere. */
   readonly #persistence: Persistence | undefined;
+  /** Handed to every session this runtime connects, replacements included. */
+  readonly #files: FileStore;
   /**
    * The cross-process lock of an exclusive connector, held from before the first
    * session opened until the last one closed. A reload keeps it: the account is
@@ -108,7 +112,9 @@ export class ModuleRuntime {
     persistence: Persistence | undefined,
     lock: HeldSessionLock | undefined,
     drainMs: number,
+    files: FileStore,
   ) {
+    this.#files = files;
     this.#drainMs = drainMs;
     this.#open.add(live.session);
     this.#lock = lock;
@@ -145,9 +151,11 @@ export class ModuleRuntime {
     lock?: HeldSessionLock,
     /** Exclusive connectors only: the bound on draining calls before a reload. */
     drainMs: number = DRAIN_MS,
+    /** What `AdapterContext.files` stores into; without it the call refuses. */
+    files: FileStore = refusingFileStore,
   ): Promise<ModuleRuntime> {
-    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence);
-    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs);
+    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files);
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs, files);
   }
 
   static async #connect(
@@ -158,6 +166,7 @@ export class ModuleRuntime {
     logger: ReturnType<typeof createLogger>,
     account: string | undefined,
     persistence: Persistence | undefined,
+    files: FileStore,
   ): Promise<Connection> {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     // Which fields resolved, at --log-level debug, without printing a secret to
@@ -165,7 +174,7 @@ export class ModuleRuntime {
     logger.debug("credentials resolved", redact(adapter.credentials, credentials));
 
     const { persist, own } = persistFor(adapter, account, credentials, env, store, logger, persistence);
-    const context: AdapterContext = { credentials, logger, limiter, persistCredential: persist };
+    const context: AdapterContext = { credentials, logger, limiter, persistCredential: persist, files };
     const session = await adapter.createSession(context);
     try {
       await session.healthcheck();
@@ -316,7 +325,7 @@ export class ModuleRuntime {
     }
     let next: Connection;
     try {
-      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
+      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files);
     } catch (error) {
       const problem = error instanceof Error ? error.message : String(error);
       this.#logger.warn("kept the working session; the new credentials did not check out", {
@@ -392,7 +401,7 @@ export class ModuleRuntime {
 
       if (this.#dismissed) return { swapped: false };
       try {
-        next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence);
+        next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files);
       } catch (error) {
         const problem = error instanceof Error ? error.message : String(error);
         this.#down = problem;

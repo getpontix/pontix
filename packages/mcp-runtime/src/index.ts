@@ -10,3 +10,6 @@ export { createSessionLocks } from "./session-lock.js";
 export type { SessionLocks, HeldSessionLock, BusySessionLock } from "./session-lock.js";
 export { persistFor } from "./persist.js";
 export type { CredentialWriter, Persistence } from "./persist.js";
+export { createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
+export type { FileStoreHostOptions } from "./files.js";
+export type { FileStoreHost } from "./options.js";

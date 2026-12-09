@@ -1,0 +1,230 @@
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  FILE_AREA_PATTERN,
+  FILE_REF_PATTERN,
+  FileTooLargeError,
+  PontixError,
+  fileAreaName,
+  parseFileMeta,
+  readFilesConfig,
+  readPublicUrl,
+  type FileSaveInput,
+  type FileStore,
+  type FilesConfig,
+  type StoredFile,
+  type StoredFileMeta,
+} from "@pontix/core";
+import type { FileStoreHost } from "./options.js";
+
+const DEFAULT_PANEL_PORT = 7801;
+const NAME_MAX_CHARS = 100;
+const EXTENSION = /^[A-Za-z0-9]{1,8}$/;
+// C0 and C1 controls, line/paragraph separators, and the bidi overrides that
+// make a name read differently from how it is spelled.
+// eslint-disable-next-line no-control-regex
+const UNWANTED = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * The name to show for a stored file. Never a path, and never trusted: it comes
+ * from whoever sent the file.
+ *
+ * Path parts are dropped (both separators, so `..\..\x` and `../../x` are just
+ * `x`), control and direction characters removed, leading dots and spaces
+ * stripped, the length capped. The extension survives only when it is 1 to 8
+ * letters or digits; anything else is not an extension and its dot becomes `_`.
+ */
+export function sanitizeFileName(raw: string): string {
+  const leaf = raw.replace(UNWANTED, "").split(/[\\/]/).pop() ?? "";
+  const cleaned = leaf.replace(/^[.\s]+/, "").replace(/\s+$/, "");
+  const dot = cleaned.lastIndexOf(".");
+  const tail = dot > 0 ? cleaned.slice(dot + 1) : "";
+  const hasExtension = EXTENSION.test(tail);
+  const stem = hasExtension ? cleaned.slice(0, dot) : cleaned.replace(/\./g, "_");
+  const capped = Array.from(stem.trimEnd()).slice(0, NAME_MAX_CHARS).join("");
+  const base = capped === "" ? "file" : capped;
+  return hasExtension ? `${base}.${tail}` : base;
+}
+
+/** Where the panel is reached, for building links. Throws what `readPublicUrl` throws. */
+export function filesBaseUrl(env: NodeJS.ProcessEnv): string {
+  const configured = readPublicUrl(env["PONTIX_PANEL_PUBLIC_URL"]);
+  if (configured !== undefined) return configured;
+  const port = Number(env["PONTIX_PANEL_PORT"]?.trim());
+  return `http://127.0.0.1:${Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PANEL_PORT}`;
+}
+
+/** What nothing serving files hands out: every save says why it cannot. */
+export const refusingFileStore: FileStore = {
+  save: () =>
+    Promise.reject(
+      new PontixError("not_supported", "Files can only be stored while the server is running; this command does not store them."),
+    ),
+};
+
+export interface FileStoreHostOptions {
+  readonly env: NodeJS.ProcessEnv;
+  readonly home: string;
+  readonly now?: () => number;
+  /** Replaceable so a collision can be tested; 32 hex characters. */
+  readonly randomRef?: () => string;
+  readonly warn?: (message: string, fields: Record<string, unknown>) => void;
+}
+
+/**
+ * The disk store. Settings are read from the environment at each use rather
+ * than once, so a malformed value fails the save that needed it (with a message
+ * naming the variable) instead of stopping every connector from starting.
+ */
+export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHost {
+  const now = options.now ?? Date.now;
+  const randomRef = options.randomRef ?? (() => randomBytes(16).toString("hex"));
+  const warn = options.warn ?? (() => undefined);
+
+  const config = (): FilesConfig => {
+    try {
+      return readFilesConfig(options.env, options.home);
+    } catch (error) {
+      throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const sweep = async (): Promise<void> => {
+    try {
+      await sweepFiles(config(), now());
+    } catch (error) {
+      warn("file retention sweep failed", { problem: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  const forModule = (adapterId: string, account?: string): FileStore => ({
+    async save(input: FileSaveInput): Promise<StoredFile> {
+      const settings = config();
+      const area = fileAreaName(adapterId, account);
+      const base = (() => {
+        try {
+          return filesBaseUrl(options.env);
+        } catch (error) {
+          throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
+        }
+      })();
+      if (input.size !== undefined && input.size > settings.maxBytes) {
+        throw new FileTooLargeError(settings.maxBytes, { adapterId });
+      }
+      await sweep();
+
+      const areaDir = join(settings.dir, area);
+      await mkdir(areaDir, { recursive: true, mode: 0o700 });
+      await chmod(settings.dir, 0o700);
+      await chmod(areaDir, 0o700);
+      const { ref, folder } = await claimFolder(areaDir, randomRef);
+      try {
+        const size = await writeBlob(join(folder, "blob"), input.bytes, settings.maxBytes, adapterId);
+        const meta: StoredFileMeta = {
+          name: sanitizeFileName(input.name),
+          mimeType: input.mimeType,
+          size,
+          createdAt: now(),
+        };
+        await writeFile(join(folder, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
+        return {
+          ref,
+          name: meta.name,
+          mimeType: meta.mimeType,
+          size,
+          expiresAt: new Date(meta.createdAt + settings.ttlMs),
+          url: `${base}/files/${area}/${ref}`,
+        };
+      } catch (error) {
+        // Whatever was written is not a file anybody can be given.
+        await rm(folder, { recursive: true, force: true });
+        throw error;
+      }
+    },
+  });
+
+  return { forModule, sweep };
+}
+
+/** Makes `<area>/<ref>/` with a ref nobody else has; a collision is as good as impossible, but is not assumed away. */
+async function claimFolder(areaDir: string, randomRef: () => string): Promise<{ ref: string; folder: string }> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const ref = randomRef();
+    const folder = join(areaDir, ref);
+    try {
+      await mkdir(folder, { mode: 0o700 });
+      return { ref, folder };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  throw new PontixError("upstream_unavailable", "Could not allocate a name for the file; try again.");
+}
+
+/**
+ * Streams the bytes into `blob.part`, counting them, and renames it to `blob`
+ * only when it is whole. Over the cap at any point the write stops and the
+ * caller removes the folder, so a partial file is never left or served.
+ */
+async function writeBlob(
+  target: string,
+  bytes: Uint8Array | AsyncIterable<Uint8Array>,
+  maxBytes: number,
+  adapterId: string,
+): Promise<number> {
+  const part = `${target}.part`;
+  const handle = await open(part, "wx", 0o600);
+  let size = 0;
+  try {
+    const chunks: AsyncIterable<Uint8Array> =
+      bytes instanceof Uint8Array ? (async function* () { yield bytes; })() : bytes;
+    for await (const chunk of chunks) {
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new FileTooLargeError(maxBytes, { adapterId });
+      await handle.write(chunk);
+    }
+  } finally {
+    await handle.close();
+  }
+  await rename(part, target);
+  return size;
+}
+
+/**
+ * Removes every file past its retention.
+ *
+ * Only what looks like ours is touched: an area and a ref of the shapes this
+ * store writes. Anything else in the directory is left alone. A folder with no
+ * readable `meta.json` (a save that died half way) ages by its own mtime.
+ */
+export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now: number): Promise<void> {
+  let areas: string[];
+  try {
+    areas = await readdir(config.dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  for (const area of areas) {
+    if (!FILE_AREA_PATTERN.test(area)) continue;
+    const areaDir = join(config.dir, area);
+    let refs: string[];
+    try {
+      refs = await readdir(areaDir);
+    } catch {
+      continue;
+    }
+    for (const ref of refs) {
+      if (!FILE_REF_PATTERN.test(ref)) continue;
+      const folder = join(areaDir, ref);
+      try {
+        const meta = parseFileMeta(await readFile(join(folder, "meta.json"), "utf8").catch(() => ""));
+        const created = meta?.createdAt ?? (await stat(folder)).mtimeMs;
+        if (created + config.ttlMs <= now) await rm(folder, { recursive: true, force: true });
+      } catch {
+        // Gone already, or not ours to read: the next sweep looks again.
+      }
+    }
+  }
+}

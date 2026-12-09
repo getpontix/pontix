@@ -78,6 +78,7 @@ export async function start(
     options.sessionLocks ?? (options.locksDir === undefined ? undefined : createSessionLocks({ dir: options.locksDir }));
   const accounts = new ModuleAccounts(adapter, entry.env, limiter, logger, {
     writer: storeWriter(options),
+    ...(options.files === undefined ? {} : { files: options.files }),
     ...(locks === undefined ? {} : { locks }),
     ...(options.lockPollMs === undefined ? {} : { lockPollMs: options.lockPollMs }),
     ...(options.drainMs === undefined ? {} : { drainMs: options.drainMs }),
