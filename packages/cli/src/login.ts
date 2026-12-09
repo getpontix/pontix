@@ -367,8 +367,10 @@ async function runLoopbackLogin(login: LoopbackLogin, deps: RunLoginDeps, io: Lo
         io.out(`Open this address in a browser to sign in to ${id}${forAccount}:`);
         io.out(url);
         io.out(`Waiting for the sign-in to come back to ${redirectUri} ...`);
+        // Armed with this URL's state before the browser can come back.
+        const captured = listener.capture(url, redirectUri);
         (deps.openUrl ?? openInBrowser)(url);
-        return await listener.capture(url, redirectUri);
+        return await captured;
       },
     });
     store.set(id, spec.refreshTokenField, refreshToken, account);

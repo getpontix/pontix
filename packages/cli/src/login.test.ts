@@ -1760,7 +1760,7 @@ describe("pontix login: loopback sign-in (no redirect declared)", () => {
   it("does not echo a hostile error value into the browser page or the terminal", async () => {
     const h = harness();
     wire();
-    const b = browser(() => `error=${encodeURIComponent("<script>alert(1)</script>")}`);
+    const b = browser((state) => `error=${encodeURIComponent("<script>alert(1)</script>")}&state=${state}`);
     const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: store, openUrl: b.openUrl });
     await vi.waitFor(() => expect(b.redirects).toHaveLength(1));
 
@@ -1769,17 +1769,24 @@ describe("pontix login: loopback sign-in (no redirect declared)", () => {
     expect(h.err.join("\n")).not.toContain("script");
   });
 
-  it("stores nothing when the state does not match, and never calls the token endpoint", async () => {
+  it("turns away a callback with another state, stores nothing and never calls the token endpoint", async () => {
     const h = harness();
     const secrets = store();
     const exchanged = wire();
     const b = browser(() => "code=c&state=forged");
-    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: () => secrets, openUrl: b.openUrl });
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter,
+      openStore: () => secrets,
+      openUrl: b.openUrl,
+      loopbackTimeoutMs: 200,
+    });
 
     expect(code).toBe(1);
     expect(secrets.written.size).toBe(0);
     expect(exchanged).toEqual([]);
-    expect(h.err.join("\n")).toContain("state");
+    expect(b.redirects[0]?.status).toBe(400);
+    expect(h.err.join("\n")).toContain("No sign-in came back");
   });
 
   it("stores nothing when the redirect carries no code", async () => {
@@ -1885,16 +1892,26 @@ describe("startLoopbackListener", () => {
     const { listener, port } = await start();
     expect(await request(port, "/favicon.ico")).toBe(404);
     expect(await request(port, "/oauth/callback?code=x&state=y", { host: "evil.example" })).toBe(403);
-    const waiting = listener.capture("", "");
+    const waiting = listener.capture("https://auth.example/?state=s", "");
     expect(await request(port, "/oauth/callback?code=c&state=s")).toBe(200);
     await expect(waiting).resolves.toEqual({ code: "c", state: "s" });
   });
 
   it("answers a second callback with an error and does not change the outcome", async () => {
     const { listener, port } = await start();
+    const waiting = listener.capture("https://auth.example/?state=s", "");
     await request(port, "/oauth/callback?code=first&state=s");
     expect(await request(port, "/oauth/callback?code=second&state=s")).toBe(400);
-    await expect(listener.capture("", "")).resolves.toEqual({ code: "first", state: "s" });
+    await expect(waiting).resolves.toEqual({ code: "first", state: "s" });
+  });
+
+  it("turns away callbacks before it is armed, or with another state, and keeps waiting", async () => {
+    const { listener, port } = await start();
+    expect(await request(port, "/oauth/callback?error=access_denied&state=s")).toBe(400);
+    const waiting = listener.capture("https://auth.example/?state=s", "");
+    expect(await request(port, "/oauth/callback?error=access_denied&state=guess")).toBe(400);
+    expect(await request(port, "/oauth/callback?code=c&state=s")).toBe(200);
+    await expect(waiting).resolves.toEqual({ code: "c", state: "s" });
   });
 
   it("can be closed twice", async () => {

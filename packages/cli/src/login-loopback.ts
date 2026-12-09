@@ -1,20 +1,26 @@
 import { spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { loopbackRedirectUri, plainErrorCode, type LoginCapture } from "@pontix/core";
+import { LOOPBACK_CALLBACK_PATH, loopbackRedirectUri, plainErrorCode, type LoginCapture } from "@pontix/core";
 
 /**
  * The listening half of a loopback sign-in (RFC 8252 section 7.3): a one-shot
  * HTTP server on 127.0.0.1 that the provider's redirect lands on.
  *
  * It is bound to the IP literal and never to `localhost` or all interfaces, so
- * only this machine can reach it. It answers the first callback that carries a
- * `code` or an `error` and then there is nothing left to answer.
+ * only this machine can reach it. It answers the first callback that carries
+ * the state of the authorization URL it was armed with, a `code` or an `error`,
+ * and then there is nothing left to answer. A callback with any other state
+ * (another page guessing the port) is turned away and changes nothing.
  */
 export interface LoopbackListener {
   /** `http://127.0.0.1:<port>/oauth/callback`, with the port actually bound. */
   readonly redirectUri: string;
-  /** Resolves with the redirect's `code` and `state`; rejects on a refusal, a missing code, or the timeout. */
+  /**
+   * Arms the listener with the authorization URL's `state`, then resolves with
+   * the redirect's `code` and `state`; rejects on a refusal, a missing code, or
+   * the timeout. Call it before the browser is sent to the URL.
+   */
   readonly capture: LoginCapture;
   /** Stops listening and drops every connection. Safe to call more than once. */
   close(): Promise<void>;
@@ -25,8 +31,6 @@ export interface LoopbackOptions {
   readonly port?: number | undefined;
   readonly timeoutMs: number;
 }
-
-const CALLBACK_PATH = "/oauth/callback";
 
 /** What the browser shows. Static: nothing from the request is ever written into it. */
 function page(response: ServerResponse, status: number, title: string, body: string): void {
@@ -51,17 +55,22 @@ export async function startLoopbackListener(options: LoopbackOptions): Promise<L
   // The timeout or a callback can land before capture() is awaited.
   result.catch(() => undefined);
   let settled = false;
+  // The state of the authorization URL, set by capture(); until then no
+  // callback can be the real one.
+  let expected: string | undefined;
 
   let port = 0;
   const handle = (request: IncomingMessage, response: ServerResponse): void => {
     // A page on the web can point a hostname at 127.0.0.1 (DNS rebinding); only
     // the address the redirect names is served.
-    if (request.headers.host !== `127.0.0.1:${port}`) {
+    // A browser leaves the default port out of Host.
+    const host = request.headers.host;
+    if (host !== `127.0.0.1:${port}` && !(port === 80 && host === "127.0.0.1")) {
       page(response, 403, "Not available", "This address is not served.");
       return;
     }
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
-    if (request.method !== "GET" || url.pathname !== CALLBACK_PATH) {
+    if (request.method !== "GET" || url.pathname !== LOOPBACK_CALLBACK_PATH) {
       page(response, 404, "Not found", "Nothing is served here.");
       return;
     }
@@ -73,6 +82,10 @@ export async function startLoopbackListener(options: LoopbackOptions): Promise<L
     const refused = url.searchParams.get("error");
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
+    if (expected === undefined || state !== expected) {
+      page(response, 400, "Not this sign-in", "This answer does not belong to the sign-in in progress.");
+      return;
+    }
     if (refused !== null) {
       settled = true;
       const reason = plainErrorCode(refused);
@@ -82,10 +95,10 @@ export async function startLoopbackListener(options: LoopbackOptions): Promise<L
       );
       return;
     }
-    if (code === null || code === "" || state === null || state === "") {
+    if (code === null || code === "") {
       settled = true;
       page(response, 400, "Sign-in was not completed", "The provider sent no authorization code. Nothing was saved.");
-      settle.reject(new Error("The provider's redirect carried no authorization code or state. Nothing was stored."));
+      settle.reject(new Error("The provider's redirect carried no authorization code. Nothing was stored."));
       return;
     }
     settled = true;
@@ -134,7 +147,11 @@ export async function startLoopbackListener(options: LoopbackOptions): Promise<L
     return closing;
   };
 
-  return { redirectUri: loopbackRedirectUri(port), capture: () => result, close };
+  const capture: LoginCapture = (authorizationUrl) => {
+    expected = new URL(authorizationUrl).searchParams.get("state") ?? undefined;
+    return result;
+  };
+  return { redirectUri: loopbackRedirectUri(port), capture, close };
 }
 
 /**

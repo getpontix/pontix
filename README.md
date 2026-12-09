@@ -233,8 +233,8 @@ an email and a password, and `infojobs` needs no credential at all. `pontix logi
 gcal` needs no `playwright-core` either: it prints a Google address, you approve
 it in any browser, and Google sends you back to a one-shot listener on
 `127.0.0.1` that Pontix runs for that command. It reads the client id and secret
-from the credential store (the panel's credentials form fills it), and stores the
-refresh token there. Create the OAuth client as a Google **Desktop app**, which
+from `PONTIX_GCAL_CLIENT_ID` and `PONTIX_GCAL_CLIENT_SECRET` (or `--env-file`), or
+from the credential store, and stores the refresh token in the store. Create the OAuth client as a Google **Desktop app**, which
 accepts any loopback port; for a **Web application** client, register
 `http://127.0.0.1:<port>/oauth/callback` and run `pontix login gcal --port <port>`
 (see [adapters/gcal](adapters/gcal/README.md#getting-a-refresh-token)). The panel's
