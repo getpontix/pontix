@@ -25,26 +25,65 @@ export type PanelConsent = Readonly<Record<string, Readonly<Record<string, reado
 
 const EMPTY: PanelConfig = { enabled: [] };
 
-export function readConfig(path: string): PanelConfig {
-  if (!existsSync(path)) return EMPTY;
+/**
+ * What reading the file found. `unreadable` means it exists but cannot be
+ * trusted as the operator's choices: a parse error, JSON that is not an object,
+ * an `enabled` that is not a list, or a read that threw. A readable object that
+ * simply has no `enabled` (say, one holding only `thirdPartyConsent`) is `ok`,
+ * with no module enabled.
+ */
+export type ConfigState = "missing" | "ok" | "unreadable";
+
+export interface ConfigRead {
+  readonly state: ConfigState;
+  /** The empty config unless `ok`, so a reader that does not care can use it as is. */
+  readonly config: PanelConfig;
+  /** Every key of the document, for a write to carry forward. Empty unless `ok`. */
+  readonly document: Readonly<Record<string, unknown>>;
+}
+
+/** Thrown by a write when the file is there but unreadable, so nothing replaces it. */
+export class ConfigUnreadableError extends Error {
+  constructor(readonly path: string) {
+    super(`${basename(path)} exists but cannot be read; refusing to overwrite it`);
+    this.name = "ConfigUnreadableError";
+  }
+}
+
+export function inspectConfig(path: string): ConfigRead {
+  if (!existsSync(path)) return { state: "missing", config: EMPTY, document: {} };
 
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed !== "object" || parsed === null) return EMPTY;
-    const enabled = (parsed as { enabled?: unknown }).enabled;
-    if (!Array.isArray(enabled)) return EMPTY;
-    const consent = readConsent((parsed as { thirdPartyConsent?: unknown }).thirdPartyConsent);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return UNREADABLE;
+    const document = parsed as Record<string, unknown>;
+    const enabled = "enabled" in document ? document["enabled"] : [];
+    if (!Array.isArray(enabled)) return UNREADABLE;
+    const consent = readConsent(document["thirdPartyConsent"]);
     // Ignore anything that is not a plain id: this file is writable by whoever
     // holds the volume, and it feeds a command line further down.
     return {
-      enabled: enabled.filter((id): id is string => typeof id === "string" && ID.test(id)),
-      ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
+      state: "ok",
+      config: {
+        enabled: enabled.filter((id): id is string => typeof id === "string" && ID.test(id)),
+        ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
+      },
+      document,
     };
   } catch {
-    // A corrupt file must not stop the panel from starting — the operator needs
-    // the panel precisely to fix it.
-    return EMPTY;
+    return UNREADABLE;
   }
+}
+
+const UNREADABLE: ConfigRead = { state: "unreadable", config: EMPTY, document: {} };
+
+/**
+ * For readers. An unreadable file reads as empty so the panel still starts —
+ * the operator needs it precisely to fix the file. Writers must not use this:
+ * they go through `writeConfig`, which refuses when the file is unreadable.
+ */
+export function readConfig(path: string): PanelConfig {
+  return inspectConfig(path).config;
 }
 
 /**
@@ -65,23 +104,20 @@ function readConsent(value: unknown): PanelConsent {
   return consent;
 }
 
-/** Keys this panel does not own survive a write, so a newer file is not trimmed by an older panel. */
-function otherKeys(path: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    const { enabled: _enabled, thirdPartyConsent: _consent, ...rest } = parsed as Record<string, unknown>;
-    return rest;
-  } catch {
-    return {};
-  }
-}
-
+/**
+ * Replaces the file with `config`, keeping the keys this panel does not own so
+ * a newer file is not trimmed by an older panel. Throws `ConfigUnreadableError`
+ * and writes nothing when the file exists but is unreadable: replacing it would
+ * silently turn every module off and drop every consent.
+ */
 export function writeConfig(path: string, config: PanelConfig): void {
+  const current = inspectConfig(path);
+  if (current.state === "unreadable") throw new ConfigUnreadableError(path);
   mkdirSync(dirname(path), { recursive: true });
   const consent = config.thirdPartyConsent ?? {};
+  const { enabled: _enabled, thirdPartyConsent: _consent, ...others } = current.document;
   const document = {
-    ...otherKeys(path),
+    ...others,
     enabled: config.enabled,
     ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
   };

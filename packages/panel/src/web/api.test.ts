@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SIGNED_OUT,
+  ConfigUnreadableError,
   SignInError,
+  setToolConsent,
   addAccount,
   answerLogin,
   cancelLogin,
@@ -189,6 +191,37 @@ describe("changing something", () => {
     serve({ "/api/modules": { status: 403, body: { error: "csrf_check_failed" } } });
 
     return expect(saveCredentials("mercadona", { password: "x" }, "tok")).rejects.toThrow("403");
+  });
+});
+
+describe("a change the panel refuses because its config is unreadable", () => {
+  it("raises a distinct error, carrying the file name, for a switch and for a consent", async () => {
+    serve({ "/api/modules": { status: 409, body: { error: "config_unreadable", file: "panel.json" } } });
+
+    await expect(switchModule("mercadona", true, "tok")).rejects.toBeInstanceOf(ConfigUnreadableError);
+    await expect(setToolConsent("mercadona", "list_recipients", true, "tok")).rejects.toMatchObject({ file: "panel.json" });
+  });
+
+  it("keeps any other 409 as the generic failure", () => {
+    serve({ "/api/modules": { status: 409, body: { error: "something_else" } } });
+
+    return expect(switchModule("mercadona", true, "tok")).rejects.toThrow("409");
+  });
+
+  it("loads the flag with the module list, and null when the panel does not send it", async () => {
+    for (const [extra, expected] of [[{ configUnreadable: "panel.json" }, "panel.json"], [{}, null]] as const) {
+      serve({
+        "/api/session": { body: { signedIn: true, token: "t" } },
+        "/api/catalog": { body: { connectors: [] } },
+        "/api/modules": { body: { modules: [], ...extra } },
+        "/api/activity": { body: { reported: false, events: [], drift: [] } },
+        "/api/icons": { body: { ids: [] } },
+      });
+
+      const loaded = await loadAll();
+
+      expect(loaded === SIGNED_OUT ? undefined : loaded.configUnreadable).toBe(expected);
+    }
   });
 });
 

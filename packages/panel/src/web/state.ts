@@ -32,6 +32,8 @@ export interface AppState {
   icons: readonly string[];
   /** Whether credentials can be written here at all. */
   canStore: boolean;
+  /** The config file's name while the panel cannot read it, so changes are refused; null otherwise. */
+  configUnreadable: string | null;
   /** Where the browser a sign-in runs in can be watched; null when it opens on the panel's own screen. */
   loginViewUrl: string | null;
   /** Newer versions npm reports, by module id. Empty until (and unless) known. */
@@ -86,6 +88,7 @@ export function emptyState(locale: Locale): AppState {
     activity: { reported: false, events: [], drift: [] },
     icons: [],
     canStore: false,
+    configUnreadable: null,
     loginViewUrl: null,
     updates: {},
     pontix: null,

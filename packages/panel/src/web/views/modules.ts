@@ -13,10 +13,14 @@ export function modulesView(state: AppState): string {
   const t = stringsFor(state);
   const added = state.modules.filter((module) => module.enabled);
   const ready = added.filter((module) => module.configured).length;
+  // Persistent, not a toast: until the file is fixed, every change is refused.
+  const unreadable =
+    state.configUnreadable === null ? "" : `<p class="note">${esc(fmt(t.configUnreadable, { a: state.configUnreadable }))}</p>`;
 
   if (added.length === 0) {
     return (
       `<div class="bar"><h1>${esc(t.modulesTitle)}</h1></div>` +
+      unreadable +
       `<p class="sub">${esc(t.modulesSub)}</p>` +
       `<p class="empty">${esc(t.modulesEmpty)}</p>`
     );
@@ -26,6 +30,7 @@ export function modulesView(state: AppState): string {
     `<div class="bar"><h1>${esc(t.modulesTitle)}</h1>` +
     `<div class="summary"><span class="lamp ${ready > 0 ? "live" : "dark"}"></span>` +
     `${esc(fmt(t.modulesReadyOf, { a: ready, b: added.length }))}</div></div>` +
+    unreadable +
     `<p class="sub">${esc(t.modulesSub)}</p>` +
     `<div class="board">${added.map((module) => row(module, state, t)).join("")}</div>`
   );

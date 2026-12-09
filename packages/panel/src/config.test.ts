@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { consentState, readConfig, setConsent, toggle, writeConfig } from "./config.js";
+import { ConfigUnreadableError, consentState, inspectConfig, readConfig, setConsent, toggle, writeConfig } from "./config.js";
 
 /**
  * `pontix serve` follows this file while it runs, so how it is written matters
@@ -114,5 +114,76 @@ describe("third-party consent in the panel config", () => {
     expect(consentState(config, "m", "t", ["names"])).toBe("allowed");
     expect(consentState(config, "m", "t", ["names", "addresses"])).toBe("stale");
     expect(consentState(config, "m", "other", ["names"])).toBe("none");
+  });
+});
+
+describe("telling a missing file from an unreadable one", () => {
+  const path = () => join(dir, "panel.json");
+
+  it("reports a file that is not there as missing, and empty", () => {
+    expect(inspectConfig(path())).toMatchObject({ state: "missing", config: { enabled: [] } });
+  });
+
+  it("reports a well-formed file as ok", () => {
+    writeFileSync(path(), JSON.stringify({ enabled: ["gcal"] }));
+
+    expect(inspectConfig(path())).toMatchObject({ state: "ok", config: { enabled: ["gcal"] } });
+  });
+
+  it.each([
+    ["not JSON", "{ nope"],
+    ["empty", ""],
+    ["JSON that is not an object", "42"],
+    ["null", "null"],
+    ["an array", '["gcal"]'],
+    ["enabled that is not a list", '{"enabled":"gcal"}'],
+    ["enabled that is null", '{"enabled":null}'],
+  ])("reports %s as unreadable, and reads it as empty", (_name, content) => {
+    writeFileSync(path(), content);
+
+    expect(inspectConfig(path()).state).toBe("unreadable");
+    expect(readConfig(path())).toEqual({ enabled: [] });
+  });
+
+  it("reports a path that cannot be read as a file as unreadable", () => {
+    mkdirSync(path());
+
+    expect(inspectConfig(path()).state).toBe("unreadable");
+  });
+
+  it("reads an object without enabled as ok, keeping its consent", () => {
+    writeFileSync(path(), JSON.stringify({ thirdPartyConsent: { infojobs: { search_offers: ["offer text"] } } }));
+
+    expect(inspectConfig(path()).state).toBe("ok");
+    expect(readConfig(path())).toEqual({ enabled: [], thirdPartyConsent: { infojobs: { search_offers: ["offer text"] } } });
+  });
+
+  it("does not drop that consent when a module is switched on", () => {
+    writeFileSync(path(), JSON.stringify({ thirdPartyConsent: { infojobs: { search_offers: ["offer text"] } } }));
+
+    writeConfig(path(), toggle(readConfig(path()), "gcal", true));
+
+    expect(JSON.parse(readFileSync(path(), "utf8"))).toEqual({
+      enabled: ["gcal"],
+      thirdPartyConsent: { infojobs: { search_offers: ["offer text"] } },
+    });
+  });
+
+  it.each(["{ nope", "[1]", '{"enabled":"gcal","theme":"dark"}'])("refuses to write over %s and leaves its bytes alone", (content) => {
+    writeFileSync(path(), content);
+
+    expect(() => writeConfig(path(), { enabled: ["gcal"] })).toThrow(ConfigUnreadableError);
+
+    expect(readFileSync(path(), "utf8")).toBe(content);
+    expect(readdirSync(dir)).toEqual(["panel.json"]);
+  });
+
+  it("still writes when the file is missing, and keeps keys it does not own when it is ok", () => {
+    writeConfig(path(), { enabled: ["a"] });
+    writeFileSync(path(), JSON.stringify({ enabled: ["a"], theme: "dark" }));
+
+    writeConfig(path(), { enabled: ["b"] });
+
+    expect(JSON.parse(readFileSync(path(), "utf8"))).toEqual({ enabled: ["b"], theme: "dark" });
   });
 });

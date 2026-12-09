@@ -52,6 +52,7 @@ export interface Strings {
   readonly modulesReadyOf: string;
   readonly modulesEmpty: string;
   readonly modulesSub: string;
+  readonly configUnreadable: string;
   readonly stateOff: string;
   readonly stateNeedsCredentials: string;
   readonly stateEnabled: string;
@@ -360,6 +361,7 @@ export const STRINGS: Record<Locale, Strings> = {
     modulesTitle: "Modules",
     modulesReadyOf: "{a} of {b} ready",
     modulesEmpty: "Nothing added yet. Pick a connector in the Catalog.",
+    configUnreadable: "{a} can't be read, so changes are not saved. Fix the file or remove it, then reload.",
     modulesSub: "credentials apply while pontix runs · adding or removing a connector needs a restart",
     stateOff: "off",
     stateNeedsCredentials: "needs credentials",
@@ -669,6 +671,7 @@ export const STRINGS: Record<Locale, Strings> = {
     modulesTitle: "Módulos",
     modulesReadyOf: "{a} de {b} listos",
     modulesEmpty: "Todavía no has añadido nada. Elige un conector en el Catálogo.",
+    configUnreadable: "No se puede leer {a}, así que los cambios no se guardan. Corrige el archivo o elimínalo y recarga la página.",
     modulesSub: "las credenciales se aplican con pontix en marcha · añadir o quitar un conector sí necesita reinicio",
     stateOff: "inactivo",
     stateNeedsCredentials: "faltan credenciales",

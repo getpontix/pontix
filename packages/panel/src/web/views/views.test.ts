@@ -300,6 +300,20 @@ describe("the modules pane", () => {
     expect(html).toContain(">Permitir<");
   });
 
+  it("shows a persistent notice, in both languages, when the config cannot be read", () => {
+    const en = modulesView(state({ configUnreadable: "panel.json" }));
+    const es = modulesView(state({ configUnreadable: "panel.json", locale: "es" }));
+    const empty = modulesView(state({ modules: [], configUnreadable: "panel.json" }));
+
+    expect(en).toContain("panel.json can&#39;t be read, so changes are not saved.");
+    expect(es).toContain("No se puede leer panel.json");
+    expect(empty).toContain('class="note"');
+  });
+
+  it("shows no such notice when the config reads fine", () => {
+    expect(modulesView(state())).not.toContain("changes are not saved");
+  });
+
   it("offers no boxes at all when credentials cannot be stored", () => {
     const html = modulesView(state({ canStore: false }));
 

@@ -11,6 +11,14 @@ export type { LoginEvent };
  * inline script allowed at all.
  */
 
+/** The panel refused a change because panel.json is there but unreadable. Nothing was written. */
+export class ConfigUnreadableError extends Error {
+  constructor(readonly file: string) {
+    super("config_unreadable");
+    this.name = "ConfigUnreadableError";
+  }
+}
+
 /** What one request that changes modules answers with. */
 export interface ModulesAnswer {
   readonly modules: readonly PanelModule[];
@@ -27,6 +35,8 @@ export interface Loaded {
   readonly container: boolean | null;
   readonly modules: readonly PanelModule[];
   readonly canStore: boolean;
+  /** The config file's name when the panel cannot read it; null when it can. */
+  readonly configUnreadable: string | null;
   /** Where the sign-in browser can be watched, when it is not on this machine's own screen. */
   readonly loginViewUrl: string | null;
   /** The same address with the viewer's login in it. Used to open the window, never drawn. */
@@ -59,7 +69,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   const [session, catalog, modules, activity] = await Promise.all([
     readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
     readOrNull<{ connectors: readonly CatalogItem[]; registry?: string; container?: boolean }>("/api/catalog"),
-    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; loginViewUrl?: string; loginViewOpenUrl?: string }>("/api/modules"),
+    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; configUnreadable?: string; loginViewUrl?: string; loginViewOpenUrl?: string }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
   ]);
 
@@ -80,6 +90,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     container: typeof catalog?.container === "boolean" ? catalog.container : null,
     modules: modules.modules,
     canStore: modules.canStore === true,
+    configUnreadable: typeof modules.configUnreadable === "string" ? modules.configUnreadable : null,
     loginViewUrl: typeof modules.loginViewUrl === "string" ? modules.loginViewUrl : null,
     loginViewOpenUrl: typeof modules.loginViewOpenUrl === "string" ? modules.loginViewOpenUrl : null,
     activity: activity ?? { reported: false, events: [], drift: [] },
@@ -238,6 +249,12 @@ async function change(path: string, body: unknown, token: string | null): Promis
     headers: { "content-type": "application/json", ...header(token) },
     body: JSON.stringify(body),
   });
+  if (response.status === 409) {
+    const refusal = (await response.json().catch(() => ({}))) as { error?: unknown; file?: unknown };
+    if (refusal.error === "config_unreadable") {
+      throw new ConfigUnreadableError(typeof refusal.file === "string" ? refusal.file : "panel.json");
+    }
+  }
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as ModulesAnswer;
 }
