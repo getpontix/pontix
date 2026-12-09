@@ -1,66 +1,157 @@
 import { describe, expect, it } from "vitest";
-import { CLIENTS, CODEX_TOKEN_VAR, MASK, copyText, snippet } from "./client-snippets.js";
+import { CLIENTS, MASK, PLATFORMS, TOKEN_VAR, copyText, detectPlatform, isLoopbackUrl, snippet } from "./client-snippets.js";
 
 const URL_ = "http://localhost:7800/mcp";
+const PROD = "https://pontix-mcp.ravenlab.dev/mcp";
 const TOKEN = "t0ken-abcdef0123456789";
 
+const MAC_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(security find-generic-password -s pontix -a mcp -w)"`;
+const LINUX_HELPER = `printf '{"Authorization":"Bearer %s"}' "$(secret-tool lookup service pontix account mcp)"`;
+
+/** Single-quotes for a POSIX shell, written out independently of the implementation. */
+function quoted(value: string): string {
+  return `'${value.split("'").join("'\\''")}'`;
+}
+
+/** Undoes the single quoting `shellQuote` applies, the way a POSIX shell does. */
+function unquote(arg: string): string {
+  return arg.replace(/^'/, "").replace(/'$/, "").replace(/'\\''/g, "'");
+}
+
 describe("client snippets", () => {
-  it("has a snippet carrying the address and the token for every client", () => {
+  it("has a snippet carrying the address for every client and platform", () => {
     for (const client of CLIENTS) {
-      const text = copyText(snippet(client, URL_, TOKEN));
-      expect(text, client).toContain(URL_);
-      expect(text, client).toContain(TOKEN);
+      for (const platform of PLATFORMS) {
+        expect(copyText(snippet(client, URL_, TOKEN, platform)), `${client} ${platform}`).toContain(URL_);
+      }
     }
   });
 
   it("never carries the token when given the mask", () => {
     for (const client of CLIENTS) {
-      const text = copyText(snippet(client, URL_, MASK));
-      expect(text, client).toContain(MASK);
-      expect(text, client).not.toContain(TOKEN);
+      for (const platform of PLATFORMS) {
+        expect(copyText(snippet(client, URL_, MASK, platform)), `${client} ${platform}`).not.toContain(TOKEN);
+      }
     }
   });
 
-  it("writes the Claude Code command", () => {
-    expect(copyText(snippet("claude-code", URL_, TOKEN))).toBe(
-      `claude mcp add --transport http pontix 'http://localhost:7800/mcp' --header 'Authorization: Bearer ${TOKEN}'`,
+  it("pins the Claude Code command on macOS, with no token in it", () => {
+    const parts = snippet("claude-code", PROD, TOKEN, "macos");
+    expect(parts).toHaveLength(1);
+    const json = JSON.stringify({ type: "http", url: PROD, headersHelper: MAC_HELPER });
+    expect(parts[0]?.text).toBe(
+      `security add-generic-password -U -s pontix -a mcp -w && claude mcp add-json -s user pontix ${quoted(json)}`,
     );
+    expect(parts[0]?.text).not.toContain(TOKEN);
   });
 
-  it("quotes a value with a single quote for the shell", () => {
-    expect(copyText(snippet("claude-code", URL_, "a'b"))).toContain(`'Authorization: Bearer a'\\''b'`);
+  it("hands Claude Code back the exact JSON after the shell's unquoting", () => {
+    const text = snippet("claude-code", PROD, TOKEN, "macos")[0]?.text ?? "";
+    const arg = text.slice(text.indexOf("add-json -s user pontix ") + "add-json -s user pontix ".length);
+    expect(JSON.parse(unquote(arg))).toEqual({ type: "http", url: PROD, headersHelper: MAC_HELPER });
   });
 
-  it("keeps the Codex token out of the config file", () => {
-    const [file, shell] = snippet("codex", URL_, TOKEN);
-    expect(file?.text).toContain("[mcp_servers.pontix]");
-    expect(file?.text).toContain(`url = "${URL_}"`);
-    expect(file?.text).toContain(`bearer_token_env_var = "${CODEX_TOKEN_VAR}"`);
-    expect(file?.text).not.toContain(TOKEN);
-    expect(shell?.kind).toBe("terminal");
-    expect(shell?.text).toBe(`export ${CODEX_TOKEN_VAR}='${TOKEN}'`);
+  it("pins the Claude Code command on Linux, with no token in it", () => {
+    const parts = snippet("claude-code", PROD, TOKEN, "linux");
+    const json = JSON.stringify({ type: "http", url: PROD, headersHelper: LINUX_HELPER });
+    expect(parts.map((part) => part.text)).toEqual([
+      `secret-tool store --label=Pontix service pontix account mcp && claude mcp add-json -s user pontix ${quoted(json)}`,
+    ]);
+    expect(copyText(parts)).not.toContain(TOKEN);
   });
 
-  it("writes valid JSON for the JSON clients", () => {
-    const vscode = JSON.parse(copyText(snippet("vscode", URL_, TOKEN)));
-    expect(vscode.servers.pontix).toEqual({ type: "http", url: URL_, headers: { Authorization: `Bearer ${TOKEN}` } });
-    const cursor = JSON.parse(copyText(snippet("cursor", URL_, TOKEN)));
-    expect(cursor.mcpServers.pontix).toEqual({ url: URL_, headers: { Authorization: `Bearer ${TOKEN}` } });
+  it("quotes a quote in the address for the shell", () => {
+    const text = snippet("claude-code", "http://h/a'b", TOKEN, "macos")[0]?.text ?? "";
+    const arg = text.slice(text.indexOf("pontix '") + "pontix ".length);
+    expect(JSON.parse(unquote(arg)).url).toBe("http://h/a'b");
   });
 
-  it("bridges Claude Desktop with mcp-remote and the header in env", () => {
-    const config = JSON.parse(copyText(snippet("claude-desktop", URL_, TOKEN)));
-    expect(config.mcpServers.pontix).toEqual({
-      command: "npx",
-      args: ["-y", "mcp-remote", URL_, "--header", "Authorization:${PONTIX_AUTH}"],
-      env: { PONTIX_AUTH: `Bearer ${TOKEN}` },
-    });
+  it("falls back to the variable on Windows for Claude Code", () => {
+    expect(snippet("claude-code", PROD, TOKEN, "windows").map((part) => part.text)).toEqual([
+      `setx ${TOKEN_VAR} "${TOKEN}"`,
+      `claude mcp add --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+    ]);
+  });
+
+  it("keeps the Codex token out of the config file, whatever the system", () => {
+    for (const platform of PLATFORMS) {
+      const [file, shell] = snippet("codex", URL_, TOKEN, platform);
+      expect(file?.text).toBe(`[mcp_servers.pontix]\nurl = "${URL_}"\nbearer_token_env_var = "${TOKEN_VAR}"`);
+      expect(file?.text).not.toContain(TOKEN);
+      expect(shell?.kind).toBe("terminal");
+      expect(shell?.text).toBe(platform === "windows" ? `setx ${TOKEN_VAR} "${TOKEN}"` : `export ${TOKEN_VAR}='${TOKEN}'`);
+    }
+  });
+
+  it("makes VS Code ask for the token instead of writing it", () => {
+    for (const platform of PLATFORMS) {
+      const parts = snippet("vscode", URL_, TOKEN, platform);
+      expect(parts).toHaveLength(1);
+      expect(parts[0]?.path).toBe(".vscode/mcp.json");
+      expect(parts[0]?.text).not.toContain(TOKEN);
+      expect(JSON.parse(parts[0]?.text ?? "")).toEqual({
+        inputs: [{ type: "promptString", id: "pontix-token", description: "Pontix token", password: true }],
+        servers: { pontix: { type: "http", url: URL_, headers: { Authorization: "Bearer ${input:pontix-token}" } } },
+      });
+    }
+  });
+
+  it("points Cursor at the environment variable and exports it separately", () => {
+    for (const platform of PLATFORMS) {
+      const [file, shell] = snippet("cursor", URL_, TOKEN, platform);
+      expect(file?.text).not.toContain(TOKEN);
+      expect(JSON.parse(file?.text ?? "").mcpServers.pontix).toEqual({
+        url: URL_,
+        headers: { Authorization: `Bearer \${env:${TOKEN_VAR}}` },
+      });
+      expect(shell?.text).toBe(platform === "windows" ? `setx ${TOKEN_VAR} "${TOKEN}"` : `export ${TOKEN_VAR}='${TOKEN}'`);
+    }
+  });
+
+  it("bridges Claude Desktop with mcp-remote and the header in env, on every system", () => {
+    for (const platform of PLATFORMS) {
+      const config = JSON.parse(copyText(snippet("claude-desktop", URL_, TOKEN, platform)));
+      expect(config.mcpServers.pontix).toEqual({
+        command: "npx",
+        args: ["-y", "mcp-remote", URL_, "--header", "Authorization:${PONTIX_AUTH}"],
+        env: { PONTIX_AUTH: `Bearer ${TOKEN}` },
+      });
+    }
   });
 
   it("allows plain http for mcp-remote only off localhost", () => {
-    const remote = JSON.parse(copyText(snippet("claude-desktop", "http://nas.lan:7800/mcp", TOKEN)));
+    const remote = JSON.parse(copyText(snippet("claude-desktop", "http://nas.lan:7800/mcp", TOKEN, "linux")));
     expect(remote.mcpServers.pontix.args).toContain("--allow-http");
-    const secure = JSON.parse(copyText(snippet("claude-desktop", "https://pontix.example.com/mcp", TOKEN)));
+    const secure = JSON.parse(copyText(snippet("claude-desktop", "https://pontix.example.com/mcp", TOKEN, "linux")));
     expect(secure.mcpServers.pontix.args).not.toContain("--allow-http");
+  });
+});
+
+describe("platform detection", () => {
+  it.each([
+    [{ userAgentData: { platform: "macOS" } }, "macos"],
+    [{ userAgentData: { platform: "Windows" } }, "windows"],
+    [{ userAgentData: { platform: "Linux" } }, "linux"],
+    [{ platform: "MacIntel" }, "macos"],
+    [{ platform: "Win32" }, "windows"],
+    [{ platform: "Linux x86_64" }, "linux"],
+    [{ userAgent: "Mozilla/5.0 (X11; CrOS x86_64)" }, "linux"],
+    [{ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }, "windows"],
+    [{}, "linux"],
+  ] as const)("reads %j as %s", (nav, expected) => {
+    expect(detectPlatform(nav)).toBe(expected);
+  });
+});
+
+describe("loopback addresses", () => {
+  it.each([
+    ["http://localhost:7800/mcp", true],
+    ["http://127.0.0.1:7800/mcp", true],
+    ["http://[::1]:7800/mcp", true],
+    ["https://pontix-mcp.ravenlab.dev/mcp", false],
+    ["http://nas.lan:7800/mcp", false],
+    ["not a url", false],
+  ])("%s -> %s", (url, expected) => {
+    expect(isLoopbackUrl(url)).toBe(expected);
   });
 });

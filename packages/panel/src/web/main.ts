@@ -33,7 +33,7 @@ import { activityView } from "./views/activity.js";
 import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
-import { CLIENTS, type ClientId } from "./client-snippets.js";
+import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
@@ -47,6 +47,7 @@ import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, 
  * is what makes the rest of this directory testable without a browser.
  */
 const state: AppState = emptyState(pickLocale(readStoredLocale(), browserLanguages()));
+state.platform = detectPlatform(navigator as Parameters<typeof detectPlatform>[0]);
 
 function renderNav(): void {
   el("nav").innerHTML = navMarkup(state);
@@ -110,6 +111,14 @@ function wireConnect(view: HTMLElement): void {
       const chosen = button.getAttribute("data-client") as ClientId;
       if (!CLIENTS.includes(chosen)) return;
       state.client = chosen;
+      renderView();
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-platform]")) {
+    button.addEventListener("click", () => {
+      const chosen = button.getAttribute("data-platform") as Platform;
+      if (!PLATFORMS.includes(chosen)) return;
+      state.platform = chosen;
       renderView();
     });
   }

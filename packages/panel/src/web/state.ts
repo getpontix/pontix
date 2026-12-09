@@ -1,6 +1,6 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
-import type { ClientId } from "./client-snippets.js";
+import type { ClientId, Platform } from "./client-snippets.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section } from "./contract.js";
 
 /**
@@ -67,6 +67,8 @@ export interface AppState {
   connect: ConnectAnswer | null;
   /** Which client's snippet is showing. */
   client: ClientId;
+  /** Which operating system the snippets are written for; starts from the browser's. */
+  platform: Platform;
   /** Whether the token is shown in the clear. Always starts masked. */
   revealed: boolean;
 }
@@ -98,6 +100,7 @@ export function emptyState(locale: Locale): AppState {
     renaming: null,
     connect: null,
     client: "claude-code",
+    platform: "macos",
     revealed: false,
   };
 }

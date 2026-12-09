@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MASK } from "../client-snippets.js";
 import { LOCALES } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
-import { connectView, partToCopy } from "./connect.js";
+import { connectView, partToCopy, showsCloudNote } from "./connect.js";
 
 const TOKEN = "t0ken-abcdef0123456789";
 const URL_ = "http://localhost:7800/mcp";
@@ -23,7 +23,7 @@ describe("the Connect pane", () => {
   });
 
   it("copies the real token even while it is masked", () => {
-    expect(partToCopy(state(), 0)).toContain(TOKEN);
+    expect(partToCopy(state({ client: "codex" }), 1)).toContain(TOKEN);
   });
 
   it("offers every client and marks the chosen one", () => {
@@ -33,8 +33,37 @@ describe("the Connect pane", () => {
     expect(html).toContain("~/.cursor/mcp.json");
   });
 
-  it("says why the cloud connectors cannot use it", () => {
+  it("says why the cloud connectors cannot use a loopback address", () => {
     expect(connectView(state())).toContain("cannot reach localhost");
+  });
+
+  it("leaves the cloud note out when the address is public", () => {
+    const html = connectView(state({ connect: { available: true, url: "https://pontix-mcp.ravenlab.dev/mcp", token: TOKEN } }));
+    expect(html).not.toContain("cannot reach localhost");
+    expect(showsCloudNote("https://pontix-mcp.ravenlab.dev/mcp")).toBe(false);
+    expect(showsCloudNote("http://[::1]:7800/mcp")).toBe(true);
+  });
+
+  it("offers the system picker only where the snippet depends on it", () => {
+    expect(connectView(state({ client: "claude-code", platform: "linux" }))).toMatch(/data-platform="linux" aria-selected="true"/);
+    expect(connectView(state({ client: "vscode" }))).not.toContain("data-platform");
+    expect(connectView(state({ client: "claude-desktop" }))).not.toContain("data-platform");
+  });
+
+  it("writes the keychain command and its hint for Claude Code on macOS, without the token", () => {
+    const html = connectView(state({ client: "claude-code", platform: "macos" }));
+    expect(html).toContain("security add-generic-password");
+    expect(html).toContain("keeps it in your system keychain");
+    expect(html).not.toContain(TOKEN);
+    // Revealed, the token shows in its own field only, never inside the command.
+    const revealed = connectView(state({ client: "claude-code", platform: "macos", revealed: true }));
+    expect(revealed.split(TOKEN)).toHaveLength(2);
+    expect(partToCopy(state({ client: "claude-code", platform: "macos" }), 0)).not.toContain(TOKEN);
+  });
+
+  it("copies the real token for the part that sets the variable on Windows", () => {
+    expect(partToCopy(state({ client: "claude-code", platform: "windows" }), 0)).toContain(TOKEN);
+    expect(connectView(state({ client: "claude-code", platform: "windows" }))).toContain("setx stores it");
   });
 
   it("explains how to serve over HTTP, with no token, when there is no server beside the panel", () => {

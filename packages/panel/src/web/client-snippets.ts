@@ -32,8 +32,36 @@ export interface Part {
   readonly text: string;
 }
 
-/** The environment variable the Codex snippet reads the token from. */
-export const CODEX_TOKEN_VAR = "PONTIX_TOKEN";
+/**
+ * The environment variable clients read the token from. Not `*_TOKEN`: Cursor
+ * mishandles such names, and Claude Code blanks credential-looking names in
+ * remote headers.
+ */
+export const TOKEN_VAR = "PONTIX_AUTH";
+
+export const PLATFORMS = ["macos", "linux", "windows"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+/** The platform the browser runs on; anything that is not Mac or Windows is treated as Linux. */
+export function detectPlatform(nav: {
+  readonly userAgentData?: { readonly platform?: string };
+  readonly platform?: string;
+  readonly userAgent?: string;
+}): Platform {
+  const hint = `${nav.userAgentData?.platform ?? ""} ${nav.platform ?? ""} ${nav.userAgent ?? ""}`.toLowerCase();
+  if (/mac|iphone|ipad/.test(hint)) return "macos";
+  if (/win/.test(hint)) return "windows";
+  return "linux";
+}
+
+/** Whether the address points at this machine, where cloud connectors cannot follow. */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
 
 /** Single-quoted for a POSIX shell; the only character that needs care is the quote itself. */
 function shellQuote(value: string): string {
@@ -55,23 +83,48 @@ function json(value: unknown): string {
  */
 function needsAllowHttp(url: string): boolean {
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    return new URL(url).protocol === "http:" && !isLoopbackUrl(url);
   } catch {
     return false;
   }
 }
 
-export function snippet(client: ClientId, url: string, token: string): readonly Part[] {
+/** Sets the variable for the person, in the way each platform keeps it. */
+function exportToken(token: string, platform: Platform): Part {
+  return {
+    kind: "terminal",
+    text: platform === "windows" ? `setx ${TOKEN_VAR} "${token}"` : `export ${TOKEN_VAR}=${shellQuote(token)}`,
+  };
+}
+
+/**
+ * Claude Code: on macOS and Linux the token goes into the system keychain
+ * (the store command prompts for it, so it is in no history, process list or
+ * file) and `headersHelper` reads it back on every connection.
+ */
+function claudeCode(url: string, token: string, platform: Platform): readonly Part[] {
+  if (platform === "windows") {
+    return [
+      exportToken(token, platform),
+      // `${PONTIX_AUTH}` stays literal: Claude Code expands it when it connects.
+      { kind: "terminal", text: `claude mcp add --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"` },
+    ];
+  }
+  const mac = platform === "macos";
+  const store = mac
+    ? "security add-generic-password -U -s pontix -a mcp -w"
+    : "secret-tool store --label=Pontix service pontix account mcp";
+  const lookup = mac ? "security find-generic-password -s pontix -a mcp -w" : "secret-tool lookup service pontix account mcp";
+  const helper = `printf '{"Authorization":"Bearer %s"}' "$(${lookup})"`;
+  const config = JSON.stringify({ type: "http", url, headersHelper: helper });
+  return [{ kind: "terminal", text: `${store} && claude mcp add-json -s user pontix ${shellQuote(config)}` }];
+}
+
+export function snippet(client: ClientId, url: string, token: string, platform: Platform): readonly Part[] {
   const bearer = `Bearer ${token}`;
   switch (client) {
     case "claude-code":
-      return [
-        {
-          kind: "terminal",
-          text: `claude mcp add --transport http pontix ${shellQuote(url)} --header ${shellQuote(`Authorization: ${bearer}`)}`,
-        },
-      ];
+      return claudeCode(url, token, platform);
     case "codex":
       // Codex reads the token from the environment, never from the file, so the
       // config can be shared or committed without carrying it.
@@ -79,16 +132,20 @@ export function snippet(client: ClientId, url: string, token: string): readonly 
         {
           kind: "file",
           path: "~/.codex/config.toml",
-          text: `[mcp_servers.pontix]\nurl = ${tomlString(url)}\nbearer_token_env_var = ${tomlString(CODEX_TOKEN_VAR)}`,
+          text: `[mcp_servers.pontix]\nurl = ${tomlString(url)}\nbearer_token_env_var = ${tomlString(TOKEN_VAR)}`,
         },
-        { kind: "terminal", text: `export ${CODEX_TOKEN_VAR}=${shellQuote(token)}` },
+        exportToken(token, platform),
       ];
     case "vscode":
+      // VS Code asks once and keeps the answer in its secret storage.
       return [
         {
           kind: "file",
           path: ".vscode/mcp.json",
-          text: json({ servers: { pontix: { type: "http", url, headers: { Authorization: bearer } } } }),
+          text: json({
+            inputs: [{ type: "promptString", id: "pontix-token", description: "Pontix token", password: true }],
+            servers: { pontix: { type: "http", url, headers: { Authorization: "Bearer ${input:pontix-token}" } } },
+          }),
         },
       ];
     case "cursor":
@@ -96,8 +153,9 @@ export function snippet(client: ClientId, url: string, token: string): readonly 
         {
           kind: "file",
           path: "~/.cursor/mcp.json",
-          text: json({ mcpServers: { pontix: { url, headers: { Authorization: bearer } } } }),
+          text: json({ mcpServers: { pontix: { url, headers: { Authorization: `Bearer \${env:${TOKEN_VAR}}` } } } }),
         },
+        exportToken(token, platform),
       ];
     case "claude-desktop":
       // Claude Desktop speaks stdio, so `mcp-remote` bridges it to the URL. The
@@ -111,8 +169,8 @@ export function snippet(client: ClientId, url: string, token: string): readonly 
             mcpServers: {
               pontix: {
                 command: "npx",
-                args: ["-y", "mcp-remote", url, ...(needsAllowHttp(url) ? ["--allow-http"] : []), "--header", "Authorization:${PONTIX_AUTH}"],
-                env: { PONTIX_AUTH: bearer },
+                args: ["-y", "mcp-remote", url, ...(needsAllowHttp(url) ? ["--allow-http"] : []), "--header", `Authorization:\${${TOKEN_VAR}}`],
+                env: { [TOKEN_VAR]: bearer },
               },
             },
           }),
