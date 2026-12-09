@@ -1,9 +1,9 @@
 {
-  ".": "0.16.0",
+  ".": "0.17.0",
   "packages/core": "0.5.0",
   "packages/mcp-runtime": "0.8.0",
   "packages/cli": "0.16.0",
-  "packages/panel": "0.11.0",
+  "packages/panel": "0.12.0",
   "adapters/gcal": "0.6.0",
   "adapters/duin": "0.4.0",
   "adapters/wallapop": "0.6.0",
