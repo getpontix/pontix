@@ -75,7 +75,7 @@ Rules that make the PR right:
   (Until #91 the image took the `@pontix/cli` version, and a panel-only
   release pushed the same tag again with different content.) The root starts
   at 0.16.0 only so its first version (0.16.1 or 0.17.0) sorts after every
-  image pushed before it; it means nothing about the CLI. (It was 0.17.0.) `bootstrap-sha` in
+  image pushed before it; it means nothing about the CLI. The first one was 0.17.0. `bootstrap-sha` in
   `release-please-config.json` is the `main` commit the root's history starts
   at: it applies only to a component with no release yet, which is the root
   alone, and keeps its first changelog from listing all of history.
@@ -275,9 +275,10 @@ hand, and only from `main`. The release PR flow dispatches it for you.
    image version (root `package.json`), `sha-<commit>` and `latest`, with
    provenance and an SBOM, and labels the CLI and panel versions it carries.
    It refuses to push a version tag that already exists: a version names one
-   set of bytes for good. The one exception is a tag built from the same commit
-   (its `org.opencontainers.image.revision` label), so a run that failed
-   partway can be re-run.
+   set of bytes for good. A re-run from the same commit (the tag's
+   `org.opencontainers.image.revision` label) does not rebuild, since a rebuild
+   is not byte-identical: it points `sha-<commit>` and `latest` at the image
+   that exists, which is all a run that stopped partway can have left undone.
 3. After the **first** push only, make the package public: the organisation's
    Packages settings, `pontix`, Package settings, Change visibility. GHCR creates
    it private, and until it is public `docker compose pull` fails for everyone.
