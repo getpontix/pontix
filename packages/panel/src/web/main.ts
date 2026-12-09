@@ -2,9 +2,11 @@ import {
   SIGNED_OUT,
   addAccount,
   checkModule,
+  deleteFile,
   installConnector,
   loadAll,
   loadConnect,
+  loadFiles,
   loadModules,
   loadUpdates,
   loadPontixUpdate,
@@ -22,11 +24,12 @@ import {
   switchModule,
   ConfigUnreadableError,
   updateModule,
+  uploadFile,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, saveBlob, show, toast } from "./dom.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
-import { checkVerdict, layerRefusalText } from "./format.js";
+import { bytes, checkVerdict, layerRefusalText } from "./format.js";
 import { format as fmt } from "./i18n.js";
 import { downloadStored, takePendingDownload } from "./download.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -34,6 +37,8 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
 import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
+import { createFilesController } from "./files-controller.js";
+import { filesView } from "./views/files.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
@@ -71,6 +76,10 @@ function goTo(section: Section): void {
   state.section = section;
   renderNav();
   renderView();
+  if (section === "files") {
+    void filesPane.refresh();
+    return;
+  }
   if (section !== "connect") return;
   void loadConnect().then((answer) => {
     // Left again before the answer came back: do not keep what nobody asked for.
@@ -95,6 +104,43 @@ async function copyToClipboard(text: string | undefined): Promise<void> {
     toast(t.connectCopied);
   } catch {
     toast(t.connectCopyFailed);
+  }
+}
+
+/** The Files pane's actions. What they decide lives in files-controller.ts; this only gives it the page. */
+const filesPane = createFilesController({
+  state,
+  t: () => stringsFor(state),
+  load: loadFiles,
+  upload: uploadFile,
+  remove: deleteFile,
+  confirm: (question) => window.confirm(question),
+  toast,
+  redraw: () => {
+    renderNav();
+    if (state.section === "files") renderView();
+  },
+});
+
+function wireFiles(view: HTMLElement): void {
+  view.querySelector<HTMLSelectElement>("[data-upload-area]")?.addEventListener("change", (event) => {
+    state.filesArea = (event.target as HTMLSelectElement).value;
+  });
+  view.querySelector("[data-upload]")?.addEventListener("click", () => {
+    void filesPane.upload(
+      view.querySelector<HTMLSelectElement>("[data-upload-area]")?.value ?? "",
+      view.querySelector<HTMLInputElement>("[data-upload-file]")?.files?.[0],
+    );
+  });
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-file-delete]")) {
+    button.addEventListener("click", () => {
+      void filesPane.remove(
+        button.getAttribute("data-file-area") ?? "",
+        button.getAttribute("data-file-kind") === "upload" ? "upload" : "stored",
+        button.getAttribute("data-file-ref") ?? "",
+        button.getAttribute("data-file-name") ?? "",
+      );
+    });
   }
 }
 
@@ -141,7 +187,9 @@ function renderView(): void {
         ? activityView(state)
         : state.section === "connect"
           ? connectView(state)
-          : catalogView(state);
+          : state.section === "files"
+            ? filesView(state)
+            : catalogView(state);
   // A login running in a row survives the redraw: its state is not in the DOM.
   // Other panes have no rows, and the login keeps running until the operator
   // comes back or presses Cancel.
@@ -231,6 +279,10 @@ function renderView(): void {
 
   if (state.section === "catalog") {
     wireCatalog(view);
+    return;
+  }
+  if (state.section === "files") {
+    wireFiles(view);
     return;
   }
   if (state.section !== "modules") return;
@@ -1105,6 +1157,7 @@ el("out").addEventListener("click", () => {
   void signOut(state.token).then(() => {
     state.token = null;
     forgetConnect();
+    filesPane.reset();
     show("gate");
   });
 });

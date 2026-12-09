@@ -101,6 +101,16 @@ request for that message, never in bulk, and the tool is third-party data like
 the rest: unregistered until the operator allows it, with `files` named among its
 kinds. The model gets a link the owner opens in the panel, not the file.
 
+**Files you give a connector.** The panel's Files view lets you upload a file
+(a CV, say) for one connector to read. It is stored on your own server only, in
+that connector's area, and is never deleted by the retention, because you put
+it there: it stays until you delete it. Only the connector you chose can read
+it, and only when one of its tools does; nothing is sent anywhere by uploading.
+What a tool then does with the content (return it to your AI client, send it to
+the service) is that tool's own behaviour, which its description states. A file
+of yours may hold other people's data (a CV lists referees); that is yours to
+judge, as with any file you hand to a tool you run.
+
 One more thing worth knowing rather than assuming. Browsing the rosters of a
 club's open matches is strangers, where your own booked match is people you
 know. Legally it is the same data and the same gate; practically it is closer to

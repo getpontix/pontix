@@ -228,6 +228,12 @@ export const STYLES = `
   .kv .k,.snip .k{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);min-width:5.5rem}
   .kv code{word-break:break-all}
   .kv .quiet.narrow{margin-left:0}
+  /* ── Files ───────────────────────────────────────────────────────────── */
+  .files-upload{margin:0 0 1.4rem}
+  .files-upload select,.files-upload input[type=file]{font-family:var(--mono);font-size:.78rem;max-width:100%;color:var(--ink-soft)}
+  .origin{display:block;font-family:var(--mono);font-size:.7rem;color:var(--ink-faint);margin-top:.15rem}
+  td.acts{white-space:nowrap;text-align:right}
+  a.quiet{display:inline-block;text-decoration:none}
   .tabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.4rem 0 1rem}
   .tab{font-family:var(--mono);font-size:.76rem;padding:.35rem .8rem;border-radius:2px;cursor:pointer;background:none;border:1px solid var(--hairline-strong);color:var(--ink-soft)}
   .tab[aria-selected="true"]{border-color:var(--accent);color:var(--accent-bright);background:var(--accent-soft)}

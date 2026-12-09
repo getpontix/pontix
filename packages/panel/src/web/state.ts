@@ -1,7 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId, Platform } from "./client-snippets.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -73,6 +73,14 @@ export interface AppState {
   platform: Platform;
   /** Whether the token is shown in the clear. Always starts masked. */
   revealed: boolean;
+  /** What the file area holds. Null until the Files pane is opened, or when it could not be read. */
+  files: FilesAnswer | null;
+  /** Whether the last read of the file area failed, as opposed to not having happened yet. */
+  filesFailed: boolean;
+  /** The area the upload form is aimed at; empty until chosen, then the first one offered. */
+  filesArea: string;
+  /** Whether an upload is running, so the form says so and cannot be sent twice. */
+  filesUploading: boolean;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -105,6 +113,10 @@ export function emptyState(locale: Locale): AppState {
     client: "claude-code",
     platform: "macos",
     revealed: false,
+    files: null,
+    filesFailed: false,
+    filesArea: "",
+    filesUploading: false,
   };
 }
 

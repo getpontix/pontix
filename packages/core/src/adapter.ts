@@ -342,6 +342,15 @@ export interface AdapterContext {
    * settings are malformed or the store cannot be prepared (see `FileStore`),
    * and `upstream_unavailable` if no free name could be allocated (retryable).
    * A source stream not read to its end is closed on every refusal.
+   *
+   * It also reads, but only what the owner uploaded for this connector from the
+   * panel: `files.list()` names those uploads and `files.open(ref)` streams one
+   * (read-only; an adapter cannot write, rename or delete an upload, and cannot
+   * see another connector's or account's). Both throw `not_supported` where
+   * this process serves no files and `invalid_input` for malformed file
+   * settings; `open` also throws `invalid_input` for a ref that is not one of
+   * this area's uploads (including one the owner deleted since it was listed).
+   * Treat an upload's `name` and `mimeType` as untrusted labels.
    */
   readonly files: FileStore;
 }

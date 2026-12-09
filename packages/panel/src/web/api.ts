@@ -1,5 +1,6 @@
 import type { FieldConfirmation } from "../confirmations.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, UpdatesAnswer } from "./contract.js";
+import { AREA, REF } from "./download.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, UpdatesAnswer, UploadAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -573,4 +574,80 @@ export async function cancelLogin(session: string, token: string | null): Promis
     headers: header(token),
   });
   return response.ok;
+}
+
+/** What the file area holds and where; null when the session is gone or the answer cannot be read. */
+export async function loadFiles(): Promise<FilesAnswer | null> {
+  try {
+    return await readOrNull<FilesAnswer>("/api/files");
+  } catch {
+    return null;
+  }
+}
+
+export type UploadOutcome =
+  | { readonly ok: true; readonly file: UploadAnswer }
+  /** `error` is the server's code (`file_too_large`, `store_full`, ...), or `network` when no answer came. */
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Sends one file into a connector's area.
+ *
+ * The `File` itself is the body, so the browser streams it from disk instead of
+ * this page reading it into memory; the name travels percent-encoded in a
+ * header because it may hold any character.
+ */
+export async function uploadFile(area: string, file: File, token: string | null): Promise<UploadOutcome> {
+  // The same shape the server accepts, so nothing else can reach a path; and
+  // unencoded, because the `@` of an account is part of the area's name.
+  if (!AREA.test(area)) return { ok: false, error: "unknown_area" };
+  try {
+    const response = await fetch(`/api/files/${area}/uploads`, {
+      method: "POST",
+      headers: {
+        "content-type": file.type === "" ? "application/octet-stream" : file.type,
+        "x-pontix-file-name": encodeURIComponent(file.name),
+        ...header(token),
+      },
+      body: file,
+    });
+    const body = (await response.json().catch(() => ({}))) as Partial<UploadAnswer> & { error?: unknown };
+    if (response.ok) {
+      // A 2xx that is not the answer this route gives (a proxy's page, a changed
+      // server) is not a success to report: the file may well be stored, but
+      // the page cannot say what it is, so it says that instead of "undefined".
+      return isUploadAnswer(body) ? { ok: true, file: body } : { ok: false, error: "bad_response" };
+    }
+    return { ok: false, error: typeof body.error === "string" ? body.error : String(response.status) };
+  } catch {
+    return { ok: false, error: "network" };
+  }
+}
+
+/** Whether an upload's answer has the shape the server gives it, so the page can name the file without guessing. */
+export function isUploadAnswer(value: unknown): value is UploadAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const answer = value as Record<string, unknown>;
+  return (
+    typeof answer["area"] === "string" &&
+    AREA.test(answer["area"]) &&
+    typeof answer["ref"] === "string" &&
+    REF.test(answer["ref"]) &&
+    typeof answer["name"] === "string" &&
+    typeof answer["size"] === "number"
+  );
+}
+
+/** Deletes one stored file or upload. False when it was not there or the request failed. */
+export async function deleteFile(area: string, kind: "stored" | "upload", ref: string, token: string | null): Promise<boolean> {
+  if (!AREA.test(area) || !REF.test(ref)) return false;
+  try {
+    const response = await fetch(`/api/files/${area}/${kind === "upload" ? "uploads/" : ""}${ref}`, {
+      method: "DELETE",
+      headers: header(token),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }

@@ -1039,7 +1039,7 @@ describe("the sidebar", () => {
     // unreachable data.
     const html = navMarkup(state());
 
-    for (const id of ["modules", "activity", "catalog"]) {
+    for (const id of ["modules", "activity", "catalog", "files", "connect"]) {
       expect(html, id).toContain(`data-go="${id}"`);
     }
     // No Health section until the auth lifecycle and the limiter budget are
@@ -1047,11 +1047,11 @@ describe("the sidebar", () => {
     expect(html).not.toContain('data-go="health"');
   });
 
-  it("draws its own three icons and no service's artwork", () => {
+  it("draws its own five icons and no service's artwork", () => {
     // The rule this pins: a connector is drawn from lettering and colours
-    // sampled off a real asset, never from artwork traced by hand. Three SVGs
-    // is the whole nav; a fourth means somebody drew a logo from memory.
-    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(4);
+    // sampled off a real asset, never from artwork traced by hand. Five SVGs
+    // is the whole nav; a sixth means somebody drew a logo from memory.
+    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(5);
     for (const pane of [modulesView(state()), catalogView(state())]) {
       expect(pane).not.toContain("<svg");
     }

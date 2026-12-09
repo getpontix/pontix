@@ -42,7 +42,9 @@ export interface FileSaveInput {
  * Per-connector file storage, handed to an adapter as `AdapterContext.files`.
  *
  * Each connector (and account) has an area of its own: it cannot name, read or
- * overwrite another's files, because it never names a file at all.
+ * overwrite another's files, because it never names a file at all. What it
+ * saves it can only hand over; what it can read back is only the owner's
+ * uploads to its own area (`list`, `open`), by an opaque `ref` it was given.
  */
 export interface FileStore {
   /**
@@ -67,6 +69,61 @@ export interface FileStore {
    * download open.
    */
   save(input: FileSaveInput): Promise<StoredFile>;
+
+  /**
+   * The files the owner uploaded into this connector's area from the panel,
+   * oldest first. Read-only, and only this area's: another connector's (or
+   * another account's) uploads are not visible here, and neither are the files
+   * this connector saved itself (it has their links already).
+   *
+   * An upload does not expire; it stays until the owner deletes it, so a
+   * listing is the current state and can change between two calls.
+   *
+   * @throws PontixError `not_supported` where this process does not serve files
+   *   (`pontix check`, `pontix capture`).
+   * @throws PontixError `invalid_input` when the server's file settings are
+   *   malformed or the area cannot be named.
+   */
+  list(): Promise<readonly UploadedFile[]>;
+
+  /**
+   * Opens one of this area's uploads for reading, by the `ref` that `list()`
+   * gave. The bytes stream, so a large file is never held in memory whole; read
+   * them to the end, or call `return()` on the iterator to let go early.
+   * Iterating `bytes` can itself throw `PontixError` `invalid_input` if the
+   * owner deleted the upload after it was opened (the file is gone mid-read);
+   * list again rather than retrying.
+   *
+   * @throws PontixError `invalid_input` when there is no such upload in this
+   *   area: a ref that is malformed, unknown, belongs to another area, or was
+   *   deleted by the owner since it was listed. Not retryable as it stands:
+   *   list again.
+   * @throws PontixError `not_supported` and `invalid_input` for the same
+   *   reasons as `list()`.
+   */
+  open(ref: string): Promise<UploadedFileContent>;
+}
+
+/**
+ * A file the owner put in a connector's area. Like `StoredFile`, it has no path:
+ * where it lives is the host's business.
+ */
+export interface UploadedFile {
+  /** Opaque. Identifies the upload within this connector's area. */
+  readonly ref: string;
+  /** What the owner's file was called, cleaned. A label, never a path. */
+  readonly name: string;
+  /** As the owner's browser reported it. Not verified: treat it as a hint. */
+  readonly mimeType: string;
+  /** Bytes on disk. */
+  readonly size: number;
+  readonly uploadedAt: Date;
+}
+
+/** One opened upload: its description and its bytes. */
+export interface UploadedFileContent {
+  readonly file: UploadedFile;
+  readonly bytes: AsyncIterable<Uint8Array>;
 }
 
 /**

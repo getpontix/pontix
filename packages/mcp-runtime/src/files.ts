@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -9,14 +10,23 @@ import {
   FileTooLargeError,
   PontixError,
   fileAreaName,
+  folderBytes,
+  listStoredFiles,
+  locateStoredFile,
+  measureFiles,
   parseFileMeta,
   readFilesConfig,
   readPublicUrl,
+  resolveStoredFolder,
+  sanitizeFileName,
+  staleIncompleteUpload,
   type FileSaveInput,
   type FileStore,
   type FilesConfig,
   type StoredFile,
   type StoredFileMeta,
+  type UploadedFile,
+  type UploadedFileContent,
 } from "@pontix/core";
 import type { FileStoreHost } from "./options.js";
 
@@ -24,33 +34,8 @@ import type { FileStoreHost } from "./options.js";
 export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 /** How many random names a save tries before giving up; a collision is as good as impossible. */
 export const CLAIM_FOLDER_ATTEMPTS = 5;
-const NAME_MAX_CHARS = 100;
-const EXTENSION = /^[A-Za-z0-9]{1,8}$/;
-// C0 and C1 controls, line/paragraph separators, and the bidi overrides that
-// make a name read differently from how it is spelled.
-// eslint-disable-next-line no-control-regex
-const UNWANTED = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-
-/**
- * The name to show for a stored file. Never a path, and never trusted: it comes
- * from whoever sent the file.
- *
- * Path parts are dropped (both separators, so `..\..\x` and `../../x` are just
- * `x`), control and direction characters removed, leading dots and spaces
- * stripped, the length capped. The extension survives only when it is 1 to 8
- * letters or digits; anything else is not an extension and its dot becomes `_`.
- */
-export function sanitizeFileName(raw: string): string {
-  const leaf = raw.replace(UNWANTED, "").split(/[\\/]/).pop() ?? "";
-  const cleaned = leaf.replace(/^[.\s]+/, "").replace(/\s+$/, "");
-  const dot = cleaned.lastIndexOf(".");
-  const tail = dot > 0 ? cleaned.slice(dot + 1) : "";
-  const hasExtension = EXTENSION.test(tail);
-  const stem = hasExtension ? cleaned.slice(0, dot) : cleaned.replace(/\./g, "_");
-  const capped = Array.from(stem.trimEnd()).slice(0, NAME_MAX_CHARS).join("");
-  const base = capped === "" ? "file" : capped;
-  return hasExtension ? `${base}.${tail}` : base;
-}
+// Moved to core, where the panel shares it: an upload is named the way a save is.
+export { measureFiles, sanitizeFileName };
 
 /** Where the panel is reached, for building links. Throws what `readPublicUrl` throws. */
 export function filesBaseUrl(env: NodeJS.ProcessEnv): string {
@@ -62,11 +47,34 @@ export function filesBaseUrl(env: NodeJS.ProcessEnv): string {
 
 /** What nothing serving files hands out: every save says why it cannot. */
 export const refusingFileStore: FileStore = {
-  save: () =>
-    Promise.reject(
-      new PontixError("not_supported", "Files can only be stored while the server is running; this command does not store them."),
-    ),
+  save: () => Promise.reject(notServing("this command does not store them")),
+  list: () => Promise.reject(notServing("this command has no uploads to list")),
+  open: () => Promise.reject(notServing("this command has no uploads to open")),
 };
+
+function notServing(what: string): PontixError {
+  return new PontixError("not_supported", `Files can only be used while the server is running; ${what}.`);
+}
+
+/**
+ * The bytes of one upload, as a stream that lets go of the file when the reader
+ * stops. A file the owner deleted after `open` is a refusal a connector can act
+ * on (list again), not a raw filesystem error.
+ */
+async function* readUpload(
+  path: string,
+  adapterId: string,
+  openRead: typeof createReadStream,
+): AsyncGenerator<Uint8Array, void, undefined> {
+  try {
+    yield* openRead(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new PontixError("invalid_input", "The uploaded file was deleted while it was being read; list the uploads again.", { adapterId });
+    }
+    throw error;
+  }
+}
 
 export interface FileStoreHostOptions {
   readonly env: NodeJS.ProcessEnv;
@@ -80,6 +88,8 @@ export interface FileStoreHostOptions {
   readonly sweeper?: (config: Pick<FilesConfig, "dir" | "ttlMs">, now: number, busy: ReadonlySet<string>) => Promise<number | void>;
   /** Replaceable so a test can make creating a folder fail, whoever runs it. */
   readonly makeDir?: typeof mkdir;
+  /** Replaceable so a test can watch the stream an upload is read through. */
+  readonly openRead?: typeof createReadStream;
 }
 
 /**
@@ -93,6 +103,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
   const warn = options.warn ?? (() => undefined);
   const sweeper = options.sweeper ?? sweepFiles;
   const makeDir = options.makeDir ?? mkdir;
+  const openRead = options.openRead ?? createReadStream;
 
   /**
    * Runs something that reads the operator's settings or prepares the store.
@@ -179,6 +190,37 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
         // go: an upstream download must not stay open because a save was refused.
         await source.release();
       }
+    },
+
+    async list(): Promise<readonly UploadedFile[]> {
+      const settings = config();
+      const area = fileAreaName(adapterId, account);
+      // Only `uploads/` of this connector's own area: what it saved itself is
+      // not listed, and no other area is ever looked at.
+      const entries = await listStoredFiles(settings, { area, kind: "upload", now: now() });
+      // An interrupted upload is listed for the owner to delete; it has no name and `open` refuses it.
+      return entries.filter((entry) => entry.incomplete !== true).map((entry) => ({
+        ref: entry.ref,
+        name: entry.name,
+        mimeType: entry.mimeType,
+        size: entry.size,
+        uploadedAt: new Date(entry.createdAt),
+      }));
+    },
+
+    async open(ref: string): Promise<UploadedFileContent> {
+      const settings = config();
+      const area = fileAreaName(adapterId, account);
+      const found = locateStoredFile(settings, area, ref, now(), "upload");
+      if (found === undefined) {
+        throw new PontixError("invalid_input", "There is no uploaded file with that ref in this connector's area; list the uploads again.", {
+          adapterId,
+        });
+      }
+      return {
+        file: { ref, name: found.meta.name, mimeType: found.meta.mimeType, size: found.blobSize, uploadedAt: new Date(found.meta.createdAt) },
+        bytes: readUpload(found.blobPath, adapterId, openRead),
+      };
     },
   });
 
@@ -376,7 +418,8 @@ async function writeBlob(
  *
  * Only what looks like ours is touched: an area and a ref of the shapes this
  * store writes. Anything else in the directory is left alone. A folder with no
- * readable `meta.json` (a save that died half way) ages by its own mtime.
+ * readable `meta.json` (a save that died half way) ages by its own mtime. The
+ * owner's uploads are never expired, only an interrupted one is cleared.
  */
 export async function sweepFiles(
   config: Pick<FilesConfig, "dir" | "ttlMs">,
@@ -416,33 +459,26 @@ export async function sweepFiles(
         // Gone already, or not ours to read: the next sweep looks again.
       }
     }
+    // The owner's uploads are never expired, but one that was interrupted (no
+    // blob, or no valid meta.json) is not a file anybody can see or use, and it
+    // still counts toward the total. Removed once it has sat untouched past the
+    // grace period; an upload still arriving keeps touching its files.
+    const uploads = resolveStoredFolder(config.dir, area, "upload");
+    if (uploads === undefined) continue;
+    for (const ref of await readdir(uploads).catch(() => [] as string[])) {
+      if (!FILE_REF_PATTERN.test(ref)) continue;
+      const folder = resolveStoredFolder(config.dir, area, "upload", ref);
+      if (folder === undefined || busy.has(folder)) continue;
+      try {
+        const stale = await staleIncompleteUpload(folder, now);
+        if (stale === undefined) continue;
+        await rm(folder, { recursive: true, force: true });
+        freed += stale.bytes;
+      } catch {
+        // Gone already: the next sweep looks again.
+      }
+    }
   }
   return freed;
 }
 
-/** Bytes of the files directly in one ref folder; anything unreadable counts as nothing. */
-async function folderBytes(folder: string): Promise<number> {
-  let sum = 0;
-  for (const file of await readdir(folder).catch(() => [] as string[])) {
-    sum += await stat(join(folder, file)).then((info) => (info.isFile() ? info.size : 0), () => 0);
-  }
-  return sum;
-}
-
-/**
- * Bytes held under the store, counting every file in every ref folder (a
- * half-written `blob.part` included). Only folders of the shapes this store
- * writes are looked at; anything unreadable counts as nothing.
- */
-export async function measureFiles(dir: string): Promise<number> {
-  let sum = 0;
-  const names = async (path: string): Promise<string[]> => readdir(path).catch(() => []);
-  for (const area of await names(dir)) {
-    if (!FILE_AREA_PATTERN.test(area)) continue;
-    for (const ref of await names(join(dir, area))) {
-      if (!FILE_REF_PATTERN.test(ref)) continue;
-      sum += await folderBytes(join(dir, area, ref));
-    }
-  }
-  return sum;
-}

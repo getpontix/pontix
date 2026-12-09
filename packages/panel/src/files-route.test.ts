@@ -17,6 +17,8 @@ let dir: string;
 let filesDir: string;
 let stop: () => Promise<void>;
 
+const config = () => ({ dir: filesDir, ttlMs: 7 * DAY, maxBytes: 50 * 1024 * 1024, maxTotalBytes: 1024 * 1024 * 1024 });
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "pontix-files-route-"));
   filesDir = join(dir, "files");
@@ -41,7 +43,7 @@ async function start() {
     configPath: join(dir, "panel.json"),
     catalogPath: join(dir, "catalog.json"),
     sources: { cli: "true", envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
-    files: { dir: filesDir, ttlMs: 7 * DAY },
+    files: config(),
     updates: null,
     iconFetcher: null,
     port: 0,
@@ -188,7 +190,7 @@ describe("serveStoredFile on an aborted download", () => {
     );
     let opened: ReadStream | undefined;
     const server = createServer((request, response) => {
-      serveStoredFile(request, response, { dir: filesDir, ttlMs: 7 * DAY }, { area: "telegram", ref: REF_A }, (path) => {
+      serveStoredFile(request, response, config(), { area: "telegram", ref: REF_A, kind: "stored" }, (path) => {
         opened = createReadStream(path);
         return opened;
       });
@@ -215,8 +217,8 @@ describe("serveStoredFile on an aborted download", () => {
 
 describe("the helpers", () => {
   it("parseFilePath accepts only the shapes the store writes", () => {
-    expect(parseFilePath(`/files/telegram/${REF_A}`)).toEqual({ area: "telegram", ref: REF_A });
-    expect(parseFilePath(`/files/telegram@work/${REF_A}`)).toEqual({ area: "telegram@work", ref: REF_A });
+    expect(parseFilePath(`/files/telegram/${REF_A}`)).toEqual({ area: "telegram", ref: REF_A, kind: "stored" });
+    expect(parseFilePath(`/files/telegram@work/${REF_A}`)).toEqual({ area: "telegram@work", ref: REF_A, kind: "stored" });
     expect(parseFilePath(`/files/telegram/${REF_A}/x`)).toBeUndefined();
     expect(parseFilePath("/files/telegram/..")).toBeUndefined();
   });

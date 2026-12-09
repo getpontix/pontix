@@ -512,6 +512,42 @@ return { name: stored.name, size: stored.size, expiresAt: stored.expiresAt.toISO
 - A tool that stores a file is third-party data when the file came from other
   people: declare it (`thirdPartyData: ["names", "files"]`).
 
+### When a tool needs a file from the owner
+
+The owner can upload files from the panel's Files view into your connector's
+area (a CV to read, a spreadsheet to edit). You read them back, read-only, with
+`context.files.list()` and `context.files.open(ref)`:
+
+```ts
+const uploads = await context.files.list();           // oldest first
+const cv = uploads.find((file) => file.name === "cv.pdf");
+if (cv === undefined) throw new PontixError("invalid_input", "Upload cv.pdf in the panel's Files view first.");
+const { file, bytes } = await context.files.open(cv.ref);
+for await (const chunk of bytes) {
+  // Uint8Array chunks, streamed from disk: do not collect a large file whole.
+}
+```
+
+- **Only your own area.** `list()` returns the uploads the owner put in this
+  connector's (and this account's) area and nothing else: not another
+  connector's, and not what you saved yourself with `save()`. You cannot write,
+  rename or delete an upload.
+- **`UploadedFile`** carries an opaque `ref`, the cleaned `name`, `mimeType`
+  (as the owner's browser said, so a hint, never proof), `size` and `uploadedAt`.
+  There is no path, and no expiry: an upload stays until the owner deletes it, so
+  a listing is the current state and can change between two calls.
+- **Errors.**
+  - `invalid_input` from `open(ref)`: no such upload in this area (a ref that is
+    malformed, unknown, another area's, or deleted since you listed). List again
+    rather than retrying the ref. It is also what a malformed
+    `PONTIX_FILES_*` setting throws, from both calls, and what reading a file the
+    owner deleted mid-stream throws.
+  - `not_supported`: this process serves no files (`pontix check`,
+    `pontix capture`).
+- **Treat the content as the owner's, and the name as untrusted.** A tool that
+  returns what it read to the model is returning the owner's own data: say so in
+  its description. Do not use `name` as a path.
+
 ## 5. Define tools
 
 - Name them `verb_noun`: `search_listings`, `get_availability`.

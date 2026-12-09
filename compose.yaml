@@ -80,6 +80,14 @@ services:
       # opens them, and which modules are enabled. Back up secrets/ and key/
       # separately; together they are the credentials in the clear.
       - pontix-data:/data
+      # Want the files in a folder of your own (to open them from the host, or to
+      # drop a CV in for a connector)? Mount it over /data/files; nothing else
+      # changes, because that is where the image already looks. The folder must
+      # exist and be writable by uid 1000 (the image's `node` user), and the
+      # entrypoint sets its mode to 0700. The panel's Files view lists, uploads
+      # and deletes in it. Another path works too: mount it there and set
+      # PONTIX_FILES_DIR to that path (both processes read it).
+      # - ${PONTIX_FILES_HOST_DIR:-./pontix-files}:/data/files
       # The sign-in browser's password: created here on first start, read by the
       # browser service (read-only there) and by the panel, which opens the
       # viewer already signed in. It never appears in a link or in any output.
