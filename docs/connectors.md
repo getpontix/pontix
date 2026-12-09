@@ -163,6 +163,31 @@ API was not usable, which is why this is a private API. Applying to an offer and
 anything about your own account are not offered. See
 [../adapters/infojobs/README.md](../adapters/infojobs/README.md).
 
+### `renfe` — Renfe trains (open data)
+
+| | |
+| --- | --- |
+| Source | `official_api` — Renfe's open data on data.renfe.com, CC BY 4.0 |
+| Category | `transport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-10, anonymously: the timetable archive and the four real-time feeds** |
+| Base | `https://ssl.renfe.com` (timetable), `https://gtfsrt.renfe.com` (real time) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_stations` | stations by name, ignoring case and accents: id and name | none |
+| `search_trips` | the trains that run on a date from one station to another (ids or names; a city covers all its stations): train number, service, departure and arrival, duration | none |
+| `train_status` | one running train: on time, late or early, delay in minutes, expected times at its next stops and, when published, its position | none |
+| `service_alerts` | Renfe's current service alerts, newest first, optionally filtered by words | none |
+
+No credential and no sign-in: the timetable is a published GTFS archive and the
+status comes from Renfe's GTFS-RT JSON feeds. Every result carries "Data: Renfe
+(CC BY 4.0)". Fares, seat availability and your own trips are not offered: none
+of them is in the open data, and the only way to them is the signed-in website,
+behind a login and bot protection that Pontix does not work around. The
+timetable covers long-distance, high-speed and medium-distance trains;
+Cercanías is not in it. See [../adapters/renfe/README.md](../adapters/renfe/README.md).
+
 ### `telegram` — Telegram (your own account, read-only)
 
 | | |

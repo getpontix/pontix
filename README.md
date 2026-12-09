@@ -50,6 +50,7 @@ adapters/gcal          Google Calendar, official API, the write tools — field 
 adapters/mercadona     Supermarket orders, product search and cart (private API) — field names confirmed 2026-11-30
 adapters/wallapop      Profile, search, listing detail and favourites (private API) — field names confirmed 2026-11-18
 adapters/infojobs      Public job offers, search and detail (private API, anonymous) — field names confirmed 2026-12-06
+adapters/renfe         Train timetables, stations, live delays and alerts (Renfe open data, CC BY 4.0, anonymous; no fares or your trips: login and anti-bot) — confirmed 2026-12-10
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
 adapters/telegram      Your own chats, read-only (MTProto user API) — personal use, own risk, run live 2026-11-25
 ```
@@ -179,7 +180,7 @@ Use **npm** for a global install, not `pnpm add -g`: pnpm isolates every global
 package in a directory of its own, so the CLI could not find the connectors
 installed beside it. Add a connector later with `npm install -g
 @pontix/adapter-<service>`. The connectors are `@pontix/adapter-gcal`,
-`-duin`, `-infojobs`, `-mercadona`, `-telegram` and `-wallapop`.
+`-duin`, `-infojobs`, `-mercadona`, `-renfe`, `-telegram` and `-wallapop`.
 
 `npm install -g` as a normal user fails with a permissions error when npm's
 prefix is a system directory. Do not use `sudo`; give npm a prefix of your own:
@@ -229,7 +230,7 @@ wallapop` drive a real browser: install `playwright-core` (`npm install -g
 playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
 Chromium or Chrome executable. Pontix installs neither, on purpose.
 `pontix login telegram` runs in the terminal and needs no browser. `duin` takes
-an email and a password, and `infojobs` needs no credential at all. `pontix login
+an email and a password, and `infojobs` and `renfe` need no credential at all. `pontix login
 gcal` needs no `playwright-core` either: it prints a Google address, you approve
 it in any browser, and Google sends you back to a one-shot listener on
 `127.0.0.1` that Pontix runs for that command. It reads the client id and secret
