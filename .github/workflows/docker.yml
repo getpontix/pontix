@@ -67,6 +67,10 @@ jobs:
     permissions:
       contents: read
       packages: write # push to ghcr.io; BuildKit attaches provenance and SBOM itself
+    env:
+      # The one image name every step below probes, re-tags and pushes; GHCR
+      # wants it lowercase.
+      IMAGE_REPO: getpontix/pontix
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,37 +89,78 @@ jobs:
             echo "panel=$(jq -r .version packages/panel/package.json)"
           } >> "$GITHUB_OUTPUT"
 
-      # A version tag names one set of bytes for good: refuse to push it again.
+      # A version tag names one set of bytes for good: never push it again.
       # Fails closed: only a 404 from the registry, asked with this run's own
       # credentials (the package may still be private), counts as "absent";
-      # any other answer, a failed token request or a network error stops the
-      # run. A dry run checks too, so a broken probe shows before the push.
+      # any other answer stops a real run. A dry run checks too and only warns,
+      # so a broken probe shows before the approval-gated push.
+      # A tag already built from this very commit is a re-run (the earlier run
+      # may have stopped before every tag was written): it is not rebuilt, since
+      # a rebuild is not byte-identical; the sha and latest tags are pointed at
+      # the image that exists instead (step below).
       - name: Refuse a version tag that already exists
+        id: guard
         env:
           TAG: ${{ steps.version.outputs.image }}
-          # The same name the push below uses, lowercase as GHCR requires.
-          REPO: getpontix/pontix
+          REPO: ${{ env.IMAGE_REPO }}
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          token=$(curl -fsS -u "$ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$REPO:pull" | jq -er .token)
+          stop() {
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::$1 A real run would stop here."
+              echo "reuse=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::$1"
+            exit 1
+          }
+          # The commit an existing tag was built from, from its revision label.
+          # Reads $token, set before it is called.
+          # Every step returns explicitly: `set -e` does not reach into a
+          # function called as `x=$(f) || ...`.
+          revision_of() {
+            local auth="Authorization: Bearer $token" body digest
+            body=$(curl -fsS -H "$auth" -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+              "https://ghcr.io/v2/$REPO/manifests/$1") || return 1
+            # This workflow pushes a multi-platform index; every platform carries
+            # the same labels, so linux/amd64 is read. A single manifest is read
+            # as it is.
+            if jq -e '.manifests' >/dev/null <<<"$body"; then
+              digest=$(jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")][0].digest' <<<"$body") || return 1
+              body=$(curl -fsS -H "$auth" -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                "https://ghcr.io/v2/$REPO/manifests/$digest") || return 1
+            fi
+            digest=$(jq -er .config.digest <<<"$body") || return 1
+            # GHCR answers a blob with a redirect to its storage: -L follows it.
+            curl -fsSL -H "$auth" "https://ghcr.io/v2/$REPO/blobs/$digest" |
+              jq -r '.config.Labels["org.opencontainers.image.revision"] // ""'
+          }
+
+          token=$(curl -fsS -u "$ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$REPO:pull" | jq -er .token) ||
+            stop "Could not get a registry token for ghcr.io/$REPO."
           # Every manifest type the registry may hold for a tag, so an existing
           # one answers 200 whatever format it was pushed in.
           status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
             -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
             "https://ghcr.io/v2/$REPO/manifests/$TAG" || true)
           case "$status" in
-            404) echo "ghcr.io/$REPO:$TAG is new" ;;
+            404)
+              echo "ghcr.io/$REPO:$TAG is new."
+              echo "reuse=false" >> "$GITHUB_OUTPUT" ;;
             200)
-              if [ "$DRY_RUN" = "true" ]; then
-                echo "::warning::ghcr.io/$REPO:$TAG already exists; a real run would stop here."
+              built_from=$(revision_of "$TAG") ||
+                stop "ghcr.io/$REPO:$TAG exists and the commit it was built from could not be read."
+              if [ "$built_from" = "$SHA" ]; then
+                echo "ghcr.io/$REPO:$TAG was built from this commit: not rebuilding it; the sha and latest tags will point at it."
+                echo "reuse=true" >> "$GITHUB_OUTPUT"
               else
-                echo "::error::ghcr.io/$REPO:$TAG already exists; bump the image version instead of pushing it again."
-                exit 1
+                stop "ghcr.io/$REPO:$TAG already exists, built from ${built_from:-an unknown commit}; bump the image version instead of pushing it again."
               fi ;;
-            *) echo "::error::could not tell whether ghcr.io/$REPO:$TAG exists (HTTP $status); not pushing."; exit 1 ;;
+            *) stop "Could not tell whether ghcr.io/$REPO:$TAG exists (HTTP $status)." ;;
           esac
 
       - uses: docker/setup-qemu-action@v3
@@ -128,7 +173,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A re-run of a commit whose version tag exists: write the other two tags
+      # onto that image, unchanged, instead of building a different one. A dry
+      # run resolves the same command without pushing, so the path is exercised.
+      - name: Point the sha and latest tags at the existing image
+        if: ${{ steps.guard.outputs.reuse == 'true' }}
+        env:
+          IMAGE: ghcr.io/${{ env.IMAGE_REPO }}
+          TAG: ${{ steps.version.outputs.image }}
+          SHA: ${{ github.sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          dry=()
+          if [ "$DRY_RUN" = "true" ]; then dry=(--dry-run); fi
+          docker buildx imagetools create "${dry[@]}" -t "$IMAGE:sha-$SHA" -t "$IMAGE:latest" "$IMAGE:$TAG"
+
       - uses: docker/build-push-action@v6
+        if: ${{ inputs.dry_run || steps.guard.outputs.reuse != 'true' }}
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -138,9 +199,9 @@ jobs:
           # The version tag is pushed once (checked above); latest moves; the
           # sha tag names the commit it was built from.
           tags: |
-            ghcr.io/getpontix/pontix:${{ steps.version.outputs.image }}
-            ghcr.io/getpontix/pontix:sha-${{ github.sha }}
-            ghcr.io/getpontix/pontix:latest
+            ghcr.io/${{ env.IMAGE_REPO }}:${{ steps.version.outputs.image }}
+            ghcr.io/${{ env.IMAGE_REPO }}:sha-${{ github.sha }}
+            ghcr.io/${{ env.IMAGE_REPO }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/getpontix/pontix
             org.opencontainers.image.licenses=AGPL-3.0-only
