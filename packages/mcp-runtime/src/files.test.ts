@@ -350,11 +350,12 @@ describe("the disk store", () => {
       const writing = store.save({ name: "slow", mimeType: "x/y", bytes: slow() });
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      // 6 old + 2 in flight + 6 new = 14 > 10, but the old 6 expired.
+      // 6 old + 2 in flight + 6 new = 14 > 10, but the old 6 expired. The sweep
+      // must not take the folder still being written, which has no meta.json.
       const stored = await put(store, 6, 6);
       expect(stored.size).toBe(6);
       finish();
-      await writing;
+      await expect(writing).resolves.toMatchObject({ size: 2 });
     });
 
     it("sweeps expired files first, and saves when that made room", async () => {
@@ -435,6 +436,14 @@ describe("the disk store", () => {
       expect(existsSync(join(dir, "telegram", ref))).toBe(false);
     });
 
+    it("never takes a folder a save is still writing, whatever its age", async () => {
+      const folder = join(dir, "telegram", "b".repeat(32));
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "blob.part"), "xx");
+      await expect(sweepFiles({ dir, ttlMs: DAY }, clock + 30 * DAY, new Set([folder]))).resolves.toBe(0);
+      expect(existsSync(folder)).toBe(true);
+    });
+
     it("does nothing when the directory does not exist yet", async () => {
       await expect(sweepFiles({ dir: join(dir, "absent"), ttlMs: DAY }, clock)).resolves.toBe(0);
     });
@@ -442,7 +451,7 @@ describe("the disk store", () => {
 
   describe("the retention sweep on save", () => {
     const warnings: string[] = [];
-    const sweeping = (sweeper: (config: { dir: string; ttlMs: number }, now: number) => Promise<number | void>) =>
+    const sweeping = (sweeper: (config: { dir: string; ttlMs: number }, now: number, busy: ReadonlySet<string>) => Promise<number | void>) =>
       createFileStoreHost({
         env: { PONTIX_FILES_DIR: dir },
         home: "/nonexistent-home",

@@ -77,7 +77,7 @@ export interface FileStoreHostOptions {
   readonly warn?: (message: string, fields: Record<string, unknown>) => void;
   /** Replaceable so a test can count or stall it. */
   /** Deletes expired files; may report the bytes it freed (an injected one need not). */
-  readonly sweeper?: (config: Pick<FilesConfig, "dir" | "ttlMs">, now: number) => Promise<number | void>;
+  readonly sweeper?: (config: Pick<FilesConfig, "dir" | "ttlMs">, now: number, busy: ReadonlySet<string>) => Promise<number | void>;
   /** Replaceable so a test can make creating a folder fail, whoever runs it. */
   readonly makeDir?: typeof mkdir;
 }
@@ -126,6 +126,12 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
    */
   let writing = 0;
   let changes = 0;
+  /**
+   * Ref folders a save in this process is still writing. They have no
+   * meta.json yet, so a sweep would date them by the folder's mtime; they are
+   * never the sweep's to delete.
+   */
+  const busy = new Set<string>();
   let stale = false;
   const recount = async (dir: string): Promise<void> => {
     for (;;) {
@@ -148,7 +154,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
     lastSweep = now();
     try {
       const settings = config();
-      const freed = (await sweeper(settings, now())) ?? 0;
+      const freed = (await sweeper(settings, now(), busy)) ?? 0;
       // Taken off at once: a recount waits while another save is writing, and
       // the space this sweep freed must count for the save that asked for it.
       if (total !== undefined) total = Math.max(0, total - freed);
@@ -223,7 +229,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
         cause: error,
       });
     }
-    const { ref, folder } = await claimFolder(areaDir, randomRef, adapterId, makeDir);
+    const { ref, folder } = await claimFolder(areaDir, randomRef, adapterId, makeDir, busy);
     let charged = 0;
     try {
       const size = await writeBlob(join(folder, "blob"), source, settings.maxBytes, adapterId, (bytes) => {
@@ -255,6 +261,8 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
       changes += 1;
       total = Math.max(0, (total ?? 0) - charged);
       throw error;
+    } finally {
+      busy.delete(folder);
     }
   };
 
@@ -303,14 +311,24 @@ function openSource(bytes: Uint8Array | AsyncIterable<Uint8Array>): ByteSource {
 }
 
 /** Makes `<area>/<ref>/` with a ref nobody else has; a collision is as good as impossible, but is not assumed away. */
-async function claimFolder(areaDir: string, randomRef: () => string, adapterId: string, makeDir: typeof mkdir): Promise<{ ref: string; folder: string }> {
+async function claimFolder(
+  areaDir: string,
+  randomRef: () => string,
+  adapterId: string,
+  makeDir: typeof mkdir,
+  busy: Set<string>,
+): Promise<{ ref: string; folder: string }> {
   for (let attempt = 0; attempt < CLAIM_FOLDER_ATTEMPTS; attempt += 1) {
     const ref = randomRef();
     const folder = join(areaDir, ref);
+    // Marked busy before it exists, so no sweep can see it unmarked between
+    // its creation and the write; the caller lets go of it when done.
+    busy.add(folder);
     try {
       await makeDir(folder, { mode: 0o700 });
       return { ref, folder };
     } catch (error) {
+      busy.delete(folder);
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw new PontixError("invalid_input", `Cannot prepare the file store at ${areaDir}: ${error instanceof Error ? error.message : String(error)}`, {
           adapterId,
@@ -360,7 +378,11 @@ async function writeBlob(
  * store writes. Anything else in the directory is left alone. A folder with no
  * readable `meta.json` (a save that died half way) ages by its own mtime.
  */
-export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now: number): Promise<number> {
+export async function sweepFiles(
+  config: Pick<FilesConfig, "dir" | "ttlMs">,
+  now: number,
+  busy: ReadonlySet<string> = new Set(),
+): Promise<number> {
   let freed = 0;
   let areas: string[];
   try {
@@ -381,6 +403,7 @@ export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now
     for (const ref of refs) {
       if (!FILE_REF_PATTERN.test(ref)) continue;
       const folder = join(areaDir, ref);
+      if (busy.has(folder)) continue;
       try {
         const meta = parseFileMeta(await readFile(join(folder, "meta.json"), "utf8").catch(() => ""));
         const created = meta?.createdAt ?? (await stat(folder)).mtimeMs;
