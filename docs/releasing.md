@@ -69,7 +69,12 @@ Rules that make the PR right:
   that version and rebuilt whenever any release is created. The root
   `CHANGELOG.md` therefore lists every change that reached the image.
   (Until #91 the image took the `@pontix/cli` version, and a panel-only
-  release pushed the same tag again with different content.)
+  release pushed the same tag again with different content.) The root starts
+  at 0.16.0 only so its first version, 0.17.0, sorts after every image pushed
+  before it; it means nothing about the CLI. `bootstrap-sha` in
+  `release-please-config.json` is the `main` commit the root's history starts
+  at: it applies only to a component with no release yet, which is the root
+  alone, and keeps its first changelog from listing all of history.
 - A new package needs an entry in `release-please-config.json` and in
   `.release-please-manifest.json`, besides `pnpm release:trust` (see below).
 
