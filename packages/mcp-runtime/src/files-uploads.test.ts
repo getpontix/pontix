@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync, type ReadStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileStoreFullError, PontixError } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createFileStoreHost, refusingFileStore, sweepFiles } from "./files.js";
+import { createFileStoreHost, measureFiles, refusingFileStore, sweepFiles } from "./files.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const REF = "0123456789abcdef0123456789abcdef";
@@ -94,6 +94,26 @@ describe("what the owner uploaded, as a connector reads it", () => {
     await expect(iterator.return?.()).resolves.toMatchObject({ done: true });
   });
 
+  it("destroys the read stream when the reader returns early, so no descriptor is left open", async () => {
+    upload("telegram", REF, "x".repeat(300_000));
+    let opened: ReadStream | undefined;
+    const watched = createFileStoreHost({
+      env: { PONTIX_FILES_DIR: dir },
+      home: "/nonexistent-home",
+      now: () => clock,
+      openRead: (path) => {
+        opened = createReadStream(path, { highWaterMark: 1024 });
+        return opened;
+      },
+    });
+    const { bytes } = await watched.forModule("telegram").open(REF);
+    const iterator = bytes[Symbol.asyncIterator]();
+    await iterator.next();
+    expect(opened?.destroyed).toBe(false);
+    await iterator.return?.();
+    expect(opened?.destroyed).toBe(true);
+  });
+
   describe("beside the retention and the quota", () => {
     it("never sweeps an upload, however old, while an old saved file goes", async () => {
       const store = host().forModule("telegram");
@@ -112,6 +132,50 @@ describe("what the owner uploaded, as a connector reads it", () => {
       upload("telegram", REF, "keep me", "cv.pdf", clock - 365 * DAY);
       await expect(sweepFiles({ dir, ttlMs: DAY }, clock + 30 * DAY)).resolves.toBe(0);
       expect(existsSync(join(dir, "telegram", "uploads", REF, "blob"))).toBe(true);
+    });
+
+    describe("an interrupted upload", () => {
+      const folder = () => join(dir, "telegram", "uploads", REF);
+      const leave = (touchedAt: number, files: Record<string, string> = { "blob.part": "halfway" }): void => {
+        mkdirSync(folder(), { recursive: true });
+        for (const [name, content] of Object.entries(files)) {
+          writeFileSync(join(folder(), name), content);
+          utimesSync(join(folder(), name), touchedAt / 1000, touchedAt / 1000);
+        }
+        utimesSync(folder(), touchedAt / 1000, touchedAt / 1000);
+      };
+
+      it("is removed by the sweep once it has sat past the grace period, and its bytes stop counting", async () => {
+        leave(clock - 2 * 60 * 60 * 1000);
+        expect(await measureFiles(dir)).toBe(7);
+        await expect(sweepFiles({ dir, ttlMs: 7 * DAY }, clock)).resolves.toBe(7);
+        expect(existsSync(folder())).toBe(false);
+        expect(await measureFiles(dir)).toBe(0);
+      });
+
+      it("is left alone inside the grace period, and when this process is still writing it", async () => {
+        leave(clock - 5 * 60 * 1000);
+        await expect(sweepFiles({ dir, ttlMs: 7 * DAY }, clock)).resolves.toBe(0);
+        expect(existsSync(folder())).toBe(true);
+
+        leave(clock - 2 * 60 * 60 * 1000);
+        await expect(sweepFiles({ dir, ttlMs: 7 * DAY }, clock, new Set([folder()]))).resolves.toBe(0);
+        expect(existsSync(folder())).toBe(true);
+      });
+
+      it("never takes a whole upload, however old", async () => {
+        upload("telegram", REF, "complete", "cv.pdf", clock - 365 * DAY);
+        await expect(sweepFiles({ dir, ttlMs: DAY }, clock + 30 * DAY)).resolves.toBe(0);
+        expect(existsSync(join(folder(), "blob"))).toBe(true);
+      });
+
+      it("is cleared by the host's own sweep too, freeing the room a save needed", async () => {
+        leave(clock - 2 * 60 * 60 * 1000, { "blob.part": "x".repeat(600) });
+        const store = host({ PONTIX_FILES_MAX_TOTAL_BYTES: "1000" }).forModule("gcal");
+        // 600 held by the orphan: a save of 900 only fits once the sweep it triggers removes it.
+        await expect(store.save({ name: "a", mimeType: "x/y", bytes: new Uint8Array(900), size: 900 })).resolves.toMatchObject({ size: 900 });
+        expect(existsSync(folder())).toBe(false);
+      });
     });
 
     it("counts uploads toward the total, so a save that would pass the cap is refused", async () => {

@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from "node:fs";
-import { readdir, rm, stat } from "node:fs/promises";
+import { readFile, readdir, rm, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { PontixError } from "./errors.js";
 
@@ -155,10 +155,42 @@ export function parseFileMeta(text: string): StoredFileMeta | undefined {
 }
 
 
+
 /**
- * Finds one stored file, or `undefined` when it must not be served: a malformed
- * area or ref, nothing there, a symlink anywhere along the way, a path that
- * resolves outside the root, an unreadable `meta.json`, or a file past its
+ * The one place a stored folder's path is worked out and vetted.
+ *
+ * Everything that reaches a file or an area folder on disk (locating, listing,
+ * deleting, sweeping) goes through here, so the rules cannot drift apart: a
+ * malformed area or ref, a path that resolves outside the root, or any link on
+ * the way (the area, the `uploads` folder, the folder itself must each be a real
+ * directory) is `undefined`, and the caller cannot tell these apart.
+ *
+ * With a `ref` it is that file's folder; without one it is the folder that
+ * holds refs for `kind` (the area itself, or its `uploads`).
+ */
+export function resolveStoredFolder(dir: string, area: string, kind: StoredFileKind, ref?: string): string | undefined {
+  if (!FILE_AREA_PATTERN.test(area)) return undefined;
+  if (ref !== undefined && !FILE_REF_PATTERN.test(ref)) return undefined;
+  const root = resolve(dir);
+  const parent = kind === "upload" ? join(root, area, FILE_UPLOADS_DIR) : join(root, area);
+  const folder = ref === undefined ? parent : resolve(parent, ref);
+  // Belt and braces: both patterns already exclude separators and dots.
+  if (!folder.startsWith(root + sep)) return undefined;
+  const walked = kind === "upload" ? [join(root, area), parent] : [join(root, area)];
+  try {
+    for (const path of ref === undefined ? walked : [...walked, folder]) {
+      const info = lstatSync(path);
+      if (info.isSymbolicLink() || !info.isDirectory()) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return folder;
+}
+
+/**
+ * Finds one stored file, or `undefined` when it must not be served: anything
+ * `resolveStoredFolder` refuses, an unreadable `meta.json`, or a file past its
  * retention. The caller cannot tell these apart, which is the point.
  *
  * `kind` picks the place: a connector's file (the default) or an owner's
@@ -171,17 +203,10 @@ export function locateStoredFile(
   now: number = Date.now(),
   kind: StoredFileKind = "stored",
 ): { readonly blobPath: string; readonly meta: StoredFileMeta; readonly blobSize: number } | undefined {
-  if (!FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)) return undefined;
-  const root = resolve(config.dir);
-  const parent = kind === "upload" ? join(root, area, FILE_UPLOADS_DIR) : join(root, area);
-  const folder = resolve(parent, ref);
-  // Belt and braces: both patterns already exclude separators and dots.
-  if (!folder.startsWith(root + sep)) return undefined;
+  const folder = resolveStoredFolder(config.dir, area, kind, ref);
+  if (folder === undefined) return undefined;
   try {
-    const walked = kind === "upload" ? [join(root, area), parent] : [join(root, area)];
-    for (const path of [...walked, folder, join(folder, "meta.json")]) {
-      if (lstatSync(path).isSymbolicLink()) return undefined;
-    }
+    if (lstatSync(join(folder, "meta.json")).isSymbolicLink()) return undefined;
     const blob = lstatSync(join(folder, "blob"));
     if (blob.isSymbolicLink() || !blob.isFile()) return undefined;
     const meta = parseFileMeta(readFileSync(join(folder, "meta.json"), "utf8"));
@@ -198,25 +223,59 @@ export interface StoredFileEntry {
   readonly area: string;
   readonly ref: string;
   readonly kind: StoredFileKind;
+  /** Empty for an incomplete upload, which has no readable `meta.json`. */
   readonly name: string;
   readonly mimeType: string;
-  /** The blob's real size on disk. */
+  /** The blob's real size on disk (for an incomplete upload, what its folder holds). */
   readonly size: number;
   readonly createdAt: number;
   /** Epoch milliseconds; `null` for an upload, which does not expire. */
   readonly expiresAt: number | null;
+  /**
+   * An upload that was interrupted: its folder holds bytes (they count toward
+   * the total) but no complete file. Listed so the owner can delete it; it
+   * cannot be downloaded or read by a connector.
+   */
+  readonly incomplete?: true;
 }
 
 async function names(path: string): Promise<string[]> {
   return readdir(path).catch(() => []);
 }
 
+/** How long an upload folder that is not a complete file is left alone: an upload in progress looks the same. */
+export const INCOMPLETE_UPLOAD_GRACE_MS = 60 * 60 * 1000;
+
 /**
- * Every servable file under the root, oldest first within an area and kind:
- * what a connector stored and still has time to live, and what the owner
- * uploaded. `area` narrows it to one, `kind` to one origin. Anything
- * `locateStoredFile` would refuse (symlinks, unreadable meta, past retention)
- * is left out, so a listed file is one that can be downloaded.
+ * Whether a folder is an upload that was left unfinished (no `blob`, or no
+ * valid `meta.json`) and has not been touched for the grace period; if so, its
+ * size and when it was last touched. `undefined` for a complete upload and for
+ * one that may still be arriving. The newest modification of the folder or
+ * anything in it counts, because a slow upload keeps writing `blob.part`.
+ */
+export async function staleIncompleteUpload(
+  folder: string,
+  now: number,
+): Promise<{ readonly bytes: number; readonly touchedAt: number } | undefined> {
+  const entries = await names(folder);
+  const blob = await stat(join(folder, "blob")).then((info) => info.isFile(), () => false);
+  const meta = await readFile(join(folder, "meta.json"), "utf8").then(parseFileMeta, () => undefined);
+  if (blob && meta !== undefined) return undefined;
+  let touchedAt = await stat(folder).then((info) => info.mtimeMs, () => now);
+  for (const entry of entries) {
+    touchedAt = Math.max(touchedAt, await stat(join(folder, entry)).then((info) => info.mtimeMs, () => 0));
+  }
+  if (now - touchedAt < INCOMPLETE_UPLOAD_GRACE_MS) return undefined;
+  return { bytes: await folderBytes(folder), touchedAt };
+}
+
+/**
+ * Every servable file under the root, oldest first within an area and kind
+ * (ties by ref, so the order is stable): what a connector stored and still has
+ * time to live, and what the owner uploaded, plus any upload that was left
+ * unfinished (marked `incomplete`). `area` narrows it to one, `kind` to one
+ * origin. Anything `locateStoredFile` would refuse (symlinks, unreadable meta,
+ * past retention) is left out, so a listed file is one that can be downloaded.
  */
 export async function listStoredFiles(
   config: Pick<FilesConfig, "dir" | "ttlMs">,
@@ -226,27 +285,45 @@ export async function listStoredFiles(
   const found: StoredFileEntry[] = [];
   const areas = options.area === undefined ? (await names(config.dir)).sort() : [options.area];
   for (const area of areas) {
-    if (!FILE_AREA_PATTERN.test(area)) continue;
     for (const kind of ["stored", "upload"] as const) {
       if (options.kind !== undefined && options.kind !== kind) continue;
-      const parent = kind === "upload" ? join(config.dir, area, FILE_UPLOADS_DIR) : join(config.dir, area);
+      const parent = resolveStoredFolder(config.dir, area, kind);
+      if (parent === undefined) continue;
       const here: StoredFileEntry[] = [];
       for (const ref of await names(parent)) {
         if (!FILE_REF_PATTERN.test(ref)) continue;
         const file = locateStoredFile(config, area, ref, now, kind);
-        if (file === undefined) continue;
-        here.push({
-          area,
-          ref,
-          kind,
-          name: file.meta.name,
-          mimeType: file.meta.mimeType,
-          size: file.blobSize,
-          createdAt: file.meta.createdAt,
-          expiresAt: kind === "upload" ? null : file.meta.createdAt + config.ttlMs,
-        });
+        if (file !== undefined) {
+          here.push({
+            area,
+            ref,
+            kind,
+            name: file.meta.name,
+            mimeType: file.meta.mimeType,
+            size: file.blobSize,
+            createdAt: file.meta.createdAt,
+            expiresAt: kind === "upload" ? null : file.meta.createdAt + config.ttlMs,
+          });
+          continue;
+        }
+        if (kind !== "upload") continue;
+        const folder = resolveStoredFolder(config.dir, area, kind, ref);
+        const stale = folder === undefined ? undefined : await staleIncompleteUpload(folder, now);
+        if (stale !== undefined) {
+          here.push({
+            area,
+            ref,
+            kind,
+            name: "",
+            mimeType: "application/octet-stream",
+            size: stale.bytes,
+            createdAt: stale.touchedAt,
+            expiresAt: null,
+            incomplete: true,
+          });
+        }
       }
-      found.push(...here.sort((a, b) => a.createdAt - b.createdAt));
+      found.push(...here.sort((a, b) => a.createdAt - b.createdAt || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)));
     }
   }
   return found;
@@ -255,10 +332,9 @@ export async function listStoredFiles(
 /**
  * Deletes one file's folder. Returns whether there was one to delete.
  *
- * Held to the same rules as serving: a malformed area or ref, a symlink on the
- * way, or a path outside the root is "nothing there", and nothing is removed.
- * Unlike serving it does not care about retention or an unreadable
- * `meta.json`: the owner may always clear out what is no longer a file.
+ * Held to the same rules as serving (`resolveStoredFolder`). Unlike serving it
+ * does not care about retention or an unreadable `meta.json`: the owner may
+ * always clear out what is no longer a file, an incomplete upload included.
  */
 export async function deleteStoredFile(
   config: Pick<FilesConfig, "dir">,
@@ -266,20 +342,8 @@ export async function deleteStoredFile(
   ref: string,
   kind: StoredFileKind = "stored",
 ): Promise<boolean> {
-  if (!FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)) return false;
-  const root = resolve(config.dir);
-  const parent = kind === "upload" ? join(root, area, FILE_UPLOADS_DIR) : join(root, area);
-  const folder = resolve(parent, ref);
-  if (!folder.startsWith(root + sep)) return false;
-  try {
-    const walked = kind === "upload" ? [join(root, area), parent] : [join(root, area)];
-    for (const path of [...walked, folder]) {
-      const info = lstatSync(path);
-      if (info.isSymbolicLink() || !info.isDirectory()) return false;
-    }
-  } catch {
-    return false;
-  }
+  const folder = resolveStoredFolder(config.dir, area, kind, ref);
+  if (folder === undefined) return false;
   await rm(folder, { recursive: true, force: true });
   return true;
 }

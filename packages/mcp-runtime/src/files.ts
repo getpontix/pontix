@@ -17,7 +17,9 @@ import {
   parseFileMeta,
   readFilesConfig,
   readPublicUrl,
+  resolveStoredFolder,
   sanitizeFileName,
+  staleIncompleteUpload,
   type FileSaveInput,
   type FileStore,
   type FilesConfig,
@@ -59,9 +61,13 @@ function notServing(what: string): PontixError {
  * stops. A file the owner deleted after `open` is a refusal a connector can act
  * on (list again), not a raw filesystem error.
  */
-async function* readUpload(path: string, adapterId: string): AsyncGenerator<Uint8Array, void, undefined> {
+async function* readUpload(
+  path: string,
+  adapterId: string,
+  openRead: typeof createReadStream,
+): AsyncGenerator<Uint8Array, void, undefined> {
   try {
-    yield* createReadStream(path);
+    yield* openRead(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new PontixError("invalid_input", "The uploaded file was deleted while it was being read; list the uploads again.", { adapterId });
@@ -82,6 +88,8 @@ export interface FileStoreHostOptions {
   readonly sweeper?: (config: Pick<FilesConfig, "dir" | "ttlMs">, now: number, busy: ReadonlySet<string>) => Promise<number | void>;
   /** Replaceable so a test can make creating a folder fail, whoever runs it. */
   readonly makeDir?: typeof mkdir;
+  /** Replaceable so a test can watch the stream an upload is read through. */
+  readonly openRead?: typeof createReadStream;
 }
 
 /**
@@ -95,6 +103,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
   const warn = options.warn ?? (() => undefined);
   const sweeper = options.sweeper ?? sweepFiles;
   const makeDir = options.makeDir ?? mkdir;
+  const openRead = options.openRead ?? createReadStream;
 
   /**
    * Runs something that reads the operator's settings or prepares the store.
@@ -209,7 +218,7 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
       }
       return {
         file: { ref, name: found.meta.name, mimeType: found.meta.mimeType, size: found.blobSize, uploadedAt: new Date(found.meta.createdAt) },
-        bytes: readUpload(found.blobPath, adapterId),
+        bytes: readUpload(found.blobPath, adapterId, openRead),
       };
     },
   });
@@ -408,7 +417,8 @@ async function writeBlob(
  *
  * Only what looks like ours is touched: an area and a ref of the shapes this
  * store writes. Anything else in the directory is left alone. A folder with no
- * readable `meta.json` (a save that died half way) ages by its own mtime.
+ * readable `meta.json` (a save that died half way) ages by its own mtime. The
+ * owner's uploads are never expired, only an interrupted one is cleared.
  */
 export async function sweepFiles(
   config: Pick<FilesConfig, "dir" | "ttlMs">,
@@ -446,6 +456,25 @@ export async function sweepFiles(
         }
       } catch {
         // Gone already, or not ours to read: the next sweep looks again.
+      }
+    }
+    // The owner's uploads are never expired, but one that was interrupted (no
+    // blob, or no valid meta.json) is not a file anybody can see or use, and it
+    // still counts toward the total. Removed once it has sat untouched past the
+    // grace period; an upload still arriving keeps touching its files.
+    const uploads = resolveStoredFolder(config.dir, area, "upload");
+    if (uploads === undefined) continue;
+    for (const ref of await readdir(uploads).catch(() => [] as string[])) {
+      if (!FILE_REF_PATTERN.test(ref)) continue;
+      const folder = resolveStoredFolder(config.dir, area, "upload", ref);
+      if (folder === undefined || busy.has(folder)) continue;
+      try {
+        const stale = await staleIncompleteUpload(folder, now);
+        if (stale === undefined) continue;
+        await rm(folder, { recursive: true, force: true });
+        freed += stale.bytes;
+      } catch {
+        // Gone already: the next sweep looks again.
       }
     }
   }

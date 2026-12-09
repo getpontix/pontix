@@ -90,6 +90,9 @@ export interface FileStore {
    * Opens one of this area's uploads for reading, by the `ref` that `list()`
    * gave. The bytes stream, so a large file is never held in memory whole; read
    * them to the end, or call `return()` on the iterator to let go early.
+   * Iterating `bytes` can itself throw `PontixError` `invalid_input` if the
+   * owner deleted the upload after it was opened (the file is gone mid-read);
+   * list again rather than retrying.
    *
    * @throws PontixError `invalid_input` when there is no such upload in this
    *   area: a ref that is malformed, unknown, belongs to another area, or was
