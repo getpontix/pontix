@@ -76,6 +76,8 @@ export interface CatalogItem extends CatalogEntry {
   /** The registry's `latest` release, when the entry is live. */
   readonly version?: string;
   readonly description?: string;
+  /** `pontix.descriptions`, by locale; the tile prefers these to `description`. */
+  readonly descriptions?: Readonly<Record<string, string>>;
   readonly installed: boolean;
   /** Absent when there is nothing to do: installed, or planned with no adapter yet. */
   readonly install?: InstallDescriptor;
@@ -107,6 +109,7 @@ export function mergeCatalog(
       package: connector.package,
       version: connector.version,
       description: connector.description,
+      ...(connector.descriptions === undefined ? {} : { descriptions: connector.descriptions }),
       installed: installedIds.has(connector.id),
     });
   }

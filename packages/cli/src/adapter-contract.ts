@@ -298,7 +298,7 @@ export function pontixMetadataProblems(manifest: unknown): readonly string[] {
     return ['"pontix" must be an object with displayName, category and icon'];
   }
 
-  const { displayName, category, icon } = field as Record<string, unknown>;
+  const { displayName, category, icon, descriptions } = field as Record<string, unknown>;
   const problems: string[] = [];
   if (typeof displayName !== "string" || displayName.trim() === "" || displayName.length > 60) {
     problems.push("pontix.displayName must be a non-empty string of at most 60 characters");
@@ -311,7 +311,47 @@ export function pontixMetadataProblems(manifest: unknown): readonly string[] {
       `pontix.icon must be an https URL whose path ends in ${ICON_EXTENSIONS.map((e) => `.${e}`).join(", ")} (never SVG)`,
     );
   }
+  // Optional here (the field predates it); `officialDescriptionProblems` is what asks for it.
+  if (descriptions !== undefined) {
+    const shapely =
+      typeof descriptions === "object" &&
+      descriptions !== null &&
+      !Array.isArray(descriptions) &&
+      Object.entries(descriptions).every(
+        ([locale, text]) =>
+          /^[a-z]{2}(-[A-Z]{2})?$/.test(locale) &&
+          typeof text === "string" &&
+          text.trim() !== "" &&
+          text.length <= 300,
+      );
+    if (!shapely) {
+      problems.push(
+        "pontix.descriptions must map locales such as en or pt-BR to non-empty strings of at most 300 characters",
+      );
+    }
+  }
   return problems;
+}
+
+/**
+ * What a published connector's tile needs: a short sentence in English and in
+ * Spanish, the languages the panel speaks. Asked of every adapter that ships,
+ * and of the template so a copy starts with both.
+ */
+export function officialDescriptionProblems(manifest: unknown): readonly string[] {
+  const field =
+    typeof manifest === "object" && manifest !== null && !Array.isArray(manifest)
+      ? (manifest as Record<string, unknown>)["pontix"]
+      : undefined;
+  const descriptions =
+    typeof field === "object" && field !== null ? (field as Record<string, unknown>)["descriptions"] : undefined;
+  const record =
+    typeof descriptions === "object" && descriptions !== null ? (descriptions as Record<string, unknown>) : {};
+  return ["en", "es"].flatMap((locale) => {
+    const text = record[locale];
+    if (typeof text !== "string" || text.trim() === "") return [`pontix.descriptions.${locale} is required`];
+    return text.length > 120 ? [`pontix.descriptions.${locale} should be one short sentence (at most 120 characters)`] : [];
+  });
 }
 
 /**

@@ -360,6 +360,29 @@ describe("describing an install", () => {
     expect(describeWith("desc-none", undefined)).not.toHaveProperty("description");
   });
 
+  it("reports the manifest's localized descriptions, keeping only well-formed entries", () => {
+    workspace();
+    const describeWith = (id: string, descriptions: unknown) => {
+      adapter(id);
+      writeFileSync(
+        join(root, "adapters", id, "package.json"),
+        JSON.stringify({ name: `@pontix/adapter-${id}`, main: "./dist/index.js", version: "1.0.0", pontix: { descriptions } }),
+      );
+      return describeInstall(id, deepInside());
+    };
+
+    expect(describeWith("loc-ok", { en: "  Weekly shop.  ", "pt-BR": "Compras." }).descriptions).toEqual({
+      en: "Weekly shop.",
+      "pt-BR": "Compras.",
+    });
+    expect(describeWith("loc-long", { en: "x".repeat(400) }).descriptions?.["en"]).toHaveLength(300);
+    expect(describeWith("loc-mixed", { en: "ok", ES: "bad key", fr: "   ", de: 5 }).descriptions).toEqual({ en: "ok" });
+    expect(describeWith("loc-empty", {})).not.toHaveProperty("descriptions");
+    expect(describeWith("loc-array", ["en"])).not.toHaveProperty("descriptions");
+    expect(describeWith("loc-str", "Weekly shop.")).not.toHaveProperty("descriptions");
+    expect(describeWith("loc-none", undefined)).not.toHaveProperty("descriptions");
+  });
+
   it("calls a package under node_modules an npm install", () => {
     const { id, dir } = installed("npm-kind", "export default {};");
     writeFileSync(

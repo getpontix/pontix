@@ -196,6 +196,21 @@ describe("listing the official connectors", () => {
     ]);
   });
 
+  it("reads pontix.descriptions, keeping only well-formed entries", async () => {
+    const fetcher = scope(["@pontix/adapter-gcal", "@pontix/adapter-duin"], {
+      "@pontix/adapter-gcal": manifest("@pontix/adapter-gcal", {
+        pontix: { descriptions: { en: "Your calendar.", es: "Tu calendario.", ES: "bad", fr: "  " } },
+      }),
+      "@pontix/adapter-duin": manifest("@pontix/adapter-duin", { pontix: { descriptions: "not an object" } }),
+    });
+
+    const listed = (await checker(fetcher).listOfficial()) ?? [];
+    const gcal = listed.find((c) => c.id === "gcal");
+    const duin = listed.find((c) => c.id === "duin");
+    expect(gcal?.descriptions).toEqual({ en: "Your calendar.", es: "Tu calendario." });
+    expect(duin).not.toHaveProperty("descriptions");
+  });
+
   it("answers unknown, not an empty catalog, when the search finds nothing at all", async () => {
     // What npm's index did for scope:pontix: a 200 with no objects. Read as
     // "no official connectors", it emptied the catalog of everything not installed.
