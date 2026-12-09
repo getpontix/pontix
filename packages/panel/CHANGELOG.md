@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.10.0...@pontix/panel@0.11.0) (2026-12-09)
+
+
+### Features
+
+* **panel:** connect clients without writing the token into their config ([#89](https://github.com/getpontix/pontix/issues/89)) ([d43ec77](https://github.com/getpontix/pontix/commit/d43ec771bbbf0c0cddf93f70830cb1df12f092fa))
+
 ## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.9.1...@pontix/panel@0.10.0) (2026-12-09)
 
 
