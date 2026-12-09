@@ -1,6 +1,8 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./ids.js";
 import { createSession, type RenfeSession } from "./session.js";
+import { searchStationsTool } from "./tools/search-stations.js";
+import { searchTripsTool } from "./tools/search-trips.js";
 
 /**
  * Renfe connector.
@@ -26,6 +28,6 @@ export default defineAdapter<RenfeSession>({
   country: "ES",
   verifiedAt: "2026-12-10",
   credentials: { fields: [] },
-  tools: [],
+  tools: [searchStationsTool, searchTripsTool],
   createSession,
 });
