@@ -335,6 +335,28 @@ describe("the disk store", () => {
       await expect(put(host(FULL).forModule("gcal"), 3, 3)).rejects.toBeInstanceOf(FileStoreFullError);
     });
 
+    it("counts the room a sweep made even while another save is still writing", async () => {
+      const store = host(FULL).forModule("telegram");
+      await put(store, 6, 6);
+      clock += 8 * DAY;
+      // A save that has started writing and is held open: a recount cannot run
+      // until it ends, so the freed space must be taken off directly.
+      let finish = (): void => {};
+      const held = new Promise<void>((resolve) => (finish = resolve));
+      async function* slow(): AsyncGenerator<Uint8Array> {
+        yield bytes(2);
+        await held;
+      }
+      const writing = store.save({ name: "slow", mimeType: "x/y", bytes: slow() });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // 6 old + 2 in flight + 6 new = 14 > 10, but the old 6 expired.
+      const stored = await put(store, 6, 6);
+      expect(stored.size).toBe(6);
+      finish();
+      await writing;
+    });
+
     it("sweeps expired files first, and saves when that made room", async () => {
       const store = host(FULL).forModule("telegram");
       const old = await put(store, 8, 8);
@@ -414,13 +436,13 @@ describe("the disk store", () => {
     });
 
     it("does nothing when the directory does not exist yet", async () => {
-      await expect(sweepFiles({ dir: join(dir, "absent"), ttlMs: DAY }, clock)).resolves.toBeUndefined();
+      await expect(sweepFiles({ dir: join(dir, "absent"), ttlMs: DAY }, clock)).resolves.toBe(0);
     });
   });
 
   describe("the retention sweep on save", () => {
     const warnings: string[] = [];
-    const sweeping = (sweeper: typeof sweepFiles) =>
+    const sweeping = (sweeper: (config: { dir: string; ttlMs: number }, now: number) => Promise<number | void>) =>
       createFileStoreHost({
         env: { PONTIX_FILES_DIR: dir },
         home: "/nonexistent-home",

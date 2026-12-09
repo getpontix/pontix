@@ -76,7 +76,8 @@ export interface FileStoreHostOptions {
   readonly randomRef?: () => string;
   readonly warn?: (message: string, fields: Record<string, unknown>) => void;
   /** Replaceable so a test can count or stall it. */
-  readonly sweeper?: typeof sweepFiles;
+  /** Deletes expired files; may report the bytes it freed (an injected one need not). */
+  readonly sweeper?: (config: Pick<FilesConfig, "dir" | "ttlMs">, now: number) => Promise<number | void>;
   /** Replaceable so a test can make creating a folder fail, whoever runs it. */
   readonly makeDir?: typeof mkdir;
 }
@@ -147,7 +148,10 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
     lastSweep = now();
     try {
       const settings = config();
-      await sweeper(settings, now());
+      const freed = (await sweeper(settings, now())) ?? 0;
+      // Taken off at once: a recount waits while another save is writing, and
+      // the space this sweep freed must count for the save that asked for it.
+      if (total !== undefined) total = Math.max(0, total - freed);
       await recount(settings.dir);
     } catch (error) {
       warn("file retention sweep failed", { problem: error instanceof Error ? error.message : String(error) });
@@ -356,12 +360,13 @@ async function writeBlob(
  * store writes. Anything else in the directory is left alone. A folder with no
  * readable `meta.json` (a save that died half way) ages by its own mtime.
  */
-export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now: number): Promise<void> {
+export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now: number): Promise<number> {
+  let freed = 0;
   let areas: string[];
   try {
     areas = await readdir(config.dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return freed;
     throw error;
   }
   for (const area of areas) {
@@ -379,12 +384,26 @@ export async function sweepFiles(config: Pick<FilesConfig, "dir" | "ttlMs">, now
       try {
         const meta = parseFileMeta(await readFile(join(folder, "meta.json"), "utf8").catch(() => ""));
         const created = meta?.createdAt ?? (await stat(folder)).mtimeMs;
-        if (created + config.ttlMs <= now) await rm(folder, { recursive: true, force: true });
+        if (created + config.ttlMs <= now) {
+          const size = await folderBytes(folder);
+          await rm(folder, { recursive: true, force: true });
+          freed += size;
+        }
       } catch {
         // Gone already, or not ours to read: the next sweep looks again.
       }
     }
   }
+  return freed;
+}
+
+/** Bytes of the files directly in one ref folder; anything unreadable counts as nothing. */
+async function folderBytes(folder: string): Promise<number> {
+  let sum = 0;
+  for (const file of await readdir(folder).catch(() => [] as string[])) {
+    sum += await stat(join(folder, file)).then((info) => (info.isFile() ? info.size : 0), () => 0);
+  }
+  return sum;
 }
 
 /**
@@ -399,10 +418,7 @@ export async function measureFiles(dir: string): Promise<number> {
     if (!FILE_AREA_PATTERN.test(area)) continue;
     for (const ref of await names(join(dir, area))) {
       if (!FILE_REF_PATTERN.test(ref)) continue;
-      const folder = join(dir, area, ref);
-      for (const file of await names(folder)) {
-        sum += await stat(join(folder, file)).then((info) => (info.isFile() ? info.size : 0), () => 0);
-      }
+      sum += await folderBytes(join(dir, area, ref));
     }
   }
   return sum;
