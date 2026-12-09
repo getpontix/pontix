@@ -612,11 +612,30 @@ export async function uploadFile(area: string, file: File, token: string | null)
       body: file,
     });
     const body = (await response.json().catch(() => ({}))) as Partial<UploadAnswer> & { error?: unknown };
-    if (response.ok) return { ok: true, file: body as UploadAnswer };
+    if (response.ok) {
+      // A 2xx that is not the answer this route gives (a proxy's page, a changed
+      // server) is not a success to report: the file may well be stored, but
+      // the page cannot say what it is, so it says that instead of "undefined".
+      return isUploadAnswer(body) ? { ok: true, file: body } : { ok: false, error: "bad_response" };
+    }
     return { ok: false, error: typeof body.error === "string" ? body.error : String(response.status) };
   } catch {
     return { ok: false, error: "network" };
   }
+}
+
+/** Whether an upload's answer has the shape the server gives it, so the page can name the file without guessing. */
+export function isUploadAnswer(value: unknown): value is UploadAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const answer = value as Record<string, unknown>;
+  return (
+    typeof answer["area"] === "string" &&
+    AREA.test(answer["area"]) &&
+    typeof answer["ref"] === "string" &&
+    REF.test(answer["ref"]) &&
+    typeof answer["name"] === "string" &&
+    typeof answer["size"] === "number"
+  );
 }
 
 /** Deletes one stored file or upload. False when it was not there or the request failed. */

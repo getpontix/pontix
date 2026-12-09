@@ -296,6 +296,10 @@ export interface Strings {
   readonly filesEmptyFile: string;
   readonly filesUnknownArea: string;
   readonly filesUploadFailed: string;
+  /** An upload whose answer could not be read: it may have been stored. */
+  readonly filesUploadUnclear: string;
+  /** What an upload that was interrupted is called in the list. */
+  readonly filesIncomplete: string;
 
   // Activity
   readonly activityTitle: string;
@@ -665,6 +669,8 @@ export const STRINGS: Record<Locale, Strings> = {
     filesEmptyFile: "That file is empty.",
     filesUnknownArea: "That connector is not installed here.",
     filesUploadFailed: "The upload failed. Nothing was kept.",
+    filesUploadUnclear: "The server's answer could not be read, so the upload may have worked. Check the list below.",
+    filesIncomplete: "Interrupted upload (not usable; delete it to free the space)",
 
     activityTitle: "Activity",
     activitySub: "what the last server run recorded",
@@ -1020,6 +1026,8 @@ export const STRINGS: Record<Locale, Strings> = {
     filesEmptyFile: "Ese archivo está vacío.",
     filesUnknownArea: "Ese conector no está instalado aquí.",
     filesUploadFailed: "La subida falló. No se guardó nada.",
+    filesUploadUnclear: "No se pudo leer la respuesta del servidor, así que la subida puede haber funcionado. Mira la lista de abajo.",
+    filesIncomplete: "Subida interrumpida (no se puede usar; bórrala para liberar el espacio)",
 
     activityTitle: "Actividad",
     activitySub: "lo que registró la última ejecución del servidor",

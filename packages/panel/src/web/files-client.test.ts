@@ -75,6 +75,15 @@ describe("uploadFile", () => {
     expect(await uploadFile("gcal", file, "t")).toEqual({ ok: false, error: "502" });
   });
 
+  it("is not a success when a 2xx carries something other than the upload answer", async () => {
+    for (const body of [{}, "<html>proxy</html>", null, { area: "gcal", ref: "nope", name: "x", size: 1 }, { area: "gcal", ref: REF, name: 3, size: 1 }]) {
+      serve(200, body);
+      expect(await uploadFile("gcal", file, "t"), JSON.stringify(body)).toEqual({ ok: false, error: "bad_response" });
+    }
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError("bad json")) }));
+    expect(await uploadFile("gcal", file, "t")).toEqual({ ok: false, error: "bad_response" });
+  });
+
   it("reports a request that got no answer as a network failure", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
     expect(await uploadFile("gcal", file, "t")).toEqual({ ok: false, error: "network" });

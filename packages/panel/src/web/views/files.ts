@@ -65,13 +65,14 @@ function row(state: AppState, file: StoredFileEntry): string {
   const t = stringsFor(state);
   const upload = file.kind === "upload";
   const href = `/files/${file.area}/${upload ? "uploads/" : ""}${file.ref}`;
+  const incomplete = file.incomplete === true;
   return (
-    `<tr><td class="tool">${esc(file.name)}` +
+    `<tr><td class="tool">${esc(incomplete ? t.filesIncomplete : file.name)}` +
     `<span class="origin">${esc(upload ? t.filesFromYou : t.filesFromConnector)}</span></td>` +
     `<td class="num">${esc(bytes(file.size))}</td>` +
     `<td>${esc(stamp(file.createdAt))}</td>` +
     `<td>${esc(file.expiresAt === null ? t.filesNever : stamp(file.expiresAt))}</td>` +
-    `<td class="acts"><a class="quiet narrow" href="${esc(href)}" download>${esc(t.filesDownload)}</a>` +
+    `<td class="acts">${incomplete ? "" : `<a class="quiet narrow" href="${esc(href)}" download>${esc(t.filesDownload)}</a>`}` +
     `<button class="quiet narrow" data-file-delete data-file-area="${esc(file.area)}" data-file-kind="${esc(file.kind)}" ` +
     `data-file-ref="${esc(file.ref)}" data-file-name="${esc(file.name)}">${esc(t.filesDelete)}</button></td></tr>`
   );
