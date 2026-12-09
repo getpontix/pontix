@@ -284,10 +284,10 @@ async function runLoginIn(
   };
   const clientId = resolveClientId(spec, credential);
   if (clientId === undefined || clientId === "") {
-    const named = spec.clientIdField === undefined ? undefined : variableFor(spec.clientIdField);
-    const variable = named === undefined ? "" : ` or ${named}`;
+    const idVariable = spec.clientIdField === undefined ? undefined : variableFor(spec.clientIdField);
+    const orVariable = idVariable === undefined ? "" : ` or ${idVariable}`;
     io.err(
-      `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}"${variable} before logging in.`,
+      `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}"${orVariable} before logging in.`,
     );
     return 1;
   }

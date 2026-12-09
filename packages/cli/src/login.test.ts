@@ -752,6 +752,28 @@ describe("runLogin --io=json", () => {
 
   const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+  it("refuses an OAuth-only connector instead of starting a loopback listener", async () => {
+    const w = wire();
+    const { redirectUri: _drop, ...loopbackSpec } = SPEC;
+    const opened: string[] = [];
+    const code = await runLogin(["probe"], ["--io=json", "--port", "48123"], {
+      io: { out: (l) => w.errors.push(l), err: (l) => w.errors.push(l) },
+      isTty: false,
+      env: {},
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output }),
+      loadAdapter: async () => adapterWith(loopbackSpec),
+      openStore: () => w.store,
+      openUrl: (url) => void opened.push(url),
+    });
+
+    expect(code).toBe(1);
+    expect(opened).toEqual([]);
+    expect(w.writes).toEqual([]);
+    const done = w.events().find((event) => event["type"] === "done");
+    expect(done?.["ok"]).toBe(false);
+    expect(String(done?.["message"])).toContain("--io=json has nothing to drive");
+  });
+
   it("runs the login over JSON lines without a terminal and stores what it returns", async () => {
     const w = wire();
     const done = runLogin(["probe"], ["--io=json"], {
