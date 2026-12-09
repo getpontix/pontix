@@ -68,7 +68,11 @@ describe("the file store on the context", () => {
   });
 
   it("is the one handed in, and survives a reload", async () => {
-    const files = { save: async () => ({ ref: "r", name: "a.txt", mimeType: "text/plain", size: 1, expiresAt: new Date(0), url: "u" }) };
+    const files = {
+      save: async () => ({ ref: "r", name: "a.txt", mimeType: "text/plain", size: 1, expiresAt: new Date(0), url: "u" }),
+      list: async () => [],
+      open: () => Promise.reject(new Error("no uploads in this test")),
+    };
     const runtime = await ModuleRuntime.open(probe([]), {}, store("first"), new RateLimiter(60), logger, { drainMs: 20, files });
     await runtime.reload(store("second"));
     const lease = runtime.borrow();

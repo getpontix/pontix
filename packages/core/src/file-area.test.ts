@@ -63,10 +63,18 @@ describe("readFilesDir and readFilesServing", () => {
     expect(readFilesDir(env, "/h")).toBe("/srv/f");
     expect(() => readFilesConfig(env, "/h")).toThrow();
   });
-  it("serves with the default retention when it is malformed, and the set one when it is not", () => {
-    expect(readFilesServing({ PONTIX_FILES_TTL_DAYS: "abc", PONTIX_FILES_MAX_BYTES: "x" }, "/h")).toEqual({
+  it("serves with the default for every value that is malformed, and the set one when it is not", () => {
+    expect(
+      readFilesServing({ PONTIX_FILES_TTL_DAYS: "abc", PONTIX_FILES_MAX_BYTES: "x", PONTIX_FILES_MAX_TOTAL_BYTES: "-1" }, "/h"),
+    ).toEqual({
       dir: "/h/.config/pontix/files",
+      maxBytes: 50 * 1024 * 1024,
+      maxTotalBytes: 1024 * 1024 * 1024,
       ttlMs: 7 * DAY,
+    });
+    expect(readFilesServing({ PONTIX_FILES_MAX_BYTES: "1000", PONTIX_FILES_MAX_TOTAL_BYTES: "5000" }, "/h")).toMatchObject({
+      maxBytes: 1000,
+      maxTotalBytes: 5000,
     });
     expect(readFilesServing({ PONTIX_FILES_TTL_DAYS: "2" }, "/h").ttlMs).toBe(2 * DAY);
   });
