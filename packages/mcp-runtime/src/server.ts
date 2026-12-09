@@ -286,7 +286,12 @@ export async function startModules(
       slot.current = { status };
     }
     slot.registrationFailed = true;
-    await current?.accounts?.retire();
+    // Never let retiring the old accounts stop the rest of an apply or a retry.
+    try {
+      await current?.accounts?.retire();
+    } catch (retireError) {
+      logger.warn("could not retire accounts", { adapter: id, problem: describeError(retireError) });
+    }
   };
 
   const takeDown = async (slot: Slot): Promise<void> => {
