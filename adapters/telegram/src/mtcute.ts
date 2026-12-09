@@ -130,7 +130,9 @@ function topic(t: Awaited<ReturnType<Client["getForumTopics"]>>[number]): TopicD
 }
 
 /** The attachment kinds that are a file Telegram can serve; a poll, a contact or a location is not. */
-const DOWNLOADABLE = new Set(["photo", "document", "video", "audio", "voice", "sticker"]);
+const DOWNLOADABLE_KINDS = ["photo", "document", "video", "audio", "voice", "sticker"] as const;
+type DownloadableKind = (typeof DOWNLOADABLE_KINDS)[number];
+const DOWNLOADABLE: ReadonlySet<string> = new Set(DOWNLOADABLE_KINDS);
 
 /** The usual extension for the types Telegram attachments come in; anything else gets none. */
 const EXTENSIONS: Readonly<Record<string, string>> = {
@@ -166,6 +168,19 @@ export interface MediaFacts {
  * the sender's file name, and any other attachment gets `<kind>-<message id>`
  * with the extension its mime type usually has.
  */
+/**
+ * Errors raised while a download streams come from the library after the
+ * port's guard has returned, so they are mapped here, chunk by chunk, into the
+ * same errors the guard gives (a flood wait keeps its seconds).
+ */
+export async function* mapStreamErrors(mt: Mt, source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  try {
+    yield* source;
+  } catch (error) {
+    throw wrap(mt, error);
+  }
+}
+
 export function describeMedia(media: MediaFacts | null, messageId: number): Omit<MediaDownload, "bytes"> {
   if (media === null || !DOWNLOADABLE.has(media.type)) {
     throw new PontixError(
@@ -288,17 +303,9 @@ function port(mt: Mt, tg: Client, initialSession: string): TelegramPort {
         const media = found.media;
         const info = describeMedia(media, messageId);
         // `describeMedia` has refused everything but the downloadable kinds.
-        const location = media as Extract<NonNullable<typeof media>, { type: "photo" | "document" | "video" | "audio" | "voice" | "sticker" }>;
-        // Memory only: chunks are handed on, never written. Errors raised while
-        // streaming come from the library, so they are mapped here, not by the guard.
-        async function* chunks(): AsyncGenerator<Uint8Array> {
-          try {
-            yield* tg.downloadAsIterable(location);
-          } catch (error) {
-            throw wrap(mt, error);
-          }
-        }
-        return { ...info, bytes: chunks() };
+        const location = media as Extract<NonNullable<typeof media>, { type: DownloadableKind }>;
+        // Memory only: chunks are handed on, never written.
+        return { ...info, bytes: mapStreamErrors(mt, tg.downloadAsIterable(location)) };
       }),
     // Falls back to the string we started with when the library has nothing newer.
     exportSession: () => guard(async () => (await tg.exportSession()) || initialSession),

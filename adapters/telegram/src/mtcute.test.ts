@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as mt from "@mtcute/node";
 import { TelegramRpcError } from "./port.js";
-import { describeMedia, wrap } from "./mtcute.js";
+import { describeMedia, mapStreamErrors, wrap } from "./mtcute.js";
 
 // The library's real error class, not a stand-in: this is where its text
 // normalization meets our mapping.
@@ -28,6 +28,34 @@ describe("wrap", () => {
   it("passes anything else through", () => {
     const error = new Error("boom");
     expect(wrap(mt, error)).toBe(error);
+  });
+});
+
+describe("mapStreamErrors", () => {
+  it("hands on the chunks before a mid-stream flood wait, then maps it with its seconds", async () => {
+    async function* source(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array([1, 2]);
+      throw mt.tl.RpcError.fromTl({ _: "rpc_error", errorCode: 420, errorMessage: "FLOOD_WAIT_7" });
+    }
+    const received: number[] = [];
+    let caught: unknown;
+    try {
+      for await (const chunk of mapStreamErrors(mt, source())) received.push(...chunk);
+    } catch (error) {
+      caught = error;
+    }
+    expect(received).toEqual([1, 2]);
+    expect(caught).toBeInstanceOf(TelegramRpcError);
+    expect((caught as TelegramRpcError).seconds).toBe(7);
+  });
+
+  it("passes a clean stream through untouched", async () => {
+    async function* source(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array([3]);
+    }
+    const received: number[] = [];
+    for await (const chunk of mapStreamErrors(mt, source())) received.push(...chunk);
+    expect(received).toEqual([3]);
   });
 });
 
