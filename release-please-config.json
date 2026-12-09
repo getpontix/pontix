@@ -3,6 +3,7 @@
   "release-type": "node",
   "bump-minor-pre-major": true,
   "separate-pull-requests": false,
+  "bootstrap-sha": "31b488be69abdf6bb5aef892766b26b2c5e0e6a3",
   "include-component-in-tag": true,
   "include-v-in-tag": false,
   "tag-separator": "@",
@@ -13,6 +14,10 @@
     }
   ],
   "packages": {
+    ".": {
+      "component": "pontix",
+      "package-name": "pontix"
+    },
     "packages/core": {
       "component": "@pontix/core"
     },

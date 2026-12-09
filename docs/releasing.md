@@ -62,10 +62,14 @@ Rules that make the PR right:
   dependencies), which keeps the coordinated core releases described above.
 - The panel (`@pontix/panel`) is private: it gets a version and a release so a
   panel-only change still ships, but `release.yml` never publishes it to npm.
-- The Docker image is rebuilt whenever any release is created, since it bundles
-  the panel and every package. A change only to the Dockerfile, `compose.yaml`
-  or `docker/` creates no release by itself and ships with the next one; run
-  `docker.yml` by hand if it must go out sooner.
+- The Docker image has a version of its own: the repository root (`.`,
+  component `pontix`, tag `pontix@<version>`) is a release-please package that
+  receives every commit, so any `feat` or `fix` anywhere in the repository,
+  the Dockerfile and `docker/` included, bumps it. The image is tagged with
+  that version and rebuilt whenever any release is created. The root
+  `CHANGELOG.md` therefore lists every change that reached the image.
+  (Until #91 the image took the `@pontix/cli` version, and a panel-only
+  release pushed the same tag again with different content.)
 - A new package needs an entry in `release-please-config.json` and in
   `.release-please-manifest.json`, besides `pnpm release:trust` (see below).
 
@@ -259,7 +263,10 @@ hand, and only from `main`. The release PR flow dispatches it for you.
    first.
 2. Run it again with `dry_run` off. The job waits for approval of the
    `npm-release` environment, the same gate as the npm packages. It pushes the
-   `@pontix/cli` version and `latest`, with provenance and an SBOM.
+   image version (root `package.json`), `sha-<commit>` and `latest`, with
+   provenance and an SBOM, and labels the CLI and panel versions it carries.
+   It refuses to push a version tag that already exists: a version names one
+   set of bytes for good.
 3. After the **first** push only, make the package public: the organisation's
    Packages settings, `pontix`, Package settings, Change visibility. GHCR creates
    it private, and until it is public `docker compose pull` fails for everyone.
