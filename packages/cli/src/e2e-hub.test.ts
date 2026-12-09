@@ -119,7 +119,12 @@ describe("pontix serve — one entry, every module", () => {
 
     const { tools } = await connected.listTools();
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual([
+    // Renfe needs no credential, so whether it is up depends on its start-up
+    // check reaching Renfe's real servers, which this test has no stub for. Its
+    // tools are covered by the adapter's own tests; here they only have to be
+    // left out of a list that must not depend on the network.
+    const names = tools.map((tool) => tool.name).filter((name) => !name.startsWith("renfe_"));
+    expect(names.sort()).toEqual([
       "mercadona_get_cart",
       "mercadona_get_customer",
       "mercadona_get_shopping_list",

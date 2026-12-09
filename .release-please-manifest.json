@@ -9,5 +9,6 @@
   "adapters/wallapop": "0.6.2",
   "adapters/telegram": "0.5.2",
   "adapters/mercadona": "0.5.2",
-  "adapters/infojobs": "0.4.2"
+  "adapters/infojobs": "0.4.2",
+  "adapters/renfe": "0.1.0"
 }

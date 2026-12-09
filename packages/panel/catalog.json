@@ -14,6 +14,13 @@
       "category": "jobs",
       "status": "installable",
       "package": "@pontix/adapter-infojobs"
+    },
+    {
+      "id": "renfe",
+      "name": "Renfe",
+      "category": "transport",
+      "status": "installable",
+      "package": "@pontix/adapter-renfe"
     }
   ]
 }

@@ -18,6 +18,7 @@ body:
         - gcal
         - telegram
         - infojobs
+        - renfe
         - other
     validations:
       required: true

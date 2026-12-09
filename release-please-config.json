@@ -47,6 +47,9 @@
     },
     "adapters/infojobs": {
       "component": "@pontix/adapter-infojobs"
+    },
+    "adapters/renfe": {
+      "component": "@pontix/adapter-renfe"
     }
   }
 }
