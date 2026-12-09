@@ -1,0 +1,16 @@
+# Overrides for scripts/e2e-docker.sh ONLY. Never use it for a real install:
+# the production file is compose.yaml and this one changes none of its security
+# settings, only what would collide on a machine that already runs Pontix.
+#
+# - its own image tag, so the test never replaces or pulls the published one;
+# - the two ports of the `pontix` service on high host ports (the sign-in
+#   browser's are moved with PONTIX_BROWSER_PORT / PONTIX_BROWSER_HTTPS_PORT,
+#   which compose.yaml already reads), and the MCP Host header to match.
+services:
+  pontix:
+    image: pontix-e2e:local
+    ports: !override
+      - "127.0.0.1:${E2E_MCP_PORT:-17800}:7800"
+      - "127.0.0.1:${E2E_PANEL_PORT:-17801}:7801"
+    environment:
+      PONTIX_HTTP_ALLOWED_HOSTS: 127.0.0.1:${E2E_MCP_PORT:-17800},localhost:${E2E_MCP_PORT:-17800}

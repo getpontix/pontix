@@ -34,6 +34,16 @@ request (`.github/workflows/ci.yml`), on Node 20 and 24, with no secrets. Tests 
 offline against each adapter's recorded responses in `__fixtures__`, so a
 connector's tests must pass without an account or a network.
 
+A second CI job, `docker-e2e`, builds the Docker image and starts the real compose
+stack under a throwaway project name. It checks that the `pontix` service becomes
+healthy, the panel answers, the MCP endpoint answers `initialize` (and refuses a
+request without its token), and the sign-in browser on port 3000 returns 401
+without credentials and 200 with the generated password. It signs in to nothing.
+Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose 2.24 or
+later); it uses `compose.e2e.yaml` only to move ports out of the way and always
+removes the stack and its volumes. If you change `compose.yaml`, the `Dockerfile`
+or `docker/entrypoint.mjs`, run it before opening the pull request.
+
 ## Before your first pull request
 
 Sign off every commit. Pontix takes contributions under the
