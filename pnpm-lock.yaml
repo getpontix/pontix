@@ -54,6 +54,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/renfe:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/telegram:
     dependencies:
       '@mtcute/node':

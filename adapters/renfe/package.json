@@ -1,0 +1,56 @@
+{
+  "name": "@pontix/adapter-renfe",
+  "version": "0.1.0",
+  "description": "Pontix connector for Renfe: station search, train timetables between two stations and real-time train status, from Renfe's open data (CC BY 4.0). Anonymous and read-only.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "renfe",
+    "trains",
+    "gtfs",
+    "transport"
+  ],
+  "pontix": {
+    "displayName": "Renfe",
+    "category": "transport",
+    "icon": "https://data.renfe.com/base/images/favicon.ico",
+    "descriptions": {
+      "en": "Finds stations, train times between two stations and live delays.",
+      "es": "Busca estaciones, horarios de trenes entre dos estaciones y retrasos en directo."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/renfe"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}
