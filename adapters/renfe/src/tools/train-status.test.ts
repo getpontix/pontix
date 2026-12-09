@@ -111,6 +111,44 @@ describe("train_status", () => {
     });
   });
 
+  it("treats a trip feed that loads but is malformed as a partial answer, with a note", async () => {
+    const bad = () => Promise.resolve({ unrelated: true });
+    const out = await status("00100-WEEK", session({ trip_updates: bad }).session);
+    expect(out["found"]).toBe(true);
+    expect(out["note"]).toMatch(/trip_updates feed could not be read/);
+
+    const lost = await status("4143J24722C1", session({ trip_updates_LD: bad }).session);
+    expect(lost["found"]).toBe(true);
+    expect(lost["note"]).toMatch(/trip_updates_LD feed could not be read/);
+
+    // Both unusable, one malformed and one unreachable: an error, not an empty answer.
+    const down = () => Promise.reject(Object.assign(new Error("503"), { code: "upstream_unavailable" }));
+    await expect(status("00100-WEEK", session({ trip_updates: bad, trip_updates_LD: bad }).session)).rejects.toMatchObject({
+      code: "upstream_changed",
+    });
+    await expect(status("00100-WEEK", session({ trip_updates: down, trip_updates_LD: bad }).session)).rejects.toMatchObject({
+      code: "upstream_unavailable",
+    });
+  });
+
+  it("reports how many trips match and cuts the list with a note when there are too many", async () => {
+    const many = {
+      header: {},
+      entity: Array.from({ length: 8 }, (_, index) => ({
+        tripUpdate: { trip: { tripId: `0777${index}-2026-12-0${index + 1}` }, delay: 0, stopTimeUpdate: [] },
+      })),
+    };
+    const out = await status("0777", session({ trip_updates_LD: () => Promise.resolve(many) }).session);
+    expect(out["total"]).toBe(8);
+    expect(out["truncated"]).toBe(true);
+    expect(out["trains"]).toHaveLength(5);
+    expect(out["note"]).toMatch(/8 trips match; only the first 5/);
+
+    const one = await status("00100-WEEK", session().session);
+    expect(one).toMatchObject({ total: 1, truncated: false });
+    expect(one).not.toHaveProperty("note");
+  });
+
   it("ignores a malformed positions feed", async () => {
     const out = await status("4143J24722C1", session({ vehicle_positions: () => Promise.resolve("<html>") }).session);
     expect(out["trains"][0].position).toBeNull();

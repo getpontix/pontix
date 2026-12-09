@@ -47,6 +47,20 @@ describe("parseGtfs", () => {
     expect([gtfs.firstDay, gtfs.lastDay]).toEqual(["20261201", "20261231"]);
   });
 
+  it("counts only added days in the span, not removed ones", () => {
+    const calendarDates = [
+      "service_id,date,exception_type",
+      "WEEK,20270101,2",
+      "WEEK,20261120,2",
+      "SAT,20270105,1",
+    ].join("\n");
+    const spanned = parseGtfs({ ...GTFS_FIXTURE, calendar_dates: calendarDates });
+    expect([spanned.firstDay, spanned.lastDay]).toEqual(["20261201", "20270105"]);
+
+    const onlyRemovals = parseGtfs({ ...GTFS_FIXTURE, calendar_dates: "service_id,date,exception_type\nWEEK,20270101,2\n" });
+    expect([onlyRemovals.firstDay, onlyRemovals.lastDay]).toEqual(["20261201", "20261231"]);
+  });
+
   it("copes with a feed that has no calendar_dates at all", () => {
     const { calendar_dates: _dropped, ...rest } = GTFS_FIXTURE;
     expect(parseGtfs(rest).exceptions.size).toBe(0);

@@ -50,13 +50,26 @@ function delay(value: unknown): number | undefined {
   return seconds !== undefined && Math.abs(seconds) <= MAX_PLAUSIBLE_DELAY_S ? seconds : undefined;
 }
 
-/** The entities of a feed, or `upstream_changed` when the document is not a GTFS-RT one. */
+/**
+ * The entities of a feed, or `upstream_changed` when the document is not a
+ * GTFS-RT one. An empty or missing entity list is a real, quiet feed only when
+ * the document carries a GTFS-RT `header`; without one it is something else.
+ */
 function entities(payload: unknown, feed: FeedName): { entities: unknown[]; timestamp: number | undefined } {
   const root = record(payload);
-  if (root === undefined || !Array.isArray(root["entity"] ?? [])) {
+  const header = record(root?.["header"]);
+  const raw = root?.["entity"];
+  const quiet = raw === undefined || (Array.isArray(raw) && raw.length === 0);
+  const valid = root !== undefined && (quiet ? header !== undefined : Array.isArray(raw));
+  if (!valid) {
     throw new PontixError("upstream_changed", `Renfe's ${feed} feed is not a GTFS-RT document`, { adapterId: ADAPTER_ID });
   }
-  return { entities: list(root["entity"]), timestamp: num(record(root["header"])?.["timestamp"]) };
+  return { entities: list(raw), timestamp: num(header?.["timestamp"]) };
+}
+
+/** Throws `upstream_changed` unless the payload is a GTFS-RT document. */
+export function assertFeed(payload: unknown, feed: FeedName): void {
+  entities(payload, feed);
 }
 
 export interface StopEstimate {

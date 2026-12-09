@@ -1,7 +1,7 @@
 import { HttpClient, TtlCache, type AdapterContext, type AdapterSession } from "@pontix/core/adapter";
 import type { Gtfs } from "./gtfs.js";
 import { ADAPTER_ID } from "./ids.js";
-import { FEED_PATHS, type FeedName } from "./realtime.js";
+import { assertFeed, FEED_PATHS, type FeedName } from "./realtime.js";
 import { loadTimetable, TIMETABLE_PATH } from "./timetable.js";
 
 /** Where the static timetable (GTFS) is published. */
@@ -11,6 +11,9 @@ export const REALTIME_ORIGIN = "https://gtfsrt.renfe.com";
 
 /** The feeds refresh every few seconds; half a minute keeps a chatty model from hammering them. */
 export const FEED_TTL_MS = 30_000;
+
+/** After a failed refresh, how long the previous timetable is served before Renfe is asked again. */
+export const STALE_RETRY_MS = 15 * 60 * 1000;
 
 /** The timetable is regenerated about once a day, so a day is as fresh as it gets. */
 export const TIMETABLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -57,6 +60,8 @@ export async function createSession(context: AdapterContext): Promise<RenfeSessi
       pending = realtimeHttp
         .requestJson<unknown>(FEED_PATHS[name])
         .then((payload) => {
+          // A rejected feed is never cached: the next call asks Renfe again.
+          assertFeed(payload, name);
           feeds.set(name, payload);
           return payload;
         })
@@ -72,21 +77,26 @@ export async function createSession(context: AdapterContext): Promise<RenfeSessi
   const parsed = new TtlCache<Gtfs>(TIMETABLE_TTL_MS, 1);
   let loading: Promise<Gtfs> | undefined;
   let lastGood: Gtfs | undefined;
+  let retryAfter = 0;
 
   async function timetable(): Promise<Gtfs> {
     const fresh = parsed.get("timetable");
     if (fresh !== undefined) return fresh;
+    // Renfe's file is down and the previous copy is being served: do not ask again on every call.
+    if (lastGood !== undefined && Date.now() < retryAfter) return lastGood;
 
     // One download however many tools ask at once.
     loading ??= loadTimetable(staticHttp)
       .then((gtfs) => {
         parsed.set("timetable", gtfs);
         lastGood = gtfs;
+        retryAfter = 0;
         return gtfs;
       })
       .catch((error: unknown) => {
         // Yesterday's timetable beats no timetable when Renfe's file is down.
         if (lastGood !== undefined) {
+          retryAfter = Date.now() + STALE_RETRY_MS;
           context.logger.warn("could not refresh the timetable; serving the previous one", { adapterId: ADAPTER_ID });
           return lastGood;
         }

@@ -158,8 +158,11 @@ export function parseGtfs(files: GtfsFiles): Gtfs {
     const dates = exceptions.get(id) ?? new Map<string, 1 | 2>();
     dates.set(date, type === "1" ? 1 : 2);
     exceptions.set(id, dates);
-    if (firstDay === "" || date < firstDay) firstDay = date;
-    if (date > lastDay) lastDay = date;
+    // Only an added day extends the span; a removed one says nothing is running.
+    if (type === "1") {
+      if (firstDay === "" || date < firstDay) firstDay = date;
+      if (date > lastDay) lastDay = date;
+    }
   });
 
   return { stops, routes, trips, stopTimes, calendars, exceptions, firstDay, lastDay };

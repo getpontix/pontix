@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALERTS, TRIP_UPDATES, TRIP_UPDATES_LD, VEHICLE_POSITIONS } from "./__fixtures__/realtime.js";
-import { isCurrent, parseAlerts, parseTripUpdates, parseVehiclePositions } from "./realtime.js";
+import { assertFeed, isCurrent, parseAlerts, parseTripUpdates, parseVehiclePositions } from "./realtime.js";
 
 const seconds = (instant: string): number => Date.parse(instant) / 1000;
 
@@ -29,8 +29,24 @@ describe("parseTripUpdates", () => {
     expect(updates[0]?.stops[0]?.time).toBe(seconds("2026-12-07T07:01:00Z"));
   });
 
-  it("reads an empty feed as no trains, and anything that is not a feed as upstream_changed", () => {
+  it("accepts an empty or missing entity list only with a GTFS-RT header", () => {
+    expect(parseTripUpdates({ header: { gtfsRealtimeVersion: "2.0" }, entity: [] }, "trip_updates").updates).toEqual([]);
     expect(parseTripUpdates({ header: {} }, "trip_updates").updates).toEqual([]);
+    for (const payload of [{}, { entity: [] }, { unrelated: true }, { header: "x", entity: [] }, []]) {
+      expect(() => parseTripUpdates(payload, "trip_updates"), JSON.stringify(payload)).toThrow(/not a GTFS-RT document/);
+      expect(() => assertFeed(payload, "alerts"), JSON.stringify(payload)).toThrow(
+        expect.objectContaining({ code: "upstream_changed" }),
+      );
+    }
+    expect(() => assertFeed({ header: {}, entity: [] }, "alerts")).not.toThrow();
+  });
+
+  it("rejects an object whose entity is not a list, header or not", () => {
+    expect(() => assertFeed({ header: {}, entity: {} }, "alerts")).toThrow(/not a GTFS-RT document/);
+    expect(() => assertFeed({ entity: "nope" }, "alerts")).toThrow(/not a GTFS-RT document/);
+  });
+
+  it("reads anything that is not a feed as upstream_changed", () => {
     expect(() => parseTripUpdates("<html>", "trip_updates")).toThrow(/not a GTFS-RT document/);
     expect(() => parseTripUpdates({ entity: "nope" }, "trip_updates")).toThrow(/not a GTFS-RT document/);
     expect(() => parseTripUpdates(null, "trip_updates_LD")).toThrow(expect.objectContaining({ code: "upstream_changed" }));

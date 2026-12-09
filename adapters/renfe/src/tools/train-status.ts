@@ -52,6 +52,8 @@ export interface TrainStatusSources {
   readonly positions: readonly VehiclePosition[];
   readonly feedTimestamp: number | undefined;
   readonly timetable: Gtfs | undefined;
+  /** Trip feeds that could not be used, by name. */
+  readonly unavailableFeeds?: readonly string[];
 }
 
 export function describeTrains(tripId: string, sources: TrainStatusSources) {
@@ -64,6 +66,9 @@ export function describeTrains(tripId: string, sources: TrainStatusSources) {
 
   const stopName = (stopId: string | undefined): string | null =>
     stopId === undefined ? null : (timetable?.stops.get(stopId)?.name ?? null);
+
+  const truncated = matches.length > MAX_TRAINS;
+  const unavailable = sources.unavailableFeeds ?? [];
 
   const trains = matches.slice(0, MAX_TRAINS).map((update) => {
     const trip = timetable?.trips.get(update.tripId);
@@ -103,14 +108,27 @@ export function describeTrains(tripId: string, sources: TrainStatusSources) {
     attribution: ATTRIBUTION,
     found: trains.length > 0,
     feedUpdatedAt: iso(sources.feedTimestamp),
+    total: matches.length,
+    truncated,
     trains,
-    ...(trains.length > 0
-      ? {}
-      : {
-          note:
-            "Renfe publishes real-time data only for trains that are running or about to leave, so a train on another day, " +
-            "or one that has already arrived, is not in it. Use the tripId from renfe_search_trips, or the train number.",
-        }),
+    ...(trains.length === 0 || truncated || unavailable.length > 0
+      ? {
+          note: [
+            trains.length === 0
+              ? "Renfe publishes real-time data only for trains that are running or about to leave, so a train on another day, " +
+                "or one that has already arrived, is not in it. Use the tripId from renfe_search_trips, or the train number."
+              : undefined,
+            truncated
+              ? `${matches.length} trips match; only the first ${MAX_TRAINS} are shown. Use a full tripId from renfe_search_trips to see one.`
+              : undefined,
+            unavailable.length > 0
+              ? `The ${unavailable.join(" and ")} feed could not be read, so trains only in it are missing from this answer.`
+              : undefined,
+          ]
+            .filter((line) => line !== undefined)
+            .join(" "),
+        }
+      : {}),
   };
 }
 
@@ -141,20 +159,30 @@ export const trainStatusTool = defineTool<RenfeSession, typeof trainStatusInput>
       session.feed("trip_updates_LD"),
       session.feed("vehicle_positions"),
     ]);
-    // One feed down is a partial answer; both down is no answer.
-    if (regular.status === "rejected" && longDistance.status === "rejected") throw regular.reason;
 
     const updates: TripUpdate[] = [];
     let feedTimestamp: number | undefined;
+    const unavailableFeeds: string[] = [];
+    let firstFailure: unknown = regular.status === "rejected" ? regular.reason : undefined;
     for (const [feed, name] of [
       [regular, "trip_updates"],
       [longDistance, "trip_updates_LD"],
     ] as const) {
-      if (feed.status !== "fulfilled") continue;
-      const parsed = parseTripUpdates(feed.value, name);
-      updates.push(...parsed.updates);
-      feedTimestamp = Math.max(feedTimestamp ?? 0, parsed.timestamp ?? 0) || undefined;
+      if (feed.status !== "fulfilled") {
+        unavailableFeeds.push(name);
+        continue;
+      }
+      try {
+        const parsed = parseTripUpdates(feed.value, name);
+        updates.push(...parsed.updates);
+        feedTimestamp = Math.max(feedTimestamp ?? 0, parsed.timestamp ?? 0) || undefined;
+      } catch (error) {
+        // Loaded but malformed is as partial as unreachable.
+        unavailableFeeds.push(name);
+        firstFailure ??= error;
+      }
     }
+    if (unavailableFeeds.length === 2) throw firstFailure;
 
     let positions: VehiclePosition[] = [];
     if (vehicles.status === "fulfilled") {
@@ -168,9 +196,9 @@ export const trainStatusTool = defineTool<RenfeSession, typeof trainStatusInput>
     // Names and the service come from the timetable, but only a train that was
     // found is worth the download, and a timetable that is down is no reason to
     // withhold the delay.
-    const wanted = describeTrains(input.tripId, { updates, positions, feedTimestamp, timetable: undefined });
+    const wanted = describeTrains(input.tripId, { updates, positions, feedTimestamp, timetable: undefined, unavailableFeeds });
     if (!wanted.found) return wanted;
     const timetable = await session.timetable().catch(() => undefined);
-    return describeTrains(input.tripId, { updates, positions, feedTimestamp, timetable });
+    return describeTrains(input.tripId, { updates, positions, feedTimestamp, timetable, unavailableFeeds });
   },
 });
