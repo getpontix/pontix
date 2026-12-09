@@ -87,6 +87,19 @@ describe("mergeCatalog", () => {
     expect(merged[0]).not.toHaveProperty("version");
   });
 
+  it("carries a live entry's localized descriptions onto the item", () => {
+    const merged = mergeCatalog(
+      bundled,
+      [
+        { id: "alpha", package: "@pontix/adapter-alpha", version: "2.0.0", description: "d", descriptions: { es: "Hola." } },
+        { id: "fresh", package: "@pontix/adapter-fresh", version: "1.0.0", description: "new" },
+      ],
+      new Set(),
+    );
+    expect(merged.find((entry) => entry.id === "alpha")?.descriptions).toEqual({ es: "Hola." });
+    expect(merged.find((entry) => entry.id === "fresh")).not.toHaveProperty("descriptions");
+  });
+
   it("lets a live entry win for what it knows, and keeps the bundled brand", () => {
     const merged = mergeCatalog(
       bundled,

@@ -12,7 +12,11 @@
   "pontix": {
     "displayName": "Telegram",
     "category": "messaging",
-    "icon": "https://telegram.org/img/apple-touch-icon.png"
+    "icon": "https://telegram.org/img/apple-touch-icon.png",
+    "descriptions": {
+      "en": "Reads your own chats and searches your messages, read-only.",
+      "es": "Lee tus chats y busca en tus mensajes, solo lectura."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {

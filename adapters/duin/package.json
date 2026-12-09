@@ -14,7 +14,11 @@
   "pontix": {
     "displayName": "DUIN",
     "category": "sport",
-    "icon": "https://duin.devhelphumans.digital/wp-content/uploads/2024/10/logo-favicon-duin.png"
+    "icon": "https://duin.devhelphumans.digital/wp-content/uploads/2024/10/logo-favicon-duin.png",
+    "descriptions": {
+      "en": "Reads your DUIN gym workouts and exercise catalogue, and edits your training plans.",
+      "es": "Lee tus entrenamientos y el catálogo de ejercicios del gimnasio DUIN, y edita tus planes."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {

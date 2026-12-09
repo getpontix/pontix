@@ -266,10 +266,29 @@ export interface AdapterInstall {
   readonly icon?: string;
   /** The package manifest's `description`, trimmed and capped; absent when missing or not a string. */
   readonly description?: string;
+  /**
+   * `pontix.descriptions`: one short sentence per locale, for the panel's tiles.
+   * Only well-formed entries; absent when none remain.
+   */
+  readonly descriptions?: Readonly<Record<string, string>>;
 }
 
 /** What a tile can show; a manifest is another party's text, so it is bounded. */
 const DESCRIPTION_MAX = 300;
+/** `en`, `es`, `pt-BR`: the shape of a locale a manifest may key a sentence by. */
+const LOCALE_KEY = /^[a-z]{2}(-[A-Z]{2})?$/;
+
+/** Locale-keyed sentences from a manifest, dropping each entry that is malformed. */
+function readDescriptions(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const kept: Record<string, string> = {};
+  for (const [locale, text] of Object.entries(value)) {
+    if (!LOCALE_KEY.test(locale) || typeof text !== "string") continue;
+    const trimmed = text.trim().slice(0, DESCRIPTION_MAX);
+    if (trimmed !== "") kept[locale] = trimmed;
+  }
+  return Object.keys(kept).length === 0 ? undefined : kept;
+}
 
 /**
  * The project directory above the `node_modules` that holds a package.
@@ -342,11 +361,12 @@ export function describeInstall(
   let version: string | null = null;
   let icon: string | undefined;
   let description: string | undefined;
+  let descriptions: Readonly<Record<string, string>> | undefined;
   try {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       version?: unknown;
       description?: unknown;
-      pontix?: { icon?: unknown } | null;
+      pontix?: { icon?: unknown; descriptions?: unknown } | null;
     };
     if (typeof manifest.description === "string") {
       const trimmed = manifest.description.trim().slice(0, DESCRIPTION_MAX);
@@ -357,6 +377,7 @@ export function describeInstall(
     // leaves the CLI: https, raster extension, nothing else.
     const declared = manifest.pontix?.icon;
     if (isIconUrl(declared)) icon = declared as string;
+    descriptions = readDescriptions(manifest.pontix?.descriptions);
   } catch {
     /* An unreadable manifest costs the version, not the module. */
   }
@@ -376,6 +397,7 @@ export function describeInstall(
     ...(install === "layer" ? { imageVersion: entryVersion(resolveBakedEntry(id, from).path) } : {}),
     ...(icon === undefined ? {} : { icon }),
     ...(description === undefined ? {} : { description }),
+    ...(descriptions === undefined ? {} : { descriptions }),
   };
 }
 

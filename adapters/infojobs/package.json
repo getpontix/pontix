@@ -12,7 +12,11 @@
   "pontix": {
     "displayName": "InfoJobs",
     "category": "jobs",
-    "icon": "https://media.infojobs.net/appgrade/icons/ico-favicon-ij-192x192.png"
+    "icon": "https://media.infojobs.net/appgrade/icons/ico-favicon-ij-192x192.png",
+    "descriptions": {
+      "en": "Searches public job offers and reads each one in full.",
+      "es": "Busca ofertas de empleo públicas y lee cada una completa."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {

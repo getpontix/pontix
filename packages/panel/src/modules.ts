@@ -1,3 +1,4 @@
+import { readDescriptions } from "./descriptions.js";
 import { isFetchableIconUrl } from "./icon-fetch.js";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -76,6 +77,8 @@ export interface PanelModule {
   readonly icon?: string;
   /** The adapter package's own description, when `inspect` is new enough to say. */
   readonly description?: string;
+  /** `pontix.descriptions`: one short sentence per locale, when `inspect` is new enough to say. */
+  readonly descriptions?: Readonly<Record<string, string>>;
   /** The npm package this connector ships as, when `inspect` is new enough to say. */
   readonly package?: string;
   /** Its installed version. Absent when `inspect` predates it or the manifest is unreadable. */
@@ -178,6 +181,7 @@ interface InspectOutput {
     package?: unknown;
     icon?: unknown;
     description?: unknown;
+    descriptions?: unknown;
     version?: unknown;
     install?: unknown;
     imageVersion?: unknown;
@@ -393,6 +397,7 @@ function moduleList(
         };
       });
       const credentials = accountList[0]?.credentials ?? [];
+      const descriptions = readDescriptions(module.descriptions);
       return {
         id: module.id,
         displayName: module.displayName,
@@ -407,6 +412,7 @@ function moduleList(
         ...(typeof module.description === "string" && module.description.trim() !== ""
           ? { description: module.description.trim().slice(0, 300) }
           : {}),
+        ...(descriptions === undefined ? {} : { descriptions }),
         ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }

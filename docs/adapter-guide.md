@@ -22,13 +22,18 @@ writing `ES` there would hide a working connector from everyone else.
 
 The live catalogue in the panel reads the same two facts from npm, before the
 package is installed, so they are repeated in the adapter's `package.json`,
-together with where the service's icon lives:
+together with where the service's icon lives and a sentence about it in each
+language the panel speaks:
 
 ```json
 "pontix": {
   "displayName": "Wallapop",
   "category": "marketplace",
-  "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png"
+  "icon": "https://web-static.wallapop.com/nextjs/next-assets/pwa/apple-icon-180.png",
+  "descriptions": {
+    "en": "Searches listings, reads profiles and manages your favourites.",
+    "es": "Busca anuncios, consulta perfiles y gestiona tus favoritos."
+  }
 }
 ```
 
@@ -39,6 +44,16 @@ together with where the service's icon lives:
 contract test (`packages/cli/src/adapter-contract.test.ts`) fails when the field
 is missing or malformed. The catalogue lists only packages named
 `@pontix/adapter-*`, so the package name has to follow that scope too.
+
+`descriptions` is what the panel's catalog shows on the connector's tile, in the
+panel's language. Write one sentence per locale, `en` and `es` both (the contract
+test requires them), of at most about 100 characters, saying what a person gets:
+no "Pontix connector for" opening and no jargon such as "(private API)". Locale
+keys look like `en`, `es` or `pt-BR`; an entry that is not a non-empty string is
+ignored, and each text is capped at 300 characters. The panel picks
+`descriptions[<panel language>]`, then `descriptions.en`, then the package's own
+`description` (the npm text, with a leading "Pontix connector for X:" removed), so
+a connector without the field still shows something.
 
 `icon` is required and is an `https:` URL to the service's own icon, on its own
 domain or a CDN it already uses for it. This repository and its npm packages
@@ -79,7 +94,7 @@ first is checked by the contract test; the other two it cannot judge, so check t
   package name is not its directory.
 - The `env` of each credential (`PONTIX_TEMPLATE_API_KEY`) becomes
   `PONTIX_<SERVICE>_<FIELD>`, see [section 3](#3-declare-credentials).
-- `pontix.displayName`, `category` and `icon` in `package.json`, and
+- `pontix.displayName`, `category`, `icon` and `descriptions` in `package.json`, and
   `displayName`, `homepage` and `category` in `src/index.ts`, belong to the
   service you are writing, not to the template.
 
@@ -648,7 +663,7 @@ anything else; see [Writing the PR title](../CONTRIBUTING.md#writing-the-pr-titl
 
 - [ ] `sourceKind` is honest
 - [ ] `category` set, and `country` set only if the service is national
-- [ ] `package.json` carries `pontix: { displayName, category, icon }`; the first two match the manifest, and `icon` is a verified raster https URL on the service's own domain
+- [ ] `package.json` carries `pontix: { displayName, category, icon, descriptions }`; the first two match the manifest, `icon` is a verified raster https URL on the service's own domain, and `descriptions` has one short sentence each in `en` and `es`
 - [ ] No `dependencies`; `peerDependencies` holds `@pontix/core` alone (`workspace:^`), and `devDependencies` repeats it so the build resolves it
 - [ ] Every import is from `@pontix/core/adapter`, never the package root
 - [ ] Every credential declared, none read directly from `process.env`

@@ -1,4 +1,5 @@
 import type { InstallDescriptor } from "../contract.js";
+import type { Locale } from "../i18n.js";
 import { categoryLabel, esc, mark } from "../format.js";
 import type { Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
@@ -102,7 +103,7 @@ function categoryOf(row: Row): string {
   return row.category || "other";
 }
 
-/** Case-insensitive substring over what a person would type: id, name, category and description. */
+/** Case-insensitive substring over what a person would type: id, name, category and the description as shown. */
 function matches(row: Row, query: string, t: Strings): boolean {
   const needle = query.trim().toLowerCase();
   if (needle === "") return true;
@@ -157,14 +158,18 @@ function groupMarkup(group: Group, members: readonly Row[], state: AppState, t: 
 function allRows(state: AppState): readonly Row[] {
   const installed: Row[] = state.modules.map((module) => {
     const registry = state.catalog.find((entry) => entry.id === module.id);
-    const description = module.description ?? registry?.description;
+    const description = chooseDescription(
+      [module.descriptions, registry?.descriptions],
+      [module.description, registry?.description],
+      state.locale,
+    );
     return {
       kind: "installed",
       id: module.id,
       name: module.displayName,
       category: module.category,
       action: module.enabled ? "remove" : "add",
-      // Its own package's description first; the registry's only when inspect did not give one.
+      // Its own package's text first; the registry's only when inspect did not give one.
       ...(description === undefined ? {} : { description }),
       ...(module.version === undefined ? {} : { version: module.version }),
     };
@@ -185,7 +190,7 @@ function allRows(state: AppState): readonly Row[] {
       ? { command: `pnpm add ${entry.package}` }
       : {}),
     ...(entry.version === undefined ? {} : { version: entry.version }),
-    ...(entry.description === undefined ? {} : { description: entry.description }),
+    ...optional(chooseDescription([entry.descriptions], [entry.description], state.locale)),
     ...(entry.install === undefined ? {} : { install: entry.install }),
     restartPending: state.installedNow.includes(entry.id),
   }));
@@ -218,7 +223,7 @@ function entry(row: Row, group: Group, state: AppState, t: Strings): string {
     `<span class="ctile-names"><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span></span>` +
     (group === "added" ? `<span class="pill live">${esc(t.catalogActive)}</span>` : "") +
     `</div>` +
-    (row.description === undefined ? "" : `<p class="ctile-desc">${esc(tileDescription(row.description))}</p>`) +
+    (row.description === undefined ? "" : `<p class="ctile-desc">${esc(row.description)}</p>`) +
     `<div class="ctile-foot"><span class="meta">${esc(meta)}</span>${trailing}</div></article>`
   );
 }
@@ -285,10 +290,34 @@ function brandFor(state: AppState, id: string): Readonly<Record<string, string>>
   return state.catalog.find((entry) => entry.id === id)?.brand;
 }
 
+function optional(description: string | undefined): { readonly description?: string } {
+  return description === undefined ? {} : { description };
+}
+
+/**
+ * The sentence a tile shows, so that search matches exactly that text.
+ *
+ * Localized sentences win, installed module before registry, the panel's
+ * language before English; only then the package descriptions (module before
+ * registry), which are written for npm and go through `tileDescription`.
+ */
+export function chooseDescription(
+  localized: readonly (Readonly<Record<string, string>> | undefined)[],
+  packaged: readonly (string | undefined)[],
+  locale: Locale,
+): string | undefined {
+  for (const source of localized) {
+    const text = source?.[locale] ?? source?.["en"];
+    if (text !== undefined) return text;
+  }
+  const fallback = packaged.find((text) => text !== undefined);
+  return fallback === undefined ? undefined : tileDescription(fallback);
+}
+
 /**
  * A package description as a tile shows it. Official adapters open with
  * "Pontix connector for <Service>: ", which repeats the tile's own name and
- * would spend half of its two lines; the full text stays searchable.
+ * would spend half of its two lines.
  */
 export function tileDescription(description: string): string {
   const rest = description.replace(/^pontix connector for [^:]{1,60}:\s*/i, "");

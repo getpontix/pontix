@@ -12,7 +12,11 @@
   "pontix": {
     "displayName": "EXAMPLE Service",
     "category": "other",
-    "icon": "https://example.com/EXAMPLE-icon.png"
+    "icon": "https://example.com/EXAMPLE-icon.png",
+    "descriptions": {
+      "en": "EXAMPLE: one sentence on what a person gets from this service.",
+      "es": "EJEMPLO: una frase sobre lo que una persona obtiene de este servicio."
+    }
   },
   "homepage": "https://github.com/getpontix/pontix/tree/main/adapters/_template#readme",
   "repository": {

@@ -253,3 +253,23 @@ describe("listModules: description", () => {
     for (const module of modules) expect(module).not.toHaveProperty("description");
   });
 });
+
+describe("listModules: descriptions", () => {
+  const base = { displayName: "A", homepage: "https://example.test", sourceKind: "official_api", category: "other", credentials: [], tools: [] };
+  const read = (modules: unknown[]) =>
+    listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify({ modules })}\nEOF`));
+
+  it("carries the per-locale sentences, validated", async () => {
+    const [a] = await read([{ ...base, id: "a", descriptions: { en: " Weekly shop. ", es: "Compra.", ES: "bad", fr: "" } }]);
+    expect(a?.descriptions).toEqual({ en: "Weekly shop.", es: "Compra." });
+  });
+
+  it("leaves it out when missing or malformed", async () => {
+    const modules = await read([
+      { ...base, id: "a" },
+      { ...base, id: "b", descriptions: "Weekly shop." },
+      { ...base, id: "c", descriptions: { es: 5 } },
+    ]);
+    for (const module of modules) expect(module).not.toHaveProperty("descriptions");
+  });
+});

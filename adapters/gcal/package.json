@@ -13,7 +13,11 @@
   "pontix": {
     "displayName": "Google Calendar",
     "category": "calendar",
-    "icon": "https://ssl.gstatic.com/calendar/images/dynamiclogo_2020q4/calendar_31_2x.png"
+    "icon": "https://ssl.gstatic.com/calendar/images/dynamiclogo_2020q4/calendar_31_2x.png",
+    "descriptions": {
+      "en": "Lists, creates and deletes events on your Google Calendar.",
+      "es": "Lista, crea y borra eventos de tu Google Calendar."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {

@@ -12,7 +12,11 @@
   "pontix": {
     "displayName": "Mercadona",
     "category": "supermarket",
-    "icon": "https://tienda.mercadona.es/favicon.ico"
+    "icon": "https://tienda.mercadona.es/favicon.ico",
+    "descriptions": {
+      "en": "Searches products, manages your cart and shopping lists, and reads your orders.",
+      "es": "Busca productos, gestiona tu carrito y tus listas de la compra, y consulta tus pedidos."
+    }
   },
   "homepage": "https://pontix.dev",
   "repository": {

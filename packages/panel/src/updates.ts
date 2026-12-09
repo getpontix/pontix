@@ -18,6 +18,7 @@
  */
 
 import { ID } from "./config.js";
+import { readDescriptions } from "./descriptions.js";
 import { isFetchableIconUrl } from "./icon-fetch.js";
 
 /** An official connector package, and nothing else. */
@@ -59,6 +60,8 @@ export interface OfficialConnector {
   readonly category?: string;
   /** `pontix.icon`: where the service's own icon lives, when it is a URL the panel may fetch. */
   readonly icon?: string;
+  /** `pontix.descriptions`: one short sentence per locale, which is what a tile shows. */
+  readonly descriptions?: Readonly<Record<string, string>>;
 }
 
 /** `latest` when it is a release, else null: a prerelease under `latest` is a publishing slip. */
@@ -374,6 +377,7 @@ export class UpdateChecker {
         typeof meta["category"] === "string" && CATEGORY.test(meta["category"]) ? meta["category"] : undefined;
 
       const icon = isFetchableIconUrl(meta["icon"]) ? meta["icon"] : undefined;
+      const descriptions = readDescriptions(meta["descriptions"]);
 
       return {
         id: packageName.slice(SCOPE_PREFIX.length),
@@ -383,6 +387,7 @@ export class UpdateChecker {
         ...(displayName === undefined ? {} : { displayName }),
         ...(category === undefined ? {} : { category }),
         ...(icon === undefined ? {} : { icon }),
+        ...(descriptions === undefined ? {} : { descriptions }),
       };
     } catch {
       return null;

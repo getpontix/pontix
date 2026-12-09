@@ -679,6 +679,52 @@ describe("the catalogue as tiles to search and narrow", () => {
     expect(none).not.toContain("ctile-desc");
   });
 
+  describe("localized descriptions", () => {
+    const registry = (over: Partial<CatalogItem> = {}): CatalogItem => ({
+      id: "mercadona", name: "Mercadona", category: "supermarket", status: "installable", installed: true,
+      description: "Pontix connector for Mercadona: Weekly shop.", ...over,
+    });
+    const tile = (over: Partial<AppState>) => catalogView(state(over));
+
+    it("shows the panel's language, from the installed module", () => {
+      const module = { ...MERCADONA, descriptions: { en: "Your weekly shop.", es: "Tu compra semanal." } };
+      expect(tile({ locale: "es", modules: [module], catalog: [registry()] })).toContain("Tu compra semanal.");
+      const en = tile({ locale: "en", modules: [module], catalog: [registry()] });
+      expect(en).toContain("Your weekly shop.");
+      expect(en).not.toContain("Tu compra semanal.");
+    });
+
+    it("falls back to English when the panel's language is missing", () => {
+      const module = { ...MERCADONA, descriptions: { en: "Your weekly shop." } };
+      expect(tile({ locale: "es", modules: [module], catalog: [] })).toContain("Your weekly shop.");
+    });
+
+    it("uses the registry's sentences for a connector that is not installed", () => {
+      const item = registry({ id: "wallapop", name: "Wallapop", installed: false, descriptions: { en: "Listings.", es: "Anuncios." } });
+      expect(tile({ locale: "es", modules: [], catalog: [item] })).toContain("Anuncios.");
+      expect(tile({ locale: "en", modules: [], catalog: [item] })).toContain("Listings.");
+    });
+
+    it("prefers the module's English to the registry's panel language", () => {
+      const module = { ...MERCADONA, descriptions: { en: "From the module." } };
+      const item = registry({ descriptions: { es: "Del registro." } });
+      expect(tile({ locale: "es", modules: [module], catalog: [item] })).toContain("From the module.");
+    });
+
+    it("falls back to the package description, prefix stripped, without any", () => {
+      const html = tile({ locale: "es", modules: [MERCADONA], catalog: [registry()] });
+      expect(html).toContain("Weekly shop.");
+      expect(html).not.toContain("Pontix connector for");
+    });
+
+    it("searches the text that is shown, not the other language", () => {
+      const module = { ...MERCADONA, descriptions: { en: "Your weekly shop.", es: "Tu compra semanal." } };
+      const ids = (html: string) => [...html.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]);
+      expect(ids(tile({ locale: "es", modules: [module], catalog: [], catalogQuery: "compra semanal" }))).toContain("mercadona");
+      expect(ids(tile({ locale: "es", modules: [module], catalog: [], catalogQuery: "weekly shop" }))).not.toContain("mercadona");
+    });
+  });
+
   it("shows a disabled Installing button, and no Install, while an install runs", () => {
     const item: CatalogItem = {
       id: "wallapop", name: "Wallapop", category: "marketplace", status: "installable",

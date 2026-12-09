@@ -18,6 +18,7 @@ import {
   isIconUrl,
   lacksCorePeer,
   offendingDependencies,
+  officialDescriptionProblems,
   pontixMetadataProblems,
   workspaceRoot,
 } from "./adapter-contract.js";
@@ -202,6 +203,18 @@ describe("the adapters in this checkout", () => {
     (adaptersDir === undefined ? [] : adapterManifests(adaptersDir)).map(
       (one) => [one.directory, one] as const,
     ),
+  )("%s has its tile text in English and Spanish", (_directory, one) => {
+    expect(
+      officialDescriptionProblems(one.manifest),
+      `${one.path} needs "pontix": { "descriptions": { "en": "...", "es": "..." } }, one short sentence each, ` +
+        `which the panel's catalog shows in the reader's language.`,
+    ).toEqual([]);
+  });
+
+  it.each(
+    (adaptersDir === undefined ? [] : adapterManifests(adaptersDir)).map(
+      (one) => [one.directory, one] as const,
+    ),
   )("%s describes itself for the live catalog", (_directory, one) => {
     expect(
       pontixMetadataProblems(one.manifest),
@@ -212,6 +225,26 @@ describe("the adapters in this checkout", () => {
 });
 
 const ICON = "https://example.com/icon.png";
+const NAMED = { displayName: "Wallapop", category: "marketplace", icon: ICON };
+
+describe("pontix.descriptions", () => {
+  it("is optional, but must be locale-keyed non-empty strings when present", () => {
+    expect(pontixMetadataProblems({ pontix: NAMED })).toEqual([]);
+    expect(pontixMetadataProblems({ pontix: { ...NAMED, descriptions: { en: "Hi.", "pt-BR": "Oi." } } })).toEqual([]);
+    for (const descriptions of ["Hi.", ["Hi."], { EN: "Hi." }, { en: "" }, { en: 3 }, { en: "x".repeat(301) }]) {
+      expect(pontixMetadataProblems({ pontix: { ...NAMED, descriptions } }), JSON.stringify(descriptions)).toHaveLength(1);
+    }
+  });
+
+  it("is required in English and Spanish, as one short sentence, of what ships", () => {
+    const ok = { pontix: { ...NAMED, descriptions: { en: "Hi.", es: "Hola." } } };
+    expect(officialDescriptionProblems(ok)).toEqual([]);
+    expect(officialDescriptionProblems({ pontix: NAMED })).toHaveLength(2);
+    expect(officialDescriptionProblems({ pontix: { ...NAMED, descriptions: { en: "Hi." } } })).toHaveLength(1);
+    expect(officialDescriptionProblems({ pontix: { ...NAMED, descriptions: { en: "Hi.", es: "x".repeat(121) } } })).toHaveLength(1);
+    expect(officialDescriptionProblems(null)).toHaveLength(2);
+  });
+});
 
 describe("pontixMetadataProblems", () => {
   it("accepts a display name and a category from the vocabulary", () => {
