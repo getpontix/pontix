@@ -90,6 +90,8 @@ jobs:
       # credentials (the package may still be private), counts as "absent";
       # any other answer, a failed token request or a network error stops the
       # run. A dry run checks too, so a broken probe shows before the push.
+      # One exception: a tag built from this very commit (its revision label)
+      # is a run that failed partway, and re-running it must stay possible.
       - name: Refuse a version tag that already exists
         env:
           TAG: ${{ steps.version.outputs.image }}
@@ -98,6 +100,7 @@ jobs:
           ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           token=$(curl -fsS -u "$ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$REPO:pull" | jq -er .token)
@@ -109,10 +112,21 @@ jobs:
           case "$status" in
             404) echo "ghcr.io/$REPO:$TAG is new" ;;
             200)
-              if [ "$DRY_RUN" = "true" ]; then
+              # The commit the existing tag was built from: index -> linux/amd64
+              # manifest -> config blob -> its revision label.
+              auth="Authorization: Bearer $token"
+              index=$(curl -fsS -H "$auth" -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+                "https://ghcr.io/v2/$REPO/manifests/$TAG")
+              manifest=$(jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")][0].digest' <<<"$index")
+              config=$(curl -fsS -H "$auth" -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                "https://ghcr.io/v2/$REPO/manifests/$manifest" | jq -er .config.digest)
+              built_from=$(curl -fsSL -H "$auth" "https://ghcr.io/v2/$REPO/blobs/$config" | jq -r '.config.Labels["org.opencontainers.image.revision"] // ""')
+              if [ "$built_from" = "$SHA" ]; then
+                echo "ghcr.io/$REPO:$TAG was built from this commit: a re-run of a run that failed partway, pushing again."
+              elif [ "$DRY_RUN" = "true" ]; then
                 echo "::warning::ghcr.io/$REPO:$TAG already exists; a real run would stop here."
               else
-                echo "::error::ghcr.io/$REPO:$TAG already exists; bump the image version instead of pushing it again."
+                echo "::error::ghcr.io/$REPO:$TAG already exists, built from ${built_from:-an unknown commit}; bump the image version instead of pushing it again."
                 exit 1
               fi ;;
             *) echo "::error::could not tell whether ghcr.io/$REPO:$TAG exists (HTTP $status); not pushing."; exit 1 ;;
