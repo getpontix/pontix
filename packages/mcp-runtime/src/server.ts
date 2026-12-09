@@ -125,6 +125,12 @@ interface Slot {
   current?: StartedModule | undefined;
   retries: number;
   retryTimer?: NodeJS.Timeout | undefined;
+  /**
+   * The module started but its tools could not be registered (a consent change
+   * was being applied), so it was taken down on purpose. Distinguishes that
+   * from a module that never came up, which a consent change does not touch.
+   */
+  registrationFailed?: boolean | undefined;
 }
 
 export async function startModules(
@@ -227,6 +233,7 @@ export async function startModules(
       if (reopened.problem === undefined) source = reopened.source;
       else reportStoreProblem(reopened.problem, options.logLevel);
     }
+    slot.registrationFailed = false;
     const { store: _startup, ...bare } = slot.resolved;
     const entry: Resolved = source === undefined ? bare : { ...bare, store: source };
     const started = await start(entry, slot.limiter, options, reporter, () => reporter?.modules(currentModules()));
@@ -239,9 +246,47 @@ export async function startModules(
     if (started.register === undefined || started.accounts === undefined) return;
 
     accounts.set(slot.resolved.adapter.id, started.accounts);
-    for (const [server, handles] of connected) {
-      handles.set(slot.resolved.adapter.id, started.register(server));
+    try {
+      for (const [server, handles] of connected) {
+        handles.set(slot.resolved.adapter.id, started.register(server));
+      }
+    } catch (error) {
+      // Not thrown: this also runs from a retry timer, where nobody would catch
+      // it. The module is down and visibly so, and the retry goes on.
+      await failRegistration(slot, error);
     }
+  };
+
+  /**
+   * A module whose tools could not be registered is taken down, never left with
+   * a partial set and never put back on what it served before: after a consent
+   * change that old set may hold a tool the operator has just revoked. Every
+   * handle it has on any server is removed, its accounts are retired, and it is
+   * reported unavailable with the reason; the retry timer and the next consent
+   * change are what bring it back.
+   */
+  const failRegistration = async (slot: Slot, error: unknown): Promise<void> => {
+    const id = slot.resolved.adapter.id;
+    const { current } = slot;
+    for (const handles of connected.values()) {
+      for (const handle of handles.get(id) ?? []) handle.remove();
+      handles.delete(id);
+    }
+    accounts.delete(id);
+    const problem = `its tools could not be registered: ${describeError(error)}`;
+    logger.warn("module unavailable", { adapter: id, problem });
+    if (current !== undefined) {
+      const status: ModuleStatus = {
+        ...current.status,
+        state: "unavailable",
+        tools: [],
+        problem,
+        accounts: current.status.accounts.map((account) => ({ ...account, state: "unavailable", problem })),
+      };
+      slot.current = { status };
+    }
+    slot.registrationFailed = true;
+    await current?.accounts?.retire();
   };
 
   const takeDown = async (slot: Slot): Promise<void> => {
@@ -266,20 +311,42 @@ export async function startModules(
   const applyConsent = async (next: ThirdPartyConsent): Promise<void> => {
     const previous = consent;
     consent = next;
-    for (const slot of slots.values()) {
-      const { adapter } = slot.resolved;
-      if (!slot.enabled || slot.current?.register === undefined) continue;
-      const before = servedToolNames(adapter, { ...given, thirdPartyConsent: previous });
-      const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next });
-      if (before.join("\0") === after.join("\0")) continue;
-      // Taken back and registered again rather than patched per tool: the
-      // handles are what remove them, and the SDK says so to each client.
-      for (const [server, handles] of connected) {
-        for (const handle of handles.get(adapter.id) ?? []) handle.remove();
-        handles.set(adapter.id, slot.current.register(server));
+    try {
+      for (const slot of slots.values()) {
+        const { adapter } = slot.resolved;
+        if (!slot.enabled || closed) continue;
+        if (slot.registrationFailed === true && slot.current?.register === undefined) {
+          // Down because of an earlier change: the file's consent is what the
+          // operator wants now, so start it again against it, diff or not.
+          clearTimeout(slot.retryTimer);
+          slot.retries = 0;
+          await bringUp(slot);
+          if (slot.current?.register === undefined) scheduleRetry(slot);
+          continue;
+        }
+        if (slot.current?.register === undefined) continue;
+        const before = servedToolNames(adapter, { ...given, thirdPartyConsent: previous });
+        const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next });
+        if (before.join("\0") === after.join("\0")) continue;
+        // Taken back and registered again rather than patched per tool: the
+        // handles are what remove them, and the SDK says so to each client.
+        try {
+          for (const [server, handles] of connected) {
+            for (const handle of handles.get(adapter.id) ?? []) handle.remove();
+            handles.delete(adapter.id);
+            handles.set(adapter.id, slot.current.register(server));
+          }
+        } catch (error) {
+          // One module failing must not stop the others from being applied.
+          await failRegistration(slot, error);
+          clearTimeout(slot.retryTimer);
+          slot.retries = 0;
+          scheduleRetry(slot);
+        }
       }
+    } finally {
+      reporter?.modules(currentModules());
     }
-    reporter?.modules(currentModules());
   };
 
   const replace = async (slot: Slot, adapter: Adapter<AdapterSession>): Promise<void> => {
