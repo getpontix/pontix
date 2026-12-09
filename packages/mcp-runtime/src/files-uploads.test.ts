@@ -38,6 +38,18 @@ describe("what the owner uploaded, as a connector reads it", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("does not list an interrupted upload, which open would refuse", async () => {
+    upload("telegram", REF, "whole", "cv.pdf");
+    const stale = "b".repeat(32);
+    const folder = join(dir, "telegram", "uploads", stale);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "blob.part"), "half");
+    utimesSync(folder, (clock - DAY) / 1000, (clock - DAY) / 1000);
+    utimesSync(join(folder, "blob.part"), (clock - DAY) / 1000, (clock - DAY) / 1000);
+    const listed = await host().forModule("telegram").list();
+    expect(listed.map((file) => file.ref)).toEqual([REF]);
+  });
+
   it("lists this area's uploads and streams one back", async () => {
     upload("telegram", REF, "hello cv");
     const store = host().forModule("telegram");

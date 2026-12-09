@@ -198,7 +198,8 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
       // Only `uploads/` of this connector's own area: what it saved itself is
       // not listed, and no other area is ever looked at.
       const entries = await listStoredFiles(settings, { area, kind: "upload", now: now() });
-      return entries.map((entry) => ({
+      // An interrupted upload is listed for the owner to delete; it has no name and `open` refuses it.
+      return entries.filter((entry) => entry.incomplete !== true).map((entry) => ({
         ref: entry.ref,
         name: entry.name,
         mimeType: entry.mimeType,

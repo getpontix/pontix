@@ -275,7 +275,8 @@ export async function staleIncompleteUpload(
  * time to live, and what the owner uploaded, plus any upload that was left
  * unfinished (marked `incomplete`). `area` narrows it to one, `kind` to one
  * origin. Anything `locateStoredFile` would refuse (symlinks, unreadable meta,
- * past retention) is left out, so a listed file is one that can be downloaded.
+ * past retention) is left out, so a listed file can be downloaded, except an
+ * `incomplete` entry, which is listed for deletion only.
  */
 export async function listStoredFiles(
   config: Pick<FilesConfig, "dir" | "ttlMs">,
