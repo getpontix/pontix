@@ -109,11 +109,17 @@ function needsAllowHttp(url: string): boolean {
 }
 
 /** Sets the variable for the person, in the way each platform keeps it. */
+/**
+ * Characters Command Prompt and PowerShell leave alone inside double quotes.
+ * Pontix generates hex tokens, but an operator may bring their own; one with
+ * `"`, `%`, `^` or `$` would be stored wrong by setx without an error.
+ */
+const WINDOWS_SAFE_TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
+
 function exportToken(token: string, platform: Platform): Part {
-  return {
-    kind: "terminal",
-    text: platform === "windows" ? `setx ${TOKEN_VAR} "${token}"` : `export ${TOKEN_VAR}=${shellQuote(token)}`,
-  };
+  if (platform !== "windows") return { kind: "terminal", text: `export ${TOKEN_VAR}=${shellQuote(token)}` };
+  const value = WINDOWS_SAFE_TOKEN.test(token) ? token : PLACEHOLDER;
+  return { kind: "terminal", text: `setx ${TOKEN_VAR} "${value}"` };
 }
 
 /**

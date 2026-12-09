@@ -40,6 +40,7 @@ export function showsCloudNote(url: string): boolean {
 /** The caveats for one client on one system, as dictionary keys chosen here and worded there. */
 export function hintKeys(client: ClientId, platform: Platform): readonly (
   | "connectKeychainHint"
+  | "connectCodexEnv"
   | "connectCursorEnv"
   | "connectDesktopFile"
   | "connectWindowsEnv"
@@ -52,7 +53,7 @@ export function hintKeys(client: ClientId, platform: Platform): readonly (
     case "claude-code":
       return windows ? ["connectWindowsEnv", "connectWindowsShell"] : ["connectKeychainHint"];
     case "codex":
-      return windows ? ["connectWindowsEnv"] : [];
+      return windows ? ["connectCodexEnv", "connectWindowsEnv"] : ["connectCodexEnv"];
     case "cursor":
       return windows ? ["connectCursorEnv", "connectWindowsEnv"] : ["connectCursorEnv"];
     case "vscode":

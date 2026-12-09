@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLIENTS, MASK, PLATFORMS, TOKEN_VAR, copyText, detectPlatform, isLoopbackUrl, snippet } from "./client-snippets.js";
+import { CLIENTS, MASK, PLACEHOLDER, PLATFORMS, TOKEN_VAR, copyText, detectPlatform, isLoopbackUrl, snippet } from "./client-snippets.js";
 
 const URL_ = "http://localhost:7800/mcp";
 const PROD = "https://pontix-mcp.ravenlab.dev/mcp";
@@ -124,6 +124,18 @@ describe("client snippets", () => {
     expect(remote.mcpServers.pontix.args).toContain("--allow-http");
     const secure = JSON.parse(copyText(snippet("claude-desktop", "https://pontix.example.com/mcp", TOKEN, "linux")));
     expect(secure.mcpServers.pontix.args).not.toContain("--allow-http");
+  });
+});
+
+describe("the Windows variable", () => {
+  it("passes a token Command Prompt and PowerShell leave alone", () => {
+    expect(snippet("codex", PROD, TOKEN, "windows").at(-1)?.text).toBe(`setx ${TOKEN_VAR} "${TOKEN}"`);
+  });
+
+  it.each(['a"b', "a%PATH%b", "a^b", "a$b", "a b"])("leaves a placeholder for %j rather than store it wrong", (token) => {
+    const text = snippet("codex", PROD, token, "windows").at(-1)?.text ?? "";
+    expect(text).toBe(`setx ${TOKEN_VAR} "${PLACEHOLDER}"`);
+    expect(text).not.toContain(token);
   });
 });
 

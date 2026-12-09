@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MASK } from "../client-snippets.js";
 import { LOCALES } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
-import { connectView, partToCopy, showsCloudNote } from "./connect.js";
+import { connectView, hintKeys, partToCopy, showsCloudNote } from "./connect.js";
 
 const TOKEN = "t0ken-abcdef0123456789";
 const URL_ = "http://localhost:7800/mcp";
@@ -88,5 +88,26 @@ describe("the Connect pane", () => {
       const html = connectView(state({ locale, revealed: true }));
       expect(html, locale).not.toMatch(/\{[a-z]\}/);
     }
+  });
+});
+
+describe("the caveats under each snippet", () => {
+  // Every client on every system, so a caveat dropped by a refactor shows here.
+  it.each([
+    ["claude-code", "macos", ["connectKeychainHint"]],
+    ["claude-code", "linux", ["connectKeychainHint"]],
+    ["claude-code", "windows", ["connectWindowsEnv", "connectWindowsShell"]],
+    ["codex", "macos", ["connectCodexEnv"]],
+    ["codex", "linux", ["connectCodexEnv"]],
+    ["codex", "windows", ["connectCodexEnv", "connectWindowsEnv"]],
+    ["cursor", "macos", ["connectCursorEnv"]],
+    ["cursor", "linux", ["connectCursorEnv"]],
+    ["cursor", "windows", ["connectCursorEnv", "connectWindowsEnv"]],
+    ["vscode", "macos", ["connectVscodeHint"]],
+    ["vscode", "windows", ["connectVscodeHint"]],
+    ["claude-desktop", "macos", ["connectDesktopFile", "connectDesktopNode"]],
+    ["claude-desktop", "windows", ["connectDesktopFile", "connectDesktopNode"]],
+  ] as const)("%s on %s shows %j", (client, platform, expected) => {
+    expect(hintKeys(client, platform)).toEqual(expected);
   });
 });
