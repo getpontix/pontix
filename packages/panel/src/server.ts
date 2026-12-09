@@ -203,7 +203,13 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch(() => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch((error: unknown) => {
+      // panel.json turned unreadable between a route's check and its write:
+      // writeConfig refused, so the answer is the same refusal, not a 500.
+      if (error instanceof ConfigUnreadableError && !response.headersSent) {
+        send(response, 409, { error: "config_unreadable", message: error.message, file: basename(options.configPath) });
+        return;
+      }
       // Never let an unexpected failure describe itself to the network.
       send(response, 500, { error: "internal_error" });
     });
