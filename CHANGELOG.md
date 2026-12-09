@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/getpontix/pontix/compare/pontix@0.17.0...pontix@0.18.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** sign in to Google Calendar from the terminal ([#97](https://github.com/getpontix/pontix/issues/97)) ([2ffc736](https://github.com/getpontix/pontix/commit/2ffc73657a633fd74811aafa484dfaad0f6bf9db))
+
+
+### Bug Fixes
+
+* **docker:** let a failed image run be re-run without rebuilding ([#95](https://github.com/getpontix/pontix/issues/95)) ([1b15a45](https://github.com/getpontix/pontix/commit/1b15a45a3a0fbc5276baf8867abde199cf489061))
+
 ## [0.17.0](https://github.com/getpontix/pontix/compare/pontix@0.16.0...pontix@0.17.0) (2026-12-09)
 
 

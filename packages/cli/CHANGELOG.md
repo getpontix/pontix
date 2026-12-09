@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.16.0...@pontix/cli@0.17.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** sign in to Google Calendar from the terminal ([#97](https://github.com/getpontix/pontix/issues/97)) ([2ffc736](https://github.com/getpontix/pontix/commit/2ffc73657a633fd74811aafa484dfaad0f6bf9db))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.6.0
+    * @pontix/mcp-runtime bumped to 0.8.1
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.5.1
+
 ## [0.16.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.15.1...@pontix/cli@0.16.0) (2026-12-09)
 
 
