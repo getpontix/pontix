@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import adapterDefault, { createTelegramAdapter } from "./index.js";
 import { chat, fakeBackend, fakeContext, fakePort, message, topic } from "./fakes.js";
+import { FileTooLargeError, PontixError } from "@pontix/core/adapter";
 import { TelegramRpcError } from "./port.js";
 import { MAX_PREVIEW, MAX_TEXT } from "./shapes.js";
+import { downloadMedia } from "./tools/download-media.js";
 import { getMe } from "./tools/get-me.js";
 import { listChats } from "./tools/list-chats.js";
 import { listTopics } from "./tools/list-topics.js";
@@ -44,20 +46,22 @@ describe("the manifest", () => {
     expect(adapter.credentials.fields.filter((f) => f.setBy === "login").map((f) => f.name)).toEqual(["apiId", "apiHash", "session"]);
   });
 
-  it("has five read-only tools, four of them declaring third-party data", () => {
-    expect(adapter.tools.map((t) => t.name)).toEqual(["get_me", "list_chats", "list_topics", "read_messages", "search_messages"]);
+  it("has six read-only tools, five of them declaring third-party data", () => {
+    expect(adapter.tools.map((t) => t.name)).toEqual(["get_me", "list_chats", "list_topics", "read_messages", "search_messages", "download_media"]);
     expect(adapter.tools.every((t) => t.readOnly)).toBe(true);
     expect(adapter.tools.filter((t) => t.thirdPartyData !== undefined).map((t) => t.name)).toEqual([
       "list_chats",
       "list_topics",
       "read_messages",
       "search_messages",
+      "download_media",
     ]);
     expect(getMe.thirdPartyData).toBeUndefined();
     expect(listChats.thirdPartyData).toEqual(["names", "message_previews"]);
     expect(listTopics.thirdPartyData).toEqual(["names"]);
     expect(readMessages.thirdPartyData).toEqual(["names", "messages"]);
     expect(searchMessages.thirdPartyData).toEqual(["names", "messages"]);
+    expect(downloadMedia.thirdPartyData).toEqual(["names", "files"]);
   });
 
   it("describes every tool in English and Spanish", () => {
@@ -331,5 +335,97 @@ describe("every upstream call goes through the limiter", () => {
     await listChats.execute(session, { limit: 1, includeArchived: false }, {} as never);
     await readMessages.execute(session, { chat: "12345", limit: 1 }, {} as never);
     expect(acquire.mock.calls).toHaveLength(2);
+  });
+});
+
+describe("download_media", () => {
+  const stored = {
+    ref: "abc",
+    name: "report.pdf",
+    mimeType: "application/pdf",
+    size: 3,
+    expiresAt: new Date("2026-12-16T10:00:00.000Z"),
+    url: "http://127.0.0.1:7801/files/telegram/abc",
+  };
+
+  async function run(port = fakePort(), save: unknown = stored, input: { chat: string; messageId: number } = { chat: "12345", messageId: 10 }) {
+    const { context, saveFile } = fakeContext();
+    saveFile.mockImplementation(async () => (save instanceof Error ? Promise.reject(save) : save));
+    const session = await createTelegramSession(context, fakeBackend(port));
+    return { port, saveFile, result: () => downloadMedia.execute(session, input, context) };
+  }
+
+  it("takes a chat reference and a positive message id", () => {
+    expect(downloadMedia.input.safeParse({ chat: "12345", messageId: 10 }).success).toBe(true);
+    expect(downloadMedia.input.safeParse({ chat: "@some_name", messageId: 1 }).success).toBe(true);
+    for (const bad of [{ messageId: 0 }, { messageId: -1 }, { messageId: 1.5 }, { chat: "x y", messageId: 1 }, {}]) {
+      expect(downloadMedia.input.safeParse({ chat: "12345", ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it("streams the attachment into the file store and returns the link, not the bytes", async () => {
+    const { port, saveFile, result } = await run();
+    const out = await result();
+    expect(port.downloadMedia).toHaveBeenCalledWith("12345", 10);
+    const input = saveFile.mock.calls[0]?.[0] as { name: string; mimeType: string; size: number; bytes: AsyncIterable<Uint8Array> };
+    expect(input).toMatchObject({ name: "report.pdf", mimeType: "application/pdf", size: 3 });
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of input.bytes) chunks.push(chunk);
+    expect(chunks).toEqual([new Uint8Array([1, 2, 3])]);
+    expect(out).toEqual({
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      size: 3,
+      expiresAt: "2026-12-16T10:00:00.000Z",
+      url: "http://127.0.0.1:7801/files/telegram/abc",
+    });
+  });
+
+  it("leaves the size out when Telegram does not state it, so the store caps while streaming", async () => {
+    const port = fakePort({
+      downloadMedia: vi.fn(async () => ({ name: "x.bin", mimeType: "application/octet-stream", bytes: (async function* () {})() })),
+    });
+    const { saveFile, result } = await run(port);
+    await result();
+    expect(saveFile.mock.calls[0]?.[0]).not.toHaveProperty("size");
+  });
+
+  it("surfaces a file over the store's cap, naming the limit", async () => {
+    const { result } = await run(fakePort(), new FileTooLargeError(1024, { adapterId: "telegram" }));
+    await expect(result()).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("1024-byte") });
+  });
+
+  it("passes the store's refusal where this process serves no files", async () => {
+    const { result } = await run(fakePort(), new PontixError("not_supported", "no files here"));
+    await expect(result()).rejects.toMatchObject({ code: "not_supported" });
+  });
+
+  it("does not store anything when the message has no attachment or is missing", async () => {
+    const port = fakePort({
+      downloadMedia: vi.fn(async () => Promise.reject(new PontixError("invalid_input", "That message has no attachment to download."))),
+    });
+    const { saveFile, result } = await run(port);
+    await expect(result()).rejects.toMatchObject({ code: "invalid_input" });
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it("maps an inaccessible chat to invalid input", async () => {
+    const port = fakePort({ downloadMedia: async () => Promise.reject(new TelegramRpcError("CHANNEL_PRIVATE")) });
+    const { result } = await run(port);
+    await expect(result()).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("maps a flood wait to rate_limited", async () => {
+    const port = fakePort({ downloadMedia: async () => Promise.reject(new TelegramRpcError("FLOOD_WAIT_30", 30)) });
+    const { result } = await run(port);
+    await expect(result()).rejects.toMatchObject({ code: "rate_limited", retryAfterMs: 30000 });
+  });
+
+  it("acquires the limiter once for the whole fetch", async () => {
+    const { context, saveFile, acquire } = fakeContext();
+    saveFile.mockResolvedValue(stored);
+    const session = await createTelegramSession(context, fakeBackend());
+    await downloadMedia.execute(session, { chat: "12345", messageId: 10 }, context);
+    expect(acquire).toHaveBeenCalledOnce();
   });
 });

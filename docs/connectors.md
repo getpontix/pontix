@@ -179,6 +179,7 @@ anything about your own account are not offered. See
 | `list_chats` | your chats: id, title, type, unread count, pinned, preview of the last message | third-party data |
 | `read_messages` | one chat's messages, newest first, paged; long text cut and marked | third-party data |
 | `search_messages` | messages matching a text, in one chat or all | third-party data |
+| `download_media` | one message's attachment, stored on the server for a few days; returns a panel link, not the file | third-party data |
 
 Credentials: `PONTIX_TELEGRAM_API_ID`, `PONTIX_TELEGRAM_API_HASH` (your own, from
 my.telegram.org) and `PONTIX_TELEGRAM_SESSION`, obtained with `pontix login telegram` (a QR

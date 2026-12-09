@@ -471,6 +471,47 @@ Do not declare it for a service that merely rotates tokens: Wallapop rotates its
 refresh token and still accepts the old one, and the lock would only take the
 connector away from a second client for nothing.
 
+### When a tool hands a file to the person
+
+Adapters never touch the disk. To give the owner a file (an attachment, a
+statement), save it through `context.files.save()` and put the returned link in
+the tool result:
+
+```ts
+const stored = await context.files.save({
+  name: "report.pdf",        // as the sender called it; sanitized, never a path
+  mimeType: "application/pdf",
+  bytes,                     // Uint8Array or AsyncIterable<Uint8Array>
+  size,                      // optional: a known size over the cap is refused before reading
+});
+return { name: stored.name, size: stored.size, expiresAt: stored.expiresAt.toISOString(), url: stored.url };
+```
+
+- **You never get a path.** `StoredFile` carries an opaque `ref`, the cleaned
+  display `name`, `mimeType`, `size`, `expiresAt` and `url`. The host decides where
+  the bytes live; the connector has an area of its own and cannot name another's.
+- **`url` is safe to return.** It carries no credential: the owner opens it in the
+  panel, signed in. The model never receives the file, so say so in the
+  description.
+- **There is a size cap** (`PONTIX_FILES_MAX_BYTES`, 50 MiB by default) and a
+  retention (`PONTIX_FILES_TTL_DAYS`, 7). Stream with an `AsyncIterable` rather
+  than buffering, pass `size` when the service states it, and let the store
+  enforce the cap; you do not know it.
+- **Errors.** Nothing is kept on any of them.
+  - `FileTooLargeError` (code `invalid_input`, names `PONTIX_FILES_MAX_BYTES`):
+    the file is over the per-file cap.
+  - `FileStoreFullError` (code `invalid_input`, names
+    `PONTIX_FILES_MAX_TOTAL_BYTES`): the whole store is full even after expired
+    files were removed. Retrying will not help until files expire.
+  - `not_supported`: this process serves no files (`pontix check`,
+    `pontix capture`).
+  - `invalid_input`: the server is misconfigured, or the store cannot be prepared.
+  - `upstream_unavailable`: no name could be allocated; trying again can succeed.
+
+  Let them propagate, or map them like any other.
+- A tool that stores a file is third-party data when the file came from other
+  people: declare it (`thirdPartyData: ["names", "files"]`).
+
 ## 5. Define tools
 
 - Name them `verb_noun`: `search_listings`, `get_availability`.

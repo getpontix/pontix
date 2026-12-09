@@ -37,6 +37,17 @@ export interface MessageDto {
   readonly chat: { readonly id: number; readonly title: string };
 }
 
+/** One message's attachment, ready to be streamed into the file store. */
+export interface MediaDownload {
+  /** The sender's file name, or one made from the kind, the message id and the type's usual extension. */
+  readonly name: string;
+  readonly mimeType: string;
+  /** Bytes, when Telegram states it up front; the store refuses a known size over its cap before reading. */
+  readonly size?: number;
+  /** Lazy: nothing is fetched until the consumer reads. Errors are already in the shared taxonomy's input. */
+  readonly bytes: AsyncIterable<Uint8Array>;
+}
+
 export interface ChatDto {
   readonly id: number;
   readonly title: string;
@@ -95,6 +106,11 @@ export interface TelegramPort {
   search(options: SearchOptions): Promise<readonly MessageDto[]>;
   /** The topics of a forum supergroup, optionally filtered by title. */
   listTopics(chat: string, options: { readonly limit: number; readonly query?: string }): Promise<readonly TopicDto[]>;
+  /**
+   * The attachment of one message, streamed. Throws `invalid_input` when the message
+   * does not exist or carries nothing downloadable (text, a poll, a location).
+   */
+  downloadMedia(chat: string, messageId: number): Promise<MediaDownload>;
   /** The session string as it is now; the library may have refreshed it while running. */
   exportSession(): Promise<string>;
   close(): Promise<void>;
