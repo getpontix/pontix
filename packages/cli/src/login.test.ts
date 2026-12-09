@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import { PassThrough, Writable } from "node:stream";
 import {
   defineAdapter,
@@ -10,6 +11,7 @@ import {
 } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJsonLogin } from "./login-io.js";
+import { startLoopbackListener } from "./login-loopback.js";
 import {
   captureFieldWithBrowser,
   captureWithBrowser,
@@ -93,13 +95,11 @@ describe("pontix login", () => {
     expect(h.err.join("\n")).toContain("not installed");
   });
 
-  it("says so when the connector has no custom-scheme login", async () => {
-    for (const oauth of [undefined, (({ redirectUri: _drop, ...rest }) => rest)(SPEC) as OAuthSpec]) {
-      const h = harness();
-      const code = await runLogin(["probe"], [], { io: h.io, loadAdapter: async () => adapterWith(oauth) });
-      expect(code).toBe(1);
-      expect(h.err.join("\n")).toContain("no browser login of this kind");
-    }
+  it("says so when the connector has no OAuth sign-in", async () => {
+    const h = harness();
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter: async () => adapterWith(undefined) });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("no browser login of this kind");
   });
 
   it("names the credential field when the client id is missing", async () => {
@@ -1563,5 +1563,343 @@ describe("resolveCdpEndpoint", () => {
   it("refuses what is not a browser address", async () => {
     await expect(resolveCdpEndpoint("browser:9223")).rejects.toThrow(/must start with|not a valid URL/);
     await expect(resolveCdpEndpoint("file:///etc/passwd")).rejects.toThrow(/must start with/);
+  });
+});
+
+describe("pontix login: loopback sign-in (no redirect declared)", () => {
+  const { redirectUri: _drop, ...rest } = SPEC;
+  const OPEN: OAuthSpec = { ...rest, clientIdField: "clientId", clientSecretField: "clientSecret" };
+  const { clientId: _id, ...OPEN_FIELDS } = OPEN;
+  const SPEC_OPEN: OAuthSpec = OPEN_FIELDS;
+
+  /** One GET to a loopback address, the way a browser's redirect arrives. Resolves with the status. */
+  function hit(url: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      get(url, { headers, agent: false }, (response) => {
+        let body = "";
+        response.on("data", (chunk) => (body += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      }).on("error", reject);
+    });
+  }
+
+  /** Plays the browser: when told to open the authorization URL, redirects to the callback with `answer`. */
+  function browser(answer: (state: string) => string) {
+    const opened: string[] = [];
+    const redirects: Array<{ status: number; body: string }> = [];
+    const openUrl = (url: string): void => {
+      opened.push(url);
+      const params = new URL(url).searchParams;
+      const target = `${params.get("redirect_uri")}?${answer(params.get("state") as string)}`;
+      void hit(target).then((result) => redirects.push(result));
+    };
+    return { opened, redirects, openUrl };
+  }
+
+  function wire(token = "secret-refresh") {
+    const exchanged: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        exchanged.push(String(init.body));
+        return new Response(JSON.stringify({ refresh_token: token }), { status: 200 });
+      }),
+    );
+    return exchanged;
+  }
+
+  const store = () => fakeStore({ "probe.clientId": "client-1", "probe.clientSecret": "shh" });
+  const loadAdapter = async () => adapterWith(SPEC_OPEN);
+
+  it("prints the URL, stores the refresh token and never prints it", async () => {
+    const h = harness();
+    const secrets = store();
+    const exchanged = wire();
+    const b = browser((state) => `code=the-code&state=${state}`);
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter,
+      openStore: () => secrets,
+      openUrl: b.openUrl,
+    });
+
+    expect(code).toBe(0);
+    expect(secrets.written.get("probe.refreshToken")).toBe("secret-refresh");
+    expect(h.out).toContain(b.opened[0]);
+    expect(h.out.join("\n")).toContain("Signed in. Stored refreshToken for probe.");
+    expect([...h.out, ...h.err].join("\n")).not.toContain("secret-refresh");
+
+    const params = new URL(b.opened[0] as string).searchParams;
+    expect(params.get("client_id")).toBe("client-1");
+    expect(params.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:[0-9]+\/oauth\/callback$/);
+    const body = new URLSearchParams(exchanged[0]);
+    expect(body.get("code")).toBe("the-code");
+    expect(body.get("client_secret")).toBe("shh");
+    expect(body.get("redirect_uri")).toBe(params.get("redirect_uri"));
+    await vi.waitFor(() => expect(b.redirects[0]?.status).toBe(200));
+  });
+
+  it("takes the client id and secret from their variables when the store has none", async () => {
+    const h = harness();
+    const exchanged = wire();
+    const secrets = fakeStore();
+    const b = browser((state) => `code=c&state=${state}`);
+    const field = (name: string, env: string, secret: boolean) => ({ name, env, description: name, secret, required: true });
+    const withFields = defineAdapter<AdapterSession>({
+      ...adapterWith(SPEC_OPEN),
+      credentials: {
+        fields: [
+          field("clientId", "PONTIX_PROBE_CLIENT_ID", false),
+          field("clientSecret", "PONTIX_PROBE_CLIENT_SECRET", true),
+          field("refreshToken", "PONTIX_PROBE_REFRESH_TOKEN", true),
+        ],
+      },
+    });
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter: async () => withFields,
+      openStore: () => secrets,
+      openUrl: b.openUrl,
+      env: { PONTIX_PROBE_CLIENT_ID: "from-env", PONTIX_PROBE_CLIENT_SECRET: "env-shh" },
+    });
+
+    expect(code).toBe(0);
+    expect(new URL(b.opened[0] as string).searchParams.get("client_id")).toBe("from-env");
+    expect(new URLSearchParams(exchanged[0]).get("client_secret")).toBe("env-shh");
+    expect(secrets.written.get("probe.refreshToken")).toBe("secret-refresh");
+    expect(secrets.written.has("probe.clientId")).toBe(false);
+  });
+
+  it("names the variable when there is no client id anywhere", async () => {
+    const h = harness();
+    const withFields = defineAdapter<AdapterSession>({
+      ...adapterWith(SPEC_OPEN),
+      credentials: {
+        fields: [{ name: "clientId", env: "PONTIX_PROBE_CLIENT_ID", description: "id", secret: false, required: true }],
+      },
+    });
+
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter: async () => withFields,
+      openStore: () => fakeStore(),
+      env: {},
+    });
+
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("PONTIX_PROBE_CLIENT_ID");
+  });
+
+  it("closes the listener once the sign-in is over", async () => {
+    const h = harness();
+    wire();
+    const b = browser((state) => `code=c&state=${state}`);
+    await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: store, openUrl: b.openUrl });
+
+    const redirect = new URL(new URL(b.opened[0] as string).searchParams.get("redirect_uri") as string);
+    await expect(hit(`http://127.0.0.1:${redirect.port}/oauth/callback?code=c&state=s`)).rejects.toMatchObject({
+      code: "ECONNREFUSED",
+    });
+  });
+
+  it("stores the token under the account given", async () => {
+    const h = harness();
+    wire();
+    const written: string[] = [];
+    const secrets = store();
+    secrets.set = ((module: string, field: string, _value: string, account?: string) =>
+      void written.push(`${module}.${field}.${account}`)) as SecretStore["set"];
+    const b = browser((state) => `code=c&state=${state}`);
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter,
+      openStore: () => secrets,
+      openUrl: b.openUrl,
+      account: "work",
+    });
+    expect(code).toBe(0);
+    expect(written).toEqual(["probe.refreshToken.work"]);
+    expect(h.out.join("\n")).toContain("(account work)");
+  });
+
+  it("binds the port --port names", async () => {
+    const h = harness();
+    wire();
+    const free = await startLoopbackListener({ timeoutMs: 1000 });
+    const port = Number(new URL(free.redirectUri).port);
+    await free.close();
+    const b = browser((state) => `code=c&state=${state}`);
+
+    const code = await runLogin(["probe"], ["--port", String(port)], {
+      io: h.io,
+      loadAdapter,
+      openStore: store,
+      openUrl: b.openUrl,
+    });
+    expect(code).toBe(0);
+    expect(new URL(b.opened[0] as string).searchParams.get("redirect_uri")).toBe(
+      `http://127.0.0.1:${port}/oauth/callback`,
+    );
+  });
+
+  it("stores nothing and exits nonzero when consent is denied", async () => {
+    const h = harness();
+    const secrets = store();
+    const exchanged = wire();
+    const b = browser((state) => `error=access_denied&state=${state}`);
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: () => secrets, openUrl: b.openUrl });
+
+    expect(code).toBe(1);
+    expect(secrets.written.size).toBe(0);
+    expect(exchanged).toEqual([]);
+    expect(h.err.join("\n")).toContain("access_denied");
+  });
+
+  it("does not echo a hostile error value into the browser page or the terminal", async () => {
+    const h = harness();
+    wire();
+    const b = browser(() => `error=${encodeURIComponent("<script>alert(1)</script>")}`);
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: store, openUrl: b.openUrl });
+    await vi.waitFor(() => expect(b.redirects).toHaveLength(1));
+
+    expect(code).toBe(1);
+    expect(b.redirects[0]?.body).not.toContain("script");
+    expect(h.err.join("\n")).not.toContain("script");
+  });
+
+  it("stores nothing when the state does not match, and never calls the token endpoint", async () => {
+    const h = harness();
+    const secrets = store();
+    const exchanged = wire();
+    const b = browser(() => "code=c&state=forged");
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: () => secrets, openUrl: b.openUrl });
+
+    expect(code).toBe(1);
+    expect(secrets.written.size).toBe(0);
+    expect(exchanged).toEqual([]);
+    expect(h.err.join("\n")).toContain("state");
+  });
+
+  it("stores nothing when the redirect carries no code", async () => {
+    const h = harness();
+    const secrets = store();
+    wire();
+    const b = browser((state) => `state=${state}`);
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: () => secrets, openUrl: b.openUrl });
+    expect(code).toBe(1);
+    expect(secrets.written.size).toBe(0);
+    expect(h.err.join("\n")).toContain("no authorization code");
+  });
+
+  it("times out, stores nothing, and releases the port", async () => {
+    const h = harness();
+    const secrets = store();
+    wire();
+    let redirectUri = "";
+    const code = await runLogin(["probe"], [], {
+      io: h.io,
+      loadAdapter,
+      openStore: () => secrets,
+      loopbackTimeoutMs: 30,
+      openUrl: (url) => void (redirectUri = new URL(url).searchParams.get("redirect_uri") as string),
+    });
+
+    expect(code).toBe(1);
+    expect(secrets.written.size).toBe(0);
+    expect(h.err.join("\n")).toContain("No sign-in came back");
+    await expect(hit(redirectUri)).rejects.toMatchObject({ code: "ECONNREFUSED" });
+  });
+
+  it("refuses an invalid --port before doing anything", async () => {
+    for (const value of ["0", "65536", "abc", "-1", "80.5"]) {
+      const h = harness();
+      const code = await runLogin(["probe"], ["--port", value], { io: h.io, loadAdapter, openStore: store });
+      expect(code).toBe(1);
+      expect(h.err.join("\n")).toContain("--port expects");
+    }
+  });
+
+  it("reports a port that is already taken", async () => {
+    const h = harness();
+    const taken = await startLoopbackListener({ timeoutMs: 1000 });
+    try {
+      const port = Number(new URL(taken.redirectUri).port);
+      const code = await runLogin(["probe"], ["--port", String(port)], { io: h.io, loadAdapter, openStore: store });
+      expect(code).toBe(1);
+      expect(h.err.join("\n")).toContain("already in use");
+    } finally {
+      await taken.close();
+    }
+  });
+
+  it("refuses --port for a connector that declares its own redirect", async () => {
+    const h = harness();
+    const code = await runLogin(["probe"], ["--port", "8123"], {
+      io: h.io,
+      loadAdapter: async () => adapterWith(SPEC),
+      openStore: () => fakeStore(),
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("--port only applies");
+  });
+
+  it("names the credential field when the client id is missing, without listening", async () => {
+    const h = harness();
+    const code = await runLogin(["probe"], [], { io: h.io, loadAdapter, openStore: () => fakeStore() });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain('"clientId"');
+  });
+});
+
+describe("startLoopbackListener", () => {
+  const open: Array<{ close(): Promise<void> }> = [];
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((listener) => listener.close()));
+  });
+
+  async function start(timeoutMs = 5000) {
+    const listener = await startLoopbackListener({ timeoutMs });
+    open.push(listener);
+    const port = new URL(listener.redirectUri).port;
+    return { listener, port };
+  }
+
+  function request(port: string, path: string, headers: Record<string, string> = {}, method = "GET") {
+    return new Promise<number>((resolve, reject) => {
+      const req = get(`http://127.0.0.1:${port}${path}`, { headers, method, agent: false }, (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode ?? 0));
+      });
+      req.on("error", reject);
+    });
+  }
+
+  it("binds the IP literal only", async () => {
+    const { listener } = await start();
+    expect(listener.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:[0-9]+\/oauth\/callback$/);
+  });
+
+  it("ignores other paths and wrong Host headers, and keeps waiting", async () => {
+    const { listener, port } = await start();
+    expect(await request(port, "/favicon.ico")).toBe(404);
+    expect(await request(port, "/oauth/callback?code=x&state=y", { host: "evil.example" })).toBe(403);
+    const waiting = listener.capture("", "");
+    expect(await request(port, "/oauth/callback?code=c&state=s")).toBe(200);
+    await expect(waiting).resolves.toEqual({ code: "c", state: "s" });
+  });
+
+  it("answers a second callback with an error and does not change the outcome", async () => {
+    const { listener, port } = await start();
+    await request(port, "/oauth/callback?code=first&state=s");
+    expect(await request(port, "/oauth/callback?code=second&state=s")).toBe(400);
+    await expect(listener.capture("", "")).resolves.toEqual({ code: "first", state: "s" });
+  });
+
+  it("can be closed twice", async () => {
+    const { listener } = await start();
+    await listener.close();
+    await expect(listener.close()).resolves.toBeUndefined();
   });
 });

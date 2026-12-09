@@ -48,7 +48,7 @@ Usage:
   pontix check <module> [--account <name>] [--env-file <path>]
                 [--secrets-file <path>] [--secret-key-file <path>]
                 [--accounts-file <path>]
-  pontix login <module> [--io=json] [--lang <code>] [--account <name>] [--env-file <path>]
+  pontix login <module> [--io=json] [--lang <code>] [--port <n>] [--account <name>] [--env-file <path>]
                 [--secrets-file <path>] [--secret-key-file <path>]
                 [--accounts-file <path>]
   pontix accounts list <module> [--env-file <path>] [--secrets-file <path>]
@@ -652,6 +652,7 @@ function loadCredentialFile(argv: readonly string[]): void {
 /** The flags that take a value. Everything else is a switch. */
 const VALUE_FLAGS = new Set([
   "--lang",
+  "--port",
   "--mappers",
   "--env-file",
   "--log-level",

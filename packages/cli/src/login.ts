@@ -12,9 +12,11 @@ import {
   type BrowserLoginSpec,
   type LoginCapture,
   type LoginIO,
+  type OAuthSpec,
   type SecretStore,
 } from "@pontix/core";
 import { createJsonLogin, createTerminalLogin, type JsonLogin } from "./login-io.js";
+import { openInBrowser, startLoopbackListener } from "./login-loopback.js";
 import { loadAdapter as realLoadAdapter } from "./registry.js";
 
 /**
@@ -40,6 +42,10 @@ export interface RunLoginDeps {
    */
   readonly captureField?: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>;
   readonly io?: LoginIo;
+  /** Opens the authorization URL of a loopback sign-in; tests inject one so no browser starts. */
+  readonly openUrl?: (url: string) => void;
+  /** How long a loopback sign-in waits for the redirect. Defaults to five minutes. */
+  readonly loopbackTimeoutMs?: number;
   /** Another account of the connector; absent for the primary one. Already resolved by the caller. */
   readonly account?: string;
   /** The environment credentials resolve from; defaults to the process's. */
@@ -89,6 +95,16 @@ function readIoFlag(flags: readonly string[]): { json: boolean } | { error: stri
   return { error: `Unknown --io value. The only one is --io=json.` };
 }
 
+/** `--port <n>` (or `--port=<n>`): a TCP port, 1 to 65535; absent when not given. */
+function readPortFlag(flags: readonly string[]): { port: number | undefined } | { error: string } {
+  const index = flags.findIndex((flag) => flag === "--port" || flag.startsWith("--port="));
+  if (index === -1) return { port: undefined };
+  const token = flags[index] as string;
+  const raw = token === "--port" ? flags[index + 1] : token.slice("--port=".length);
+  const port = raw !== undefined && /^[0-9]{1,5}$/.test(raw) ? Number(raw) : Number.NaN;
+  return port >= 1 && port <= 65535 ? { port } : { error: "--port expects a port number between 1 and 65535." };
+}
+
 /** A short lowercase language code, optionally with a region: `es`, `pt-br`. */
 const LANG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
 
@@ -129,7 +145,13 @@ export async function runLogin(
     return 1;
   }
   const { locale } = lang;
-  if (!mode.json) return runLoginIn(named, { ...deps, locale });
+  const portFlag = readPortFlag(flags);
+  if ("error" in portFlag) {
+    writeErr(portFlag.error);
+    return 1;
+  }
+  const { port } = portFlag;
+  if (!mode.json) return runLoginIn(named, { ...deps, locale }, undefined, port);
 
   const json =
     deps.jsonLogin?.({ locale }) ?? createJsonLogin({ input: process.stdin, output: process.stdout, locale });
@@ -156,7 +178,7 @@ export async function runLogin(
   };
   process.once("SIGTERM", onTerm);
   try {
-    const code = await runLoginIn(named, { ...deps, locale, io: { out: note, err: note } }, json);
+    const code = await runLoginIn(named, { ...deps, locale, io: { out: note, err: note } }, json, port);
     // The one `done`, from the actual outcome.
     json.done(code === 0, last ?? (code === 0 ? "Signed in." : "The login did not complete."));
     return code;
@@ -168,7 +190,12 @@ export async function runLogin(
 }
 
 /** `session` is present for `--io=json`: it replaces the terminal and its TTY requirement. */
-async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?: JsonLogin): Promise<number> {
+async function runLoginIn(
+  named: readonly string[],
+  deps: RunLoginDeps,
+  session?: JsonLogin,
+  port?: number,
+): Promise<number> {
   const io: LoginIo = deps.io ?? {
     out: (line) => process.stdout.write(`${line}\n`),
     err: (line) => process.stderr.write(`${line}\n`),
@@ -219,8 +246,12 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     );
   }
   const spec = adapter.oauth;
-  if (spec === undefined || spec.redirectUri === undefined) {
-    io.err(`${id} has no browser login of this kind: it declares no custom-scheme redirect to capture.`);
+  if (spec === undefined) {
+    io.err(`${id} has no browser login of this kind: it declares no OAuth sign-in.`);
+    return 1;
+  }
+  if (spec.redirectUri !== undefined && port !== undefined) {
+    io.err(`--port only applies to a loopback sign-in, and ${id} declares its own redirect.`);
     return 1;
   }
 
@@ -233,16 +264,37 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const clientId = resolveClientId(spec, (field) => store?.get(id, field, account));
+  // The client id and secret are the operator's own (gcal: their Google Cloud
+  // project), so they may sit in the store or, like every other credential, in
+  // the field's environment variable (an --env-file included). A stored value
+  // wins, as it does when the server reads credentials.
+  const env = deps.env ?? process.env;
+  const credential = (name: string): string | undefined => {
+    const stored = store?.get(id, name, account);
+    if (stored !== undefined && stored !== "") return stored;
+    const declared = adapter.credentials.fields.find((field) => field.name === name);
+    if (declared === undefined) return undefined;
+    const fromVariable = env[account === undefined ? declared.env : accountEnvName(declared.env, account)];
+    return fromVariable === "" ? undefined : fromVariable;
+  };
+  const clientId = resolveClientId(spec, credential);
   if (clientId === undefined || clientId === "") {
+    const declared = adapter.credentials.fields.find((field) => field.name === spec.clientIdField);
+    const variable = declared === undefined ? "" : ` or ${account === undefined ? declared.env : accountEnvName(declared.env, account)}`;
     io.err(
-      `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}" for ${id}${forAccount} before logging in.`,
+      `No client id for ${id}${forAccount}. Set the credential field "${spec.clientIdField ?? "clientId"}"${variable} before logging in.`,
     );
     return 1;
   }
   if (store === undefined) {
     io.err("No credential store to write the refresh token to. Create one with the panel, or pass --secrets-file.");
     return 1;
+  }
+
+  const clientSecret = spec.clientSecretField === undefined ? undefined : credential(spec.clientSecretField);
+
+  if (spec.redirectUri === undefined) {
+    return runLoopbackLogin({ id, spec, clientId, clientSecret, port, store, account, forAccount }, deps, io);
   }
 
   // Said before the browser step, which waits for the person: with a sidecar
@@ -257,8 +309,6 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
   }
-
-  const clientSecret = spec.clientSecretField === undefined ? undefined : store.get(id, spec.clientSecretField, account);
 
   try {
     const { refreshToken } = await performLogin({
@@ -278,6 +328,60 @@ async function runLoginIn(named: readonly string[], deps: RunLoginDeps, session?
   return 0;
 }
 
+interface LoopbackLogin {
+  readonly id: string;
+  readonly spec: OAuthSpec;
+  readonly clientId: string;
+  readonly clientSecret: string | undefined;
+  readonly port: number | undefined;
+  readonly store: SecretStore;
+  readonly account: string | undefined;
+  readonly forAccount: string;
+}
+
+/**
+ * A sign-in for a connector that declares no redirect of its own: the provider
+ * redirects to a one-shot listener on 127.0.0.1 (RFC 8252 section 7.3). The URL
+ * is always printed, since a headless machine has no browser to open; opening
+ * one is a courtesy. The listener is closed on every path and nothing is stored
+ * unless the exchange produced a refresh token.
+ */
+async function runLoopbackLogin(login: LoopbackLogin, deps: RunLoginDeps, io: LoginIo): Promise<number> {
+  const { id, spec, clientId, clientSecret, port, store, account, forAccount } = login;
+
+  let listener: Awaited<ReturnType<typeof startLoopbackListener>>;
+  try {
+    listener = await startLoopbackListener({ port, timeoutMs: deps.loopbackTimeoutMs ?? LOGIN_TIMEOUT_MS });
+  } catch (error) {
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+
+  try {
+    const { refreshToken } = await performLogin({
+      spec,
+      clientId,
+      clientSecret,
+      redirectUri: listener.redirectUri,
+      capture: async (url, redirectUri) => {
+        io.out(`Open this address in a browser to sign in to ${id}${forAccount}:`);
+        io.out(url);
+        io.out(`Waiting for the sign-in to come back to ${redirectUri} ...`);
+        (deps.openUrl ?? openInBrowser)(url);
+        return await listener.capture(url, redirectUri);
+      },
+    });
+    store.set(id, spec.refreshTokenField, refreshToken, account);
+  } catch (error) {
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  } finally {
+    await listener.close();
+  }
+
+  io.out(`Signed in. Stored ${spec.refreshTokenField} for ${id}${forAccount}.`);
+  return 0;
+}
 
 /**
  * `pontix login` for a connector that signs in at the terminal.

@@ -106,7 +106,7 @@ pontix serve --allow-writes=wallapop:work
 ## Sign in with a browser
 
 ```bash
-pontix login <module> [--account <name>] [--env-file <path>] [--secrets-file <path>]
+pontix login <module> [--port <n>] [--account <name>] [--env-file <path>] [--secrets-file <path>]
 ```
 
 For a connector whose sign-in cannot be done by pasting a token, such as
@@ -133,7 +133,10 @@ Chrome; `telegram` signs in in the terminal, with no browser. Pontix does not in
 either, because serving connectors must never carry a browser. Install
 `playwright-core` where `pontix` can find it (`npm install -g playwright-core`),
 or set `PONTIX_LOGIN_BROWSER` to the path of a Chromium or Chrome executable.
-A connector that declares no custom-scheme sign-in says so and exits.
+A connector that declares no OAuth sign-in says so and exits. One whose OAuth
+declaration has no redirect of its own (`gcal`) signs in through a one-shot
+listener on `127.0.0.1`: the authorization address is printed, and `--port <n>`
+fixes the port for a client that registered an exact redirect URI.
 
 A connector that signs in on its own website (`mercadona`) uses the same
 browser: it opens the site, you sign in there yourself (reCAPTCHA included),

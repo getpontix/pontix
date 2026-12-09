@@ -229,11 +229,16 @@ wallapop` drive a real browser: install `playwright-core` (`npm install -g
 playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
 Chromium or Chrome executable. Pontix installs neither, on purpose.
 `pontix login telegram` runs in the terminal and needs no browser. `duin` takes
-an email and a password, and `infojobs` needs no credential at all. `gcal` has no
-`pontix login` yet: its refresh token comes from the panel's "Sign in with
-Google" (Docker or from source), so for now the client id and secret go in the
-env file but the token comes from the panel (see
-[adapters/gcal](adapters/gcal/README.md#getting-a-refresh-token)).
+an email and a password, and `infojobs` needs no credential at all. `pontix login
+gcal` needs no `playwright-core` either: it prints a Google address, you approve
+it in any browser, and Google sends you back to a one-shot listener on
+`127.0.0.1` that Pontix runs for that command. It reads the client id and secret
+from the credential store (the panel's credentials form fills it), and stores the
+refresh token there. Create the OAuth client as a Google **Desktop app**, which
+accepts any loopback port; for a **Web application** client, register
+`http://127.0.0.1:<port>/oauth/callback` and run `pontix login gcal --port <port>`
+(see [adapters/gcal](adapters/gcal/README.md#getting-a-refresh-token)). The panel's
+"Sign in with Google" still works too.
 
 Then point your MCP client at Pontix, **one entry, every module**:
 
