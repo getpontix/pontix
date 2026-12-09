@@ -274,6 +274,20 @@ module (`<module>[@account]/<ref>/blob`), deleted after `PONTIX_FILES_TTL_DAYS`.
 The connector never gets a path; the panel serves each file behind its session at
 `/files/<module>/<ref>`. The root stays read-only.
 
+The owner can put files in the same store from the panel's Files view, for a
+connector to read: they go to `<module>[@account]/uploads/<ref>/`, a folder the
+retention sweep never walks (it only descends into 32-hex ref folders, and
+`uploads` is not one), so they are never expired; they count toward
+`PONTIX_FILES_MAX_TOTAL_BYTES` and the per-file cap. The panel streams the upload
+to disk with both caps enforced on the running count. A connector reads only its
+own area's uploads, through `context.files.list()` and `open(ref)`, read-only.
+The store's directory is a start-up setting (`PONTIX_FILES_DIR`, or a bind mount
+at `/data/files`): the server and the panel are separate processes that must
+agree on it, so the panel displays it and does not change it. One consequence of
+two writers: the server keeps its running total in memory and recounts at each
+sweep, so uploads made in the panel show up in it at the next sweep, and a save
+that would pass the cap sweeps and recounts before it is refused.
+
 **Resolution.** Covered above: the CLI uses the layer's copy only when its version
 is strictly newer than the baked one, and ignores any defect in it. The panel
 finds the baked copy the same way: an install under `node_modules`, then
@@ -383,7 +397,7 @@ regress quietly on the way to a release.
 | One session per account, one limiter per module | Accounts are separate logins, but they share an upstream and an address, so politeness is owed to the service |
 | Primary account keeps the old store key and variables; others are `module@account` and `FIELD__NAME` | Existing stores and env files read unchanged, and AAD ties ciphertext to its account |
 | A refused reload is not retried until the credentials change | A wrong password retried on a timer is a login upstream every few minutes, which is how an account gets locked |
-| Adapters never touch the disk; core hands each one a file store, and the panel serves what it holds | Where a file lives is the host's business (it will move to a folder the owner picks), and a connector that wrote paths could read or overwrite another's files |
+| Adapters never touch the disk; core hands each one a file store, and the panel serves what it holds | Where a file lives is the host's business (a folder the owner mounts, shown but not changed in the panel), and a connector that wrote paths could read or overwrite another's files. The one thing a connector reads back is the owner's uploads to its own area, by an opaque ref |
 | Logs go to stderr | stdout belongs to the MCP stdio transport |
 
 ## Data normalisation

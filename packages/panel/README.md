@@ -94,10 +94,10 @@ decorative, and the panel no longer needs it.
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry and GitHub request, and every icon download; the panel then never shows "update available". See below. |
 | `PONTIX_PANEL_MODULE_UPDATES` | on in a container | `false` stops the panel installing connector updates into the module layer (`/data/modules`). See "Container updates" below. |
 | `PONTIX_PANEL_PUBLIC_URL` | — | The panel's external base URL, e.g. `https://pontix.example.com`. When set, the OAuth sign-in redirects to `<it>/oauth/callback` instead of `http://127.0.0.1:<port>/oauth/callback`. Must be `https://` (`http://` only for loopback), the bare origin with no path, query, fragment or credentials; anything else refuses to start. Operator-set only, never read from a request. It is also the base of the download links a connector hands out for files it stored (`<it>/files/<module>/<ref>`); unset, those links use `http://127.0.0.1:<port>`. |
-| `PONTIX_FILES_DIR` | `$PONTIX_DATA_DIR/files`, else `~/.config/pontix/files` | Where connectors store files for you to download (for example a Telegram attachment). Laid out `<module>[@account]/<ref>/blob`; the Docker image creates it on the volume. Server and panel must see the same path. |
-| `PONTIX_FILES_MAX_BYTES` | `52428800` (50 MiB) | Largest file a connector may store; a bigger one is refused before or while it is written, and nothing is kept. |
-| `PONTIX_FILES_MAX_TOTAL_BYTES` | `1073741824` (1 GiB) | Cap on everything stored, all connectors together, so a runaway download cannot fill the data volume (which also holds your secrets). A save that would pass it first deletes expired files, then is refused with `invalid_input` naming this variable; a stream that grows past it is stopped and its partial file removed. |
-| `PONTIX_FILES_TTL_DAYS` | `7` | How long a stored file stays. Older ones are deleted at server start and, when a file is saved, at most once an hour, and their links answer 404. |
+| `PONTIX_FILES_DIR` | `$PONTIX_DATA_DIR/files`, else `~/.config/pontix/files` | Where connectors store files for you to download (for example a Telegram attachment), and where the files you upload from the panel go. Laid out `<module>[@account]/<ref>/blob` for what a connector saves and `<module>[@account]/uploads/<ref>/blob` for what you upload; the Docker image creates it on the volume. Server and panel must see the same path. The panel's Files view shows it but cannot change it; see [The Files view](#the-files-view). |
+| `PONTIX_FILES_MAX_BYTES` | `52428800` (50 MiB) | Largest file a connector may store or you may upload; a bigger one is refused before or while it is written, and nothing is kept. |
+| `PONTIX_FILES_MAX_TOTAL_BYTES` | `1073741824` (1 GiB) | Cap on everything stored, all connectors together and your uploads included, so a runaway download cannot fill the data volume (which also holds your secrets). A save that would pass it first deletes expired files, then is refused with `invalid_input` naming this variable; a stream that grows past it is stopped and its partial file removed. An upload that would pass it is refused with 507 (nothing is swept to make room: uploads never expire, so delete something). |
+| `PONTIX_FILES_TTL_DAYS` | `7` | How long a file a connector stored stays. Older ones are deleted at server start and, when a file is saved, at most once an hour, and their links answer 404. Files you upload are not touched by this: they stay until you delete them. |
 | `PONTIX_MCP_PUBLIC_URL` | — | The MCP address clients use, shown in the Connect pane. Set by the Docker image. |
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
@@ -590,6 +590,57 @@ saying so.
 Without `PONTIX_SECRET_KEY` the panel shows no boxes at all and says where
 credentials come from instead — offering a form that goes nowhere is how
 somebody believes a password is stored when it is not.
+
+## The Files view
+
+One folder, two directions. A connector can store a file for you to download (a
+Telegram attachment), and you can hand a connector a file to read or edit with
+your AI (a CV, say). The **Files** pane lists both, grouped by connector and
+account, with size, when it was added and when it will be deleted, and lets you
+download or delete any of them.
+
+- **Download** is the same `/files/<area>/<ref>` route behind your session that
+  connectors' links use, always as an attachment with a locked-down header set,
+  so nothing you or a connector stored is ever rendered in the browser. An upload
+  is `/files/<area>/uploads/<ref>`.
+- **Upload.** Pick a connector (or one of its accounts) and a file. The browser
+  streams it to `POST /api/files/<area>/uploads` and the panel streams it to
+  disk: it is never held in memory whole, and the per-file cap
+  (`PONTIX_FILES_MAX_BYTES`) and the store's total cap
+  (`PONTIX_FILES_MAX_TOTAL_BYTES`) are enforced on the bytes as they arrive, so a
+  client that lies about its size gains nothing. The name is cleaned the way a
+  connector's file name is, and is only ever a label. It needs your session and
+  the CSRF header like any change, only an installed connector's area is
+  accepted, and a symlink anywhere in the path refuses the upload.
+- **Where it goes, and why it is not swept.** `<area>/uploads/<ref>/{blob,meta.json}`,
+  beside the files a connector stored (`<area>/<ref>/...`). The retention sweep
+  only walks folders named like a ref (32 hex characters) and `uploads` is not
+  one, so what you upload is never expired by `PONTIX_FILES_TTL_DAYS`: it stays
+  until you delete it. It does count toward the total cap.
+- **Delete** is `DELETE /api/files/<area>/<ref>` (or `.../<area>/uploads/<ref>`),
+  with the same session and CSRF rules. You can also delete what a connector that
+  is no longer installed left behind.
+- **What a connector can do with an upload.** Read it, and only its own area's:
+  `context.files.list()` and `context.files.open(ref)` (see the adapter guide).
+  It cannot write, rename or delete an upload, and no connector uses this yet:
+  each one that does will say so in its tool descriptions.
+
+### Choosing the folder
+
+The pane shows the folder in use, read-only. It does not change it, on purpose:
+the server (the MCP process) and the panel are two processes that must see the
+same directory, both read it from `PONTIX_FILES_DIR` when they start, and a
+button on a page could change neither of them without a restart of both. So the
+folder is an operator setting, like the port.
+
+To keep the files in a host folder in Docker, mount it over `/data/files`
+(compose.yaml has the line, commented out). The folder must exist and be
+writable by uid 1000; the entrypoint sets it to mode 0700. To use another path
+inside the container, mount it there and set `PONTIX_FILES_DIR` to that path.
+Outside Docker, set `PONTIX_FILES_DIR` for both `pontix serve` and the panel.
+
+Per-area limits are not offered: the caps are global, and a connector's share is
+whatever you leave in its area.
 
 ## Several accounts of one service
 
