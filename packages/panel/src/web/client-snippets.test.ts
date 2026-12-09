@@ -40,14 +40,14 @@ describe("client snippets", () => {
     expect(parts).toHaveLength(1);
     const json = JSON.stringify({ type: "http", url: PROD, headersHelper: MAC_HELPER });
     expect(parts[0]?.text).toBe(
-      `security add-generic-password -U -s pontix -a mcp -w && claude mcp add-json -s user pontix ${quoted(json)}`,
+      `security add-generic-password -U -s pontix -a mcp -w && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
     );
     expect(parts[0]?.text).not.toContain(TOKEN);
   });
 
   it("hands Claude Code back the exact JSON after the shell's unquoting", () => {
     const text = snippet("claude-code", PROD, TOKEN, "macos")[0]?.text ?? "";
-    const arg = text.slice(text.indexOf("add-json -s user pontix ") + "add-json -s user pontix ".length);
+    const arg = text.slice(text.indexOf("add-json -s user pontix ") + "add-json -s user pontix ".length, -"; }".length);
     expect(JSON.parse(unquote(arg))).toEqual({ type: "http", url: PROD, headersHelper: MAC_HELPER });
   });
 
@@ -55,21 +55,21 @@ describe("client snippets", () => {
     const parts = snippet("claude-code", PROD, TOKEN, "linux");
     const json = JSON.stringify({ type: "http", url: PROD, headersHelper: LINUX_HELPER });
     expect(parts.map((part) => part.text)).toEqual([
-      `secret-tool store --label=Pontix service pontix account mcp && claude mcp add-json -s user pontix ${quoted(json)}`,
+      `secret-tool store --label=Pontix service pontix account mcp && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${quoted(json)}; }`,
     ]);
     expect(copyText(parts)).not.toContain(TOKEN);
   });
 
   it("quotes a quote in the address for the shell", () => {
     const text = snippet("claude-code", "http://h/a'b", TOKEN, "macos")[0]?.text ?? "";
-    const arg = text.slice(text.indexOf("pontix '") + "pontix ".length);
+    const arg = text.slice(text.indexOf("add-json -s user pontix ") + "add-json -s user pontix ".length, -"; }".length);
     expect(JSON.parse(unquote(arg)).url).toBe("http://h/a'b");
   });
 
   it("falls back to the variable on Windows for Claude Code", () => {
     expect(snippet("claude-code", PROD, TOKEN, "windows").map((part) => part.text)).toEqual([
       `setx ${TOKEN_VAR} "${TOKEN}"`,
-      `claude mcp add -s user --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+      `claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${PROD}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
     ]);
   });
 

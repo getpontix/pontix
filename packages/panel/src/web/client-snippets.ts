@@ -126,7 +126,13 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
     return [
       exportToken(token, platform),
       // `${PONTIX_AUTH}` stays literal: Claude Code expands it when it connects.
-      { kind: "terminal", text: `claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"` },
+      // Command Prompt syntax (the hint says so): `&` runs the add even when there
+      // was nothing to remove, and the remove drops an older entry that would
+      // otherwise make the add refuse and keep a token written in the file.
+      {
+        kind: "terminal",
+        text: `claude mcp remove -s user pontix 2>nul & claude mcp add -s user --transport http pontix "${url}" --header "Authorization: Bearer \${${TOKEN_VAR}}"`,
+      },
     ];
   }
   const mac = platform === "macos";
@@ -136,7 +142,14 @@ function claudeCode(url: string, token: string, platform: Platform): readonly Pa
   const lookup = mac ? "security find-generic-password -s pontix -a mcp -w" : "secret-tool lookup service pontix account mcp";
   const helper = `printf '{"Authorization":"Bearer %s"}' "$(${lookup})"`;
   const config = JSON.stringify({ type: "http", url, headersHelper: helper });
-  return [{ kind: "terminal", text: `${store} && claude mcp add-json -s user pontix ${shellQuote(config)}` }];
+  // add-json refuses a name that exists and keeps the old entry, which may be
+  // one with the token written in it: remove first, quietly, then add.
+  return [
+    {
+      kind: "terminal",
+      text: `${store} && { claude mcp remove -s user pontix >/dev/null 2>&1; claude mcp add-json -s user pontix ${shellQuote(config)}; }`,
+    },
+  ];
 }
 
 export function snippet(client: ClientId, url: string, token: string, platform: Platform): readonly Part[] {
