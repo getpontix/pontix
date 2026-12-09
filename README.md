@@ -74,8 +74,9 @@ compose file inlines a config with `content`, which older versions reject. You d
 not need a checkout or a terminal beyond `docker compose`.
 
 The image is `ghcr.io/getpontix/pontix`, for linux/amd64 and linux/arm64. Tags:
-`latest` and `X.Y.Z` (the `@pontix/cli` version), plus `sha-<commit>` for an exact
-build. To build it yourself instead, clone the repository and run
+`latest` and `X.Y.Z` (the image's own version, which moves whenever anything it
+carries changes and is never pushed twice), plus `sha-<commit>` for the commit it
+was built from. To build it yourself instead, clone the repository and run
 `docker compose up -d --build`.
 
 **1. Start it.** Download the compose file and start it with a passphrase for

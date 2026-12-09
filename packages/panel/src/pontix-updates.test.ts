@@ -40,7 +40,10 @@ describe("packageOfDirectory", () => {
     const manifestPath = defaultManifestPath();
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, string>;
     const root = join(manifestPath, "..");
-    for (const directory of Object.keys(manifest)) {
+    // "." is the image's own version (#91), not a package: the panel compares
+    // packages against their releases and leaves the root out on purpose.
+    expect(packageOfDirectory(".")).toBeNull();
+    for (const directory of Object.keys(manifest).filter((entry) => entry !== ".")) {
       const name = (JSON.parse(readFileSync(join(root, directory, "package.json"), "utf8")) as { name: string }).name;
       expect(packageOfDirectory(directory)).toBe(name);
     }

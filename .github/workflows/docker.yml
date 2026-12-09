@@ -7,7 +7,7 @@ name: docker
 #   pushing, so a broken Dockerfile fails before it reaches main.
 # - Publishing is by hand from the Actions tab, on main only, behind the same
 #   `npm-release` environment approval as the npm packages. It pushes
-#   ghcr.io/getpontix/pontix:<@pontix/cli version> and :latest for linux/amd64
+#   ghcr.io/getpontix/pontix:<image version> and :latest for linux/amd64
 #   and linux/arm64, with provenance and an SBOM attached.
 #
 # The first push creates the package as private: make it public once under the
@@ -72,9 +72,51 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read the version
+      # The image has a version of its own (the root package.json, the "."
+      # release-please component), bumped by any change to what it bakes. The
+      # CLI version alone missed panel- and adapter-only releases, and the same
+      # tag was pushed again with different content (#91).
+      - name: Read the versions
         id: version
-        run: echo "cli=$(jq -r .version packages/cli/package.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "image=$(jq -r .version package.json)"
+            echo "cli=$(jq -r .version packages/cli/package.json)"
+            echo "panel=$(jq -r .version packages/panel/package.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      # A version tag names one set of bytes for good: refuse to push it again.
+      # Fails closed: only a 404 from the registry, asked with this run's own
+      # credentials (the package may still be private), counts as "absent";
+      # any other answer, a failed token request or a network error stops the
+      # run. A dry run checks too, so a broken probe shows before the push.
+      - name: Refuse a version tag that already exists
+        env:
+          TAG: ${{ steps.version.outputs.image }}
+          # The same name the push below uses, lowercase as GHCR requires.
+          REPO: getpontix/pontix
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS -u "$ACTOR:$GH_TOKEN" "https://ghcr.io/token?scope=repository:$REPO:pull" | jq -er .token)
+          # Every manifest type the registry may hold for a tag, so an existing
+          # one answers 200 whatever format it was pushed in.
+          status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "https://ghcr.io/v2/$REPO/manifests/$TAG" || true)
+          case "$status" in
+            404) echo "ghcr.io/$REPO:$TAG is new" ;;
+            200)
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "::warning::ghcr.io/$REPO:$TAG already exists; a real run would stop here."
+              else
+                echo "::error::ghcr.io/$REPO:$TAG already exists; bump the image version instead of pushing it again."
+                exit 1
+              fi ;;
+            *) echo "::error::could not tell whether ghcr.io/$REPO:$TAG exists (HTTP $status); not pushing."; exit 1 ;;
+          esac
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -93,16 +135,18 @@ jobs:
           push: ${{ !inputs.dry_run }}
           provenance: mode=max
           sbom: true
-          # The version and latest tags move if a version is published again;
-          # the sha tag never does, so an exact image can always be pinned.
+          # The version tag is pushed once (checked above); latest moves; the
+          # sha tag names the commit it was built from.
           tags: |
-            ghcr.io/getpontix/pontix:${{ steps.version.outputs.cli }}
+            ghcr.io/getpontix/pontix:${{ steps.version.outputs.image }}
             ghcr.io/getpontix/pontix:sha-${{ github.sha }}
             ghcr.io/getpontix/pontix:latest
           labels: |
             org.opencontainers.image.source=https://github.com/getpontix/pontix
             org.opencontainers.image.licenses=AGPL-3.0-only
-            org.opencontainers.image.version=${{ steps.version.outputs.cli }}
+            org.opencontainers.image.version=${{ steps.version.outputs.image }}
+            dev.pontix.cli.version=${{ steps.version.outputs.cli }}
+            dev.pontix.panel.version=${{ steps.version.outputs.panel }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
