@@ -94,6 +94,25 @@ export function ago(ms: number, t: Strings): string {
   return fmt(t.agoHours, { n: Math.round(seconds / 3600) });
 }
 
+/** A size as a person reads it: 1.5 MiB, 340 KiB, 12 B. Binary units, one decimal at most. */
+export function bytes(count: number): string {
+  if (!Number.isFinite(count) || count < 0) return "0 B";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
+  let value = count;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const text = unit === 0 || value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, "");
+  return `${text} ${units[unit]}`;
+}
+
+/** A moment as `YYYY-MM-DD HH:MM` in UTC: the same in every language and time zone, so it can be compared across screens. */
+export function stamp(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 16).replace("T", " ");
+}
+
 /** One tool, as the modules pane needs to describe it. */
 export interface DescribableTool {
   readonly description: string;

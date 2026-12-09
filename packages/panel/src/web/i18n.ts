@@ -32,7 +32,13 @@ export interface Strings {
     readonly pinned: string;
     readonly restart: string;
   };
-  readonly nav: { readonly modules: string; readonly activity: string; readonly catalog: string; readonly connect: string };
+  readonly nav: {
+    readonly modules: string;
+    readonly activity: string;
+    readonly catalog: string;
+    readonly connect: string;
+    readonly files: string;
+  };
   readonly language: string;
   readonly licence: string;
   readonly source: string;
@@ -248,6 +254,49 @@ export interface Strings {
   readonly connectDesktopNode: string;
   readonly connectCloud: string;
 
+  // Files
+  readonly filesTitle: string;
+  readonly filesSub: string;
+  readonly filesLoading: string;
+  readonly filesLoadFailed: string;
+  readonly filesFolder: string;
+  /** Why the folder is only shown here. */
+  readonly filesFolderWhy: string;
+  /** `{used}` and `{total}` are sizes. */
+  readonly filesUsage: string;
+  /** `{max}` is a size, `{days}` a number. */
+  readonly filesLimits: string;
+  readonly filesUploadTitle: string;
+  readonly filesUploadWhy: string;
+  readonly filesUploadConnector: string;
+  readonly filesUploadFile: string;
+  readonly filesUploadButton: string;
+  readonly filesUploading: string;
+  readonly filesUploadNone: string;
+  readonly filesEmpty: string;
+  readonly filesColName: string;
+  readonly filesColSize: string;
+  readonly filesColCreated: string;
+  readonly filesColExpires: string;
+  readonly filesNever: string;
+  readonly filesFromConnector: string;
+  readonly filesFromYou: string;
+  readonly filesDownload: string;
+  readonly filesDelete: string;
+  /** `{a}` is the file's name. */
+  readonly filesDeleteConfirm: string;
+  readonly filesDeleted: string;
+  readonly filesDeleteFailed: string;
+  /** `{a}` is the file's name. */
+  readonly filesUploaded: string;
+  readonly filesPickFirst: string;
+  /** `{max}` is a size. */
+  readonly filesTooLarge: string;
+  readonly filesStoreFull: string;
+  readonly filesEmptyFile: string;
+  readonly filesUnknownArea: string;
+  readonly filesUploadFailed: string;
+
   // Activity
   readonly activityTitle: string;
   readonly activitySub: string;
@@ -347,7 +396,7 @@ export const STRINGS: Record<Locale, Strings> = {
       pinned: "If your deployment pins the image by digest, update by changing the pinned digest instead.",
       restart: "The panel never updates itself. Run this yourself, then restart your MCP client.",
     },
-    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect" },
+    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect", files: "Files" },
     language: "Language",
     licence: "AGPL-3.0",
     source: "Source code",
@@ -578,6 +627,45 @@ export const STRINGS: Record<Locale, Strings> = {
     connectCloud:
       "Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot reach localhost, so they cannot use this address.",
 
+    filesTitle: "Files",
+    filesSub: "what connectors saved for you, and what you give them to use",
+    filesLoading: "Loading the files…",
+    filesLoadFailed: "The files could not be read. Reload the page, or sign in again.",
+    filesFolder: "Folder",
+    filesFolderWhy:
+      "Set by PONTIX_FILES_DIR, which the server and the panel must both see. To keep the files in a folder of your own, mount it into the container and point that variable at it; changing it needs a restart, so it is not changed from this page.",
+    filesUsage: "{used} of {total} used, uploads included.",
+    filesLimits:
+      "Largest file: {max}. A file a connector saves is deleted after {days} days; a file you upload stays until you delete it.",
+    filesUploadTitle: "Give a connector a file",
+    filesUploadWhy:
+      "The connector you choose can read it, and only that connector (and account). Nothing is sent anywhere until a connector uses it.",
+    filesUploadConnector: "Connector",
+    filesUploadFile: "File",
+    filesUploadButton: "Upload",
+    filesUploading: "Uploading…",
+    filesUploadNone: "Add a connector first: a file is uploaded for one of them.",
+    filesEmpty: "No files yet.",
+    filesColName: "Name",
+    filesColSize: "Size",
+    filesColCreated: "Added (UTC)",
+    filesColExpires: "Deleted on (UTC)",
+    filesNever: "never",
+    filesFromConnector: "saved by the connector",
+    filesFromYou: "uploaded by you",
+    filesDownload: "Download",
+    filesDelete: "Delete",
+    filesDeleteConfirm: "Delete {a}? This cannot be undone.",
+    filesDeleted: "File deleted.",
+    filesDeleteFailed: "The file could not be deleted. It may already be gone.",
+    filesUploaded: "{a} uploaded.",
+    filesPickFirst: "Choose a file first.",
+    filesTooLarge: "That file is over the {max} limit.",
+    filesStoreFull: "The file store is full. Delete something, or raise PONTIX_FILES_MAX_TOTAL_BYTES.",
+    filesEmptyFile: "That file is empty.",
+    filesUnknownArea: "That connector is not installed here.",
+    filesUploadFailed: "The upload failed. Nothing was kept.",
+
     activityTitle: "Activity",
     activitySub: "what the last server run recorded",
     callsOne: "{n} call",
@@ -662,7 +750,7 @@ export const STRINGS: Record<Locale, Strings> = {
       pinned: "Si tu despliegue fija la imagen por digest, actualiza cambiando el digest fijado.",
       restart: "El panel nunca se actualiza solo. Ejecuta esto tú y reinicia tu cliente MCP.",
     },
-    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar" },
+    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar", files: "Archivos" },
     language: "Idioma",
     licence: "AGPL-3.0",
     source: "Código fuente",
@@ -893,6 +981,45 @@ export const STRINGS: Record<Locale, Strings> = {
     connectDesktopNode: "Claude Desktop llega a los servidores HTTP mediante mcp-remote, que necesita Node.js instalado.",
     connectCloud:
       "Los conectores web de Claude.ai y ChatGPT se ejecutan en la nube del proveedor y no pueden llegar a localhost, así que no pueden usar esta dirección.",
+
+    filesTitle: "Archivos",
+    filesSub: "lo que los conectores guardaron para ti y lo que les das para usar",
+    filesLoading: "Cargando los archivos…",
+    filesLoadFailed: "No se pudieron leer los archivos. Recarga la página o vuelve a iniciar sesión.",
+    filesFolder: "Carpeta",
+    filesFolderWhy:
+      "La fija PONTIX_FILES_DIR, que el servidor y el panel deben ver los dos. Para guardar los archivos en una carpeta tuya, móntala en el contenedor y apunta esa variable a ella; cambiarla exige un reinicio, así que no se cambia desde esta página.",
+    filesUsage: "{used} de {total} en uso, subidas incluidas.",
+    filesLimits:
+      "Archivo máximo: {max}. Un archivo que guarda un conector se borra a los {days} días; uno que subes tú se queda hasta que lo borres.",
+    filesUploadTitle: "Dar un archivo a un conector",
+    filesUploadWhy:
+      "El conector que elijas podrá leerlo, y solo ese conector (y cuenta). No se envía nada a ninguna parte hasta que un conector lo use.",
+    filesUploadConnector: "Conector",
+    filesUploadFile: "Archivo",
+    filesUploadButton: "Subir",
+    filesUploading: "Subiendo…",
+    filesUploadNone: "Añade primero un conector: el archivo se sube para uno de ellos.",
+    filesEmpty: "Todavía no hay archivos.",
+    filesColName: "Nombre",
+    filesColSize: "Tamaño",
+    filesColCreated: "Añadido (UTC)",
+    filesColExpires: "Se borra el (UTC)",
+    filesNever: "nunca",
+    filesFromConnector: "guardado por el conector",
+    filesFromYou: "subido por ti",
+    filesDownload: "Descargar",
+    filesDelete: "Borrar",
+    filesDeleteConfirm: "¿Borrar {a}? No se puede deshacer.",
+    filesDeleted: "Archivo borrado.",
+    filesDeleteFailed: "No se pudo borrar el archivo. Puede que ya no esté.",
+    filesUploaded: "{a} subido.",
+    filesPickFirst: "Elige primero un archivo.",
+    filesTooLarge: "Ese archivo supera el límite de {max}.",
+    filesStoreFull: "El almacén de archivos está lleno. Borra algo o sube PONTIX_FILES_MAX_TOTAL_BYTES.",
+    filesEmptyFile: "Ese archivo está vacío.",
+    filesUnknownArea: "Ese conector no está instalado aquí.",
+    filesUploadFailed: "La subida falló. No se guardó nada.",
 
     activityTitle: "Actividad",
     activitySub: "lo que registró la última ejecución del servidor",

@@ -13,6 +13,8 @@ export type { PanelAccount, PanelCredential, PanelModule } from "../modules.js";
 export type { CatalogEntry, CatalogItem, InstallDescriptor } from "../catalog.js";
 export type { ModuleUpdate, UpdatesAnswer } from "../updates.js";
 export type { PontixRelease, PontixUpdateAnswer } from "../pontix-updates.js";
+export type { FilesAnswer, UploadAnswer } from "../files-api.js";
+export type { StoredFileEntry } from "@pontix/core";
 export type { CallEvent } from "../status.js";
 // One definition for both sides of the login-session routes: the server builds
 // these and the page reads them.
@@ -46,7 +48,7 @@ export function serverState(activity: ActivityReport): ServerState {
 }
 
 /** Which pane is showing. */
-export type Section = "modules" | "activity" | "catalog" | "connect";
+export type Section = "modules" | "activity" | "catalog" | "connect" | "files";
 
 /**
  * What `GET /api/connect` answers. Only the available shape carries the token,

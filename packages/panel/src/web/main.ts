@@ -2,9 +2,11 @@ import {
   SIGNED_OUT,
   addAccount,
   checkModule,
+  deleteFile,
   installConnector,
   loadAll,
   loadConnect,
+  loadFiles,
   loadModules,
   loadUpdates,
   loadPontixUpdate,
@@ -22,11 +24,12 @@ import {
   switchModule,
   ConfigUnreadableError,
   updateModule,
+  uploadFile,
 } from "./api.js";
 import { applyLocale, el, fillLanguagePicker, openTab, saveBlob, show, toast } from "./dom.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
-import { checkVerdict, layerRefusalText } from "./format.js";
+import { bytes, checkVerdict, layerRefusalText } from "./format.js";
 import { format as fmt } from "./i18n.js";
 import { downloadStored, takePendingDownload } from "./download.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
@@ -34,6 +37,7 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { activityView } from "./views/activity.js";
 import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog.js";
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
+import { filesView } from "./views/files.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
@@ -71,6 +75,10 @@ function goTo(section: Section): void {
   state.section = section;
   renderNav();
   renderView();
+  if (section === "files") {
+    void refreshFiles();
+    return;
+  }
   if (section !== "connect") return;
   void loadConnect().then((answer) => {
     // Left again before the answer came back: do not keep what nobody asked for.
@@ -96,6 +104,82 @@ async function copyToClipboard(text: string | undefined): Promise<void> {
   } catch {
     toast(t.connectCopyFailed);
   }
+}
+
+/** Reads the file area again and redraws, if the Files pane is still the one showing. */
+async function refreshFiles(): Promise<void> {
+  const answer = await loadFiles();
+  state.files = answer;
+  state.filesFailed = answer === null;
+  renderNav();
+  if (state.section === "files") renderView();
+}
+
+function wireFiles(view: HTMLElement): void {
+  view.querySelector<HTMLSelectElement>("[data-upload-area]")?.addEventListener("change", (event) => {
+    state.filesArea = (event.target as HTMLSelectElement).value;
+  });
+  view.querySelector("[data-upload]")?.addEventListener("click", () => {
+    void uploadChosen(view);
+  });
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-file-delete]")) {
+    button.addEventListener("click", () => {
+      void removeFile(
+        button.getAttribute("data-file-area") ?? "",
+        button.getAttribute("data-file-kind") === "upload" ? "upload" : "stored",
+        button.getAttribute("data-file-ref") ?? "",
+        button.getAttribute("data-file-name") ?? "",
+      );
+    });
+  }
+}
+
+/** What to tell the person for each way an upload can be refused; anything else is a plain failure. */
+function uploadRefusal(error: string): "filesStoreFull" | "filesEmptyFile" | "filesUnknownArea" | "filesUploadFailed" | "filesTooLarge" {
+  switch (error) {
+    case "store_full":
+      return "filesStoreFull";
+    case "empty_file":
+      return "filesEmptyFile";
+    case "unknown_area":
+      return "filesUnknownArea";
+    case "file_too_large":
+      return "filesTooLarge";
+    default:
+      return "filesUploadFailed";
+  }
+}
+
+async function uploadChosen(view: HTMLElement): Promise<void> {
+  const t = stringsFor(state);
+  const area = view.querySelector<HTMLSelectElement>("[data-upload-area]")?.value ?? "";
+  const file = view.querySelector<HTMLInputElement>("[data-upload-file]")?.files?.[0];
+  if (area === "" || file === undefined) {
+    toast(t.filesPickFirst);
+    return;
+  }
+  state.filesArea = area;
+  // The server enforces the cap too; saying so here first spares a large
+  // upload that would only be refused after it was sent.
+  const max = state.files?.maxBytes;
+  if (max !== undefined && file.size > max) {
+    toast(fmt(t.filesTooLarge, { max: bytes(max) }));
+    return;
+  }
+  state.filesUploading = true;
+  renderView();
+  const outcome = await uploadFile(area, file, state.token);
+  state.filesUploading = false;
+  if (outcome.ok) toast(fmt(t.filesUploaded, { a: outcome.file.name }));
+  else toast(fmt(t[uploadRefusal(outcome.error)], { max: bytes(state.files?.maxBytes ?? 0) }));
+  await refreshFiles();
+}
+
+async function removeFile(area: string, kind: "stored" | "upload", ref: string, name: string): Promise<void> {
+  const t = stringsFor(state);
+  if (!window.confirm(fmt(t.filesDeleteConfirm, { a: name }))) return;
+  toast((await deleteFile(area, kind, ref, state.token)) ? t.filesDeleted : t.filesDeleteFailed);
+  await refreshFiles();
 }
 
 function wireConnect(view: HTMLElement): void {
@@ -141,7 +225,9 @@ function renderView(): void {
         ? activityView(state)
         : state.section === "connect"
           ? connectView(state)
-          : catalogView(state);
+          : state.section === "files"
+            ? filesView(state)
+            : catalogView(state);
   // A login running in a row survives the redraw: its state is not in the DOM.
   // Other panes have no rows, and the login keeps running until the operator
   // comes back or presses Cancel.
@@ -231,6 +317,10 @@ function renderView(): void {
 
   if (state.section === "catalog") {
     wireCatalog(view);
+    return;
+  }
+  if (state.section === "files") {
+    wireFiles(view);
     return;
   }
   if (state.section !== "modules") return;
@@ -1105,6 +1195,7 @@ el("out").addEventListener("click", () => {
   void signOut(state.token).then(() => {
     state.token = null;
     forgetConnect();
+    state.files = null;
     show("gate");
   });
 });
