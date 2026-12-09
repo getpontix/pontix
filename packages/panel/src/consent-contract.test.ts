@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // web interface it does not need. The panel may depend on the CLI for its tests,
 // which is the direction that makes this contract checkable without a cycle.
 import { readEnabledIds, readPanelChoice, readThirdPartyConsent } from "@pontix/cli/dist/enabled.js";
-import { setConsent, toggle, writeConfig, readConfig, type PanelConfig } from "./config.js";
+import { setConsent, toggle, writeConfig, readConfig, inspectConfig, type PanelConfig } from "./config.js";
 
 /**
  * What the panel writes is what `pontix serve` reads. Both parse consent with
@@ -57,6 +57,29 @@ describe("panel.json: panel writer to `pontix serve` reader", () => {
     writeConfig(path, { enabled: [] });
 
     expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {} });
+  });
+
+  it("reads a file without `enabled` as a choice of no module, as the panel does", () => {
+    // Only consent, e.g. written by hand or by a future panel.
+    writeFileSync(path, JSON.stringify({ thirdPartyConsent: { padel: { roster: KINDS } } }));
+
+    const expected = { padel: { roster: KINDS } };
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: expected });
+    expect(readEnabledIds(path)).toEqual([]);
+    expect(readConfig(path)).toEqual({ enabled: [], thirdPartyConsent: expected });
+
+    writeFileSync(path, "{}");
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {} });
+    expect(readEnabledIds(path)).toEqual([]);
+  });
+
+  it("agrees with the panel that a non-object file, or a non-array `enabled`, is unreadable", () => {
+    for (const body of ["[]", "null", "7", '{"enabled":null}', '{"enabled":"padel"}', "{not json"]) {
+      writeFileSync(path, body);
+      expect(readPanelChoice(path)).toEqual({ state: "unreadable" });
+      expect(readEnabledIds(path)).toBeUndefined();
+      expect(inspectConfig(path).state).toBe("unreadable");
+    }
   });
 
   it("agrees with the panel on what is not valid: a module id that is not a plain id is no consent to either", () => {

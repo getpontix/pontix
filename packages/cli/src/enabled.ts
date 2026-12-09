@@ -19,9 +19,8 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
   if (!existsSync(path)) return undefined;
 
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown };
-    if (!Array.isArray(parsed.enabled)) return undefined;
-    return parsed.enabled.filter((id): id is string => typeof id === "string" && id !== "");
+    const document = readDocument(path);
+    return document === undefined ? undefined : ids(document);
   } catch {
     // A half-written or hand-edited file must not stop the server from
     // starting. Falling back to "no choice recorded" serves everything
@@ -51,17 +50,36 @@ export type PanelChoice =
 export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
   if (!existsSync(path)) return { state: "none" };
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { enabled?: unknown } | null;
-    if (parsed === null || !Array.isArray(parsed.enabled)) return { state: "unreadable" };
+    const document = readDocument(path);
+    if (document === undefined) return { state: "unreadable" };
     return {
       state: "chosen",
-      ids: parsed.enabled.filter((id): id is string => typeof id === "string" && id !== ""),
-      consent: parseThirdPartyConsent((parsed as { thirdPartyConsent?: unknown }).thirdPartyConsent),
+      ids: ids(document),
+      consent: parseThirdPartyConsent(document["thirdPartyConsent"]),
     };
   } catch {
     return { state: "unreadable" };
   }
 }
+
+/**
+ * The file as the panel reads it: a JSON object whose `enabled`, when present,
+ * is a list. An object without `enabled` (a file holding only consent) is a
+ * choice of no module, as it is to the panel; anything else is not usable.
+ * Throws on a parse error, which callers treat as unreadable.
+ */
+function readDocument(path: string): Record<string, unknown> | undefined {
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const document = parsed as Record<string, unknown>;
+  if ("enabled" in document && !Array.isArray(document["enabled"])) return undefined;
+  return document;
+}
+
+const ids = (document: Record<string, unknown>): string[] =>
+  (Array.isArray(document["enabled"]) ? document["enabled"] : []).filter(
+    (id): id is string => typeof id === "string" && id !== "",
+  );
 
 /**
  * The consent recorded now, for a server that reads it once at startup.

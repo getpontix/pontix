@@ -45,8 +45,13 @@ describe("reading the operator's choice", () => {
     // A server that will not boot because a web interface wrote half a file is
     // worse than one that runs everything installed.
     expect(readEnabledIds(write("{ half writ"))).toBeUndefined();
-    expect(readEnabledIds(write({}))).toBeUndefined();
     expect(readEnabledIds(write({ enabled: "mercadona" }))).toBeUndefined();
+    expect(readEnabledIds(write([]))).toBeUndefined();
+  });
+
+  it("reads an object without `enabled` as no module chosen, like the panel", () => {
+    expect(readEnabledIds(write({}))).toEqual([]);
+    expect(readEnabledIds(write({ thirdPartyConsent: {} }))).toEqual([]);
   });
 
   it("ignores entries that are not usable ids", () => {
@@ -96,7 +101,7 @@ describe("reading the choice while the server runs", () => {
     // Unlike at startup, where this means "nothing was decided": a running
     // server has a current set to keep.
     expect(readPanelChoice(write("{ half writ"))).toEqual({ state: "unreadable" });
-    expect(readPanelChoice(write({}))).toEqual({ state: "unreadable" });
+    expect(readPanelChoice(write({ enabled: 7 }))).toEqual({ state: "unreadable" });
     expect(readPanelChoice(write("null"))).toEqual({ state: "unreadable" });
   });
 });
