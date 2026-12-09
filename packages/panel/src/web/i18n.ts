@@ -231,6 +231,14 @@ export interface Strings {
   readonly connectTerminal: string;
   /** `{a}` is a file path. */
   readonly connectFile: string;
+  readonly connectPlatform: string;
+  readonly connectPlatformNames: Readonly<Record<"macos" | "linux" | "windows", string>>;
+  readonly connectKeychainHint: string;
+  readonly connectCursorEnv: string;
+  readonly connectDesktopFile: string;
+  readonly connectWindowsEnv: string;
+  readonly connectWindowsShell: string;
+  readonly connectVscodeHint: string;
   readonly connectCodexEnv: string;
   readonly connectDesktopNode: string;
   readonly connectCloud: string;
@@ -545,6 +553,15 @@ export const STRINGS: Record<Locale, Strings> = {
     connectClients: "Client",
     connectTerminal: "Run in a terminal",
     connectFile: "Add to {a}",
+    connectPlatform: "System",
+    connectPlatformNames: { macos: "macOS", linux: "Linux", windows: "Windows" },
+    connectKeychainHint:
+      "Copy the token above first: the command asks for it (twice on macOS) and keeps it in your system keychain, never in a file.",
+    connectCursorEnv: "Cursor must see PONTIX_AUTH: set it where the app starts, not only in a terminal.",
+    connectDesktopFile: "Claude Desktop cannot read the token from elsewhere: it stays in this file. Keep the file private.",
+    connectWindowsEnv: "setx stores it for your user; open a new terminal afterwards.",
+    connectWindowsShell: "Run the Claude Code command in Command Prompt. In PowerShell, put a backtick before the dollar sign of ${PONTIX_AUTH} so PowerShell does not expand it.",
+    connectVscodeHint: "VS Code asks for the token the first time it starts the server and stores it securely.",
     connectCodexEnv: "Codex reads the token from this environment variable, so set it in the shell that starts Codex.",
     connectDesktopNode: "Claude Desktop reaches HTTP servers through mcp-remote, which needs Node.js installed.",
     connectCloud:
@@ -846,6 +863,15 @@ export const STRINGS: Record<Locale, Strings> = {
     connectClients: "Cliente",
     connectTerminal: "Ejecuta en una terminal",
     connectFile: "Añade a {a}",
+    connectPlatform: "Sistema",
+    connectPlatformNames: { macos: "macOS", linux: "Linux", windows: "Windows" },
+    connectKeychainHint:
+      "Copia primero el token de arriba: el comando te lo pide (dos veces en macOS) y lo guarda en el llavero del sistema, nunca en un archivo.",
+    connectCursorEnv: "Cursor debe ver PONTIX_AUTH: defínela donde se inicia la aplicación, no solo en una terminal.",
+    connectDesktopFile: "Claude Desktop no puede leer el token de otro sitio: se queda en este archivo. Mantén el archivo privado.",
+    connectWindowsEnv: "setx la guarda para tu usuario; abre una terminal nueva después.",
+    connectWindowsShell: "Ejecuta el comando de Claude Code en el Símbolo del sistema. En PowerShell, pon una tilde invertida antes del signo de dólar de ${PONTIX_AUTH} para que PowerShell no la expanda.",
+    connectVscodeHint: "VS Code pide el token la primera vez que inicia el servidor y lo guarda de forma segura.",
     connectCodexEnv: "Codex lee el token de esta variable de entorno, así que defínela en la shell que inicia Codex.",
     connectDesktopNode: "Claude Desktop llega a los servidores HTTP mediante mcp-remote, que necesita Node.js instalado.",
     connectCloud:

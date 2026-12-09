@@ -299,6 +299,24 @@ Claude Code, Codex CLI, VS Code, Cursor and Claude Desktop (through
 `mcp-remote`), each with a Copy button. The token is masked until you press
 Show, and Copy always puts the real one on the clipboard.
 
+Each client gets one thing to run or paste, picked so the token stays out of
+config files (pick your system with the macOS / Linux / Windows switch; the
+page starts from your browser's):
+
+- **Claude Code** on macOS and Linux: one command that stores the token in the
+  system keychain (`security add-generic-password` / `secret-tool store`, which
+  prompt for it, so it is in no shell history or process list) and registers the
+  server with a `headersHelper` that reads it back on every connection. Run it
+  again after rotating the token. Windows has no one-line store, so it sets
+  `PONTIX_AUTH` with `setx` and the header uses `${PONTIX_AUTH}`.
+- **Codex CLI** and **Cursor**: the config file names the environment variable
+  `PONTIX_AUTH` (`bearer_token_env_var` / `${env:PONTIX_AUTH}`); the snippet also
+  exports it. Cursor must see the variable where the app starts.
+- **VS Code**: `.vscode/mcp.json` prompts for the token once (`promptString`
+  with `password`) and keeps it in its secret storage.
+- **Claude Desktop**: the only client that keeps the token in its own file
+  (`env.PONTIX_AUTH`, through `mcp-remote`); keep that file private.
+
 - `GET /api/connect` is the only route that returns the token. It sits behind
   the session like every read, is sent `Cache-Control: no-store`, and the page
   asks for it only when the pane opens and drops it when you leave. The token
@@ -316,7 +334,8 @@ Show, and Copy always puts the real one on the clipboard.
 - Run the panel outside Docker and neither variable is set: the pane explains
   how to start `pontix serve --http` and shows no token.
 - Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot
-  reach localhost, so they cannot use this address.
+  reach localhost, so they cannot use a loopback address; the pane says so only
+  when the address is one.
 
 ### Browser sign-in in Docker
 

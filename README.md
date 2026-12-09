@@ -132,7 +132,8 @@ Credentials are typed into the panel and stored encrypted in the
 `pontix-data` volume; the key is generated for you.
 
 **3. Connect your client.** Open **Connect** in the panel and copy the snippet
-for your client, token included:
+for your client. The token stays out of the client's config file wherever the
+client allows it (Claude Code keeps it in your system keychain):
 
 | Client | How it connects |
 | --- | --- |
