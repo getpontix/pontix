@@ -2,7 +2,7 @@ import type { StoredFileEntry } from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import type { FilesAnswer, PanelModule } from "../contract.js";
 import { LOCALES, type Locale } from "../i18n.js";
-import { emptyState, type AppState } from "../state.js";
+import { emptyState, stringsFor, type AppState } from "../state.js";
 import { areaLabel, filesView, uploadTargets } from "./files.js";
 import { navMarkup } from "./nav.js";
 
@@ -78,6 +78,17 @@ describe("the upload targets", () => {
 });
 
 describe("the Files pane", () => {
+  it.each(["en", "es"] as const)("shows an interrupted upload by its label, with delete and no download (%s)", (locale) => {
+    const incomplete = entry({ kind: "upload", name: "", expiresAt: null, ref: REF_B, incomplete: true });
+    const html = filesView(state({ locale, files: answer([incomplete]) }));
+    const label = stringsFor(emptyState(locale)).filesIncomplete;
+    expect(html).toContain(label);
+    expect(html).toContain("data-file-delete");
+    expect(html).toContain(`data-file-ref="${REF_B}"`);
+    expect(html).not.toContain(" download>");
+    expect(html).not.toContain(`href="/files/telegram/uploads/${REF_B}"`);
+  });
+
   it("says it is loading until the answer arrives, and that it failed when it did", () => {
     expect(filesView(state({ files: null }))).toContain("Loading the files");
     const failed = filesView(state({ files: null, filesFailed: true }));

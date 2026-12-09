@@ -142,6 +142,45 @@ describe("deleting", () => {
   });
 });
 
+describe("an action in flight when the session ends", () => {
+  it("shows no toast and does not refresh after an upload that finishes post sign-out", async () => {
+    const slow = deferred<UploadOutcome>();
+    let loads = 0;
+    const { controller, toasts, state } = setup({
+      upload: () => slow.promise,
+      load: async () => {
+        loads += 1;
+        return listing("x");
+      },
+    });
+    const pending = controller.upload("gcal", file(5));
+    controller.reset();
+    slow.resolve({ ok: true, file: { name: "cv.pdf" } } as UploadOutcome);
+    await pending;
+    expect(toasts).toEqual([]);
+    expect(loads).toBe(0);
+    expect(state.files).toBeNull();
+  });
+
+  it("does the same for a delete", async () => {
+    const slow = deferred<boolean>();
+    let loads = 0;
+    const { controller, toasts } = setup({
+      remove: () => slow.promise,
+      load: async () => {
+        loads += 1;
+        return listing("x");
+      },
+    });
+    const pending = controller.remove("gcal", "upload", REF, "cv.pdf");
+    controller.reset();
+    slow.resolve(true);
+    await pending;
+    expect(toasts).toEqual([]);
+    expect(loads).toBe(0);
+  });
+});
+
 describe("a late listing", () => {
   it("never overwrites state after a reset (sign-out)", async () => {
     const slow = deferred<FilesAnswer | null>();

@@ -90,6 +90,8 @@ export function createFilesController(deps: FilesDeps): FilesController {
   // Each refresh takes a number; only the newest still counts when its answer
   // arrives, and a reset takes one too so nothing read before it can land after.
   let generation = 0;
+  // Bumped by reset: an action begun in an earlier session must not report or refresh in the next.
+  let session = 0;
 
   const refresh = async (): Promise<void> => {
     const mine = ++generation;
@@ -105,6 +107,7 @@ export function createFilesController(deps: FilesDeps): FilesController {
 
     reset() {
       generation += 1;
+      session += 1;
       state.files = null;
       state.filesFailed = false;
       state.filesUploading = false;
@@ -121,6 +124,7 @@ export function createFilesController(deps: FilesDeps): FilesController {
         deps.toast(fmt(t.filesTooLarge, { max: bytes(plan.max) }));
         return;
       }
+      const began = session;
       state.filesArea = area;
       state.filesUploading = true;
       deps.redraw();
@@ -130,9 +134,10 @@ export function createFilesController(deps: FilesDeps): FilesController {
       } catch {
         outcome = { ok: false, error: "network" };
       } finally {
-        // Whatever happened, the form is usable again.
-        state.filesUploading = false;
+        // Whatever happened, the form is usable again (unless a sign-out already reset it).
+        if (began === session) state.filesUploading = false;
       }
+      if (began !== session) return;
       deps.toast(uploadMessage(t, outcome, state.files?.maxBytes));
       await refresh();
     },
@@ -140,7 +145,10 @@ export function createFilesController(deps: FilesDeps): FilesController {
     async remove(area, kind, ref, name) {
       const t = deps.t();
       if (!deps.confirm(fmt(t.filesDeleteConfirm, { a: name }))) return;
-      deps.toast((await deps.remove(area, kind, ref, state.token)) ? t.filesDeleted : t.filesDeleteFailed);
+      const began = session;
+      const removed = await deps.remove(area, kind, ref, state.token);
+      if (began !== session) return;
+      deps.toast(removed ? t.filesDeleted : t.filesDeleteFailed);
       await refresh();
     },
   };
