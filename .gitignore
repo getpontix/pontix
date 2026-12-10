@@ -31,3 +31,6 @@ dev-panel.sh
 
 # Internal task tracking (kept locally and in Engram, not published)
 odd/
+
+# Written by `pnpm pack:deps` just before packing; derived from pnpm-lock.yaml.
+adapters/*/pontix-deps.json

@@ -44,7 +44,8 @@
   },
   "files": [
     "dist",
-    "mappers.json"
+    "mappers.json",
+    "pontix-deps.json"
   ],
   "peerDependencies": {
     "@pontix/core": "workspace:^"

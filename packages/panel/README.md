@@ -448,11 +448,21 @@ since there is no image copy to go back to. Uninstall removes it from the layer,
 switches it off and takes it out of the running server, live; credentials you
 saved for it stay. Its files are deleted at the next start, like a rolled-back
 version. If a later image bakes the same connector at that version or newer, the
-image's copy wins and the layer entry is dropped at start. A connector that needs
-a library of its own (anything beyond `@pontix/core`) cannot be installed this
-way: there is no baked copy to vouch for the library, so the panel refuses it with
-"this needs a new image". Connectors that depend only on `@pontix/core` (Renfe,
-Lupa) work.
+image's copy wins and the layer entry is dropped at start.
+
+A connector that needs a library of its own (anything beyond `@pontix/core`) can
+be installed too, as long as the exact libraries are pinned inside the signed
+tarball: the release workflow embeds `pontix-deps.json`, the full dependency
+closure with each package's exact version and sha512 integrity taken from
+`pnpm-lock.yaml`. The panel reads it only after our signer, provenance and
+checksum checks passed, downloads each library from the npm registry (and only
+there), refuses any integrity mismatch, floating range or install script, and
+never compiles anything. A library that needs native code to be built is
+refused with "needs a new image"; so is a connector published before the
+manifest existed (it asks for a newer release of the connector). A connector
+the image does bake in keeps the earlier rule instead: an update may only
+bring the exact library versions the image already carries, which the layer
+links. Connectors with no libraries (Renfe, Lupa) work as before.
 
 A refusal (wrong signer, no provenance, checksum mismatch, a core or dependency
 the image does not satisfy, no network) is shown in the row with its reason, and
@@ -499,14 +509,31 @@ and refuses (writing nothing) at the first failure:
    archive. It is written to a temporary directory inside the layer and renamed
    into place only when every check has passed.
 5. **It must fit the image.** The package's `@pontix/core` peer range must accept
-   the core the image carries, and it may bring no dependency beyond the
-   adapter contract's one exception (`telegram` and `@mtcute/node`), and then
-   only at the exact version the image already has. A connector the image does
-   not carry has no copy to vouch for any library, so it may bring none: only
-   `@pontix/core`. Otherwise the answer is "this needs a new image".
-6. **No code runs at install.** `npm` is not used and no lifecycle script runs.
+   the core the image carries. A connector the image bakes in may bring no
+   dependency beyond the adapter contract's one exception (`telegram` and
+   `@mtcute/node`), and then only at the exact version the image already has:
+   the image vouches for it and the layer links that copy. Otherwise the answer
+   is "this needs a new image".
+6. **Pinned libraries, for a connector the image does not carry.** Such a
+   connector has no baked copy to vouch for a library, so it brings its own,
+   pinned in `pontix-deps.json` inside the tarball checks 1 to 4 already
+   verified (`pnpm pack:deps` writes it and the release workflow runs it before
+   packing; see `docs/releasing.md`). The manifest must be for that package
+   and version, pin exactly what the package's `dependencies` declare, hold
+   exact versions only, list a closed closure with no orphan, and stay within
+   200 packages. Each entry is fetched from the registry's origin with the
+   usual timeout and size limits, its sha512 compared with the manifest, and
+   its own `package.json` checked: no `preinstall`, `install` or
+   `postinstall` script and no `binding.gyp`. The libraries are laid out
+   pnpm-style under `node_modules/.pontix-deps/<name>@<version>`, so two
+   versions of one library coexist, and only the connector's own dependencies
+   are linked at the top of its `node_modules`. The refusal codes are
+   `deps_manifest_missing`, `deps_manifest_invalid`, `deps_not_covered`,
+   `dependency_script` and `dependency_native`, besides `integrity_mismatch`,
+   `network` and `too_large`.
+7. **No code runs at install.** `npm` is not used and no lifecycle script runs.
    There is no second copy of `@pontix/core`: the version directory links the
-   image's own, and the image's `@mtcute/node` for telegram.
+   image's own and, for a baked connector, the image's copy of each library.
 
 `active.json` is then rewritten atomically (temp file and rename), keeping every
 other id. **Rollback** and **uninstall** only remove the id from `active.json`: the version
@@ -518,7 +545,7 @@ image's (a newer image always wins over an older layer); an image version that
 cannot be compared keeps the entry. Installing a version whose directory already
 exists does not skip the checks: its manifest is checked again against the current
 image (peer range, pinned libraries) and its links are re-pointed at the image's
-copies. If the signature verifier cannot be loaded the install is refused
+copies; a directory whose libraries are missing is built again, not reused. If the signature verifier cannot be loaded the install is refused
 (`verifier_unavailable`); an unwritable trust root cache is refused as `io`.
 
 **Trust model.** Turning this on means whoever holds the panel passphrase can

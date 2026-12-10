@@ -123,6 +123,36 @@ never trusted) does not hold back the others or the cli, which depends only on
 core and the runtime; the run still fails at the end and names every package
 that did not publish. A failure in core or the runtime stops the run at once.
 
+### The pinned dependency closure inside an adapter tarball
+
+An adapter that has third-party dependencies ships them pinned, so the panel's
+module layer can install it in a container without a new image (see "Container
+updates" in the panel README). `release.yml` runs `node scripts/pack-deps.mjs
+<adapter dir>` before `pnpm pack` for every adapter, and fails the run if
+`package/pontix-deps.json` is not in the tarball it just packed. The file is
+therefore inside the package that gets its Sigstore provenance, and the
+installer reads it only after verifying that.
+
+- **Content.** The full transitive closure of the adapter's runtime
+  dependencies, everything but `@pontix/core` (a peer the image provides), read
+  from `pnpm-lock.yaml`: name, exact version, sha512 `integrity`, the tarball URL
+  when the lockfile has one, `os`/`cpu` restrictions when it has them, and each
+  package's own edges (name to exact version). An adapter with no third-party
+  dependency gets an empty closure; every adapter ships the file, so its
+  absence means "published before this existed".
+- **Locally.** `pnpm pack:deps adapters/telegram` writes it next to the
+  package.json (it is gitignored); inspect it, or `pnpm pack` the adapter and
+  `tar -tzf` the result.
+- **A new adapter** needs nothing but `"pontix-deps.json"` in its `files` (the
+  script refuses an adapter without it, so the file cannot silently miss the
+  tarball).
+- **Limits.** Every package must resolve to a registry package pinned by
+  integrity (no git, directory or off-registry tarball source); the installer
+  refuses a library with an install script or native code to build, so such an
+  adapter (Telegram today, through `better-sqlite3`) still needs a new image.
+  Bumping a dependency changes `pnpm-lock.yaml`; the next release of the adapter
+  picks the new closure up on its own.
+
 ### Trusting the workflow (once per package)
 
 npm keeps the trusted publisher on each package; there is no scope-wide

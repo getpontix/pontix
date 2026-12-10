@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CERTIFICATE_IDENTITY,
+  currentPlatform,
   defaultBakedAdapterDir,
   LayerRefusal,
   ModuleLayer,
@@ -68,6 +70,8 @@ interface Package {
   /** Overrides on the package.json the tarball carries. */
   readonly manifest?: Record<string, unknown>;
   readonly extraEntries?: readonly TarEntry[];
+  /** Other things the registry serves, by full URL: the tarballs of the connector's libraries. */
+  readonly registryFiles?: Readonly<Record<string, Buffer>>;
 }
 
 interface Tampering {
@@ -179,6 +183,8 @@ function registryFor(pkg: Package, tampering: Tampering = {}): Fake {
         ],
       });
     }
+    const library = pkg.registryFiles?.[url];
+    if (library !== undefined) return new Response(new Uint8Array(library), { status: 200 });
     if (url.endsWith(".tgz")) return new Response(new Uint8Array(served), { status: 200 });
     return new Response("unexpected", { status: 500 });
   };
@@ -648,13 +654,13 @@ describe("package checks", () => {
 
   it("refuses any dependency outside the contract, and any other peer", async () => {
     const dependency = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { lodash: "4.17.21" } } };
-    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
+    await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
     const core = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@pontix/core": "0.5.2" } } };
-    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(core).fetch }).install(core));
+    await expectRefused("deps_manifest_invalid", layer({ fetch: registryFor(core).fetch }).install(core));
     const peer = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: { "@pontix/core": "^0.5.0", react: "*" } } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(peer).fetch }).install(peer));
     const optional = { id: "wallapop", version: "0.6.0", manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
-    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(optional).fetch }).install(optional));
     const bundled = { id: "wallapop", version: "0.6.0", manifest: { bundleDependencies: ["x"] } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(bundled).fetch }).install(bundled));
   });
@@ -860,23 +866,21 @@ describe("a connector the image does not bake in", () => {
     expect(snapshot()).toEqual([]);
   });
 
-  it("refuses any library, since the image has no copy of the connector to take it from", async () => {
+  it("refuses a library it published without a pinned manifest, saying so", async () => {
     const withLibrary = { ...renfe, manifest: { dependencies: { lodash: "4.17.21" } } };
     const refused = await refusal(layer({ fetch: registryFor(withLibrary).fetch }).install(withLibrary));
-    expect(refused.code).toBe("layer_only_dependency");
-    expect(refused.message).toContain("the image has no copy of the connector");
-    expect(refused.message).toContain("needs a new image");
+    expect(refused.code).toBe("deps_manifest_missing");
+    expect(refused.message).toContain("pontix-deps.json");
+    expect(refused.message).toContain("newer release");
     expect(snapshot()).toEqual([]);
 
     const optional = { ...renfe, manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
-    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(optional).fetch }).install(optional));
   });
 
-  it("does not let the contract's exception for telegram stand in for a copy the image lacks", async () => {
-    // The image has no telegram, so even @mtcute/node, which the contract allows
-    // it, has nothing to be compared with or linked from.
+  it("does not let the contract's exception for telegram stand in for a pinned manifest", async () => {
     const pkg = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
-    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
   });
 
   it("is installed again as an update without being asked for a newer version than the image's", async () => {
@@ -897,6 +901,483 @@ describe("a connector the image does not bake in", () => {
 
     expect(result.dropped).toEqual(["renfe@0.2.0"]);
     expect(activeJson()).toEqual({});
+  });
+});
+
+/**
+ * A connector the image does not bake in that brings libraries: they come from the
+ * `pontix-deps.json` inside the signed tarball, each pinned by integrity, fetched
+ * from the registry's own origin and laid out pnpm-style.
+ */
+describe("a connector with pinned libraries", () => {
+  interface Library {
+    readonly name: string;
+    readonly version: string;
+    readonly edges?: Record<string, string>;
+    readonly optionalEdges?: Record<string, string>;
+    readonly manifest?: Record<string, unknown>;
+    readonly extra?: readonly TarEntry[];
+  }
+
+  const libraryUrl = (lib: Library): string => `${REGISTRY}/${lib.name}/-/${lib.name.split("/").pop() as string}-${lib.version}.tgz`;
+  const integrityOf = (bytes: Buffer): string => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+
+  function libraryTarball(lib: Library): Buffer {
+    const requires = Object.keys(lib.edges ?? {})
+      .map((dependency) => `${JSON.stringify(dependency)}: require(${JSON.stringify(dependency)})`)
+      .join(", ");
+    return tgz([
+      { name: "package/package.json", data: JSON.stringify({ name: lib.name, version: lib.version, main: "index.js", ...lib.manifest }) },
+      { name: "package/index.js", data: `module.exports = { id: ${JSON.stringify(`${lib.name}@${lib.version}`)}, deps: { ${requires} } };\n` },
+      ...(lib.extra ?? []),
+    ]);
+  }
+
+  interface Options {
+    readonly id?: string;
+    /** What the connector's own package.json declares; defaults to `direct`. */
+    readonly declared?: Record<string, string>;
+    /** Overrides on the pontix-deps.json document. */
+    readonly document?: Record<string, unknown>;
+    /** Overrides on single entries of the document, by name. */
+    readonly entry?: Record<string, Record<string, unknown>>;
+    readonly omitManifest?: boolean;
+    /** Declared names the connector lists under optionalDependencies. */
+    readonly optionalNames?: readonly string[];
+  }
+
+  /** A signed-looking package whose manifest pins `libs`, and a registry that serves them. */
+  function pinned(libs: readonly Library[], direct: Record<string, string>, options: Options = {}): Package {
+    const id = options.id ?? "telegram";
+    const version = "0.6.0";
+    const registryFiles: Record<string, Buffer> = {};
+    const entries = libs.map((lib) => {
+      const bytes = libraryTarball(lib);
+      registryFiles[libraryUrl(lib)] = bytes;
+      return { name: lib.name, version: lib.version, integrity: integrityOf(bytes), dependencies: lib.edges ?? {}, ...(lib.optionalEdges === undefined ? {} : { optionalDependencies: lib.optionalEdges }), ...options.entry?.[lib.name] };
+    });
+    const document = { format: 1, package: `@pontix/adapter-${id}`, version, direct, dependencies: entries, ...options.document };
+    return {
+      id,
+      version,
+      manifest: {
+        dependencies: Object.fromEntries(Object.entries(options.declared ?? direct).filter(([name]) => !options.optionalNames?.includes(name))),
+        ...(options.optionalNames === undefined
+          ? {}
+          : { optionalDependencies: Object.fromEntries(Object.entries(options.declared ?? direct).filter(([name]) => options.optionalNames?.includes(name))) }),
+      },
+      extraEntries: options.omitManifest ? [] : [{ name: "package/pontix-deps.json", data: JSON.stringify(document) }],
+      registryFiles,
+    };
+  }
+
+  /** Two levels, two versions of one library, and a scoped one. */
+  const standard = (options: Options = {}): Package =>
+    pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "2.0.0", leaf: "1.0.0", "@scope/util": "3.1.0" } },
+        { name: "mid", version: "2.0.0", edges: { leaf: "2.0.0" } },
+        { name: "leaf", version: "1.0.0" },
+        { name: "leaf", version: "2.0.0" },
+        { name: "@scope/util", version: "3.1.0" },
+      ],
+      { top: "1.0.0" },
+      options,
+    );
+
+  const install = (pkg: Package, overrides: Partial<ModuleLayerOptions> = {}): Promise<unknown> =>
+    layer({ fetch: registryFor(pkg).fetch, ...overrides }).install(pkg);
+
+  it("installs the whole closure so Node resolves each package's own versions", async () => {
+    const pkg = standard();
+    const fake = registryFor(pkg);
+
+    await layer({ fetch: fake.fetch }).install(pkg);
+
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+    expect(readdirSync(join(directory, "node_modules")).sort()).toEqual([".pontix-deps", "@pontix", "top"]);
+    expect(realpathSync(join(directory, "node_modules", "@pontix", "core"))).toBe(realpathSync(imageCore));
+
+    const resolved = createRequire(join(directory, "package.json"))("top") as { id: string; deps: Record<string, { id: string; deps: Record<string, { id: string }> }> };
+    expect(resolved.id).toBe("top@1.0.0");
+    expect(resolved.deps["leaf"]?.id).toBe("leaf@1.0.0");
+    expect(resolved.deps["mid"]?.deps["leaf"]?.id).toBe("leaf@2.0.0");
+    expect(resolved.deps["@scope/util"]?.id).toBe("@scope/util@3.1.0");
+
+    // Only the registry, only what the manifest names, nothing else.
+    const libraries = fake.requests.filter((url) => !url.includes("adapter-telegram") && !url.includes("attestations"));
+    expect(libraries.sort()).toEqual(
+      [
+        `${REGISTRY}/@scope/util/-/util-3.1.0.tgz`,
+        `${REGISTRY}/leaf/-/leaf-1.0.0.tgz`,
+        `${REGISTRY}/leaf/-/leaf-2.0.0.tgz`,
+        `${REGISTRY}/mid/-/mid-2.0.0.tgz`,
+        `${REGISTRY}/top/-/top-1.0.0.tgz`,
+      ].sort(),
+    );
+    expect(fake.requests.every((url) => url.startsWith(`${REGISTRY}/`))).toBe(true);
+    expect(snapshot().sort()).toEqual(["active.json", "adapter-telegram@0.6.0"]);
+  });
+
+  it("accepts an empty closure for a connector without libraries, and no manifest when it declares none", async () => {
+    await install(pinned([], {}, { id: "renfe" }));
+    await install({ id: "wallapop", version: "0.6.0" });
+    expect(activeJson()).toEqual({ renfe: "0.6.0", wallapop: "0.6.0" });
+  });
+
+  it("refuses a library whose bytes are not the pinned integrity, and writes nothing", async () => {
+    const pkg = standard();
+    const swapped = { ...pkg, registryFiles: { ...pkg.registryFiles, [`${REGISTRY}/mid/-/mid-2.0.0.tgz`]: libraryTarball({ name: "mid", version: "2.0.0", extra: [{ name: "package/evil.js", data: "x" }] }) } };
+    const refused = await refusal(install(swapped));
+    expect(refused.code).toBe("integrity_mismatch");
+    expect(refused.message).toContain("mid@2.0.0");
+    expect(snapshot()).toEqual([]);
+  });
+
+  it("refuses a range, a tag or a missing version anywhere in the manifest", async () => {
+    await expectRefused("deps_manifest_invalid", install(pinned([{ name: "top", version: "1.0.0" }], { top: "^1.0.0" }, { declared: { top: "1.0.0" } })));
+    await expectRefused("deps_manifest_invalid", install(pinned([{ name: "top", version: "latest" }], { top: "1.0.0" })));
+    await expectRefused(
+      "deps_manifest_invalid",
+      install(pinned([{ name: "top", version: "1.0.0", edges: { leaf: "^1.0.0" } }, { name: "leaf", version: "1.0.0" }], { top: "1.0.0" })),
+    );
+    // The connector's own package.json may not float either.
+    await expectRefused("deps_manifest_invalid", install(pinned([{ name: "top", version: "1.0.0" }], { top: "1.0.0" }, { declared: { top: "^1.0.0" } })));
+    await expectRefused("deps_manifest_invalid", install(pinned([{ name: "top", version: "1.0.0" }], { top: "1.0.0" }, { declared: { top: "workspace:*" } })));
+  });
+
+  it("refuses a library that runs a script when it is installed, and never runs it", async () => {
+    const marker = join(root, "ran");
+    for (const hook of ["preinstall", "install", "postinstall"]) {
+      const pkg = pinned([{ name: "top", version: "1.0.0", manifest: { scripts: { [hook]: `touch ${marker}` } } }], { top: "1.0.0" });
+      const refused = await refusal(install(pkg));
+      expect(refused.code).toBe("dependency_script");
+      expect(refused.message).toContain(hook);
+      expect(snapshot().filter((name) => name !== "active.json")).toEqual([]);
+    }
+    expect(existsSync(marker)).toBe(false);
+
+    // A script that is not an install hook never runs either, and is not a reason to refuse.
+    await install(pinned([{ name: "top", version: "1.0.0", manifest: { scripts: { test: `touch ${marker}`, prepare: `touch ${marker}` } } }], { top: "1.0.0" }));
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses a prebuilt native binary too, not only code to compile", async () => {
+    const prebuilt = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/build/Release/addon.node", data: "ELF" }] }], { top: "1.0.0" });
+    const refused = await refusal(install(prebuilt));
+    expect(refused.code).toBe("dependency_native");
+    expect(refused.message).toContain("top@1.0.0");
+    expect(snapshot()).toEqual([]);
+  });
+
+  it("refuses a library with native code to build", async () => {
+    const gyp = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/binding.gyp", data: "{}" }] }], { top: "1.0.0" });
+    expect((await refusal(install(gyp))).code).toBe("dependency_native");
+    const flagged = pinned([{ name: "top", version: "1.0.0", manifest: { gypfile: true } }], { top: "1.0.0" });
+    await expectRefused("dependency_native", install(flagged));
+  });
+
+  it("refuses a connector with libraries and no manifest: it was published before this existed", async () => {
+    const refused = await refusal(install(standard({ omitManifest: true })));
+    expect(refused.code).toBe("deps_manifest_missing");
+    expect(refused.message).toContain("top");
+    expect(snapshot()).toEqual([]);
+  });
+
+  it("refuses a closure that does not cover what the connector declares", async () => {
+    await expectRefused("deps_not_covered", install(standard({ declared: { top: "1.0.0", leaf: "1.0.0" } })));
+    // Pinned, but at another version than the connector asks for.
+    await expectRefused("deps_not_covered", install(standard({ declared: { top: "1.0.1" } })));
+    // The reverse: a library the connector never declared.
+    await expectRefused("deps_manifest_invalid", install(standard({ declared: {} })));
+  });
+
+  it("refuses a manifest written for another package, another version, or in another format", async () => {
+    await expectRefused("deps_manifest_invalid", install(standard({ document: { package: "@pontix/adapter-other" } })));
+    await expectRefused("deps_manifest_invalid", install(standard({ document: { version: "9.9.9" } })));
+    await expectRefused("deps_manifest_invalid", install(standard({ document: { format: 2 } })));
+    await expectRefused("deps_manifest_invalid", install(standard({ document: { dependencies: "none" } })));
+  });
+
+  it("refuses a closure with a dangling edge, an orphan, a duplicate, or a bad integrity", async () => {
+    const pkg = standard();
+    const document = JSON.parse((pkg.extraEntries?.[0] as TarEntry).data as string) as { dependencies: { name: string; version: string }[] };
+    const without = (name: string, version: string): Package =>
+      standard({ document: { dependencies: document.dependencies.filter((entry) => !(entry.name === name && entry.version === version)) } });
+    await expectRefused("deps_manifest_invalid", install(without("leaf", "2.0.0")));
+    await expectRefused("deps_manifest_invalid", install(standard({ document: { dependencies: [...document.dependencies, document.dependencies[0]] } })));
+    await expectRefused("deps_manifest_invalid", install(standard({ entry: { leaf: { integrity: "sha1-abcdef" } } })));
+    const orphan = pinned([{ name: "top", version: "1.0.0" }, { name: "stray", version: "1.0.0" }], { top: "1.0.0" });
+    await expectRefused("deps_manifest_invalid", install(orphan));
+  });
+
+  it("refuses a name that could point out of node_modules, and core as a library", async () => {
+    for (const name of ["../escape", "a/b/c", "@pontix/core", "UPPER", ""]) {
+      await expectRefused("deps_manifest_invalid", install(pinned([{ name, version: "1.0.0" }], { [name]: "1.0.0" })));
+    }
+    const core = standard({ declared: { "@pontix/core": "0.5.2", top: "1.0.0" } });
+    await expectRefused("deps_manifest_invalid", install(core));
+  });
+
+  it("fetches a library only from the registry's own origin", async () => {
+    const pkg = standard({ entry: { top: { tarball: "https://evil.test/top-1.0.0.tgz" } } });
+    const fake = registryFor(pkg);
+    await expectRefused("deps_manifest_invalid", layer({ fetch: fake.fetch }).install(pkg));
+    expect(fake.requests.some((url) => url.includes("evil.test"))).toBe(false);
+    expect(fake.requests.some((url) => url.endsWith(".tgz"))).toBe(true);
+    expect(fake.requests.filter((url) => url.endsWith(".tgz"))).toHaveLength(1);
+
+    // A tarball URL on the registry's origin is used as the manifest names it.
+    const named = standard({ entry: { top: { tarball: `${REGISTRY}/top/-/top-1.0.0.tgz` } } });
+    await install(named);
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+  });
+
+  it("is refused, writing nothing, when any fetch fails", async () => {
+    const pkg = standard();
+    const real = registryFor(pkg).fetch;
+    const failing = (suffix: string, fail: () => Promise<Response>): typeof fetch =>
+      ((input: string | URL | Request, init?: RequestInit) => (String(input).endsWith(suffix) ? fail() : real(input, init))) as typeof fetch;
+
+    await expectRefused("network", layer({ fetch: failing("/leaf-2.0.0.tgz", () => Promise.resolve(new Response("gone", { status: 404 }))) }).install(pkg));
+    await expectRefused("network", layer({ fetch: failing("/mid-2.0.0.tgz", () => Promise.reject(new Error("socket hang up"))) }).install(pkg));
+  });
+
+  it("holds a library to the tarball size limit, and the closure to its size limit", async () => {
+    const big = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/blob.txt", data: randomBytes(30_000).toString("base64") }] }], { top: "1.0.0" });
+    await expectRefused("too_large", install(big, { maxTarballBytes: 5_000 }));
+
+    const many = Array.from({ length: 201 }, (_, index) => ({ name: `lib-${index}`, version: "1.0.0" }));
+    const direct = Object.fromEntries(many.map((lib) => [lib.name, lib.version]));
+    await expectRefused("too_large", install(pinned(many, direct)));
+  });
+
+  it("refuses a library whose package.json is not the one its entry names", async () => {
+    const pkg = pinned([{ name: "top", version: "1.0.0", manifest: { name: "other" } }], { top: "1.0.0" });
+    await expectRefused("invalid_package", install(pkg));
+    const unsafeEntry = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/../../escape.js", data: "x" }] }], { top: "1.0.0" });
+    await expectRefused("unsafe_archive", install(unsafeEntry));
+    const withModules = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/node_modules/x/index.js", data: "x" }] }], { top: "1.0.0" });
+    await expectRefused("unsafe_archive", install(withModules));
+  });
+
+  it("skips a library this platform cannot run when the edge to it is optional, however deep", async () => {
+    const optional = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" } },
+        { name: "mid", version: "1.0.0", optionalEdges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0", edges: { helper: "1.0.0" } },
+        { name: "helper", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry: { fast: { os: ["no-such-os"] } } },
+    );
+    const fake = registryFor(optional);
+    await layer({ fetch: fake.fetch }).install(optional);
+    // Neither the skipped package nor what only it needs is fetched.
+    expect(fake.requests.some((url) => url.includes("fast") || url.includes("helper"))).toBe(false);
+    expect(readdirSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", ".pontix-deps")).sort()).toEqual(["mid@1.0.0", "top@1.0.0"]);
+  });
+
+  it("refuses a library this platform cannot run when something requires it, at any depth", async () => {
+    const entry = { fast: { os: ["no-such-os"] } };
+    const direct = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    const refused = await refusal(install(direct));
+    expect(refused.code).toBe("deps_manifest_invalid");
+    expect(refused.message).toContain("fast@1.0.0 is required");
+    expect(snapshot()).toEqual([]);
+
+    const deep = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" } },
+        { name: "mid", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    await expectRefused("deps_manifest_invalid", install(deep));
+
+    // Optional on one path does not excuse a required edge on another.
+    const both = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" }, optionalEdges: { fast: "1.0.0" } },
+        { name: "mid", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    await expectRefused("deps_manifest_invalid", install(both));
+  });
+
+  describe("libc restrictions", () => {
+    const glibc = { os: "linux", cpu: "x64", libc: "glibc" } as const;
+    const musl = { os: "linux", cpu: "x64", libc: "musl" } as const;
+    const prebuilt = (libc: string[], optionalEdge: boolean): Package =>
+      pinned(
+        [
+          { name: "top", version: "1.0.0", ...(optionalEdge ? { optionalEdges: { bin: "1.0.0" } } : { edges: { bin: "1.0.0" } }) },
+          { name: "bin", version: "1.0.0" },
+        ],
+        { top: "1.0.0" },
+        { entry: { bin: { os: ["linux"], libc } } },
+      );
+
+    it("installs an optional library built for this libc and skips the one built for the other", async () => {
+      const wanted = registryFor(prebuilt(["glibc"], true));
+      await layer({ fetch: wanted.fetch, platform: glibc }).install(prebuilt(["glibc"], true));
+      expect(wanted.requests).toContain(`${REGISTRY}/bin/-/bin-1.0.0.tgz`);
+      expect(readdirSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", ".pontix-deps")).sort()).toEqual(["bin@1.0.0", "top@1.0.0"]);
+    });
+
+    it("skips an optional library built for another libc", async () => {
+      const other = registryFor(prebuilt(["musl"], true));
+      await layer({ fetch: other.fetch, platform: glibc }).install(prebuilt(["musl"], true));
+      expect(other.requests.some((url) => url.includes("/bin-1.0.0.tgz"))).toBe(false);
+    });
+
+    it("refuses a required library built for another libc", async () => {
+      await expectRefused("deps_manifest_invalid", install(prebuilt(["musl"], false), { platform: glibc }));
+      await expectRefused("deps_manifest_invalid", install(prebuilt(["glibc"], false), { platform: musl }));
+    });
+
+    it("ignores libc away from Linux", async () => {
+      // No os restriction match is needed here: libc alone must not decide on a platform that has none.
+      const pkg = pinned([{ name: "top", version: "1.0.0" }, { name: "bin", version: "1.0.0" }], { top: "1.0.0", bin: "1.0.0" }, { entry: { bin: { libc: ["musl"] } } });
+      const registry = registryFor(pkg);
+      await layer({ fetch: registry.fetch, platform: { os: "darwin", cpu: "arm64" } }).install(pkg);
+      // The musl-only library is required here and still installed: away from Linux libc is not a mismatch.
+      expect(registry.requests).toContain(`${REGISTRY}/bin/-/bin-1.0.0.tgz`);
+      expect(activeJson()).toEqual({ telegram: "0.6.0" });
+    });
+  });
+
+  it("tells glibc from musl the way the Node diagnostic report does", () => {
+    const platform = currentPlatform();
+    expect(platform.os).toBe(process.platform);
+    if (process.platform === "linux") {
+      const header = (process.report?.getReport() as { header: { glibcVersionRuntime?: string } }).header;
+      expect(platform.libc).toBe(header.glibcVersionRuntime === undefined ? "musl" : "glibc");
+    } else {
+      expect(platform.libc).toBeUndefined();
+    }
+  });
+
+  it("refuses an edge listed as both required and optional", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { leaf: "1.0.0" }, optionalEdges: { leaf: "1.0.0" } },
+        { name: "leaf", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+    );
+    await expectRefused("deps_manifest_invalid", install(pkg));
+  });
+
+  it("installs a library whose name is an Object.prototype key, such as constructor", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0", optionalEdges: { constructor: "1.0.0" } },
+        { name: "constructor", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+    );
+    await install(pkg);
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+  });
+
+  it("skips an optional dependency this platform cannot run, as npm does, and still reuses the directory", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0" },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0", fast: "1.0.0" },
+      { optionalNames: ["fast"], entry: { fast: { os: ["no-such-os"] } } },
+    );
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    expect(readdirSync(join(directory, "node_modules")).sort()).toEqual([".pontix-deps", "@pontix", "top"]);
+    expect(readdirSync(join(directory, "node_modules", ".pontix-deps"))).toEqual(["top@1.0.0"]);
+
+    await target.rollback("telegram");
+    const again = registryFor(pkg);
+    await layer({ fetch: again.fetch }).install(pkg);
+    expect(again.requests.filter((url) => url.endsWith(".tgz"))).toEqual([]);
+  });
+
+  it("refuses a library the connector needs directly when this platform cannot run it", async () => {
+    const needed = pinned([{ name: "fast", version: "1.0.0" }], { fast: "1.0.0" }, { entry: { fast: { cpu: ["no-such-cpu"] } } });
+    await expectRefused("deps_manifest_invalid", install(needed, {}));
+  });
+
+  it("reuses a complete version directory without fetching a library, and rebuilds a broken one", async () => {
+    const pkg = standard();
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+    await target.rollback("telegram");
+
+    const again = registryFor(pkg);
+    await layer({ fetch: again.fetch }).install(pkg);
+    expect(again.requests.filter((url) => url.endsWith(".tgz"))).toEqual([]);
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+
+    rmSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", "top"), { force: true });
+    await layer({ fetch: again.fetch }).rollback("telegram");
+    const repaired = registryFor(pkg);
+    await layer({ fetch: repaired.fetch }).install(pkg);
+    expect(repaired.requests.filter((url) => url.endsWith(".tgz")).length).toBe(6);
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    expect((createRequire(join(directory, "package.json"))("top") as { id: string }).id).toBe("top@1.0.0");
+  });
+
+  it("fetches again when a transitive package is missing from a version directory it would reuse", async () => {
+    const pkg = standard();
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+    await target.rollback("telegram");
+
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    // Top-level links and the connector's own files are intact; only a deep package is gone.
+    rmSync(join(directory, "node_modules", ".pontix-deps", "leaf@2.0.0"), { recursive: true, force: true });
+
+    const again = registryFor(pkg);
+    await layer({ fetch: again.fetch }).install(pkg);
+
+    expect(again.requests.filter((url) => url.endsWith(".tgz")).length).toBe(6);
+    const resolved = createRequire(join(directory, "package.json"))("top") as { deps: { mid: { deps: { leaf: { id: string } } } } };
+    expect(resolved.deps.mid.deps.leaf.id).toBe("leaf@2.0.0");
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+  });
+
+  it("keeps #72 for a connector the image bakes in: the image's copy is linked and the manifest is not used", async () => {
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
+    const pkg = pinned([{ name: "@mtcute/node", version: "0.20.0" }], { "@mtcute/node": "0.20.0" });
+    const fake = registryFor(pkg);
+
+    await layer({ fetch: fake.fetch }).install(pkg);
+
+    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "node");
+    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "node")));
+    expect(fake.requests.some((url) => url.includes("mtcute"))).toBe(false);
+
+  });
+
+  it("still asks for a new image when a baked connector pins a library the image does not carry", async () => {
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
+    const other = pinned([{ name: "@mtcute/node", version: "0.21.0" }], { "@mtcute/node": "0.21.0" });
+    await expectRefused("dependency_changed", install(other));
   });
 });
 

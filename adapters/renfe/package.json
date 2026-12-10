@@ -46,7 +46,8 @@
     "test": "vitest run"
   },
   "files": [
-    "dist"
+    "dist",
+    "pontix-deps.json"
   ],
   "peerDependencies": {
     "@pontix/core": "workspace:^"

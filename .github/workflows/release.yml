@@ -78,6 +78,21 @@ jobs:
           # single spaces, so `dirs` stays a one-line, space-separated list.
           dirs="packages/core packages/mcp-runtime $(echo $adapters) packages/cli"
           echo "packages considered: $dirs"
+          # An adapter's exact third-party dependency closure (name, version,
+          # integrity, from pnpm-lock.yaml) rides inside the tarball that gets
+          # signed, so the panel's module layer can install it without trusting
+          # anything outside our signature. Empty for an adapter with none.
+          # Done for EVERY adapter before anything is published, so a bad or
+          # missing manifest fails the run while nothing has shipped yet. The
+          # files stay in place (they are gitignored) for the packs below.
+          check="$RUNNER_TEMP/precheck"
+          mkdir -p "$check"
+          for dir in $adapters; do
+            node scripts/pack-deps.mjs "$dir"
+            probe=$(cd "$dir" && pnpm pack --pack-destination "$check" | tail -n 1)
+            tar -tzf "$probe" | grep -x 'package/pontix-deps.json' >/dev/null \
+              || { echo "::error::$dir: pontix-deps.json is not in the tarball (check \"files\" in its package.json)"; exit 1; }
+          done
           failed=""
           for dir in $dirs; do
             name=$(node -p "require('./$dir/package.json').name")
