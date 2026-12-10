@@ -31,10 +31,11 @@ const MAX_RETRY_MS = 5 * 60_000;
  * resolves to something else, or `active.json` changes, which starts it over at
  * once. A half-written layer directory therefore heals by itself (a retried import
  * is made under a fresh URL, because Node never forgets a failed one). Each distinct
- * failure is logged once, not once per attempt. Only ids in `loaded` are
- * considered, so the layer can replace a module's code and, only when
- * `addModule` is given, add a connector the image does not bake in (and remove
- * one that only the layer had once `active.json` drops it).
+ * failure is logged once, not once per attempt. The ids considered are the ones
+ * in `loaded`, so the layer can replace a module's code. When `addModule` is
+ * given, the ids `active.json` names that are not in `loaded` are considered
+ * too: a connector the image does not bake in is added, and one that only the
+ * layer had is removed (`removeModule`) once `active.json` drops it.
  * With no layer configured nothing is polled at all.
  */
 export function watchModuleLayer(args: {
@@ -43,7 +44,7 @@ export function watchModuleLayer(args: {
   readonly replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
   /**
    * Adds a connector the layer holds and the server did not load: one the image
-   * does not bake in. Without it only ids in `loaded` are considered, as before.
+   * does not bake in. Without it nothing is added and nothing is removed.
    */
   readonly addModule?: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
   /**
@@ -99,10 +100,17 @@ export function watchModuleLayer(args: {
     args.logger.warn(message, { module: id, ...fields });
   }
 
-  /** A connector the layer names that the server has not loaded, and still names. */
-  const stillWanted = (id: string): boolean => (layerIds(env) ?? [id]).includes(id);
-
   const check = async (ids: readonly string[]): Promise<void> => {
+    // `active.json` is read once per pass and every decision below uses that one
+    // snapshot, so two ids in the same pass cannot see two different files.
+    const named = layerIds(env);
+    /**
+     * Whether the layer still names `id`. An `active.json` that cannot be read
+     * right now says nothing, so it counts as still naming it: nothing is
+     * skipped or removed on a file that may be half written.
+     */
+    const stillWanted = (id: string): boolean => named === undefined || named.includes(id);
+
     for (const id of ids) {
       const current = loaded.get(id);
 
@@ -143,7 +151,7 @@ export function watchModuleLayer(args: {
 
       // A connector that only the layer had, and the layer has dropped: gone.
       // An unreadable `active.json` says nothing, so nothing is removed on it.
-      if (current.layerOnly === true && args.removeModule !== undefined && !(layerIds(env) ?? [id]).includes(id)) {
+      if (current.layerOnly === true && args.removeModule !== undefined && !stillWanted(id)) {
         try {
           await args.removeModule(id);
         } catch (error) {

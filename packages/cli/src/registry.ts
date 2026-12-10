@@ -430,6 +430,17 @@ export function describeInstall(
     /* An unreadable manifest costs the version, not the module. */
   }
 
+  // What only a layer entry has to say. A layer-only connector has no baked copy,
+  // so `resolveBakedEntry` must not be called for it: it would throw "not
+  // installed" for a connector that is installed, in the layer.
+  let layerFields: { imageVersion?: string | null; layerOnly?: true } = {};
+  if (entry.source === "layer") {
+    layerFields =
+      entry.layerOnly === true
+        ? { layerOnly: true }
+        : { imageVersion: entryVersion(resolveBakedEntry(id, from).path) };
+  }
+
   const underNodeModules = root.split(sep).includes("node_modules");
   const install =
     entry.source === "layer"
@@ -442,11 +453,7 @@ export function describeInstall(
     version,
     install,
     installRoot: install === "npm" ? installRootOf(root, id) : null,
-    ...(install === "layer" && entry.layerOnly === true
-      ? { layerOnly: true as const }
-      : install === "layer"
-        ? { imageVersion: entryVersion(resolveBakedEntry(id, from).path) }
-        : {}),
+    ...layerFields,
     ...(icon === undefined ? {} : { icon }),
     ...(description === undefined ? {} : { description }),
     ...(descriptions === undefined ? {} : { descriptions }),

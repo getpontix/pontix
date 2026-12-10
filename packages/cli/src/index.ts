@@ -30,8 +30,8 @@ import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
-import { panelStamp, watchEnabled } from "./watch-enabled.js";
-import { watchModuleLayer } from "./watch-layer.js";
+import { panelStamp } from "./watch-enabled.js";
+import { followLayerAndPanel, type Served } from "./follow.js";
 import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, type AdapterEntry } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -195,55 +195,17 @@ async function main(argv: readonly string[]): Promise<void> {
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
   // afterwards either.
-  const watch = (served: {
-    setEnabled: (ids: readonly string[]) => Promise<void>;
-    setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
-    replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
-    addModule: (adapter: Adapter<AdapterSession>) => Promise<void>;
-    removeModule: (id: string) => Promise<void>;
-  }): (() => void) => {
-    // What the server has loaded. The layer may add and remove connectors while
-    // it runs, and the panel's choice can only select from what is here now.
-    const installed = new Set(adapters.map((adapter) => adapter.id));
-    // Connectors come and go only when the panel's choice is followed: naming
-    // modules on the command line fixes the set for the life of the process.
-    const growing = follow !== undefined && enabled !== undefined;
-    // Independent of the panel's choice: even modules named on the command line
-    // run the layer's version when the process starts, so they follow it too.
-    const stopLayer = watchModuleLayer({
-      loaded: loadedEntries,
-      replaceModule: served.replaceModule,
-      ...(growing
-        ? {
-            addModule: async (id: string, adapter: Adapter<AdapterSession>) => {
-              await served.addModule(adapter);
-              installed.add(id);
-            },
-            removeModule: async (id: string) => {
-              await served.removeModule(id);
-              installed.delete(id);
-            },
-          }
-        : {}),
+  const watch = (served: Served): (() => void) =>
+    followLayerAndPanel({
+      served,
+      adapters,
+      loadedEntries,
+      follow,
+      enabled,
+      since,
+      thirdPartyConsent,
       logger: createLogger(logLevel, "pontix"),
     });
-    const stopPanel =
-      follow === undefined || enabled === undefined
-        ? () => undefined
-        : watchEnabled({
-            installed: () => [...installed],
-            applied: enabled,
-            ...(since === undefined ? {} : { since }),
-            setEnabled: served.setEnabled,
-            thirdPartyConsent,
-            setThirdPartyConsent: served.setThirdPartyConsent,
-            logger: createLogger(logLevel, "pontix"),
-          });
-    return () => {
-      stopLayer();
-      stopPanel();
-    };
-  };
 
   if (!flags.includes("--http")) {
     const served = await serveAdapters(adapters, serveOptions);
