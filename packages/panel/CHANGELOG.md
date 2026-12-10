@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.13.0...@pontix/panel@0.14.0) (2026-12-10)
+
+
+### Features
+
+* **panel:** install new connectors in Docker without a new image ([#120](https://github.com/getpontix/pontix/issues/120)) ([928f84a](https://github.com/getpontix/pontix/commit/928f84aaff7ea550de8e30c2df2d5bdd180d3c1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/cli bumped to 0.19.0
+
 ## [0.13.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.12.3...@pontix/panel@0.13.0) (2026-12-10)
 
 

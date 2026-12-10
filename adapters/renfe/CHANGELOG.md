@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.2.0...@pontix/adapter-renfe@0.3.0) (2026-12-10)
+
+
+### Features
+
+* **renfe:** one-way fares from Renfe's public sales site ([#117](https://github.com/getpontix/pontix/issues/117)) ([80ead40](https://github.com/getpontix/pontix/commit/80ead403a2db6801de6a363964f04c8ac936b370))
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.1.0...@pontix/adapter-renfe@0.2.0) (2026-12-10)
 
 
