@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { ModuleLayer, moduleLayerDir, moduleUpdatesEnabled } from "./module-layer.js";
 
 /** What `startModuleLayer` needs from a layer: the routes' two operations, and the start-up cleanup. */
-export type StartedLayer = Pick<ModuleLayer, "install" | "rollback" | "cleanup">;
+export type StartedLayer = Pick<ModuleLayer, "install" | "rollback" | "uninstall" | "cleanup">;
 
 export interface StartModuleLayerOptions {
   readonly container: boolean;

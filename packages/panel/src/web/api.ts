@@ -459,11 +459,32 @@ export async function rollbackModule(id: string, token: string | null): Promise<
   };
 }
 
+/** Asks the panel to uninstall a connector only the module layer has. Only the id travels. */
+export async function uninstallModule(id: string, token: string | null): Promise<RollbackResult> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/uninstall`, {
+    method: "POST",
+    headers: header(token),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    modules?: readonly PanelModule[];
+    message?: unknown;
+    error?: unknown;
+  };
+  if (response.ok) return body.modules === undefined ? { ok: true } : { ok: true, modules: body.modules };
+  return {
+    ok: false,
+    message: typeof body.message === "string" ? body.message : `HTTP ${response.status}`,
+    ...(typeof body.error === "string" ? { error: body.error } : {}),
+  };
+}
+
 /** What `POST /api/catalog/:id/install` answered. */
 export type InstallResult =
   | {
       readonly ok: true;
       readonly version: string | null;
+      /** True when the running server loads it without a restart (the container's module layer). */
+      readonly live: boolean;
       /** Present when the server could re-read the modules after the install. */
       readonly modules?: readonly PanelModule[];
     }
@@ -488,11 +509,13 @@ export async function installConnector(id: string, token: string | null): Promis
     error?: unknown;
     message?: unknown;
     output?: unknown;
+    live?: unknown;
   };
   if (response.ok) {
     return {
       ok: true,
       version: typeof body.version === "string" ? body.version : null,
+      live: body.live === true,
       ...(Array.isArray(body.modules) ? { modules: body.modules } : {}),
     };
   }

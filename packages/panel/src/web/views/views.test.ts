@@ -818,6 +818,42 @@ describe("installing from the catalogue", () => {
     expect(html).toContain("pnpm add @pontix/adapter-wallapop@1.2.3");
   });
 
+  it("offers an Install button for a layer descriptor, naming the package and not a command", () => {
+    const html = render(
+      live({ install: { kind: "layer", package: "@pontix/adapter-wallapop", version: "1.2.3" } }),
+      { container: true },
+    );
+
+    expect(html).toContain('data-install-run="wallapop"');
+    expect(html).toContain(">Install</button>");
+    expect(html).toContain("@pontix/adapter-wallapop@1.2.3");
+    expect(html).toContain("verified official package into its module layer");
+    expect(html).not.toContain("Arrives with the next Pontix image");
+    expect(html).not.toContain("Pontix will run:");
+  });
+
+  it("shows a running layer install as busy, with its failure beside the button", () => {
+    const install = { kind: "layer" as const, package: "@pontix/adapter-wallapop", version: "1.2.3" };
+    const busy = render(live({ install }), { container: true, catalogInstalling: ["wallapop"] });
+    expect(busy).toMatch(/data-install-run="wallapop" disabled>Installing/);
+
+    const failed = render(live({ install }), {
+      container: true,
+      catalogFailures: { wallapop: { message: "This version needs a new image." } },
+    });
+    expect(failed).toContain("The install failed: This version needs a new image.");
+    expect(failed).toContain('data-install-run="wallapop">Install</button>');
+  });
+
+  it("says Instalar in Spanish for a layer descriptor", () => {
+    const html = render(live({ install: { kind: "layer", package: "@pontix/adapter-wallapop", version: "1.2.3" } }), {
+      container: true,
+      locale: "es",
+    });
+    expect(html).toContain(">Instalar</button>");
+    expect(html).toContain("capa de módulos");
+  });
+
   it("offers no button inside a container, only the next-image note and the command", () => {
     const html = render(live({ install: { kind: "image", command: "docker compose pull" } }), { container: true });
 
@@ -1405,6 +1441,47 @@ describe("the module layer in a container", () => {
     expect(html).toContain("Running v0.5.0 from the module layer (image has v0.4.0).");
     expect(html).toContain('data-rollback-run="mercadona"');
     expect(html).toContain("Back to the image&#39;s version");
+  });
+
+  describe("a connector only the layer has", () => {
+    const layerOnly = (over: Partial<PanelModule> = {}): PanelModule => {
+      const { imageVersion: _image, ...rest } = running();
+      return { ...rest, layerOnly: true, ...over };
+    };
+
+    it("offers Uninstall, not the way back to an image it does not have", () => {
+      const html = modulesView(state({ modules: [layerOnly()], container: true, moduleUpdates: true }));
+      expect(html).toContain("Running v0.5.0, installed from the panel into the module layer. It is not part of the image.");
+      expect(html).toContain('data-uninstall-run="mercadona"');
+      expect(html).toContain(">Uninstall</button>");
+      expect(html).toContain('data-uninstall-note="mercadona"');
+      expect(html).not.toContain("data-rollback-run");
+      expect(html).not.toContain("image has v");
+    });
+
+    it("says what runs without a button when updates are off", () => {
+      const html = modulesView(state({ modules: [layerOnly()], container: true, moduleUpdates: false }));
+      expect(html).toContain("installed from the panel into the module layer");
+      expect(html).not.toContain("data-uninstall-run");
+    });
+
+    it("still offers the in-place Update for a newer version", () => {
+      const html = modulesView(state({ modules: [layerOnly()], updates: installable, container: true, moduleUpdates: true }));
+      expect(html).toContain('data-update-run="mercadona"');
+      expect(html).toContain('data-uninstall-run="mercadona"');
+    });
+
+    it("never offers Uninstall for a connector the image carries", () => {
+      const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: true }));
+      expect(html).not.toContain("data-uninstall-run");
+      expect(html).toContain("data-rollback-run");
+    });
+
+    it("speaks Spanish too", () => {
+      const html = modulesView(state({ locale: "es", modules: [layerOnly()], container: true, moduleUpdates: true }));
+      expect(html).toContain("Ejecutando v0.5.0, instalado desde el panel en la capa de módulos. No forma parte de la imagen.");
+      expect(html).toContain(">Desinstalar</button>");
+    });
   });
 
   it("still says what runs, without the button, when updates are off", () => {

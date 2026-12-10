@@ -200,6 +200,13 @@ export interface Strings {
   readonly rollbackRunning: string;
   readonly rollbackDone: string;
   readonly rollbackFailed: string;
+  /** A connector the image does not carry, installed from the panel into the module layer. */
+  readonly layerOnlyRunning: string;
+  readonly uninstallButton: string;
+  readonly uninstallConfirm: string;
+  readonly uninstallRunning: string;
+  readonly uninstallDone: string;
+  readonly uninstallFailed: string;
   readonly downloadSaved: string;
   readonly downloadMissing: string;
   readonly downloadFailed: string;
@@ -365,6 +372,10 @@ export interface Strings {
   readonly catalogInstallDone: string;
   readonly catalogInstallFailed: string;
   readonly catalogImage: string;
+  /** Tooltip of the code beside Install when the module layer adds the connector: `package@version`. */
+  readonly catalogInstallLayer: string;
+  /** Toast after a connector was installed live; the next step is to switch it on. */
+  readonly catalogInstallLive: string;
   readonly catalogManual: string;
   readonly catalogOffline: string;
   readonly catalogOutput: string;
@@ -565,6 +576,13 @@ export const STRINGS: Record<Locale, Strings> = {
     rollbackRunning: "Rolling back…",
     rollbackDone: "Back to the image's version; applied live, no restart needed.",
     rollbackFailed: "The rollback failed:",
+    layerOnlyRunning: "Running v{a}, installed from the panel into the module layer. It is not part of the image.",
+    uninstallButton: "Uninstall",
+    uninstallConfirm:
+      "Uninstall {a}? Pontix removes it and switches it off, live, no restart needed. Its saved credentials stay.",
+    uninstallRunning: "Uninstalling…",
+    uninstallDone: "Uninstalled; applied live, no restart needed.",
+    uninstallFailed: "The uninstall failed:",
     downloadSaved: "Downloaded {a}",
     downloadMissing: "That file is no longer available. Stored files are deleted after a few days.",
     downloadFailed: "The file could not be downloaded.",
@@ -578,6 +596,8 @@ export const STRINGS: Record<Locale, Strings> = {
       dependency_changed: "This version changes a dependency the image bundles. Pull a new image.",
       network: "Could not reach the registry or the signing trust roots. Try again in a moment.",
       io: "Could not write to the data volume. Check that it is writable.",
+      has_image_copy: "The image carries this connector, so there is nothing to uninstall.",
+      not_installed: "This connector is not installed in the module layer.",
       other: "The package was refused.",
     },
     othersData: "other people's data",
@@ -728,6 +748,8 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogInstallDone: "Installed {a}.",
     catalogInstallFailed: "The install failed:",
     catalogImage: "Arrives with the next Pontix image:",
+    catalogInstallLayer: "Pontix will download this verified official package into its module layer:",
+    catalogInstallLive: "Installed {a}. It is live: switch it on to use it, no restart needed.",
     catalogManual: "Install it yourself:",
     catalogOffline: "This list may be incomplete: npm could not be reached.",
     catalogOutput: "Output",
@@ -922,6 +944,13 @@ export const STRINGS: Record<Locale, Strings> = {
     rollbackRunning: "Volviendo…",
     rollbackDone: "De vuelta a la versión de la imagen; aplicado en vivo, sin reiniciar.",
     rollbackFailed: "No se pudo volver atrás:",
+    layerOnlyRunning: "Ejecutando v{a}, instalado desde el panel en la capa de módulos. No forma parte de la imagen.",
+    uninstallButton: "Desinstalar",
+    uninstallConfirm:
+      "¿Desinstalar {a}? Pontix lo elimina y lo apaga, en vivo, sin reiniciar. Las credenciales guardadas se conservan.",
+    uninstallRunning: "Desinstalando…",
+    uninstallDone: "Desinstalado; aplicado en vivo, sin reiniciar.",
+    uninstallFailed: "No se pudo desinstalar:",
     downloadSaved: "Descargado {a}",
     downloadMissing: "Ese archivo ya no está disponible. Los archivos guardados se borran a los pocos días.",
     downloadFailed: "No se pudo descargar el archivo.",
@@ -935,6 +964,8 @@ export const STRINGS: Record<Locale, Strings> = {
       dependency_changed: "Esta versión cambia una dependencia que incluye la imagen. Descarga una imagen nueva.",
       network: "No se pudo contactar con el registro ni con las raíces de confianza de firma. Inténtalo de nuevo en un momento.",
       io: "No se pudo escribir en el volumen de datos. Comprueba que sea escribible.",
+      has_image_copy: "La imagen incluye este conector, así que no hay nada que desinstalar.",
+      not_installed: "Este conector no está instalado en la capa de módulos.",
       other: "Se rechazó el paquete.",
     },
     othersData: "datos de otras personas",
@@ -1086,6 +1117,8 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogInstallDone: "Instalado {a}.",
     catalogInstallFailed: "La instalación falló:",
     catalogImage: "Llega con la próxima imagen de Pontix:",
+    catalogInstallLayer: "Pontix descargará este paquete oficial verificado en su capa de módulos:",
+    catalogInstallLive: "Instalado {a}. Ya está activo: enciéndelo para usarlo, sin reiniciar.",
     catalogManual: "Instálalo tú:",
     catalogOffline: "Esta lista puede estar incompleta: no se pudo contactar con npm.",
     catalogOutput: "Salida",

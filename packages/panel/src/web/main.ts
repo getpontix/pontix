@@ -23,6 +23,7 @@ import {
   setToolConsent,
   switchModule,
   ConfigUnreadableError,
+  uninstallModule,
   updateModule,
   uploadFile,
 } from "./api.js";
@@ -257,6 +258,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rollback-run]")) {
     button.addEventListener("click", () => {
       void rollback(button.getAttribute("data-rollback-run") ?? "", button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-uninstall-run]")) {
+    button.addEventListener("click", () => {
+      void uninstall(button.getAttribute("data-uninstall-run") ?? "", button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-update-run]")) {
@@ -928,6 +934,41 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
 }
 
 /**
+ * Removes a connector that only the module layer has, after the operator
+ * confirms. It is gone from the list and offered again in the catalogue.
+ */
+async function uninstall(id: string, button: HTMLButtonElement): Promise<void> {
+  const t = stringsFor(state);
+  const module = state.modules.find((candidate) => candidate.id === id);
+  if (module === undefined) return;
+  if (!window.confirm(fmt(t.uninstallConfirm, { a: module.displayName }))) return;
+  const note = document.querySelector<HTMLElement>(`[data-uninstall-note="${id}"]`);
+  button.disabled = true;
+  button.textContent = t.uninstallRunning;
+  let result;
+  try {
+    result = await uninstallModule(id, state.token);
+  } catch {
+    result = { ok: false as const, message: t.uninstallFailed };
+  }
+  if (!result.ok) {
+    button.disabled = false;
+    button.textContent = t.uninstallButton;
+    if (note !== null) {
+      note.className = "verdict bad";
+      note.textContent = `${t.uninstallFailed} ${layerRefusalText(t, "error" in result ? result.error : undefined, result.message)}`;
+    }
+    return;
+  }
+  state.modules = result.modules ?? state.modules.filter((candidate) => candidate.id !== id);
+  state.catalog = state.catalog.map((entry) => (entry.id === id ? { ...entry, installed: false } : entry));
+  state.installedNow = state.installedNow.filter((other) => other !== id);
+  redrawKeepingOpen();
+  toast(t.uninstallDone);
+  void settleModules();
+}
+
+/**
  * Installs an official connector from the catalogue. The command is already on
  * the row, so there is no confirm step. Progress and failure live in state and
  * are drawn by the view, because the tile is rebuilt whenever somebody types in
@@ -951,11 +992,27 @@ async function install(id: string): Promise<void> {
   state.catalogInstalling = state.catalogInstalling.filter((other) => other !== id);
 
   if (!result.ok) {
+    // The module layer refuses by a code with a sentence of its own; a package
+    // manager's failure is its own words.
+    const viaLayer = state.catalog.find((entry) => entry.id === id)?.install?.kind === "layer";
+    const message = viaLayer ? layerRefusalText(t, result.error, result.message) : (result.message ?? result.error);
     state.catalogFailures = {
       ...state.catalogFailures,
-      [id]: { message: result.message ?? result.error, ...(result.output === undefined ? {} : { output: result.output }) },
+      [id]: { message, ...(result.output === undefined ? {} : { output: result.output }) },
     };
     redrawCatalogIfShown();
+    return;
+  }
+
+  if (result.live) {
+    // The module layer adds it to the running server: no restart to ask for. It
+    // is installed now, switched off like any other new connector, and the
+    // server takes a couple of seconds to load it.
+    if (result.modules !== undefined) state.modules = result.modules;
+    state.catalog = state.catalog.map((entry) => (entry.id === id ? { ...entry, installed: true } : entry));
+    redraw();
+    toast(fmt(t.catalogInstallLive, { a: id }));
+    void settleModules();
     return;
   }
 

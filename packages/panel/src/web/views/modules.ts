@@ -183,6 +183,18 @@ function updateNotice(module: PanelModule, latest: string, state: AppState, t: S
  */
 function layerNotice(module: PanelModule, state: AppState, t: Strings): string {
   if (module.install !== "layer" || module.version === undefined) return "";
+  // Nothing in the image to go back to: the way out is to remove it.
+  if (module.layerOnly === true) {
+    return (
+      `<div class="update" data-layer="${esc(module.id)}"><p>${esc(fmt(t.layerOnlyRunning, { a: module.version }))}</p>` +
+      (state.moduleUpdates
+        ? `<span data-uninstall-action="${esc(module.id)}">` +
+          `<button class="quiet narrow" data-uninstall-run="${esc(module.id)}">${esc(t.uninstallButton)}</button>` +
+          `<span class="verdict" data-uninstall-note="${esc(module.id)}"></span></span>`
+        : "") +
+      `</div>`
+    );
+  }
   const running =
     module.imageVersion === undefined
       ? fmt(t.layerRunningNoImage, { a: module.version })

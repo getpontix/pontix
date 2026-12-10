@@ -66,7 +66,13 @@ export function readCatalog(path = join(HERE, "..", "catalog.json")): CatalogEnt
 export type InstallDescriptor =
   /** The panel runs a package manager when asked; `command` is what it would run. */
   | { readonly kind: "button"; readonly command: string }
-  /** A container is read-only: the connector arrives with the next image. */
+  /**
+   * A container is read-only, but its module layer is not: the panel downloads
+   * `package@version`, verifies it exactly as it does an update, and the running
+   * server picks it up live. No package manager runs, so there is no command.
+   */
+  | { readonly kind: "layer"; readonly package: string; readonly version: string }
+  /** A container with module updates off: the connector arrives with the next image. */
   | { readonly kind: "image"; readonly command: string }
   /** The panel will not run it (checkout, yarn, unknown layout); the operator does. */
   | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command?: string };

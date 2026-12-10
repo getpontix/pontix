@@ -19,7 +19,7 @@ import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInst
 import { mergeCatalog, readCatalog, type CatalogItem, type InstallDescriptor } from "./catalog.js";
 import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-sessions.js";
 import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
-import { OFFICIAL_PACKAGE, UpdateChecker, checkUpdates, compareVersions, type ModuleUpdate, type UpdatesAnswer } from "./updates.js";
+import { OFFICIAL_PACKAGE, UpdateChecker, checkUpdates, compareVersions, type ModuleUpdate, type OfficialConnector, type UpdatesAnswer } from "./updates.js";
 import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
@@ -124,11 +124,11 @@ export interface PanelOptions {
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
   /**
-   * Installs connector updates into the module layer and rolls them back, in a
+   * Installs connectors and their updates into the module layer, rolls an update back and uninstalls a connector the image does not have, in a
    * container. Absent or `null`: updates in place are off. `index.ts` builds
    * one (and runs its cleanup once) when the switch allows; a test hands in a fake.
    */
-  readonly moduleLayer?: Pick<ModuleLayer, "install" | "rollback"> | null;
+  readonly moduleLayer?: Pick<ModuleLayer, "install" | "rollback" | "uninstall"> | null;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
   /**
@@ -301,7 +301,7 @@ async function handle(
     readonly releases: ReleaseChecker | null;
     readonly icons: IconFetcher | null;
     readonly container: boolean;
-    readonly layer: Pick<ModuleLayer, "install" | "rollback"> | undefined;
+    readonly layer: Pick<ModuleLayer, "install" | "rollback" | "uninstall"> | undefined;
     readonly updater: Updater;
     readonly loginSessions: LoginSessions;
     readonly confirming: BackgroundConfirmations;
@@ -597,7 +597,10 @@ async function handle(
       if (!offered(item)) return item;
       const target = `${item.package}${item.version === undefined ? "" : `@${item.version}`}`;
       let install: InstallDescriptor;
-      if (registry.container) {
+      if (registry.container && registry.layer !== undefined && item.version !== undefined) {
+        // The module layer can add it: the same verified install an update gets.
+        install = { kind: "layer", package: item.package as string, version: item.version };
+      } else if (registry.container) {
         install = { kind: "image", command: "docker compose pull && docker compose up -d" };
       } else if (item.version === undefined) {
         // Bundled only: the registry could not vouch for a version, so the
@@ -645,6 +648,10 @@ async function handle(
     const { modules, cli } = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets);
     if (modules.some((module) => module.id === id)) {
       send(response, 409, { error: "already_installed", message: "This connector is already installed." });
+      return;
+    }
+    if (registry.layer !== undefined) {
+      await installIntoLayer(response, options, registry.layer, connector);
       return;
     }
     const planned = await registry.updater.planInstall(connector, cli);
@@ -1229,6 +1236,10 @@ async function handle(
       send(response, 409, { error: "not_layer", message: "This connector runs the image's own version." });
       return;
     }
+    if (module.layerOnly === true) {
+      send(response, 409, { error: "layer_only", message: "The image has no copy of this connector to go back to. Uninstall it instead." });
+      return;
+    }
     try {
       const { removed } = await registry.layer.rollback(id);
       console.error(`pontix-panel: rollback ${id}${removed === null ? "" : ` from ${removed}`}: ok`);
@@ -1243,6 +1254,34 @@ async function handle(
       live: true,
       modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
     });
+    return;
+  }
+
+  const uninstalling = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/uninstall$/.exec(url.pathname);
+  if (request.method === "POST" && uninstalling !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = uninstalling[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (registry.layer === undefined) {
+      send(response, 409, { error: "module_updates_off", message: "In-place connector updates are off on this panel." });
+      return;
+    }
+    // Only what the layer alone provides: anything the image carries has no
+    // "uninstalled" state, only a version to go back to.
+    if (module.install !== "layer" || module.layerOnly !== true) {
+      send(response, 409, { error: "not_layer_only", message: "This connector is part of the image and cannot be uninstalled." });
+      return;
+    }
+    await uninstallFromLayer(response, options, registry.layer, module);
     return;
   }
 
@@ -1542,6 +1581,69 @@ async function updateInPlace(
     console.error(`pontix-panel: update ${id}: installed, but listing modules failed: ${describeError(error)}`);
     send(response, 200, { ok: true, id, from: running, to: latest, version: latest, live: true, refreshed: false });
   }
+}
+
+/**
+ * The Install button in a container with the module layer on: adds an official
+ * connector the image does not bake in. The version is the registry's own
+ * `latest` for an id from the live official list (never anything the request
+ * says), and the layer applies the checks an update gets. It answers that the
+ * connector is live: the running server loads it without a restart, and the
+ * operator switches it on like any other.
+ */
+async function installIntoLayer(
+  response: ServerResponse,
+  options: PanelOptions,
+  layer: Pick<ModuleLayer, "install">,
+  connector: OfficialConnector,
+): Promise<void> {
+  const { id, version } = connector;
+  try {
+    await layer.install({ id, version });
+  } catch (error) {
+    refuseLayer(response, id, `install ${version}`, error);
+    return;
+  }
+  console.error(`pontix-panel: install ${id} ${version}: ok (module layer)`);
+  // The install is done; a failed re-list must not turn it into a failure, or
+  // the retry would meet 409 already_installed.
+  const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+  send(response, 200, {
+    ok: true,
+    id,
+    version,
+    live: true,
+    ...(refreshed === null ? { modulesStale: true } : { modules: refreshed }),
+  });
+}
+
+/**
+ * The Uninstall button: removes a connector that only the module layer has, and
+ * switches it off so that installing it again later does not start it unasked.
+ * The running server takes it out within seconds; the files go at the next start.
+ */
+async function uninstallFromLayer(
+  response: ServerResponse,
+  options: PanelOptions,
+  layer: Pick<ModuleLayer, "uninstall">,
+  module: PanelModule,
+): Promise<void> {
+  const { id } = module;
+  try {
+    const { removed } = await layer.uninstall(id);
+    console.error(`pontix-panel: uninstall ${id} ${removed}: ok`);
+  } catch (error) {
+    refuseLayer(response, id, "uninstall", error);
+    return;
+  }
+  // Best effort: the connector is gone either way, and an unreadable config is
+  // refused by every writer rather than overwritten here.
+  if (inspectConfig(options.configPath).state !== "unreadable") {
+    const config = readConfig(options.configPath);
+    if (config.enabled.includes(id)) writeConfig(options.configPath, toggle(config, id, false));
+  }
+  const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+  send(response, 200, { ok: true, id, live: true, ...(refreshed === null ? { modulesStale: true } : { modules: refreshed }) });
 }
 
 /** A layer refusal is an answer with its code; anything else is not ours to describe. */
