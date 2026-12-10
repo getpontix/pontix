@@ -44,7 +44,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -579,19 +579,29 @@ export interface Platform {
 
 /**
  * This process's platform. On Linux the libc is told the way npm and pnpm do:
- * the Node diagnostic report names a glibc runtime version, and a Linux build
- * without one is musl.
+ * the Node diagnostic report names a glibc runtime version when the runtime is
+ * glibc. When the report is unavailable or has no header, it cannot say, so the
+ * musl dynamic loader decides instead (as detect-libc does): musl when
+ * `/lib/ld-musl-*` exists, glibc otherwise. A failed report never turns a glibc
+ * host into musl on its own.
  */
 export function currentPlatform(): Platform {
   if (process.platform !== "linux") return { os: process.platform, cpu: process.arch };
-  let glibc = false;
+  return { os: process.platform, cpu: process.arch, libc: linuxLibc() };
+}
+
+function linuxLibc(): "glibc" | "musl" {
   try {
     const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: unknown } } | undefined)?.header;
-    glibc = typeof header?.glibcVersionRuntime === "string";
+    if (header !== undefined) return typeof header.glibcVersionRuntime === "string" ? "glibc" : "musl";
   } catch {
-    glibc = false;
+    // The report could not be produced: fall through to the loader check.
   }
-  return { os: process.platform, cpu: process.arch, libc: glibc ? "glibc" : "musl" };
+  try {
+    return readdirSync("/lib").some((name) => name.startsWith("ld-musl-")) ? "musl" : "glibc";
+  } catch {
+    return "glibc";
+  }
 }
 
 /** Whether an npm `os` or `cpu` list, with its `!` negations, admits `current`. */

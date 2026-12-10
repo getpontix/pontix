@@ -1235,7 +1235,6 @@ describe("a connector with pinned libraries", () => {
     it("installs an optional library built for this libc and skips the one built for the other", async () => {
       const wanted = registryFor(prebuilt(["glibc"], true));
       await layer({ fetch: wanted.fetch, platform: glibc }).install(prebuilt(["glibc"], true));
-      console.log(wanted.requests);
       expect(wanted.requests).toContain(`${REGISTRY}/bin/-/bin-1.0.0.tgz`);
       expect(readdirSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", ".pontix-deps")).sort()).toEqual(["bin@1.0.0", "top@1.0.0"]);
     });
@@ -1252,11 +1251,12 @@ describe("a connector with pinned libraries", () => {
     });
 
     it("ignores libc away from Linux", async () => {
-      const mac = registryFor(prebuilt(["musl"], false));
       // No os restriction match is needed here: libc alone must not decide on a platform that has none.
       const pkg = pinned([{ name: "top", version: "1.0.0" }, { name: "bin", version: "1.0.0" }], { top: "1.0.0", bin: "1.0.0" }, { entry: { bin: { libc: ["musl"] } } });
-      await layer({ fetch: registryFor(pkg).fetch, platform: { os: "darwin", cpu: "arm64" } }).install(pkg);
-      expect(mac.requests).toEqual([]);
+      const registry = registryFor(pkg);
+      await layer({ fetch: registry.fetch, platform: { os: "darwin", cpu: "arm64" } }).install(pkg);
+      // The musl-only library is required here and still installed: away from Linux libc is not a mismatch.
+      expect(registry.requests).toContain(`${REGISTRY}/bin/-/bin-1.0.0.tgz`);
       expect(activeJson()).toEqual({ telegram: "0.6.0" });
     });
   });
