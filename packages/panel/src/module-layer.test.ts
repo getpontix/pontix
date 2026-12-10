@@ -1031,6 +1031,39 @@ describe("a connector with pinned libraries", () => {
     expect(snapshot().sort()).toEqual(["active.json", "adapter-telegram@0.6.0"]);
   });
 
+  it("refuses a closure that outlasts the install deadline, leaves nothing, and releases the lock", async () => {
+    const pkg = standard();
+    const fake = registryFor(pkg);
+    const hung = `${REGISTRY}/mid/-/mid-2.0.0.tgz`;
+    // A registry that takes the request and never answers, and ignores the abort signal.
+    const stalling = ((input: string | URL | Request, init?: RequestInit) =>
+      String(input) === hung ? new Promise<Response>(() => undefined) : fake.fetch(input, init)) as typeof fetch;
+    const subject = layer({ fetch: stalling, installDeadlineMs: 150 });
+
+    const first = subject.install(pkg);
+    const second = subject.install(pkg);
+    expect((await refusal(first)).code).toBe("install_timeout");
+    // The second install ran only once the first let go of the lock, and had the same fate.
+    expect((await refusal(second)).code).toBe("install_timeout");
+    expect(snapshot()).toEqual([]);
+
+    // The layer still works: the same connector installs once the registry answers.
+    const healthy = layer({ fetch: fake.fetch, installDeadlineMs: 5_000 });
+    await healthy.install(pkg);
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+    expect(snapshot().sort()).toEqual(["active.json", "adapter-telegram@0.6.0"]);
+  });
+
+  it("keeps an earlier active.json when a later install times out", async () => {
+    const pkg = standard();
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+    const newer = { ...standard(), version: "0.7.0" };
+    const stalling = (() => new Promise<Response>(() => undefined)) as typeof fetch;
+    expect((await refusal(layer({ fetch: stalling, installDeadlineMs: 100 }).install(newer))).code).toBe("install_timeout");
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+    expect(snapshot().sort()).toEqual(["active.json", "adapter-telegram@0.6.0"]);
+  });
+
   it("accepts an empty closure for a connector without libraries, and no manifest when it declares none", async () => {
     await install(pinned([], {}, { id: "renfe" }));
     await install({ id: "wallapop", version: "0.6.0" });

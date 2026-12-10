@@ -93,7 +93,7 @@ interface Entry {
 /** While something is reported that no retry will clear, the installed set is re-read this often, so a hand install or an uninstall is noticed. */
 const REFRESH_MS = 5 * 60_000;
 /** `verifier_unavailable` is the signing trust root not being reachable: the network again. */
-const TRANSIENT = new Set(["network", "io", "verifier_unavailable"]);
+const TRANSIENT = new Set(["network", "install_timeout", "io", "verifier_unavailable"]);
 
 export class StartupInstaller {
   readonly #options: StartupInstallerOptions;

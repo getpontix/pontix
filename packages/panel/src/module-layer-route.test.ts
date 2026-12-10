@@ -188,6 +188,7 @@ describe("POST /api/modules/:id/update in a container with the module layer", ()
     ["verifier_unavailable", 422],
     ["not_newer", 409],
     ["network", 502],
+    ["install_timeout", 504],
     ["io", 500],
   ] as [RefusalCode, number][])("maps the refusal %s to %i with its code", async (code, status) => {
     const layer = fakeLayer();

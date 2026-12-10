@@ -1718,7 +1718,7 @@ function refuseLayer(response: ServerResponse, id: string, what: string, error: 
     throw error;
   }
   console.error(`pontix-panel: ${what} ${id}: refused (${error.code})`);
-  const status = error.code === "network" ? 502 : error.code === "io" ? 500 : error.code === "not_newer" ? 409 : 422;
+  const status = error.code === "network" ? 502 : error.code === "install_timeout" ? 504 : error.code === "io" ? 500 : error.code === "not_newer" ? 409 : 422;
   send(response, status, { ok: false, error: error.code, message: error.message });
 }
 
