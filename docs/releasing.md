@@ -266,7 +266,10 @@ manifest also sets `publishConfig.access`.
 
 The image `ghcr.io/getpontix/pontix` (the panel and `pontix serve --http`, every
 official connector baked in) is published by `.github/workflows/docker.yml`, by
-hand, and only from `main`. The release PR flow dispatches it for you.
+hand, and only from `main`. The release PR flow dispatches it for you. Before
+that, every pull request and push to `main` runs the `docker-e2e` job in `ci.yml`
+(`scripts/e2e-docker.sh`), which starts the built image with `compose.yaml` and
+checks the panel, the MCP endpoint and the sign-in browser's password.
 
 1. GitHub, Actions, **docker**, **Run workflow** on `main`. `dry_run` is on by
    default: it builds linux/amd64 and linux/arm64 and pushes nothing. Run it
