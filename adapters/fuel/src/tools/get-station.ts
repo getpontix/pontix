@@ -4,7 +4,7 @@ import { ATTRIBUTION } from "../shapes.js";
 import type { FuelSession } from "../session.js";
 
 export const getStationInput = z.object({
-  stationId: z.string().trim().regex(/^\d{1,8}$/, "Digits only").describe("The stationId from fuel_search_stations"),
+  stationId: z.string().trim().regex(/^\d{1,8}$/, "A station id is 1 to 8 digits").describe("The stationId from fuel_search_stations"),
 });
 
 export const getStationTool = defineTool<FuelSession, typeof getStationInput>({
