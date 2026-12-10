@@ -23,10 +23,19 @@
  *    attested `integrity`, and extracted from those same bytes by a reader that
  *    refuses links, devices, absolute paths and traversal.
  * 5. The package fits the image: its `@pontix/core` peer range accepts the
- *    image's core and it brings no dependency the image does not already carry
- *    at the exact same version. A connector the image does not bake in has no
- *    copy to vouch for a library, so it may bring none (only `@pontix/core`).
- * 6. No script of the package is ever run, and no second copy of core exists:
+ *    image's core. A connector the image bakes in brings no dependency the
+ *    image does not already carry at the exact same version (#72): the image
+ *    vouches for the library and the layer links that copy.
+ * 6. A connector the image does not bake in has no copy to vouch for a
+ *    library, so its libraries come from `pontix-deps.json`, a manifest of the
+ *    exact dependency closure (name, version, sha512 integrity) that the
+ *    release workflow embeds in the tarball. It is read only after 1-4 held,
+ *    so our signature vouches for it; each entry is then fetched from the
+ *    registry's own origin, its bytes compared with the pinned integrity,
+ *    refused if it has a lifecycle script or native code to build, and laid
+ *    out pnpm-style under `node_modules/.pontix-deps`. A connector with
+ *    libraries but no manifest (published before it existed) is refused.
+ * 7. No script of any package is ever run, and no second copy of core exists:
  *    the version directory links the image's own.
  *
  * Every refusal is a `LayerRefusal` with a code and a message for the operator,
@@ -37,7 +46,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
@@ -58,7 +67,11 @@ export type RefusalCode =
   | "invalid_package"
   | "core_incompatible"
   | "dependency_changed"
-  | "layer_only_dependency"
+  | "deps_manifest_missing"
+  | "deps_manifest_invalid"
+  | "deps_not_covered"
+  | "dependency_script"
+  | "dependency_native"
   | "too_large"
   | "has_image_copy"
   | "not_installed"
@@ -102,6 +115,14 @@ const MAX_TARBALL_BYTES = 20 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 100 * 1024 * 1024;
 const MAX_ENTRIES = 5_000;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
+/** How many third-party packages one connector's pinned closure may hold. */
+const MAX_DEPENDENCIES = 200;
+
+/** Where the release workflow embeds the pinned dependency closure; see `scripts/pack-deps.mjs`. */
+export const DEPENDENCY_MANIFEST = "pontix-deps.json";
+const DEPENDENCY_DIRECTORY = ".pontix-deps";
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall"] as const;
 const TIMEOUT_MS = 30_000;
 
 /**
@@ -514,6 +535,165 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The libraries a package.json asks for at run time: dependencies and optionalDependencies. */
+function declaredDependencies(manifest: Record<string, unknown>): [string, unknown][] {
+  return (["dependencies", "optionalDependencies"] as const).flatMap((field) => {
+    const declared = manifest[field];
+    return isRecord(declared) ? Object.entries(declared) : [];
+  });
+}
+
+/** One pinned package of a connector's dependency closure, as the signed manifest names it. */
+interface DependencyEntry {
+  readonly name: string;
+  readonly version: string;
+  readonly digestHex: string;
+  readonly tarball: string | undefined;
+  /** Its own dependencies: name to exact version, each another entry of the closure. */
+  readonly edges: Readonly<Record<string, string>>;
+}
+
+interface DependencyPlan {
+  /** What the connector's package.json declares: name to exact version. */
+  readonly direct: Readonly<Record<string, string>>;
+  /** The entries this platform installs, reachable from `direct`. */
+  readonly entries: readonly DependencyEntry[];
+}
+
+const entryKey = (name: string, version: string): string => `${name}@${version}`;
+
+/** Whether an npm `os` or `cpu` list, with its `!` negations, admits `current`. */
+function platformAllows(list: unknown, current: string): boolean {
+  if (!Array.isArray(list) || list.length === 0) return true;
+  const items = list.filter((item): item is string => typeof item === "string");
+  if (items.some((item) => item === `!${current}`)) return false;
+  const positive = items.filter((item) => !item.startsWith("!"));
+  return positive.length === 0 || positive.includes(current);
+}
+
+const badManifest = (why: string): LayerRefusal =>
+  new LayerRefusal("deps_manifest_invalid", `The connector's dependency manifest (${DEPENDENCY_MANIFEST}) is not valid: ${why}.`);
+
+/**
+ * The plan a connector's `pontix-deps.json` describes, or a refusal. Pure: it
+ * reads nothing but its arguments. `declared` is what the connector's own
+ * package.json asks for; the manifest must pin exactly those, at exactly those
+ * versions, and a closure that is complete (every edge lands on an entry) and
+ * tight (every entry is reachable). Ranges are refused everywhere.
+ */
+function parseDependencyManifest(
+  raw: string,
+  name: string,
+  version: string,
+  declared: Readonly<Record<string, unknown>>,
+  sameOrigin: (url: string) => boolean,
+  platform: { readonly os: string; readonly cpu: string },
+): DependencyPlan {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw badManifest("it is not JSON");
+  }
+  if (!isRecord(parsed) || parsed["format"] !== 1) throw badManifest("it is not a format 1 document");
+  if (parsed["package"] !== name || parsed["version"] !== version) throw badManifest("it was written for another package or version");
+
+  const exact = (label: string, value: unknown): string => {
+    if (typeof value !== "string" || !EXACT_VERSION.test(value)) {
+      throw badManifest(`${label} is ${typeof value === "string" ? `the range or tag "${value}"` : "not a version"}, not an exact version`);
+    }
+    return value;
+  };
+  const pinnedName = (value: string): string => {
+    if (!PACKAGE_NAME.test(value) || value.length > 214 || value === "@pontix/core") throw badManifest(`"${value}" is not an installable package name`);
+    return value;
+  };
+
+  const rawDirect = parsed["direct"];
+  const rawEntries = parsed["dependencies"];
+  if (!isRecord(rawDirect) || !Array.isArray(rawEntries)) throw badManifest("it lacks its direct list or its dependencies");
+  if (rawEntries.length > MAX_DEPENDENCIES) {
+    throw new LayerRefusal("too_large", `The connector's dependency closure holds more than ${MAX_DEPENDENCIES} packages.`);
+  }
+
+  const direct: Record<string, string> = {};
+  for (const [dependency, wanted] of Object.entries(rawDirect)) direct[pinnedName(dependency)] = exact(`the direct dependency ${dependency}`, wanted);
+
+  const all = new Map<string, DependencyEntry & { readonly installable: boolean }>();
+  for (const item of rawEntries) {
+    if (!isRecord(item)) throw badManifest("an entry is not an object");
+    const entryName = pinnedName(typeof item["name"] === "string" ? item["name"] : "");
+    const entryVersion = exact(entryName, item["version"]);
+    const match = SHA512_INTEGRITY.exec(typeof item["integrity"] === "string" ? item["integrity"] : "");
+    if (match === null) throw badManifest(`${entryName}@${entryVersion} has no sha512 integrity`);
+    let tarball: string | undefined;
+    if (item["tarball"] !== undefined) {
+      if (typeof item["tarball"] !== "string" || !sameOrigin(item["tarball"])) {
+        throw badManifest(`${entryName}@${entryVersion} is not served from the npm registry's own origin`);
+      }
+      tarball = item["tarball"];
+    }
+    const edges: Record<string, string> = {};
+    const rawEdges = item["dependencies"] ?? {};
+    if (!isRecord(rawEdges)) throw badManifest(`${entryName}@${entryVersion} has malformed dependencies`);
+    for (const [edge, wanted] of Object.entries(rawEdges)) {
+      edges[pinnedName(edge)] = exact(`${entryName}@${entryVersion} depends on ${edge}, which`, wanted);
+    }
+
+    const key = entryKey(entryName, entryVersion);
+    if (all.has(key)) throw badManifest(`${key} is listed twice`);
+    all.set(key, {
+      name: entryName,
+      version: entryVersion,
+      digestHex: Buffer.from(match[1] as string, "base64").toString("hex"),
+      tarball,
+      edges,
+      installable: platformAllows(item["os"], platform.os) && platformAllows(item["cpu"], platform.cpu),
+    });
+  }
+
+  // What the connector declares must be what the manifest pins, no more and no less.
+  for (const [dependency, wanted] of Object.entries(declared)) {
+    if (typeof wanted !== "string" || !EXACT_VERSION.test(wanted)) {
+      throw badManifest(`the connector asks for ${dependency}@${String(wanted)}, a range or tag rather than an exact version`);
+    }
+    if (direct[dependency] !== wanted || !all.has(entryKey(dependency, wanted))) {
+      throw new LayerRefusal(
+        "deps_not_covered",
+        `The connector depends on ${dependency}@${wanted}, and its pinned dependency manifest does not cover it.`,
+      );
+    }
+  }
+  for (const dependency of Object.keys(direct)) {
+    if (!(dependency in declared)) throw badManifest(`it pins ${dependency}, which the connector does not declare`);
+  }
+
+  // The closure must be closed and tight; an edge to a package this platform skips is dropped.
+  const directKeys = new Set(Object.entries(direct).map(([dependency, wanted]) => entryKey(dependency, wanted)));
+  const reached = new Map<string, DependencyEntry>();
+  const queue = [...directKeys];
+  while (queue.length > 0) {
+    const key = queue.pop() as string;
+    if (reached.has(key)) continue;
+    const entry = all.get(key);
+    if (entry === undefined) throw badManifest(`${key} is depended on but not pinned`);
+    if (!entry.installable) {
+      if (directKeys.has(key)) throw badManifest(`${key} does not support this platform`);
+      continue;
+    }
+    reached.set(key, entry);
+    for (const [edge, wanted] of Object.entries(entry.edges)) queue.push(entryKey(edge, wanted));
+  }
+  for (const [key, entry] of all) {
+    if (entry.installable && !reached.has(key)) throw badManifest(`${key} is pinned but nothing depends on it`);
+  }
+  const entries = [...reached.values()].map((entry) => ({
+    ...entry,
+    edges: Object.fromEntries(Object.entries(entry.edges).filter(([edge, wanted]) => reached.has(entryKey(edge, wanted)))),
+  }));
+  return { direct, entries };
+}
+
 export class ModuleLayer {
   readonly #layer: string;
   readonly #tuf: string;
@@ -668,8 +848,12 @@ export class ModuleLayer {
       const temp = join(this.#layer, `.tmp-${randomBytes(8).toString("hex")}`);
       try {
         await this.#unpack(temp, files);
-        await this.#check(temp, id, name, version);
+        const plan = await this.#check(temp, id, name, version);
         await this.#link(temp, id, await this.#manifestOf(temp));
+        if (plan !== undefined) {
+          const used = files.reduce((sum, file) => sum + file.data.length, 0);
+          await this.#installDependencies(temp, plan, used);
+        }
         await rm(finalDir, { recursive: true, force: true });
         await rename(temp, finalDir);
       } catch (error) {
@@ -794,7 +978,7 @@ export class ModuleLayer {
     }
   }
 
-  async #download(url: string, digestHex: string): Promise<Buffer> {
+  async #download(url: string, digestHex: string, mismatch = "The downloaded package is not the one that was attested."): Promise<Buffer> {
     const response = await this.#get(url, "application/octet-stream");
     if (!response.ok) throw new LayerRefusal("network", `The npm registry answered ${response.status} for the tarball.`);
     const tooLarge = new LayerRefusal("too_large", "The package is larger than the installer accepts.");
@@ -823,7 +1007,7 @@ export class ModuleLayer {
 
     const tarball = Buffer.concat(chunks);
     if (createHash("sha512").update(tarball).digest("hex") !== digestHex) {
-      throw new LayerRefusal("integrity_mismatch", "The downloaded package is not the one that was attested.");
+      throw new LayerRefusal("integrity_mismatch", mismatch);
     }
     return tarball;
   }
@@ -855,13 +1039,17 @@ export class ModuleLayer {
       const manifest = await this.#manifestOf(directory);
       if (manifest["name"] !== name || manifest["version"] !== version) return false;
       const main = typeof manifest["main"] === "string" ? manifest["main"] : "dist/index.js";
-      return existsSync(resolve(directory, main)) && existsSync(join(directory, "node_modules", "@pontix", "core"));
+      if (!existsSync(resolve(directory, main)) || !existsSync(join(directory, "node_modules", "@pontix", "core"))) return false;
+      // Every library the package declares must resolve too: a half-written layout is not complete.
+      return declaredDependencies(manifest).every(([dependency]) =>
+        existsSync(join(directory, "node_modules", ...dependency.split("/"), "package.json")),
+      );
     } catch {
       return false;
     }
   }
 
-  async #check(directory: string, id: string, name: string, version: string): Promise<void> {
+  async #check(directory: string, id: string, name: string, version: string): Promise<DependencyPlan | undefined> {
     let manifest: Record<string, unknown>;
     try {
       manifest = await this.#manifestOf(directory);
@@ -896,23 +1084,22 @@ export class ModuleLayer {
       }
     }
 
-    // The rule for a library of an adapter is "unchanged from the image's copy":
-    // the image vouches for the exact version, and the layer links that copy. A
-    // connector the image does not bake in has no copy to vouch for anything, so
-    // it may bring no library at all: only `@pontix/core`, which the image
-    // always has. A connector with a library arrives with a new image.
-    const layerOnly = this.#bakedDir(id) === undefined;
-    const allowed = layerOnly ? [] : (ADAPTER_DEPENDENCY_EXCEPTIONS[id] ?? []);
+    const bundled = manifest["bundleDependencies"] ?? manifest["bundledDependencies"];
+    if (bundled !== undefined && bundled !== false && !(Array.isArray(bundled) && bundled.length === 0)) {
+      throw new LayerRefusal("dependency_changed", "This version bundles its own dependencies: it needs a new image.");
+    }
+
+    // A connector the image bakes in keeps #72's rule, "unchanged from the image's
+    // copy": the image vouches for the exact version and the layer links that copy.
+    // One the image does not bake in has no copy, so its libraries come from the
+    // pinned closure our signed tarball carries.
+    if (this.#bakedDir(id) === undefined) return this.#layerOnlyDependencies(directory, name, version, manifest);
+    const allowed = ADAPTER_DEPENDENCY_EXCEPTIONS[id] ?? [];
     for (const field of ["dependencies", "optionalDependencies"] as const) {
       const declared = isRecord(manifest[field]) ? manifest[field] : {};
       for (const [dependency, wanted] of Object.entries(declared)) {
         if (!allowed.includes(dependency)) {
-          throw new LayerRefusal(
-            layerOnly ? "layer_only_dependency" : "dependency_changed",
-            layerOnly
-              ? `This connector depends on ${dependency}, and the image has no copy of the connector to take it from: it needs a new image.`
-              : `This version depends on ${dependency}, which the image does not carry: it needs a new image.`,
-          );
+          throw new LayerRefusal("dependency_changed", `This version depends on ${dependency}, which the image does not carry: it needs a new image.`);
         }
         const baked = this.#imageDependency(id, dependency);
         if (field !== "dependencies" || typeof wanted !== "string" || !EXACT_VERSION.test(wanted) || baked?.version !== wanted) {
@@ -923,15 +1110,120 @@ export class ModuleLayer {
         }
       }
     }
-    const bundled = manifest["bundleDependencies"] ?? manifest["bundledDependencies"];
-    if (bundled !== undefined && bundled !== false && !(Array.isArray(bundled) && bundled.length === 0)) {
-      throw new LayerRefusal("dependency_changed", "This version bundles its own dependencies: it needs a new image.");
+    return undefined;
+  }
+
+  /**
+   * The plan for a connector the image does not bake in: its `pontix-deps.json`,
+   * read from the package our signature and checksum already vouched for.
+   * Undefined when the connector has no library, which needs no manifest.
+   */
+  async #layerOnlyDependencies(
+    directory: string,
+    name: string,
+    version: string,
+    manifest: Record<string, unknown>,
+  ): Promise<DependencyPlan | undefined> {
+    const declared = Object.fromEntries(declaredDependencies(manifest));
+    if ("@pontix/core" in declared) throw badManifest("@pontix/core must be a peer dependency, not a dependency");
+    let raw: string | undefined;
+    try {
+      const file = join(directory, DEPENDENCY_MANIFEST);
+      if (existsSync(file)) {
+        raw = await readFile(file, "utf8");
+        if (Buffer.byteLength(raw) > MAX_JSON_BYTES) throw badManifest("it is larger than the installer accepts");
+      }
+    } catch (error) {
+      throw error instanceof LayerRefusal ? error : badManifest("it could not be read");
+    }
+    if (raw === undefined) {
+      if (Object.keys(declared).length === 0) return undefined;
+      throw new LayerRefusal(
+        "deps_manifest_missing",
+        `This connector depends on ${Object.keys(declared).join(", ")}, but its release carries no pinned dependency manifest (${DEPENDENCY_MANIFEST}), so the module layer cannot vouch for them: it needs a newer release of the connector, or a new image.`,
+      );
+    }
+    const plan = parseDependencyManifest(raw, name, version, declared, (url) => this.#sameOrigin(url), {
+      os: process.platform,
+      cpu: process.arch,
+    });
+    return plan.entries.length === 0 ? undefined : plan;
+  }
+
+  /**
+   * Fetches, verifies and lays out a connector's pinned closure under
+   * `node_modules/.pontix-deps`, one directory per `name@version` the way pnpm
+   * does, so two versions of a library coexist and Node's resolution (which
+   * follows the real path of a symlink) finds each package's own libraries
+   * beside it. Only the connector's direct dependencies are linked at the top.
+   * Nothing is executed. `used` is what the connector's own files already take
+   * of the unpacked budget.
+   */
+  async #installDependencies(directory: string, plan: DependencyPlan, used: number): Promise<void> {
+    const store = join(directory, "node_modules", DEPENDENCY_DIRECTORY);
+    const slot = (name: string, version: string): string => join(store, `${name.replace("/", "+")}@${version}`, "node_modules");
+    const where = (name: string, version: string): string => join(slot(name, version), ...name.split("/"));
+    let unpacked = used;
+
+    for (const entry of plan.entries) {
+      const base = entry.name.slice(entry.name.lastIndexOf("/") + 1);
+      const url = entry.tarball ?? `${this.#registry}/${entry.name}/-/${base}-${entry.version}.tgz`;
+      const archive = await this.#download(
+        url,
+        entry.digestHex,
+        `${entryKey(entry.name, entry.version)} is not the package the signed dependency manifest pins.`,
+      );
+      const files = readPackageTarball(archive);
+      unpacked += files.reduce((sum, file) => sum + file.data.length, 0);
+      if (unpacked > MAX_UNPACKED_BYTES) throw new LayerRefusal("too_large", "The connector and its dependencies unpack to more than the installer accepts.");
+      this.#inspectDependency(entry, files);
+      await this.#unpack(where(entry.name, entry.version), files);
+    }
+
+    const link = async (at: string, target: string): Promise<void> => {
+      await mkdir(dirname(at), { recursive: true });
+      await symlink(relative(dirname(at), target), at, "dir");
+    };
+    for (const entry of plan.entries) {
+      for (const [edge, wanted] of Object.entries(entry.edges)) {
+        await link(join(slot(entry.name, entry.version), ...edge.split("/")), where(edge, wanted));
+      }
+    }
+    for (const [name, wanted] of Object.entries(plan.direct)) {
+      await link(join(directory, "node_modules", ...name.split("/")), where(name, wanted));
+    }
+  }
+
+  /** What a pinned library must be on the inside: itself, with nothing that runs or builds. */
+  #inspectDependency(entry: DependencyEntry, files: readonly TarFile[]): void {
+    const label = entryKey(entry.name, entry.version);
+    const file = files.find((candidate) => candidate.path === "package.json");
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(file?.data.toString("utf8") ?? "");
+    } catch {
+      throw new LayerRefusal("invalid_package", `${label} has no readable package.json.`);
+    }
+    if (!isRecord(manifest) || manifest["name"] !== entry.name || manifest["version"] !== entry.version) {
+      throw new LayerRefusal("invalid_package", `${label} is not the package its manifest entry names.`);
+    }
+    if (files.some((candidate) => candidate.path === "binding.gyp") || manifest["gypfile"] === true) {
+      throw new LayerRefusal(
+        "dependency_native",
+        `${label} has native code that must be compiled when it is installed, which the module layer never does: it needs a new image.`,
+      );
+    }
+    const scripts = isRecord(manifest["scripts"]) ? manifest["scripts"] : {};
+    const script = LIFECYCLE_SCRIPTS.find((hook) => hook in scripts);
+    if (script !== undefined) {
+      throw new LayerRefusal("dependency_script", `${label} runs a ${script} script when it is installed, which the module layer never does.`);
     }
   }
 
   async #link(directory: string, id: string, manifest: Record<string, unknown>): Promise<void> {
     const links: [string, string][] = [["@pontix/core", this.#coreDir()]];
-    const declared = isRecord(manifest["dependencies"]) ? Object.keys(manifest["dependencies"]) : [];
+    // A connector the image does not bake in has its libraries laid out from its manifest instead.
+    const declared = this.#bakedDir(id) === undefined ? [] : declaredDependencies(manifest).map(([dependency]) => dependency);
     for (const dependency of declared) {
       const baked = this.#imageDependency(id, dependency);
       if (baked === undefined) throw new LayerRefusal("dependency_changed", `The image has no copy of ${dependency}: it needs a new image.`);
