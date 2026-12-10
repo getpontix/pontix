@@ -12,6 +12,7 @@ import type { Activity, CallEvent } from "../status.js";
 export type { PanelAccount, PanelCredential, PanelModule } from "../modules.js";
 export type { CatalogEntry, CatalogItem, InstallDescriptor } from "../catalog.js";
 export type { ModuleUpdate, UpdatesAnswer } from "../updates.js";
+export type { StartupInstallStatus } from "../startup-install.js";
 export type { PontixRelease, PontixUpdateAnswer } from "../pontix-updates.js";
 export type { FilesAnswer, UploadAnswer } from "../files-api.js";
 export type { StoredFileEntry } from "@pontix/core";

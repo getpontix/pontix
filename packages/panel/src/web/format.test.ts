@@ -201,7 +201,7 @@ describe("layerRefusalText", () => {
   it("has a sentence in every language for every code the server sends", () => {
     const codes = [
       "verifier_unavailable", "identity_mismatch", "no_provenance", "integrity_mismatch",
-      "core_incompatible", "dependency_changed", "network", "io",
+      "core_incompatible", "dependency_changed", "network", "io", "registry", "unexpected",
       "deps_manifest_missing", "deps_manifest_invalid", "deps_not_covered", "dependency_script", "dependency_native",
     ];
     for (const strings of Object.values(STRINGS)) {

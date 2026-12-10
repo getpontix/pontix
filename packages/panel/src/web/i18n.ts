@@ -59,6 +59,8 @@ export interface Strings {
   readonly modulesEmpty: string;
   readonly modulesSub: string;
   readonly configUnreadable: string;
+  /** One note per enabled connector that is not installed: `{a}` is its id, `{b}` the reason. */
+  readonly startupInstall: { readonly installing: string; readonly waiting: string; readonly failed: string; readonly needsInstall: string };
   readonly stateOff: string;
   readonly stateNeedsCredentials: string;
   readonly stateEnabled: string;
@@ -430,6 +432,12 @@ export const STRINGS: Record<Locale, Strings> = {
     modulesReadyOf: "{a} of {b} ready",
     modulesEmpty: "Nothing added yet. Pick a connector in the Catalog.",
     configUnreadable: "{a} can't be read, so changes are not saved. Fix the file or remove it, then reload.",
+    startupInstall: {
+      installing: "{a} is enabled but not installed yet. Pontix is installing it from npm; reload in a moment.",
+      waiting: "{a} is enabled but could not be installed: {b} Pontix will try again on its own.",
+      failed: "{a} is enabled but could not be installed: {b} Pontix tries again the next time it starts.",
+      needsInstall: "{a} is enabled but not installed, and installing in place is off. Install it, or rebuild the image with it.",
+    },
     modulesSub: "credentials apply while pontix runs · adding or removing a connector needs a restart",
     stateOff: "off",
     stateNeedsCredentials: "needs credentials",
@@ -600,6 +608,8 @@ export const STRINGS: Record<Locale, Strings> = {
       dependency_script: "A library of this connector runs a script when it is installed, which Pontix never does, so it was refused.",
       dependency_native: "A library of this connector carries native code (a compiled binary or a build step), which Pontix never installs into the module layer. Pull a new image.",
       network: "Could not reach the registry or the signing trust roots. Try again in a moment.",
+      registry: "The registry did not give a release of this connector. It may be unreachable.",
+      unexpected: "The install failed unexpectedly. See the panel log.",
       io: "Could not write to the data volume. Check that it is writable.",
       has_image_copy: "The image carries this connector, so there is nothing to uninstall.",
       not_installed: "This connector is not installed in the module layer.",
@@ -802,6 +812,12 @@ export const STRINGS: Record<Locale, Strings> = {
     modulesReadyOf: "{a} de {b} listos",
     modulesEmpty: "Todavía no has añadido nada. Elige un conector en el Catálogo.",
     configUnreadable: "No se puede leer {a}, así que los cambios no se guardan. Corrige el archivo o elimínalo y recarga la página.",
+    startupInstall: {
+      installing: "{a} está activado pero todavía no instalado. Pontix lo está instalando desde npm; recarga en un momento.",
+      waiting: "{a} está activado pero no se pudo instalar: {b} Pontix lo volverá a intentar por su cuenta.",
+      failed: "{a} está activado pero no se pudo instalar: {b} Pontix lo vuelve a intentar la próxima vez que arranque.",
+      needsInstall: "{a} está activado pero no instalado, y la instalación en el sitio está desactivada. Instálalo o reconstruye la imagen con él.",
+    },
     modulesSub: "las credenciales se aplican con pontix en marcha · añadir o quitar un conector sí necesita reinicio",
     stateOff: "inactivo",
     stateNeedsCredentials: "faltan credenciales",
@@ -973,6 +989,8 @@ export const STRINGS: Record<Locale, Strings> = {
       dependency_script: "Una librería de este conector ejecuta un script al instalarse, algo que Pontix nunca hace, así que se rechazó.",
       dependency_native: "Una librería de este conector trae código nativo (un binario compilado o un paso de compilación), algo que Pontix nunca instala en la capa de módulos. Descarga una imagen nueva.",
       network: "No se pudo contactar con el registro ni con las raíces de confianza de firma. Inténtalo de nuevo en un momento.",
+      registry: "El registro no dio ninguna versión de este conector. Puede que no esté accesible.",
+      unexpected: "La instalación falló de forma inesperada. Consulta el registro del panel.",
       io: "No se pudo escribir en el volumen de datos. Comprueba que sea escribible.",
       has_image_copy: "La imagen incluye este conector, así que no hay nada que desinstalar.",
       not_installed: "Este conector no está instalado en la capa de módulos.",

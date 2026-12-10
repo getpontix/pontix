@@ -310,6 +310,29 @@ describe("the modules pane", () => {
     expect(empty).toContain('class="note"');
   });
 
+  it("shows each enabled connector that is not installed as its own note, in both languages", () => {
+    const pendingInstalls = [
+      { id: "telegram", state: "failed" as const, code: "integrity_mismatch", message: "x", attempts: 1 },
+      { id: "wallapop", state: "waiting" as const, code: "network", message: "x", attempts: 2 },
+      { id: "renfe", state: "needs_install" as const, message: "x", attempts: 0 },
+      { id: "duin", state: "installing" as const, message: "x", attempts: 1 },
+    ];
+    const en = modulesView(state({ pendingInstalls }));
+    const es = modulesView(state({ pendingInstalls, locale: "es" }));
+    const empty = modulesView(state({ modules: [], pendingInstalls }));
+
+    expect(en).toContain("telegram is enabled but could not be installed: The downloaded package does not match");
+    expect(en).toContain("tries again the next time it starts");
+    expect(en).toContain("wallapop is enabled but could not be installed: Could not reach the registry");
+    expect(en).toContain("will try again on its own");
+    expect(en).toContain("renfe is enabled but not installed, and installing in place is off");
+    expect(en).toContain("duin is enabled but not installed yet");
+    expect(es).toContain("telegram está activado pero no se pudo instalar");
+    expect(es).toContain("renfe está activado pero no instalado");
+    expect(empty).toContain("telegram is enabled but could not be installed");
+    expect(modulesView(state())).not.toContain("is enabled but");
+  });
+
   it("says, in both languages, that the server runs with --allow-third-party-data", () => {
     const activity = { reported: true, running: true, events: [], drift: [], allowThirdPartyData: true };
     const en = modulesView(state({ activity }));
