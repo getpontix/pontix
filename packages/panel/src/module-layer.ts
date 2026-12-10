@@ -682,7 +682,7 @@ function parseDependencyManifest(
       const rawEdges = item[field] ?? {};
       if (!isRecord(rawEdges)) throw badManifest(`${entryName}@${entryVersion} has malformed ${field}`);
       for (const [edge, wanted] of Object.entries(rawEdges)) {
-        if (edge in edges) throw badManifest(`${entryName}@${entryVersion} lists ${edge} as both required and optional`);
+        if (Object.hasOwn(edges, edge)) throw badManifest(`${entryName}@${entryVersion} lists ${edge} as both required and optional`);
         edges[pinnedName(edge)] = exact(`${entryName}@${entryVersion} depends on ${edge}, which`, wanted);
         if (field === "optionalDependencies") optionalEdges.add(edge);
       }

@@ -1283,6 +1283,18 @@ describe("a connector with pinned libraries", () => {
     await expectRefused("deps_manifest_invalid", install(pkg));
   });
 
+  it("installs a library whose name is an Object.prototype key, such as constructor", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0", optionalEdges: { constructor: "1.0.0" } },
+        { name: "constructor", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+    );
+    await install(pkg);
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
+  });
+
   it("skips an optional dependency this platform cannot run, as npm does, and still reuses the directory", async () => {
     const pkg = pinned(
       [
