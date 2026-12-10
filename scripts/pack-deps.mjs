@@ -21,10 +21,10 @@
  *       "format": 1,
  *       "package": "@pontix/adapter-telegram",
  *       "version": "0.6.0",
- *       "direct": { "@mtcute/node": "0.32.8" },
+ *       "direct": { "@mtcute/core": "0.32.8" },
  *       "dependencies": [
  *         {
- *           "name": "@mtcute/node",
+ *           "name": "@mtcute/core",
  *           "version": "0.32.8",
  *           "integrity": "sha512-...",
  *           "tarball": "https://registry.npmjs.org/...",   // only when the lockfile has one

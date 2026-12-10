@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // because `mtcute.ts` imports the library lazily, at call time.
 const built = vi.hoisted(() => [] as Record<string, unknown>[]);
 
-vi.mock("@mtcute/node", () => ({
+vi.mock("./node-runtime.js", () => ({
   MemoryStorage: class {},
   tl: { RpcError: { is: () => false } },
   TelegramClient: class {

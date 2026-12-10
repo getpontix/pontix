@@ -326,7 +326,7 @@ publishes, and record that workflow as its build; the tarball is downloaded once
 (at most 20 MB), its sha512 compared, and unpacked from those same bytes with
 no symlinks, absolute paths or traversal; the adapter's `@pontix/core` peer range
 must accept the image's core, and no dependency beyond the contract's one
-exception (`telegram` and `@mtcute/node`, at the exact version the image has) is
+exception (`telegram` and its `@mtcute/core`, `@mtcute/wasm`, `@fuman/node` and `@fuman/net`, at the exact version the image has) is
 allowed, otherwise the answer is "needs a new image". That rule is "unchanged from
 the image's copy", so a connector the image does not have, which has no copy to
 vouch for a library, may bring none: only `@pontix/core`. Adapters that depend on

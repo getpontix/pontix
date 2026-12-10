@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import * as mt from "@mtcute/node";
+import * as mt from "./node-runtime.js";
 import { TelegramRpcError } from "./port.js";
 import { describeMedia, mapStreamErrors, wrap } from "./mtcute.js";
 

@@ -511,7 +511,7 @@ and refuses (writing nothing) at the first failure:
 5. **It must fit the image.** The package's `@pontix/core` peer range must accept
    the core the image carries. A connector the image bakes in may bring no
    dependency beyond the adapter contract's one exception (`telegram` and
-   `@mtcute/node`), and then only at the exact version the image already has:
+   `@mtcute/core`, `@mtcute/wasm`, `@fuman/node`, `@fuman/net`), and then only at the exact version the image already has:
    the image vouches for it and the layer links that copy. Otherwise the answer
    is "this needs a new image".
 6. **Pinned libraries, for a connector the image does not carry.** Such a

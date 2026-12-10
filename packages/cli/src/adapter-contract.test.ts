@@ -97,39 +97,46 @@ describe("offendingDependencies", () => {
 describe("the per-adapter dependency exception", () => {
   const peers = { "@pontix/core": "workspace:^" };
 
-  it("names telegram and its protocol library, and nothing else", () => {
-    expect(ADAPTER_DEPENDENCY_EXCEPTIONS).toEqual({ telegram: ["@mtcute/node"] });
+  it("names telegram and its protocol libraries, and nothing else", () => {
+    expect(ADAPTER_DEPENDENCY_EXCEPTIONS).toEqual({
+      telegram: ["@fuman/net", "@fuman/node", "@mtcute/core", "@mtcute/wasm"],
+    });
   });
 
   it("lets telegram depend on its library, pinned exactly", () => {
-    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/core": "0.32.8" } };
     expect(offendingDependencies(manifest, "telegram")).toEqual([]);
   });
 
   it("does not extend to another adapter", () => {
-    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
-    expect(offendingDependencies(manifest, "wallapop")).toEqual(["@mtcute/node"]);
-    expect(offendingDependencies(manifest)).toEqual(["@mtcute/node"]);
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/core": "0.32.8" } };
+    expect(offendingDependencies(manifest, "wallapop")).toEqual(["@mtcute/core"]);
+    expect(offendingDependencies(manifest)).toEqual(["@mtcute/core"]);
   });
 
   it("reads the exception map by own keys only, so `constructor` finds nothing", () => {
-    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/core": "0.32.8" } };
     for (const id of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
-      expect(offendingDependencies(manifest, id), id).toEqual(["@mtcute/node"]);
+      expect(offendingDependencies(manifest, id), id).toEqual(["@mtcute/core"]);
     }
   });
 
   it("refuses a range, a tag or a prefix instead of an exact version", () => {
     for (const version of ["^0.32.8", "~0.32.8", ">=0.32.8", "0.32", "0.x", "latest", "*", "workspace:*", ""]) {
-      const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": version } };
-      expect(offendingDependencies(manifest, "telegram"), `version "${version}"`).toEqual(["@mtcute/node"]);
+      const manifest = { peerDependencies: peers, dependencies: { "@mtcute/core": version } };
+      expect(offendingDependencies(manifest, "telegram"), `version "${version}"`).toEqual(["@mtcute/core"]);
     }
+  });
+
+  it("refuses @mtcute/node for telegram: it hard-depends on a native module", () => {
+    const manifest = { peerDependencies: peers, dependencies: { "@mtcute/node": "0.32.8" } };
+    expect(offendingDependencies(manifest, "telegram")).toEqual(["@mtcute/node"]);
   });
 
   it("still refuses any other library for telegram", () => {
     const manifest = {
       peerDependencies: peers,
-      dependencies: { "@mtcute/node": "0.32.8", undici: "6.0.0" },
+      dependencies: { "@mtcute/core": "0.32.8", undici: "6.0.0" },
     };
     expect(offendingDependencies(manifest, "telegram")).toEqual(["undici"]);
   });

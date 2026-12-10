@@ -131,7 +131,7 @@ const TIMEOUT_MS = 30_000;
  * the contract's reasons for each entry live there.
  */
 const ADAPTER_DEPENDENCY_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
-  telegram: ["@mtcute/node"],
+  telegram: ["@fuman/net", "@fuman/node", "@mtcute/core", "@mtcute/wasm"],
 };
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;

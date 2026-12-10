@@ -47,7 +47,10 @@
     "pontix-deps.json"
   ],
   "dependencies": {
-    "@mtcute/node": "0.32.8"
+    "@fuman/net": "0.0.23",
+    "@fuman/node": "0.0.23",
+    "@mtcute/core": "0.32.8",
+    "@mtcute/wasm": "0.32.8"
   },
   "peerDependencies": {
     "@pontix/core": "workspace:^"
