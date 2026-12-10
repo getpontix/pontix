@@ -358,7 +358,7 @@ read (from the `/data/tuf` cache) only when something is installed.
 
 **Installing what is enabled, at start.** After the panel is listening it
 compares the ids enabled in `panel.json` with what `pontix inspect` lists (the
-layer) and installs each missing one at the registry's `latest` release through
+layer) and installs each missing one at the newest release whose `@pontix/core` peer range accepts the image's core (not blindly `latest`, which may need a newer core) through
 the same `ModuleLayer.install`, so a fresh or upgraded volume gets its enabled
 connectors without a click. It lives in the panel because the panel owns the
 config and the installer; `pontix serve` never blocks on the network and picks

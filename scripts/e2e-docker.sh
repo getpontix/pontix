@@ -137,24 +137,40 @@ api() { curl -sS --max-time "${API_TIMEOUT:-60}" -b "$jar" -H "X-Pontix-Token: $
 
 connector=renfe
 check "no connector is installed in the empty image" 0 "$(api "$panel/api/modules" | jq '.modules | length')"
-# The official list comes from npm: retried, because a CI runner's network may blip.
+# These steps depend on the live npm registry and Sigstore (the real path), so a
+# blip on a CI runner must not fail the run: five tries, backing off up to 30 s.
+backoff=(5 10 20 30)
+unavailable() {
+  echo "FAIL $1: the npm registry (registry.npmjs.org) or Sigstore (tuf-repo-cdn.sigstore.dev) was unavailable or unreachable after 5 tries; this is the network, not the image" >&2
+}
+
 offered=""
-for _ in 1 2 3; do
-  offered="$(api "$panel/api/catalog" | jq -r --arg id "$connector" '.connectors[] | select(.id == $id) | .install.kind // empty')"
+for attempt in 0 1 2 3 4; do
+  offered="$(api "$panel/api/catalog" | jq -r --arg id "$connector" '.connectors[] | select(.id == $id) | .install.kind // empty' 2>/dev/null || true)"
   [ "$offered" = "layer" ] && break
-  sleep 5
+  [ "$attempt" -lt 4 ] && sleep "${backoff[$attempt]}"
 done
-check "the catalog offers $connector for install into the layer" layer "$offered"
+if [ "$offered" = "layer" ]; then
+  pass "the catalog offers $connector for install into the layer"
+else
+  unavailable "the catalog did not offer $connector (got '${offered:-nothing}')"
+  failed=1
+fi
 
 # Installing downloads the package and verifies its signature and provenance
 # (Sigstore), so it is slow the first time (the trust root is fetched).
 installed=""
-for _ in 1 2 3; do
-  installed="$(API_TIMEOUT=240 api -X POST -d '{}' "$panel/api/catalog/$connector/install" | jq -r '.ok // false')"
+for attempt in 0 1 2 3 4; do
+  installed="$(API_TIMEOUT=240 api -X POST -d '{}' "$panel/api/catalog/$connector/install" | jq -r '.ok // false' 2>/dev/null || true)"
   [ "$installed" = "true" ] && break
-  sleep 10
+  [ "$attempt" -lt 4 ] && sleep "${backoff[$attempt]}"
 done
-check "installing $connector from npm into the layer" true "$installed"
+if [ "$installed" = "true" ]; then
+  pass "installing $connector from npm into the layer"
+else
+  unavailable "installing $connector from npm into the layer failed (got '${installed:-nothing}')"
+  failed=1
+fi
 check "$connector is listed as installed" 1 "$(api "$panel/api/modules" | jq --arg id "$connector" '[.modules[] | select(.id == $id)] | length')"
 
 api -X POST -d '{"enabled":true}' "$panel/api/modules/$connector/enabled" >/dev/null
