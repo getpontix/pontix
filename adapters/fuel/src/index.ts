@@ -1,6 +1,9 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type FuelSession } from "./session.js";
+import { getStationTool } from "./tools/get-station.js";
+import { listProductsTool } from "./tools/list-products.js";
+import { searchStationsTool } from "./tools/search-stations.js";
 
 /**
  * Fuel prices connector.
@@ -21,6 +24,6 @@ export default defineAdapter<FuelSession>({
   country: "ES",
   verifiedAt: "2026-12-10",
   credentials: { fields: [] },
-  tools: [],
+  tools: [listProductsTool, searchStationsTool, getStationTool],
   createSession,
 });
