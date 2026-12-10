@@ -240,9 +240,9 @@ describe("the session's real-time feeds", () => {
 });
 
 describe("the manifest", () => {
-  it("is open data from the operator, in Spain, with no credentials and only reads", () => {
+  it("is labelled by its least stable source (the sales site), in Spain, with no credentials and only reads", () => {
     expect(adapter.id).toBe("renfe");
-    expect(adapter.sourceKind).toBe("official_api");
+    expect(adapter.sourceKind).toBe("private_api");
     expect(adapter.category).toBe("transport");
     expect(adapter.country).toBe("ES");
     expect(adapter.credentials.fields).toEqual([]);

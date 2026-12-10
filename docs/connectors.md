@@ -163,29 +163,32 @@ API was not usable, which is why this is a private API. Applying to an offer and
 anything about your own account are not offered. See
 [../adapters/infojobs/README.md](../adapters/infojobs/README.md).
 
-### `renfe` — Renfe trains (open data)
+### `renfe` — Renfe trains (open data and fares)
 
 | | |
 | --- | --- |
-| Source | `official_api` — Renfe's open data on data.renfe.com, CC BY 4.0 |
+| Source | `private_api` — open data on data.renfe.com (CC BY 4.0) for timetables and status, and the sales site's own undocumented calls for fares |
 | Category | `transport` |
 | Country | `ES` |
-| **Field names confirmed** | **2026-12-10, anonymously: the timetable archive and the four real-time feeds** |
-| Base | `https://ssl.renfe.com` (timetable), `https://gtfsrt.renfe.com` (real time) |
+| **Field names confirmed** | **2026-12-10, anonymously: the timetable archive, the four real-time feeds and the sales site's fare search** |
+| Base | `https://ssl.renfe.com` (timetable), `https://gtfsrt.renfe.com` (real time), `https://venta.renfe.com` (fares) |
 
 | Tool | Returns | Opt-in |
 | --- | --- | --- |
 | `search_stations` | stations by name, ignoring case and accents: id and name | none |
 | `search_trips` | the trains that run on a date from one station to another (ids or names; a city covers all its stations): train number, service, departure and arrival, duration | none |
+| `search_fares` | one-way prices for one adult between two stations on a date (`Madrid` covers all its stations; any other city is one station): train, times, direct or connection, and every fare with its price and conditions | none |
 | `train_status` | one running train: on time, late or early, delay in minutes, expected times at its next stops and, when published, its position | none |
 | `service_alerts` | Renfe's current service alerts, newest first, optionally filtered by words | none |
 
 No credential and no sign-in: the timetable is a published GTFS archive and the
-status comes from Renfe's GTFS-RT JSON feeds. Every result carries "Data: Renfe
-(CC BY 4.0)". Fares, seat availability and your own trips are not offered: none
-of them is in the open data, and the only way to them is the signed-in website,
-behind a login and bot protection that Pontix does not work around. The
-timetable covers long-distance, high-speed and medium-distance trains;
+status comes from Renfe's GTFS-RT JSON feeds. Those results carry "Data: Renfe
+(CC BY 4.0)". Fares come from the public sales site, read as a visitor with no
+account reads it, in one session per search with the cookies kept in memory; they
+carry "Data: Renfe sales site". If Renfe puts that site behind a waiting queue the
+tool says so and stops: it does not wait in the queue or get around it. Your own
+trips and buying are not offered: they need the signed-in site, behind a login
+and bot protection that Pontix does not work around. The timetable covers long-distance, high-speed and medium-distance trains;
 Cercanías is not in it. See [../adapters/renfe/README.md](../adapters/renfe/README.md).
 
 ### `lupa` — Club Lupa (supermarket loyalty app, read-only)

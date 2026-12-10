@@ -22,10 +22,14 @@ describe("the manifest and the tools directory", () => {
     expect(registered).toEqual(files);
   });
 
-  it("describes every tool in English and Spanish, with the licence line", () => {
+  it("describes every tool in English and Spanish, with the source line: the licence for open data, the sales site for fares", () => {
     for (const tool of adapter.tools) {
-      expect(tool.description, tool.name).toContain("Data: Renfe (CC BY 4.0)");
-      expect(tool.descriptions?.["es"], tool.name).toContain("Datos: Renfe (CC BY 4.0)");
+      const line =
+        tool.name === "search_fares"
+          ? ["Data: Renfe sales site", "Datos: web de venta de Renfe"]
+          : ["Data: Renfe (CC BY 4.0)", "Datos: Renfe (CC BY 4.0)"];
+      expect(tool.description, tool.name).toContain(line[0]);
+      expect(tool.descriptions?.["es"], tool.name).toContain(line[1]);
     }
   });
 });
