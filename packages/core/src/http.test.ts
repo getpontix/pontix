@@ -590,6 +590,39 @@ describe("HttpClient deciding whether to repeat a request", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("aborts the request when the caller's signal fires, and does not retry it", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const fetchMock = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = settle(client({ maxRetries: 2 }).request("/token", { ...write, safeToRepeat: true, signal: controller.signal }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    controller.abort();
+
+    expect(await pending).toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("cancelled") });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send a request whose signal is already aborted", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    controller.abort();
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.signal?.aborted === true) throw new DOMException("aborted", "AbortError");
+      return ok();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await settle(client({ maxRetries: 2 }).request("/events", { signal: controller.signal }))).toMatchObject({ code: "upstream_unavailable" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("lets a GET declare itself unsafe to repeat", async () => {
     vi.useFakeTimers();
     const fetchMock = stubFetch(status(503), ok());

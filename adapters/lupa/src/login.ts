@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PontixError, RateLimiter, type LoginIO } from "@pontix/core/adapter";
+import { PontixError, RateLimiter, type Logger, type LoginIO } from "@pontix/core/adapter";
 import { ADAPTER_ID, INSTANCE_FIELD, TOKEN_FIELD } from "./ids.js";
 import { createApiClient, isInstanceId, mintInstanceId } from "./session.js";
 import { cardCodeFromToken } from "./token.js";
@@ -37,16 +37,16 @@ const TEXT: Record<"en" | "es", Record<"intro" | "id" | "password" | "empty", st
     intro:
       "Sign in to Club Lupa with the same card or user and password as the app. The password is sent to Lupa as an MD5 hash, " +
       "the way the app does, and is never stored: only the token Lupa returns is kept.",
-    id: "Club Lupa user / card number: ",
-    password: "Password: ",
+    id: "Club Lupa user / card number:",
+    password: "Password:",
     empty: "The user and the password cannot be empty.",
   },
   es: {
     intro:
       "Inicia sesión en Club Lupa con el mismo usuario o número de tarjeta y la misma contraseña que en la app. La contraseña se envía a Lupa " +
       "como hash MD5, igual que hace la app, y no se guarda: solo se conserva el token que devuelve Lupa.",
-    id: "Usuario / número de tarjeta Club Lupa: ",
-    password: "Contraseña: ",
+    id: "Usuario / número de tarjeta Club Lupa:",
+    password: "Contraseña:",
     empty: "El usuario y la contraseña no pueden estar vacíos.",
   },
 };
@@ -82,8 +82,13 @@ export function tokenFromLogin(body: unknown): string {
 
   const token = body["token"];
   if (typeof token !== "string" || token === "") throw unexpected("succeeded but carried no token");
-  // A token with no card code in it would break every later call, so it is refused now.
-  cardCodeFromToken(token);
+  // A token with no card code in it would break every later call, so it is refused now. That is
+  // Lupa's answer changing, not something the person typed, so it is not `invalid_input`.
+  try {
+    cardCodeFromToken(token);
+  } catch {
+    throw unexpected("returned a token that is not a usable JWT");
+  }
   return token;
 }
 
@@ -92,7 +97,11 @@ export function tokenFromLogin(body: unknown): string {
  * token (and the instance id when this login minted one) for the CLI or the panel
  * to store. Nothing else leaves this function.
  */
-export async function runLupaLogin(io: LoginIO, current: Readonly<Record<string, string | undefined>>): Promise<Readonly<Record<string, string>>> {
+export async function runLupaLogin(
+  io: LoginIO,
+  current: Readonly<Record<string, string | undefined>>,
+  logger: Logger = silent,
+): Promise<Readonly<Record<string, string>>> {
   const t = io.locale.toLowerCase().startsWith("es") ? TEXT.es : TEXT.en;
   io.say(t.intro);
 
@@ -101,7 +110,7 @@ export async function runLupaLogin(io: LoginIO, current: Readonly<Record<string,
   if (cardCode === "" || password === "") throw new PontixError("invalid_input", t.empty, { adapterId: ADAPTER_ID });
   if (io.signal.aborted) throw new PontixError("invalid_input", "Sign-in cancelled", { adapterId: ADAPTER_ID });
 
-  const http = createApiClient(new RateLimiter(60), silent);
+  const http = createApiClient(new RateLimiter(60), logger);
   const stored = current[INSTANCE_FIELD];
   let instance = isInstanceId(stored) ? stored : undefined;
   let minted = false;
@@ -118,16 +127,23 @@ export async function runLupaLogin(io: LoginIO, current: Readonly<Record<string,
         body: loginBody(cardCode, password),
         // A sign-in only mints a token, so repeating one after a lost answer is harmless.
         safeToRepeat: true,
+        // Ctrl-C during the request cancels it.
+        signal: io.signal,
       });
       return await response.json().catch(() => {
         throw unexpected("answered something that is not JSON");
       });
     } catch (error) {
-      // Rewritten, never passed on: the error of a request can carry the request's own details.
-      if (error instanceof PontixError && error.upstreamStatus === 417) throw new InstanceUnknown();
-      if (error instanceof PontixError && error.code === "auth_failed") throw refused();
-      if (error instanceof PontixError) throw new PontixError(error.code, error.message, { adapterId: ADAPTER_ID });
-      throw error;
+      if (!(error instanceof PontixError)) throw error;
+      if (error.upstreamStatus === 417) throw new InstanceUnknown();
+      if (error.code === "auth_failed") throw refused();
+      // Rewritten without its cause, which can carry the request's own details; the code, the
+      // status and the retry hint are kept, so a 429 still says how long to wait.
+      throw new PontixError(error.code, error.message, {
+        adapterId: ADAPTER_ID,
+        ...(error.upstreamStatus === undefined ? {} : { upstreamStatus: error.upstreamStatus }),
+        ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }),
+      });
     }
   };
 

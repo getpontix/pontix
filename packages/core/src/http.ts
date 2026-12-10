@@ -38,6 +38,12 @@ export interface RequestOptions {
    * `false`, so a 503 returned after the upstream acted cannot become two.
    */
   readonly safeToRepeat?: boolean;
+  /**
+   * Aborts the request, and every repeat of it, when it fires: for a sign-in the
+   * person can cancel with Ctrl-C. An aborted request is `upstream_unavailable`
+   * and is never retried.
+   */
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -228,6 +234,14 @@ export class HttpClient {
         // it from a dropped connection. The answer to a 404 is the same 404.
         if (error instanceof PontixError) throw error;
 
+        // Cancelled by the caller: nothing was wrong upstream, so no repeat and no backoff.
+        if (options.signal?.aborted === true) {
+          throw new PontixError("upstream_unavailable", `Request to ${path} was cancelled`, {
+            adapterId: this.#options.adapterId,
+            cause: error,
+          });
+        }
+
         // Past here the failure is a thrown one — a timeout, a refused
         // connection — and `!safeToRepeat` has one job: stop a request whose
         // repeat was never safe.
@@ -280,6 +294,9 @@ export class HttpClient {
   ): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#options.timeoutMs);
+    const abort = (): void => controller.abort();
+    if (options.signal?.aborted === true) abort();
+    else options.signal?.addEventListener("abort", abort, { once: true });
     try {
       const headers: Record<string, string> = {
         ...this.#options.defaultHeaders,
@@ -310,6 +327,7 @@ export class HttpClient {
       return await fetch(url, init);
     } finally {
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", abort);
     }
   }
 

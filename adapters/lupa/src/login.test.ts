@@ -191,7 +191,7 @@ describe("a login that fails", () => {
   it.each([
     ["no token", { Statuscode: 200, data: { ReturnCode: 0 } }, "upstream_changed"],
     ["an empty token", { Statuscode: 200, token: "", data: { ReturnCode: 0 } }, "upstream_changed"],
-    ["a token that is not a JWT", { Statuscode: 200, token: "nope", data: { ReturnCode: 0 } }, "invalid_input"],
+    ["a token that is not a JWT", { Statuscode: 200, token: "nope", data: { ReturnCode: 0 } }, "upstream_changed"],
     ["another status", { Statuscode: 500 }, "upstream_unavailable"],
     ["not an envelope", ["x"], "upstream_changed"],
   ])("reports %s as %s", async (_name, body, code) => {
@@ -210,43 +210,69 @@ describe("a login that fails", () => {
   });
 });
 
+/** Where output can go: a recording logger, the console, and the process streams. */
+function recorder() {
+  const logged: unknown[] = [];
+  const record = (...args: unknown[]) => void logged.push(args);
+  const logger = { debug: record, info: record, warn: record, error: record };
+  const spies = [
+    vi.spyOn(console, "log").mockImplementation(() => undefined),
+    vi.spyOn(console, "warn").mockImplementation(() => undefined),
+    vi.spyOn(console, "error").mockImplementation(() => undefined),
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true),
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true),
+  ];
+  return { logger, output: () => JSON.stringify([logged, spies.map((spy) => spy.mock.calls)]) };
+}
+
+/** An error as everything it can show: message, stack, cause and every own field. */
+function showing(error: unknown): string {
+  const e = error as Error & Record<string, unknown>;
+  return JSON.stringify([e.message, e.stack, String(e.cause ?? ""), Object.entries(e).map(([k, v]) => [k, String(v)])]);
+}
+
+function expectNoSecrets(text: string): void {
+  // The user id is the owner's too: it is typed and sent, and nothing more.
+  for (const secret of [PASSWORD, HASH, USER]) expect(text).not.toContain(secret);
+}
+
 describe("the password never leaves except as the hash in the request", () => {
-  it("is in no log, no error, no prompt, no return value, on success", async () => {
-    const out = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  it("is in no log, no output, no prompt, no return value, on success", async () => {
+    const { logger, output } = recorder();
     vi.stubGlobal("fetch", api(() => success()).fetchMock);
     const term = terminal([USER, PASSWORD]);
 
-    const stored = await runLupaLogin(term.io, {});
+    const stored = await runLupaLogin(term.io, {}, logger);
 
-    const everything = JSON.stringify([stored, term.said, term.asked, out.mock.calls, err.mock.calls, warn.mock.calls, stdout.mock.calls, stderr.mock.calls]);
-    for (const secret of [PASSWORD, HASH]) expect(everything).not.toContain(secret);
-    // The identifier is the owner's too: it is typed, sent, and nothing more.
-    expect(everything).not.toContain(USER);
+    expectNoSecrets(JSON.stringify([stored, term.said, term.asked, output()]));
   });
 
-  it("is in no error when the login fails, however it fails", async () => {
-    const out = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const seen: string[] = [];
-    const answers = [refusedLogin, () => new Response("<html>"), () => new Response(JSON.stringify({ Statuscode: 500 })), () => new Response(JSON.stringify({ Statuscode: 200 }))];
-    for (const answer of answers) {
-      vi.stubGlobal("fetch", api(answer).fetchMock);
-      try {
-        await runLupaLogin(terminal([USER, PASSWORD]).io, {});
-      } catch (error) {
-        seen.push(JSON.stringify({ message: (error as Error).message, cause: String((error as Error).cause ?? ""), stack: (error as Error).stack?.split("\n")[0] }));
-      }
-    }
-    expect(seen).toHaveLength(answers.length);
-    for (const text of [...seen, JSON.stringify(out.mock.calls)]) {
-      for (const secret of [PASSWORD, HASH, USER]) expect(text).not.toContain(secret);
-    }
+  const failures: [string, () => Response][] = [
+    ["a refused sign-in (403)", refusedLogin],
+    ["an answer that is not JSON", () => new Response("<html>")],
+    ["a server error", () => new Response(JSON.stringify({ Statuscode: 500 }))],
+    ["no token", () => new Response(JSON.stringify({ Statuscode: 200 }))],
+    ["a throttled request (429)", () => new Response("", { status: 429, headers: { "retry-after": "1" } })],
+  ];
+
+  it.each(failures)("is in no error (message, stack, cause) and no output on %s", async (_name, answer) => {
+    vi.useFakeTimers();
+    const { logger, output } = recorder();
+    vi.stubGlobal("fetch", api(answer).fetchMock);
+
+    const pending = runLupaLogin(terminal([USER, PASSWORD]).io, {}, logger).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = await pending;
+    vi.useRealTimers();
+
+    expect(error).toBeInstanceOf(Error);
+    expectNoSecrets(showing(error));
+    expectNoSecrets(output());
   });
 
-  it("is in no error when the network itself fails", async () => {
+  it("is in no error and no output when the network itself fails, and the cause (the request) is dropped", async () => {
+    vi.useFakeTimers();
+    const { logger, output } = recorder();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -254,12 +280,54 @@ describe("the password never leaves except as the hash in the request", () => {
         return new Response(JSON.stringify({ Statuscode: 200, lbinstanceid: MINTED }));
       }),
     );
-    const error = await runLupaLogin(terminal([USER, PASSWORD]).io, {}).catch((e: unknown) => e as Error);
-    expect(error).toBeInstanceOf(Error);
-    // The message is fixed text; a cause that holds the request is the runtime's, and is not part of it.
-    expect((error as Error).message).not.toContain(HASH);
-    expect((error as Error).message).not.toContain(PASSWORD);
-    expect((error as Error).cause).toBeUndefined();
+
+    const pending = runLupaLogin(terminal([USER, PASSWORD]).io, {}, logger).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = (await pending) as Error;
+    vi.useRealTimers();
+
+    expect(error).toMatchObject({ code: "upstream_unavailable" });
+    expect(error.cause).toBeUndefined();
+    expectNoSecrets(showing(error));
+    expectNoSecrets(output());
+  });
+});
+
+describe("what the sign-in keeps of a failed request", () => {
+  it("keeps the status and the retry hint of a throttled sign-in", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", api(() => new Response("", { status: 429, headers: { "retry-after": "2" } })).fetchMock);
+
+    const pending = runLupaLogin(terminal([USER, PASSWORD]).io, {}).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = await pending;
+    vi.useRealTimers();
+
+    expect(error).toMatchObject({ code: "rate_limited", upstreamStatus: 429, retryAfterMs: 2_000 });
+  });
+
+  it("cancels the request when the person presses Ctrl-C, and does not repeat it", async () => {
+    const controller = new AbortController();
+    const requests: RequestInit[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string, init?: RequestInit) => {
+        if (!new URL(input).pathname.endsWith("logIn")) return Promise.resolve(new Response(JSON.stringify({ Statuscode: 200, lbinstanceid: MINTED })));
+        requests.push(init ?? {});
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }),
+    );
+    const term = terminal([USER, PASSWORD]);
+    const io: LoginIO = { ...term.io, signal: controller.signal };
+
+    const pending = runLupaLogin(io, {}).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    controller.abort();
+
+    expect(await pending).toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("cancelled") });
+    expect(requests).toHaveLength(1);
   });
 });
 
