@@ -84,6 +84,8 @@ async function start(
     fetch?: unknown;
     container?: boolean;
     layer?: ReturnType<typeof fakeLayer>;
+    /** `null` is PONTIX_PANEL_UPDATE_CHECK=off. */
+    updates?: null;
     run?: (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<Started> {
@@ -106,7 +108,7 @@ async function start(
     catalogPath,
     sources: { cli, envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
     port: 0,
-    updates: new UpdateChecker({ fetch: (options.fetch ?? registry([])) as never }),
+    updates: options.updates === null ? null : new UpdateChecker({ fetch: (options.fetch ?? registry([])) as never }),
     container: options.container ?? false,
     runner: runner as unknown as CommandRunner,
     ...(options.layer === undefined ? {} : { moduleLayer: options.layer }),
@@ -523,6 +525,15 @@ describe("in a container with the module layer on", () => {
       kind: "manual",
       reason: "registry_unavailable",
     });
+  });
+
+  it("says registry requests are off, not unreachable, when the update check is switched off", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const panel = await start({ updates: null, container: true, layer: fakeLayer() });
+
+    const install = (await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install;
+    expect(install).toMatchObject({ kind: "manual", reason: "registry_off" });
+    expect(install).toMatchObject({ message: expect.stringContaining("PONTIX_PANEL_UPDATE_CHECK=off") });
   });
 
   it("offers nothing for a connector that is installed, whether the image or the layer has it", async () => {

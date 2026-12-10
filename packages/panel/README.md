@@ -456,6 +456,14 @@ refused; so is a connector published before the manifest existed (it asks for a
 newer release of the connector). Connectors with no libraries (Renfe, Lupa) need
 no manifest.
 
+**Without network.** A fresh or lost data volume has an empty layer, so its
+first start **needs network access** (`registry.npmjs.org` and
+`tuf-repo-cdn.sigstore.dev`) to install every connector it enables; until then
+those connectors are reported per connector as not installed. A volume that
+already holds its connectors keeps working offline: they run from
+`/data/modules` with no request, and the start-up install only acts on enabled
+connectors the layer lacks.
+
 **At start.** Once the panel is listening, it checks the connectors enabled in
 `panel.json` against what `pontix inspect` lists (the module layer). Each
 enabled id that nothing holds is installed from npm at the registry's `latest`
@@ -562,9 +570,9 @@ other id. **Rollback** and **uninstall** only remove the id from `active.json`: 
 directory stays, because the running server may still be using it until it swaps
 back or lets go. **Cleanup**,
 at the next start, deletes version directories `active.json` does not reference,
-interrupted temp directories, and entries whose version is not newer than the
-image's; an image version that cannot be compared keeps the entry. Installing a
-version whose directory already exists does not skip the checks: its manifest is
+interrupted temp directories. (An entry is dropped for being no newer than a
+copy outside the layer only where one exists, which the image never has.)
+Installing a version whose directory already exists does not skip the checks: its manifest is
 checked again against the current image (peer range, pinned libraries) and its
 core link is re-pointed at the image's; a directory whose libraries are missing is
 built again, not reused. If the signature verifier cannot be loaded the install is refused

@@ -29,8 +29,11 @@ RUN cp -rL node_modules/playwright-core /opt/playwright-core
 # mcp-runtime, the panel to core), so the whole tree is kept.
 RUN pnpm install --frozen-lockfile --prod --filter '!./adapters/**' \
     && cp -r /opt/playwright-core node_modules/playwright-core \
-    # The CLI's test-only link to a connector survives the prune and would dangle.
-    && rm -f packages/cli/node_modules/@pontix/adapter-mercadona
+    # Workspace links to the excluded adapters (the CLI's test-only one to
+    # mercadona) survive the prune and would dangle: remove every dangling
+    # symlink, then fail the build if any is left.
+    && find . -xtype l -delete \
+    && test -z "$(find . -xtype l)"
 
 FROM node:22-bookworm-slim
 WORKDIR /app

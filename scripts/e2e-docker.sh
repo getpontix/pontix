@@ -196,8 +196,14 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 # The restart may have ended the panel session: sign in again.
-curl -sS --max-time 20 -c "$jar" -H 'Content-Type: application/json' \
-  -d "{\"passphrase\":\"$PONTIX_PANEL_PASSPHRASE\"}" "$panel/api/login" >/dev/null
+login="$(curl -sS --max-time 20 -c "$jar" -H 'Content-Type: application/json' \
+  -d "{\"passphrase\":\"$PONTIX_PANEL_PASSPHRASE\"}" "$panel/api/login")"
+csrf="$(printf '%s' "$login" | jq -r '.token // empty')"
+if [ -z "$csrf" ]; then
+  echo "could not sign in to the panel after the restart" >&2
+  exit 1
+fi
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$csrf"; fi
 again=0
 for _ in $(seq 1 60); do
   again="$(api "$panel/api/modules" 2>/dev/null | jq --arg id "$connector" '[.modules[]? | select(.id == $id)] | length' 2>/dev/null || echo 0)"

@@ -620,7 +620,13 @@ async function handle(
                 reason: "module_updates_off",
                 message: "Installing in place is off in this container (PONTIX_PANEL_MODULE_UPDATES=false). Turn it on to install connectors.",
               }
-            : { kind: "manual", reason: "registry_unavailable", message: "The registry could not be reached, so no version can be installed right now. Try again later." };
+            : registry.updates === null
+              ? {
+                  kind: "manual",
+                  reason: "registry_off",
+                  message: "Registry requests are off in this container (PONTIX_PANEL_UPDATE_CHECK=off). Turn them on to install connectors.",
+                }
+              : { kind: "manual", reason: "registry_unavailable", message: "The registry could not be reached, so no version can be installed right now. Try again later." };
       } else if (item.version === undefined) {
         // Bundled only: the registry could not vouch for a version, so the
         // panel will not run anything and the operator keeps the old command.
