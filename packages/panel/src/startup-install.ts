@@ -1,3 +1,4 @@
+import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { ID, inspectConfig, readConfig } from "./config.js";
 import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import { listModules, type AccountStore, type Sources } from "./modules.js";
@@ -72,8 +73,8 @@ export interface StartupInstallerOptions {
   readonly installedIds: () => Promise<ReadonlySet<string>>;
   /** The layer to install into; undefined when installing in place is off. */
   readonly layer?: Pick<ModuleLayer, "install">;
-  /** The version to install for an official id (the newest that fits the image's core), or null. Absent: the registry may not be asked. */
-  readonly latest?: (id: string) => Promise<string | null>;
+  /** The version to install for an official id (the newest that fits the image's core), or why there is none. Absent: the registry may not be asked. */
+  readonly latest?: (id: string) => Promise<VersionChoice>;
   readonly log?: (line: string) => void;
   readonly now?: () => number;
   readonly retryDelaysMs?: readonly number[];
@@ -253,12 +254,17 @@ export class StartupInstaller {
     this.#entries.set(id, { attempts, state: "installing", message: "Installing from npm.", ...(previous?.code === undefined ? {} : { code: previous.code }) });
     let outcome: { ok: true; version: string } | { ok: false; code: string; message: string; retry: boolean };
     try {
-      const version = await latest(id);
-      if (version === null) {
-        outcome = { ok: false, code: "registry", message: "The registry did not give a release of this connector; it may be unreachable.", retry: true };
+      const choice = await latest(id);
+      if (!choice.ok) {
+        // An unreachable registry can recover, so it is retried; no fitting
+        // version and an unreadable core are the same on every attempt.
+        outcome =
+          choice.reason === "registry_unavailable"
+            ? { ok: false, code: "registry", message: "The registry did not give a release of this connector; it may be unreachable.", retry: true }
+            : { ok: false, code: choice.reason, message: NO_VERSION_MESSAGE[choice.reason], retry: false };
       } else {
-        await layer.install({ id, version });
-        outcome = { ok: true, version };
+        await layer.install({ id, version: choice.version });
+        outcome = { ok: true, version: choice.version };
       }
     } catch (error) {
       if (error instanceof LayerRefusal) {

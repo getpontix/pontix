@@ -161,8 +161,10 @@ fi
 # (Sigstore), so it is slow the first time (the trust root is fetched). Only a
 # refusal that is the network's (or no answer at all) is retried and blamed on
 # the registry or Sigstore; any other refusal code fails at once, with its code
-# and message, because another try cannot change it.
-network_class=" none network io verifier_unavailable registry_unavailable no_compatible_version "
+# and message, because another try cannot change it. `io` (the data volume
+# is not writable) and `no_compatible_version` are not the network's, so they are
+# not in the list.
+network_class=" none network verifier_unavailable registry_unavailable "
 installed=""
 code="none"
 message=""

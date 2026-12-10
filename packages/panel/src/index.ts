@@ -128,12 +128,7 @@ async function main(): Promise<void> {
         configPath,
         installedIds: installedFromCli(configPath, sources, secrets),
         ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
-        ...(compatible === undefined
-          ? {}
-          : { latest: async (id: string) => {
-              const choice = await compatible(id);
-              return choice.ok ? choice.version : null;
-            } }),
+        ...(compatible === undefined ? {} : { latest: compatible }),
       })
     : undefined;
   const { listen } = createPanel({

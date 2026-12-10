@@ -1,3 +1,4 @@
+import type { NoVersionReason, VersionChoice } from "./compatible-version.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +22,12 @@ function enable(...ids: unknown[]): void {
 function setup(overrides: Partial<StartupInstallerOptions> & { installed?: string[]; versions?: Record<string, string | null> } = {}) {
   const { installed = [], versions = {}, ...rest } = overrides;
   const install = vi.fn(async ({ id, version }: { id: string; version: string }) => ({ id, version, previous: null, path: "/x" }));
-  const latest = vi.fn(async (id: string) => (id in versions ? (versions[id] as string | null) : "1.0.0"));
+  // A version, null for an unreachable registry, or a NoVersionReason.
+  const latest = vi.fn(async (id: string): Promise<VersionChoice> => {
+    const wanted = id in versions ? (versions[id] as string | null) : "1.0.0";
+    if (wanted === null) return { ok: false, reason: "registry_unavailable" };
+    return /^\d/.test(wanted) ? { ok: true, version: wanted } : { ok: false, reason: wanted as NoVersionReason };
+  });
   const logs: string[] = [];
   let clock = 1_000_000;
   const installer = new StartupInstaller({
@@ -35,6 +41,33 @@ function setup(overrides: Partial<StartupInstallerOptions> & { installed?: strin
   });
   return { installer, install, latest, logs, advance: (ms: number) => (clock += ms) };
 }
+
+describe("StartupInstaller, when no version can be chosen", () => {
+  it("keeps retrying an unreachable registry", async () => {
+    enable("telegram");
+    const { installer, install } = setup({ versions: { telegram: null } });
+
+    await installer.run();
+
+    expect(install).not.toHaveBeenCalled();
+    expect(installer.status()[0]).toMatchObject({ state: "waiting", code: "registry" });
+  });
+
+  it.each(["no_compatible_version", "core_unknown"] as const)("treats %s as final for this start, with its own reason", async (reason) => {
+    enable("telegram");
+    const { installer, install, latest, advance } = setup({ versions: { telegram: reason } });
+
+    await installer.run();
+
+    expect(install).not.toHaveBeenCalled();
+    expect(installer.status()[0]).toMatchObject({ state: "failed", code: reason });
+    expect(installer.status()[0]?.message).not.toContain("unreachable");
+
+    advance(60 * 60_000);
+    await installer.run();
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("StartupInstaller", () => {
   it("installs every enabled connector that is missing, at the registry's latest", async () => {
@@ -340,7 +373,7 @@ describe("installedFromCli", () => {
     enable("mercadona", "telegram");
     const sources = { cli, envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") };
     const install = vi.fn(async ({ id, version }: { id: string; version: string }) => ({ id, version, previous: null, path: "/x" }));
-    const latest = vi.fn(async () => "1.0.0");
+    const latest = vi.fn(async (): Promise<VersionChoice> => ({ ok: true, version: "1.0.0" }));
 
     expect([...(await installedFromCli(configPath, sources)())]).toEqual(["mercadona"]);
 
