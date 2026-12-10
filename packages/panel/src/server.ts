@@ -1647,7 +1647,9 @@ async function uninstallFromLayer(
   } catch (error) {
     console.error(`pontix-panel: uninstall ${id}: could not switch it off in the panel config: ${describeError(error)}`);
   }
-  const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+  // The same rule for the re-list: it runs inside the guard so that a config
+  // that cannot be read cannot throw after the uninstall is done.
+  const refreshed = await (async () => listModules(readConfig(options.configPath), options.sources, options.secrets))().catch(() => null);
   send(response, 200, { ok: true, id, live: true, ...(refreshed === null ? { modulesStale: true } : { modules: refreshed }) });
 }
 

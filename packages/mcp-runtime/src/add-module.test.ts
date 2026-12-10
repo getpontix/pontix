@@ -1,6 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { defineAdapter, defineTool, type Adapter, type AdapterSession } from "@pontix/core";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SecretStore, defineAdapter, defineTool, type Adapter, type AdapterSession } from "@pontix/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { buildServer } from "./server.js";
@@ -183,6 +186,62 @@ describe("removing a module while the server runs", () => {
     expect(await served.names()).toContain("beta_ping");
     expect(again.opened()).toBe(1);
     expect(env["PONTIX_BETA_TOKEN"]).toBeUndefined();
+  });
+
+  it("resolves a re-added module's credentials afresh: a store value saved after the uninstall wins over what was remembered", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pontix-readd-"));
+    const secretsPath = join(dir, "secrets.json");
+    const key = "0123456789abcdef0123456789abcdef";
+    const whoami = defineTool<AdapterSession & { password: string }, z.ZodObject<Record<string, never>>>({
+      name: "whoami",
+      description: "Reports the credential this session holds.",
+      input: z.object({}),
+      readOnly: true,
+      async execute(session) {
+        return { password: session.password };
+      },
+    });
+    const probe = (): Adapter<AdapterSession> =>
+      defineAdapter<AdapterSession & { password: string }>({
+        id: "probe",
+        displayName: "Probe",
+        homepage: "https://example.test",
+        sourceKind: "private_api",
+        category: "other",
+        credentials: { fields: [{ name: "password", env: "PONTIX_PROBE_PASSWORD", description: "", secret: true, required: true }] },
+        tools: [whoami],
+        async createSession(context) {
+          return { password: context.credentials["password"] as string, async healthcheck() {}, async close() {} };
+        },
+      }) as unknown as Adapter<AdapterSession>;
+
+    try {
+      const built = await buildServer([make("alpha").adapter], { env: { PONTIX_PROBE_PASSWORD: "from-env" }, secretsPath, secretKey: key });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test-client", version: "0.0.0" });
+      await Promise.all([built.server.connect(serverTransport), client.connect(clientTransport)]);
+      teardown.push(async () => {
+        await client.close();
+        await built.close();
+      });
+      const password = async (): Promise<string> => {
+        const result = await client.callTool({ name: "probe_whoami", arguments: {} });
+        return (JSON.parse(((result.content as { text: string }[])[0] as { text: string }).text) as { password: string }).password;
+      };
+
+      await built.addModule(probe());
+      await built.setEnabled(["alpha", "probe"]);
+      expect(await password()).toBe("from-env");
+
+      await built.removeModule("probe");
+      SecretStore.open(secretsPath, key).set("probe", "password", "saved-later");
+      await built.addModule(probe());
+      await built.setEnabled(["alpha", "probe"]);
+
+      expect(await password()).toBe("saved-later");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("does nothing for an id that is not loaded", async () => {

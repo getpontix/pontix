@@ -460,11 +460,15 @@ export async function startModules(
   };
 
   /**
-   * The declared variables a removed module was started with. Adding scrubs
-   * them from the environment, so adding the same module again (uninstalled and
-   * installed once more) would otherwise find nothing: this is what it resolved
-   * the first time, kept in memory exactly as the slot kept it, and used only for
-   * the same id.
+   * The declared variables a removed module was started with, as they were in
+   * the environment before the scrub (`Resolved.env`: never a value from the
+   * credential store). Adding scrubs them, so adding the same module again
+   * (uninstalled and installed once more) would otherwise find nothing.
+   *
+   * Precedence on a re-add, lowest first: this snapshot, then whatever the
+   * environment holds now, and the credential store, opened afresh, still wins
+   * over both as it always does. So a password saved after the uninstall, or a
+   * variable set since, is never overridden by an older remembered value.
    */
   const removedEnv = new Map<string, NodeJS.ProcessEnv>();
 
@@ -474,7 +478,7 @@ export async function startModules(
     // passwords of that moment, and this module's may have been saved since.
     const opened = openStore(options);
     if (opened.problem !== undefined) reportStoreProblem(opened.problem, options.logLevel);
-    const entry = resolve(adapter, { ...env, ...removedEnv.get(adapter.id) }, opened.problem === undefined ? opened.source : undefined);
+    const entry = resolve(adapter, { ...removedEnv.get(adapter.id), ...env }, opened.problem === undefined ? opened.source : undefined);
     scrubDeclaredCredentials([adapter], env);
     slots.set(adapter.id, { resolved: entry, limiter: new RateLimiter(requestsPerMinute), enabled: false, retries: 0 });
   };

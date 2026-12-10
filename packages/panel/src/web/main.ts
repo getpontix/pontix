@@ -934,6 +934,9 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
   void settleModules();
 }
 
+/** Counts catalogue refreshes after an uninstall, so only the latest one is applied. */
+let catalogGeneration = 0;
+
 /**
  * Removes a connector that only the module layer has, after the operator
  * confirms. It is gone from the list and offered again in the catalogue.
@@ -969,8 +972,10 @@ async function uninstall(id: string, button: HTMLButtonElement): Promise<void> {
   void settleModules();
   // Installed ones carry no install descriptor, so the row would have nothing to
   // offer: ask the server for the catalogue as it is now, Install button included.
+  const generation = (catalogGeneration += 1);
   void loadCatalog().then((catalog) => {
-    if (catalog === null) return;
+    // An older answer that arrives after a newer request must not overwrite it.
+    if (catalog === null || generation !== catalogGeneration) return;
     state.catalog = catalog;
     redrawCatalogIfShown();
   });
