@@ -9,6 +9,7 @@ export interface ClosureEntry {
   os?: string[];
   cpu?: string[];
   dependencies: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
 }
 
 export interface Closure {

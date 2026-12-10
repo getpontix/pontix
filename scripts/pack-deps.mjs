@@ -29,7 +29,8 @@
  *           "integrity": "sha512-...",
  *           "tarball": "https://registry.npmjs.org/...",   // only when the lockfile has one
  *           "os": ["linux"], "cpu": ["x64"],                // only when the lockfile restricts it
- *           "dependencies": { "@mtcute/core": "0.32.8" }    // its own edges, exact versions
+ *           "dependencies": { "@mtcute/core": "0.32.8" },   // its required edges, exact versions
+ *           "optionalDependencies": { "fsevents": "2.3.3" } // its optional edges, only when it has some
  *         }
  *       ]
  *     }
@@ -100,24 +101,31 @@ export function closureFor(lock, importer) {
     if (snapshot === undefined) {
       throw new Error(`pack-deps: ${name}@${version} has no snapshots entry for ${key} in the lockfile, so its own dependencies are unknown`);
     }
+    // Required and optional edges stay apart: the installer skips a package this
+    // platform cannot run only when the edge to it is optional.
     const edges = {};
-    for (const [dep, depSpec] of Object.entries({ ...(snapshot.dependencies ?? {}), ...(snapshot.optionalDependencies ?? {}) })) {
-      const depVersion = bare(depSpec);
-      if (!isPlainRegistryVersion(depVersion)) {
-        throw unsupported(dep, depVersion, "is not a plain registry version");
+    const optionalEdges = {};
+    for (const [field, target] of [["dependencies", edges], ["optionalDependencies", optionalEdges]]) {
+      for (const [dep, depSpec] of Object.entries(snapshot[field] ?? {})) {
+        const depVersion = bare(depSpec);
+        if (!isPlainRegistryVersion(depVersion)) {
+          throw unsupported(dep, depVersion, "is not a plain registry version");
+        }
+        target[dep] = depVersion;
+        queue.push([dep, String(depSpec)]);
       }
-      edges[dep] = depVersion;
-      queue.push([dep, String(depSpec)]);
     }
 
     const id = `${name}@${version}`;
     const previous = found.get(id);
     if (previous !== undefined) {
-      for (const [dep, depVersion] of Object.entries(edges)) {
-        if (previous.dependencies[dep] !== undefined && previous.dependencies[dep] !== depVersion) {
-          throw new Error(`pack-deps: ${id} resolves ${dep} to two versions depending on its peers; the layer cannot represent that`);
+      for (const [field, source] of [["dependencies", edges], ["optionalDependencies", optionalEdges]]) {
+        for (const [dep, depVersion] of Object.entries(source)) {
+          if (previous[field][dep] !== undefined && previous[field][dep] !== depVersion) {
+            throw new Error(`pack-deps: ${id} resolves ${dep} to two versions depending on its peers; the layer cannot represent that`);
+          }
+          previous[field][dep] = depVersion;
         }
-        previous.dependencies[dep] = depVersion;
       }
       continue;
     }
@@ -129,12 +137,17 @@ export function closureFor(lock, importer) {
       ...(Array.isArray(meta.os) ? { os: [...meta.os] } : {}),
       ...(Array.isArray(meta.cpu) ? { cpu: [...meta.cpu] } : {}),
       dependencies: edges,
+      optionalDependencies: optionalEdges,
     });
   }
 
   const sortKeys = (object) => Object.fromEntries(Object.entries(object).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   const dependencies = [...found.values()]
-    .map((item) => ({ ...item, dependencies: sortKeys(item.dependencies) }))
+    .map(({ optionalDependencies, ...item }) => ({
+      ...item,
+      dependencies: sortKeys(item.dependencies),
+      ...(Object.keys(optionalDependencies).length === 0 ? {} : { optionalDependencies: sortKeys(optionalDependencies) }),
+    }))
     .sort((a, b) => (a.name === b.name ? (a.version < b.version ? -1 : a.version > b.version ? 1 : 0) : a.name < b.name ? -1 : 1));
   return { direct: sortKeys(direct), dependencies };
 }

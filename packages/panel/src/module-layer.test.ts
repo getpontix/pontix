@@ -913,6 +913,7 @@ describe("a connector with pinned libraries", () => {
     readonly name: string;
     readonly version: string;
     readonly edges?: Record<string, string>;
+    readonly optionalEdges?: Record<string, string>;
     readonly manifest?: Record<string, unknown>;
     readonly extra?: readonly TarEntry[];
   }
@@ -952,7 +953,7 @@ describe("a connector with pinned libraries", () => {
     const entries = libs.map((lib) => {
       const bytes = libraryTarball(lib);
       registryFiles[libraryUrl(lib)] = bytes;
-      return { name: lib.name, version: lib.version, integrity: integrityOf(bytes), dependencies: lib.edges ?? {}, ...options.entry?.[lib.name] };
+      return { name: lib.name, version: lib.version, integrity: integrityOf(bytes), dependencies: lib.edges ?? {}, ...(lib.optionalEdges === undefined ? {} : { optionalDependencies: lib.optionalEdges }), ...options.entry?.[lib.name] };
     });
     const document = { format: 1, package: `@pontix/adapter-${id}`, version, direct, dependencies: entries, ...options.document };
     return {
@@ -1152,18 +1153,72 @@ describe("a connector with pinned libraries", () => {
     await expectRefused("unsafe_archive", install(withModules));
   });
 
-  it("skips a library this platform cannot run", async () => {
+  it("skips a library this platform cannot run when the edge to it is optional, however deep", async () => {
     const optional = pinned(
       [
-        { name: "top", version: "1.0.0", edges: { fast: "1.0.0" } },
-        { name: "fast", version: "1.0.0" },
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" } },
+        { name: "mid", version: "1.0.0", optionalEdges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0", edges: { helper: "1.0.0" } },
+        { name: "helper", version: "1.0.0" },
       ],
       { top: "1.0.0" },
       { entry: { fast: { os: ["no-such-os"] } } },
     );
     const fake = registryFor(optional);
     await layer({ fetch: fake.fetch }).install(optional);
-    expect(fake.requests.some((url) => url.includes("fast"))).toBe(false);
+    // Neither the skipped package nor what only it needs is fetched.
+    expect(fake.requests.some((url) => url.includes("fast") || url.includes("helper"))).toBe(false);
+    expect(readdirSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", ".pontix-deps")).sort()).toEqual(["mid@1.0.0", "top@1.0.0"]);
+  });
+
+  it("refuses a library this platform cannot run when something requires it, at any depth", async () => {
+    const entry = { fast: { os: ["no-such-os"] } };
+    const direct = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    const refused = await refusal(install(direct));
+    expect(refused.code).toBe("deps_manifest_invalid");
+    expect(refused.message).toContain("fast@1.0.0 is required");
+    expect(snapshot()).toEqual([]);
+
+    const deep = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" } },
+        { name: "mid", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    await expectRefused("deps_manifest_invalid", install(deep));
+
+    // Optional on one path does not excuse a required edge on another.
+    const both = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { mid: "1.0.0" }, optionalEdges: { fast: "1.0.0" } },
+        { name: "mid", version: "1.0.0", edges: { fast: "1.0.0" } },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+      { entry },
+    );
+    await expectRefused("deps_manifest_invalid", install(both));
+  });
+
+  it("refuses an edge listed as both required and optional", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0", edges: { leaf: "1.0.0" }, optionalEdges: { leaf: "1.0.0" } },
+        { name: "leaf", version: "1.0.0" },
+      ],
+      { top: "1.0.0" },
+    );
+    await expectRefused("deps_manifest_invalid", install(pkg));
   });
 
   it("skips an optional dependency this platform cannot run, as npm does, and still reuses the directory", async () => {

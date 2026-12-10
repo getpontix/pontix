@@ -75,7 +75,8 @@ describe("pack-deps: the closure from a lockfile", () => {
       name: "@scope/top",
       version: "1.0.0",
       integrity: sha("top"),
-      dependencies: { leaf: "1.0.0", mid: "2.0.0", peer: "3.0.0" },
+      dependencies: { leaf: "1.0.0", mid: "2.0.0" },
+      optionalDependencies: { peer: "3.0.0" },
     });
     expect(closure.dependencies.find((entry) => entry.name === "mid")?.tarball).toBe("https://registry.npmjs.org/mid/-/mid-2.0.0.tgz");
     expect(JSON.stringify(closure)).not.toContain("@pontix/core");

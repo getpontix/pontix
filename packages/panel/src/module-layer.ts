@@ -549,8 +549,10 @@ interface DependencyEntry {
   readonly version: string;
   readonly digestHex: string;
   readonly tarball: string | undefined;
-  /** Its own dependencies: name to exact version, each another entry of the closure. */
+  /** Its own dependencies, required and optional: name to exact version, each another entry of the closure. */
   readonly edges: Readonly<Record<string, string>>;
+  /** The names among `edges` that are optional: only those may be skipped on a platform mismatch. */
+  readonly optionalEdges: ReadonlySet<string>;
 }
 
 interface DependencyPlan {
@@ -561,6 +563,10 @@ interface DependencyPlan {
 }
 
 const entryKey = (name: string, version: string): string => `${name}@${version}`;
+
+/** The `node_modules` directory one pinned package lives in, with its own libraries linked beside it. */
+const closureSlot = (directory: string, name: string, version: string): string =>
+  join(directory, "node_modules", DEPENDENCY_DIRECTORY, `${name.replace("/", "+")}@${version}`, "node_modules");
 
 /** Whether an npm `os` or `cpu` list, with its `!` negations, admits `current`. */
 function platformAllows(list: unknown, current: string): boolean {
@@ -635,10 +641,15 @@ function parseDependencyManifest(
       tarball = item["tarball"];
     }
     const edges: Record<string, string> = {};
-    const rawEdges = item["dependencies"] ?? {};
-    if (!isRecord(rawEdges)) throw badManifest(`${entryName}@${entryVersion} has malformed dependencies`);
-    for (const [edge, wanted] of Object.entries(rawEdges)) {
-      edges[pinnedName(edge)] = exact(`${entryName}@${entryVersion} depends on ${edge}, which`, wanted);
+    const optionalEdges = new Set<string>();
+    for (const field of ["dependencies", "optionalDependencies"] as const) {
+      const rawEdges = item[field] ?? {};
+      if (!isRecord(rawEdges)) throw badManifest(`${entryName}@${entryVersion} has malformed ${field}`);
+      for (const [edge, wanted] of Object.entries(rawEdges)) {
+        if (edge in edges) throw badManifest(`${entryName}@${entryVersion} lists ${edge} as both required and optional`);
+        edges[pinnedName(edge)] = exact(`${entryName}@${entryVersion} depends on ${edge}, which`, wanted);
+        if (field === "optionalDependencies") optionalEdges.add(edge);
+      }
     }
 
     const key = entryKey(entryName, entryVersion);
@@ -649,6 +660,7 @@ function parseDependencyManifest(
       digestHex: Buffer.from(match[1] as string, "base64").toString("hex"),
       tarball,
       edges,
+      optionalEdges,
       installable: platformAllows(item["os"], platform.os) && platformAllows(item["cpu"], platform.cpu),
     });
   }
@@ -672,22 +684,31 @@ function parseDependencyManifest(
   // The closure must be closed and tight; an edge to a package this platform skips is dropped.
   const directKeys = new Set(Object.entries(direct).map(([dependency, wanted]) => entryKey(dependency, wanted)));
   const reached = new Map<string, DependencyEntry>();
-  const queue = [...directKeys];
+  // Each queued key says whether the edge that led to it is optional.
+  const queue: [string, boolean][] = Object.entries(direct).map(([dependency, wanted]) => [entryKey(dependency, wanted), optional.has(dependency)]);
   while (queue.length > 0) {
-    const key = queue.pop() as string;
-    if (reached.has(key)) continue;
+    const [key, viaOptional] = queue.pop() as [string, boolean];
     const entry = all.get(key);
     if (entry === undefined) throw badManifest(`${key} is depended on but not pinned`);
     if (!entry.installable) {
-      // As npm does: an optional dependency this platform cannot run is skipped, a required one is not.
-      if (directKeys.has(key) && !optional.has(entry.name)) throw badManifest(`${key} does not support this platform`);
+      // As npm does: an optional dependency this platform cannot run is skipped, a required one, at any depth, is not.
+      if (!viaOptional) throw badManifest(`${key} is required and does not support this platform`);
       continue;
     }
+    if (reached.has(key)) continue;
     reached.set(key, entry);
-    for (const [edge, wanted] of Object.entries(entry.edges)) queue.push(entryKey(edge, wanted));
+    for (const [edge, wanted] of Object.entries(entry.edges)) queue.push([entryKey(edge, wanted), entry.optionalEdges.has(edge)]);
   }
-  for (const [key, entry] of all) {
-    if (entry.installable && !reached.has(key)) throw badManifest(`${key} is pinned but nothing depends on it`);
+  // Tight: every pinned entry hangs off the connector's dependencies, through skipped packages too.
+  const linked = new Set<string>();
+  for (const pending = [...directKeys]; pending.length > 0; ) {
+    const key = pending.pop() as string;
+    if (linked.has(key)) continue;
+    linked.add(key);
+    for (const [edge, wanted] of Object.entries(all.get(key)?.edges ?? {})) pending.push(entryKey(edge, wanted));
+  }
+  for (const key of all.keys()) {
+    if (!linked.has(key)) throw badManifest(`${key} is pinned but nothing depends on it`);
   }
   const entries = [...reached.values()].map((entry) => ({
     ...entry,
@@ -1059,8 +1080,7 @@ export class ModuleLayer {
    * link between entries, and every direct link at the top.
    */
   #closureIntact(directory: string, plan: DependencyPlan): boolean {
-    const store = join(directory, "node_modules", DEPENDENCY_DIRECTORY);
-    const slot = (name: string, version: string): string => join(store, `${name.replace("/", "+")}@${version}`, "node_modules");
+    const slot = (name: string, version: string): string => closureSlot(directory, name, version);
     const present = (at: string, name: string, version: string): boolean => {
       const manifest = readManifestSync(at);
       return manifest?.name === name && manifest.version === version;
@@ -1186,8 +1206,7 @@ export class ModuleLayer {
    * of the unpacked budget.
    */
   async #installDependencies(directory: string, plan: DependencyPlan, used: number): Promise<void> {
-    const store = join(directory, "node_modules", DEPENDENCY_DIRECTORY);
-    const slot = (name: string, version: string): string => join(store, `${name.replace("/", "+")}@${version}`, "node_modules");
+    const slot = (name: string, version: string): string => closureSlot(directory, name, version);
     const where = (name: string, version: string): string => join(slot(name, version), ...name.split("/"));
     let unpacked = used;
 
