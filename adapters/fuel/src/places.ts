@@ -8,8 +8,25 @@ import type { Province, Station } from "./shapes.js";
  * with a second name (`ARABA/ÁLAVA`, `BALEARS (ILLES)`), so a name matches the
  * whole, or either side of a slash, ignoring case and accents. A number is an id.
  */
+/**
+ * Spanish names for the provinces the Ministry lists only in another official
+ * language, or in another word order, so "Vizcaya" finds BIZKAIA.
+ */
+const PROVINCE_ALIASES: Readonly<Record<string, string>> = {
+  vizcaya: "bizkaia",
+  guipuzcoa: "gipuzkoa",
+  orense: "ourense",
+  gerona: "girona",
+  lerida: "lleida",
+  "la coruna": "coruna",
+  "a coruna": "coruna",
+  baleares: "balears",
+  "islas baleares": "balears",
+  "illes balears": "balears",
+};
+
 export function resolveProvinces(provinces: readonly Province[], query: string): string[] {
-  const wanted = fold(query);
+  const wanted = PROVINCE_ALIASES[fold(query)] ?? fold(query);
   const digits = query.trim();
   const id = /^\d{1,2}$/.test(digits) ? digits.padStart(2, "0") : undefined;
   const byId = provinces.filter((province) => province.id === id);

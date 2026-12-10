@@ -17,6 +17,17 @@ describe("resolveProvinces", () => {
     expect(resolveProvinces(provinces, "araba")).toEqual(["01"]);
   });
 
+  it("knows the Spanish names of provinces the Ministry lists in another language", () => {
+    const listed = [
+      { id: "48", name: "BIZKAIA" },
+      { id: "15", name: "CORUÑA (A)" },
+      { id: "07", name: "BALEARS (ILLES)" },
+    ];
+    expect(resolveProvinces(listed, "Vizcaya")).toEqual(["48"]);
+    expect(resolveProvinces(listed, "La Coruña")).toEqual(["15"]);
+    expect(resolveProvinces(listed, "Islas Baleares")).toEqual(["07"]);
+  });
+
   it("refuses an unknown province with the list, as invalid_input", () => {
     expect(() => resolveProvinces(provinces, "Atlantis")).toThrow(expect.objectContaining({ code: "invalid_input" }));
     expect(() => resolveProvinces(provinces, "Atlantis")).toThrow(/CANTABRIA/);
