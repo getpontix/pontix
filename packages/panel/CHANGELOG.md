@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.15.0...@pontix/panel@0.15.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **panel:** accept a library tarball whose one top-level folder is not package/ ([#130](https://github.com/getpontix/pontix/issues/130)) ([53f810b](https://github.com/getpontix/pontix/commit/53f810bfc1ec9f9f2deeddf3801f249ae344b916))
+
 ## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.14.0...@pontix/panel@0.15.0) (2026-12-10)
 
 
