@@ -15,7 +15,8 @@
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
     "pack:deps": "node scripts/pack-deps.mjs",
-    "release:trust": "scripts/npm-trust.sh"
+    "release:trust": "scripts/npm-trust.sh",
+    "dev": "docker compose -f compose.yaml -f compose.dev.yaml watch"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
