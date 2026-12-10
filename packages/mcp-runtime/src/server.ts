@@ -459,13 +459,22 @@ export async function startModules(
     if (slot.current?.register === undefined) scheduleRetry(slot);
   };
 
+  /**
+   * The declared variables a removed module was started with. Adding scrubs
+   * them from the environment, so adding the same module again (uninstalled and
+   * installed once more) would otherwise find nothing: this is what it resolved
+   * the first time, kept in memory exactly as the slot kept it, and used only for
+   * the same id.
+   */
+  const removedEnv = new Map<string, NodeJS.ProcessEnv>();
+
   const add = async (adapter: Adapter<AdapterSession>): Promise<void> => {
     if (closed || slots.has(adapter.id)) return;
     // The store is opened afresh: the one the server started with holds the
     // passwords of that moment, and this module's may have been saved since.
     const opened = openStore(options);
     if (opened.problem !== undefined) reportStoreProblem(opened.problem, options.logLevel);
-    const entry = resolve(adapter, env, opened.problem === undefined ? opened.source : undefined);
+    const entry = resolve(adapter, { ...env, ...removedEnv.get(adapter.id) }, opened.problem === undefined ? opened.source : undefined);
     scrubDeclaredCredentials([adapter], env);
     slots.set(adapter.id, { resolved: entry, limiter: new RateLimiter(requestsPerMinute), enabled: false, retries: 0 });
   };
@@ -474,6 +483,7 @@ export async function startModules(
     const slot = slots.get(id);
     if (slot === undefined) return;
     await takeDown(slot);
+    removedEnv.set(id, slot.resolved.env);
     slots.delete(id);
     reporter?.modules(currentModules());
   };

@@ -166,6 +166,25 @@ describe("removing a module while the server runs", () => {
     expect(again.opened()).toBe(1);
   });
 
+  it("serves it again when added back after removal, with credentials that only the environment had", async () => {
+    const env: Record<string, string> = { PONTIX_BETA_TOKEN: "secret" };
+    const served = await serve(make("alpha"), env);
+    await served.built.addModule(make("beta", { needsToken: true }).adapter);
+    await served.built.setEnabled(["alpha", "beta"]);
+    expect(await served.names()).toContain("beta_ping");
+    // Scrubbed from the environment once the module took them.
+    expect(env["PONTIX_BETA_TOKEN"]).toBeUndefined();
+
+    await served.built.removeModule("beta");
+    const again = make("beta", { needsToken: true });
+    await served.built.addModule(again.adapter);
+    await served.built.setEnabled(["alpha", "beta"]);
+
+    expect(await served.names()).toContain("beta_ping");
+    expect(again.opened()).toBe(1);
+    expect(env["PONTIX_BETA_TOKEN"]).toBeUndefined();
+  });
+
   it("does nothing for an id that is not loaded", async () => {
     const served = await serve(make("alpha"));
     await expect(served.built.removeModule("nope")).resolves.toBeUndefined();
