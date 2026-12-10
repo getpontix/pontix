@@ -89,6 +89,24 @@ describe("following the panel's file", () => {
     await vi.waitFor(() => expect(applied).toEqual([[...INSTALLED]]));
   });
 
+  it("with no choice recorded, runs what `whenNoChoice` says and not every installed module", async () => {
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      whenNoChoice: () => ["alpha", "beta"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+
+    unlinkSync(path);
+
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+  });
+
   it("keeps the current set for a truncated or invalid file", async () => {
     watch(["alpha"]);
 
@@ -190,5 +208,40 @@ describe("following the panel's third-party consent", () => {
 
     await vi.waitFor(() => expect(consents).toEqual([padel(["names"])]));
     expect(applied).toEqual([["alpha", "beta"]]);
+  });
+});
+
+describe("a list of modules that grows while the server runs", () => {
+  const follow = (installed: string[], initial: string[]): void => {
+    stop = watchEnabled({
+      installed: () => installed,
+      applied: initial,
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+  };
+
+  it("starts a module the panel switched on before it was loaded, as soon as it is", async () => {
+    const installed = ["alpha"];
+    choose(["alpha", "beta"]);
+    follow(installed, ["alpha"]);
+    // The file lists beta and the server does not have it yet: nothing to apply.
+    await new Promise((done) => setTimeout(done, 60));
+    expect(applied).toEqual([]);
+
+    installed.push("beta");
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+  });
+
+  it("stops serving a module that left the list", async () => {
+    const installed = ["alpha", "beta"];
+    choose(["alpha", "beta"]);
+    follow(installed, ["alpha", "beta"]);
+    installed.pop();
+    await vi.waitFor(() => expect(applied).toEqual([["alpha"]]));
   });
 });

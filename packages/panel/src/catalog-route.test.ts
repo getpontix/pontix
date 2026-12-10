@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LayerRefusal } from "./module-layer.js";
 import { createPanel } from "./server.js";
 import type { CommandRunner } from "./updater.js";
 import { UpdateChecker } from "./updates.js";
@@ -44,6 +45,20 @@ function root(name: string, files: string[] = []): string {
   return path;
 }
 
+/** A module layer that installs nothing: only what the route asked of it is recorded. */
+function fakeLayer() {
+  return {
+    install: vi.fn(async (request: { id: string; version: string }) => ({
+      id: request.id,
+      version: request.version,
+      previous: null,
+      path: "/data/modules/x",
+    })),
+    rollback: vi.fn(async (_id: string) => ({ removed: null as string | null })),
+    uninstall: vi.fn(async (_id: string) => ({ removed: "1.2.3" })),
+  };
+}
+
 /** The registry: a search listing the given ids, each manifest at 1.2.3. */
 function registry(ids: string[], others: string[] = []) {
   return vi.fn(async (input: unknown) => {
@@ -68,6 +83,7 @@ async function start(
   options: {
     fetch?: unknown;
     container?: boolean;
+    layer?: ReturnType<typeof fakeLayer>;
     run?: (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<Started> {
@@ -93,6 +109,7 @@ async function start(
     updates: new UpdateChecker({ fetch: (options.fetch ?? registry([])) as never }),
     container: options.container ?? false,
     runner: runner as unknown as CommandRunner,
+    ...(options.layer === undefined ? {} : { moduleLayer: options.layer }),
   });
   const address = await listen();
   const url = `http://127.0.0.1:${address.port}`;
@@ -450,5 +467,177 @@ describe("POST /api/catalog/:id/install", () => {
     const body = (await response.json()) as { modules: { id: string }[] };
     expect(body).toMatchObject({ ok: true, id: "fresh", version: "1.2.3", restartRequired: true });
     expect(body.modules.map((module) => module.id)).toEqual(["fresh"]);
+  });
+});
+
+/**
+ * In a container with module updates on, a connector the image lacks is
+ * installed into the module layer, never by a package manager.
+ */
+describe("in a container with the module layer on", () => {
+  /** One layer-only module, as `pontix inspect` describes it after an install. */
+  function writeLayerOnly(id: string): void {
+    writeFileSync(
+      inspectFile,
+      JSON.stringify({
+        modules: [
+          {
+            id,
+            package: `@pontix/adapter-${id}`,
+            version: "1.2.3",
+            install: "layer",
+            layerOnly: true,
+            displayName: id,
+            homepage: "https://example.test",
+            sourceKind: "private_api",
+            category: "other",
+            credentials: [],
+            tools: [],
+          },
+        ],
+        cli: { install: "npm", installRoot: root("app") },
+      }),
+    );
+  }
+
+  it("answers an install descriptor for the layer instead of the next-image message", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer: fakeLayer() });
+
+    const answer = await panel.catalog();
+
+    expect(answer.container).toBe(true);
+    expect(answer.connectors.find((entry) => entry.id === "fresh")?.install).toEqual({
+      kind: "layer",
+      package: "@pontix/adapter-fresh",
+      version: "1.2.3",
+    });
+    expect(panel.runner).not.toHaveBeenCalled();
+  });
+
+  it("keeps the next-image message when the registry cannot vouch for a version", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const panel = await start({ fetch: offline(), container: true, layer: fakeLayer() });
+
+    // The bundled entry has no live version, so there is nothing the layer could install.
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install).toEqual({
+      kind: "image",
+      command: "docker compose pull && docker compose up -d",
+    });
+  });
+
+  it("offers nothing for a connector that is installed, whether the image or the layer has it", async () => {
+    writeLayerOnly("fresh");
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer: fakeLayer() });
+
+    const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(fresh?.installed).toBe(true);
+    expect(fresh).not.toHaveProperty("install");
+  });
+
+  it("installs the registry's version into the layer, runs no command, and answers live", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer });
+
+    const response = await panel.install("fresh");
+
+    expect(response.status).toBe(200);
+    // Only the id came from the request: the version is the registry's own.
+    expect(layer.install).toHaveBeenCalledExactlyOnceWith({ id: "fresh", version: "1.2.3" });
+    expect(await response.json()).toMatchObject({ ok: true, id: "fresh", version: "1.2.3", live: true });
+    expect(panel.runner).not.toHaveBeenCalled();
+  });
+
+  it("shows the connector as installed once the layer holds it, ready to be enabled", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    layer.install.mockImplementation(async (request) => {
+      writeLayerOnly(request.id);
+      return { id: request.id, version: request.version, previous: null, path: "/data/modules/x" };
+    });
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer });
+
+    const body = (await (await panel.install("fresh")).json()) as { modules: { id: string; install: string; layerOnly?: true; enabled: boolean }[] };
+
+    expect(body.modules).toMatchObject([{ id: "fresh", install: "layer", layerOnly: true, enabled: false }]);
+    const switched = await fetch(`${panel.url}/api/modules/fresh/enabled`, {
+      method: "POST",
+      headers: { cookie: panel.signedIn.cookie, "x-pontix-token": panel.signedIn.token, "content-type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(switched.status).toBe(200);
+    expect(((await switched.json()) as { modules: { id: string; enabled: boolean }[] }).modules).toMatchObject([{ id: "fresh", enabled: true }]);
+  });
+
+  it("offers Install again once the connector is uninstalled, with the descriptor worked out now", async () => {
+    writeLayerOnly("fresh");
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer: fakeLayer() });
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "fresh")).not.toHaveProperty("install");
+
+    // What `pontix inspect` says once the layer no longer holds it.
+    writeInspect({ install: "npm", installRoot: root("app") });
+
+    const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(fresh).toMatchObject({ installed: false, install: { kind: "layer", package: "@pontix/adapter-fresh", version: "1.2.3" } });
+  });
+
+  it("maps a refusal to its code, and installs nothing else", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    layer.install.mockRejectedValue(new LayerRefusal("dependency_changed", "it needs a new image"));
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer });
+
+    const response = await panel.install("fresh");
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ ok: false, error: "dependency_changed", message: "it needs a new image" });
+    expect(layer.install).toHaveBeenCalledTimes(1);
+    expect(panel.runner).not.toHaveBeenCalled();
+  });
+
+  it("answers a failed download as a gateway error", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    layer.install.mockRejectedValue(new LayerRefusal("network", "Could not reach the npm registry."));
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer });
+
+    expect((await panel.install("fresh")).status).toBe(502);
+  });
+
+  it("keeps every guard of the plain install: session, CSRF, an official id, and not already installed", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"], ["@pontix/cli"]), container: true, layer });
+
+    expect((await panel.install("fresh", {})).status).toBe(401);
+    expect((await panel.install("fresh", { cookie: panel.signedIn.cookie })).status).toBe(403);
+    expect((await panel.install("cli")).status).toBe(404);
+    expect((await panel.install("ghost")).status).toBe(404);
+
+    writeLayerOnly("fresh");
+    const again = await panel.install("fresh");
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: "already_installed" });
+    expect(layer.install).not.toHaveBeenCalled();
+  });
+
+  it("still answers 503 when the registry cannot be asked, installing nothing", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: offline(), container: true, layer });
+
+    expect((await panel.install("fresh")).status).toBe(503);
+    expect(layer.install).not.toHaveBeenCalled();
+  });
+
+  it("does not use the layer outside a container, even when one is handed in", async () => {
+    writeInspect({ install: "npm", installRoot: root("app", ["pnpm-lock.yaml"]) });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: false, layer });
+
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "fresh")?.install).toMatchObject({ kind: "button" });
+    expect((await panel.install("fresh")).status).toBe(200);
+    expect(layer.install).not.toHaveBeenCalled();
   });
 });

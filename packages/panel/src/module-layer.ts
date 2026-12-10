@@ -1,6 +1,8 @@
 /**
- * The installer for the module layer: puts a newer, verified official connector
- * into the data volume so a container can run it without a new image.
+ * The installer for the module layer: puts a verified official connector into
+ * the data volume so a container can run it without a new image. It is either a
+ * newer version of a connector the image bakes in, or a connector the image does
+ * not have at all (an install of a new one); both go through the same checks.
  *
  * What the CLI reads (see `packages/cli/src/registry.ts`):
  *
@@ -22,7 +24,8 @@
  *    refuses links, devices, absolute paths and traversal.
  * 5. The package fits the image: its `@pontix/core` peer range accepts the
  *    image's core and it brings no dependency the image does not already carry
- *    at the exact same version.
+ *    at the exact same version. A connector the image does not bake in has no
+ *    copy to vouch for a library, so it may bring none (only `@pontix/core`).
  * 6. No script of the package is ever run, and no second copy of core exists:
  *    the version directory links the image's own.
  *
@@ -55,7 +58,10 @@ export type RefusalCode =
   | "invalid_package"
   | "core_incompatible"
   | "dependency_changed"
+  | "layer_only_dependency"
   | "too_large"
+  | "has_image_copy"
+  | "not_installed"
   | "network"
   | "io";
 
@@ -560,6 +566,31 @@ export class ModuleLayer {
   }
 
   /**
+   * Removes a connector that only the layer has, by dropping its `active.json`
+   * entry: the running server takes it out within seconds, and nothing is left
+   * to fall back to, which is what tells it apart from `rollback`.
+   *
+   * Refuses an id the image bakes in (`has_image_copy`: that is a rollback) and
+   * one the layer does not hold (`not_installed`). As with `rollback`, the
+   * version directory stays, because the running server may still import files
+   * from it until it has let go; `cleanup()` deletes it at the next start.
+   */
+  uninstall(id: string): Promise<{ readonly removed: string }> {
+    return this.#exclusive(async () => {
+      if (typeof id !== "string" || !ID.test(id)) throw new LayerRefusal("not_official", `"${id}" is not a connector id.`);
+      if (this.#bakedDir(id) !== undefined) {
+        throw new LayerRefusal("has_image_copy", "The image carries this connector, so there is nothing to uninstall: go back to the image's version instead.");
+      }
+      const active = await this.#readActive();
+      const removed = active[id];
+      if (removed === undefined) throw new LayerRefusal("not_installed", "This connector is not installed in the module layer.");
+      const { [id]: _gone, ...rest } = active;
+      await this.#writeActive(rest);
+      return { removed };
+    });
+  }
+
+  /**
    * Deletes what the layer no longer needs: version directories `active.json`
    * does not reference, leftover temp directories, and entries whose version is
    * not newer than the image's (the image won; the layer entry is dead weight).
@@ -865,12 +896,23 @@ export class ModuleLayer {
       }
     }
 
-    const allowed = ADAPTER_DEPENDENCY_EXCEPTIONS[id] ?? [];
+    // The rule for a library of an adapter is "unchanged from the image's copy":
+    // the image vouches for the exact version, and the layer links that copy. A
+    // connector the image does not bake in has no copy to vouch for anything, so
+    // it may bring no library at all: only `@pontix/core`, which the image
+    // always has. A connector with a library arrives with a new image.
+    const layerOnly = this.#bakedDir(id) === undefined;
+    const allowed = layerOnly ? [] : (ADAPTER_DEPENDENCY_EXCEPTIONS[id] ?? []);
     for (const field of ["dependencies", "optionalDependencies"] as const) {
       const declared = isRecord(manifest[field]) ? manifest[field] : {};
       for (const [dependency, wanted] of Object.entries(declared)) {
         if (!allowed.includes(dependency)) {
-          throw new LayerRefusal("dependency_changed", `This version depends on ${dependency}, which the image does not carry: it needs a new image.`);
+          throw new LayerRefusal(
+            layerOnly ? "layer_only_dependency" : "dependency_changed",
+            layerOnly
+              ? `This connector depends on ${dependency}, and the image has no copy of the connector to take it from: it needs a new image.`
+              : `This version depends on ${dependency}, which the image does not carry: it needs a new image.`,
+          );
         }
         const baked = this.#imageDependency(id, dependency);
         if (field !== "dependencies" || typeof wanted !== "string" || !EXACT_VERSION.test(wanted) || baked?.version !== wanted) {

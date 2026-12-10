@@ -95,6 +95,12 @@ export interface PanelModule {
    */
   readonly imageVersion?: string;
   /**
+   * For `layer` only: the image has no copy of this connector at all, so it was
+   * installed from the panel. It can be uninstalled, and there is no image
+   * version to go back to.
+   */
+  readonly layerOnly?: true;
+  /**
    * The directory whose `node_modules` holds this package, for an npm install.
    * Where an update runs; derived by the CLI from the package's real path.
    */
@@ -185,6 +191,7 @@ interface InspectOutput {
     version?: unknown;
     install?: unknown;
     imageVersion?: unknown;
+    layerOnly?: unknown;
     installRoot?: unknown;
     country?: string;
     verifiedAt?: string;
@@ -423,6 +430,7 @@ function moduleList(
         ...(module.install === "layer" && typeof module.imageVersion === "string" && VERSION.test(module.imageVersion)
           ? { imageVersion: module.imageVersion }
           : {}),
+        ...(module.install === "layer" && module.layerOnly === true ? { layerOnly: true as const } : {}),
         ...(typeof module.installRoot === "string" && isAbsolute(module.installRoot) && !module.installRoot.includes("\0")
           ? { installRoot: module.installRoot }
           : {}),

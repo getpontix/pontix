@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,7 @@ function fakeLayer() {
       path: "/data/modules/x",
     })),
     rollback: vi.fn(async (_id: string) => ({ removed: "0.5.0" as string | null })),
+    uninstall: vi.fn(async (_id: string) => ({ removed: "0.5.0" })),
   };
 }
 
@@ -249,6 +250,15 @@ describe("POST /api/modules/:id/rollback", () => {
     expect(panel.layer?.rollback).not.toHaveBeenCalled();
   });
 
+  it("answers 409 for a connector the image has no copy of, which is uninstalled instead", async () => {
+    const panel = await start([module("alpha", "0.5.0", "layer", { layerOnly: true })]);
+    const response = await panel.post("/api/modules/alpha/rollback");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "layer_only" });
+    expect(panel.layer?.rollback).not.toHaveBeenCalled();
+  });
+
   it("answers 409 when module updates are off", async () => {
     const panel = await start([module("alpha", "0.5.0", "layer")], { layer: null });
     const response = await panel.post("/api/modules/alpha/rollback");
@@ -274,5 +284,109 @@ describe("POST /api/modules/:id/rollback", () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ ok: false, error: "io", message: "cannot write" });
+  });
+});
+
+describe("POST /api/modules/:id/uninstall", () => {
+  const only = (id = "alpha") => module(id, "0.5.0", "layer", { layerOnly: true });
+
+  it("needs a session and the CSRF header", async () => {
+    const panel = await start([only()]);
+
+    expect((await panel.post("/api/modules/alpha/uninstall", {})).status).toBe(401);
+    expect((await panel.post("/api/modules/alpha/uninstall", { cookie: panel.cookie })).status).toBe(403);
+    expect(panel.layer?.uninstall).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an unknown module", async () => {
+    const panel = await start([only()]);
+    expect((await panel.post("/api/modules/ghost/uninstall")).status).toBe(404);
+    expect(panel.layer?.uninstall).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when module updates are off", async () => {
+    const panel = await start([only()], { layer: null });
+    const response = await panel.post("/api/modules/alpha/uninstall");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "module_updates_off" });
+  });
+
+  it("refuses anything the image carries, whether it runs the image's copy or a newer layer over it", async () => {
+    const panel = await start([module("alpha", "0.5.0", "npm"), module("beta", "0.5.0", "layer", { imageVersion: "0.4.0" }), module("gamma", "0.5.0", "checkout")]);
+
+    for (const id of ["alpha", "beta", "gamma"]) {
+      const response = await panel.post(`/api/modules/${id}/uninstall`);
+      expect(response.status, id).toBe(409);
+      expect(await response.json(), id).toMatchObject({ error: "not_layer_only" });
+    }
+    expect(panel.layer?.uninstall).not.toHaveBeenCalled();
+  });
+
+  it("uninstalls a layer-only connector and answers live with the refreshed modules", async () => {
+    const panel = await start([only()]);
+    const response = await panel.post("/api/modules/alpha/uninstall", undefined, { version: "9.9.9" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, id: "alpha", live: true, modules: [{ id: "alpha" }] });
+    expect(panel.layer?.uninstall).toHaveBeenCalledExactlyOnceWith("alpha");
+    expect(panel.layer?.rollback).not.toHaveBeenCalled();
+  });
+
+  it("switches the connector off, so installing it again does not start it unasked", async () => {
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["alpha", "beta"] }));
+    const panel = await start([only(), only("beta")]);
+
+    await panel.post("/api/modules/alpha/uninstall");
+
+    expect((JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")) as { enabled: string[] }).enabled).toEqual(["beta"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("still reports success, and says why in the log, when the config cannot be written", async () => {
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["alpha"] }));
+    const panel = await start([only()]);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Nothing can be created or renamed in a directory that is not writable.
+    chmodSync(dir, 0o555);
+    let response: Response;
+    try {
+      response = await panel.post("/api/modules/alpha/uninstall");
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+    const logged = spy.mock.calls.map((call) => String(call[0])).join("\n");
+    spy.mockRestore();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, id: "alpha", live: true });
+    expect(panel.layer?.uninstall).toHaveBeenCalledExactlyOnceWith("alpha");
+    expect(logged).toContain("uninstall alpha: could not switch it off in the panel config");
+  });
+
+  it("leaves an unreadable panel.json exactly as it was, and still uninstalls", async () => {
+    writeFileSync(join(dir, "panel.json"), "{ not json");
+    const panel = await start([only()]);
+
+    const response = await panel.post("/api/modules/alpha/uninstall");
+
+    expect(response.status).toBe(200);
+    expect(readFileSync(join(dir, "panel.json"), "utf8")).toBe("{ not json");
+  });
+
+  it.each([
+    ["has_image_copy", 422],
+    ["not_installed", 422],
+    ["io", 500],
+  ] as [RefusalCode, number][])("maps the refusal %s to %i with its code, and keeps the connector enabled", async (code, status) => {
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["alpha"] }));
+    const layer = fakeLayer();
+    layer.uninstall.mockRejectedValue(new LayerRefusal(code, `because ${code}`));
+    const panel = await start([only()], { layer });
+
+    const response = await panel.post("/api/modules/alpha/uninstall");
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ ok: false, error: code, message: `because ${code}` });
+    expect((JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")) as { enabled: string[] }).enabled).toEqual(["alpha"]);
   });
 });

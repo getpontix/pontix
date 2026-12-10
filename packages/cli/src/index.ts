@@ -30,8 +30,8 @@ import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
-import { panelStamp, watchEnabled } from "./watch-enabled.js";
-import { watchModuleLayer } from "./watch-layer.js";
+import { panelStamp } from "./watch-enabled.js";
+import { followLayerAndPanel, type Served } from "./follow.js";
 import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, type AdapterEntry } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
@@ -195,35 +195,17 @@ async function main(argv: readonly string[]): Promise<void> {
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
   // afterwards either.
-  const watch = (served: {
-    setEnabled: (ids: readonly string[]) => Promise<void>;
-    setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
-    replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
-  }): (() => void) => {
-    // Independent of the panel's choice: even modules named on the command line
-    // run the layer's version when the process starts, so they follow it too.
-    const stopLayer = watchModuleLayer({
-      loaded: loadedEntries,
-      replaceModule: served.replaceModule,
+  const watch = (served: Served): (() => void) =>
+    followLayerAndPanel({
+      served,
+      adapters,
+      loadedEntries,
+      follow,
+      enabled,
+      since,
+      thirdPartyConsent,
       logger: createLogger(logLevel, "pontix"),
     });
-    const stopPanel =
-      follow === undefined || enabled === undefined
-        ? () => undefined
-        : watchEnabled({
-            installed: adapters.map((adapter) => adapter.id),
-            applied: enabled,
-            ...(since === undefined ? {} : { since }),
-            setEnabled: served.setEnabled,
-            thirdPartyConsent,
-            setThirdPartyConsent: served.setThirdPartyConsent,
-            logger: createLogger(logLevel, "pontix"),
-          });
-    return () => {
-      stopLayer();
-      stopPanel();
-    };
-  };
 
   if (!flags.includes("--http")) {
     const served = await serveAdapters(adapters, serveOptions);
@@ -513,7 +495,11 @@ async function resolveModules(
   const choice = readPanelChoice();
   const enabled = selectEnabled(
     adapters.map((adapter) => adapter.id),
-    choice.state === "chosen" ? choice.ids : undefined,
+    choice.state === "chosen"
+      ? choice.ids
+      : // No choice recorded: everything the image has. A connector that lives
+        // only in the module layer stays off until the panel enables it.
+        adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
   );
   if (enabled.length === 0) {
     logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {

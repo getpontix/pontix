@@ -237,8 +237,8 @@ function installedAction(row: Extract<Row, { kind: "installed" }>, t: Strings): 
 
 /**
  * What a connector that is not installed offers, by what the server says can be
- * done about it. The button exists only for `button`: the other kinds are
- * instructions, because the panel will not run them.
+ * done about it. The button exists only for `button` and `layer`, the two the
+ * panel runs itself: the other kinds are instructions, because it will not.
  */
 function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: Strings): string {
   if (row.restartPending) return `<span class="pill">${esc(t.catalogInstalledRestart)}</span>`;
@@ -250,18 +250,10 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: S
     );
   }
   switch (install.kind) {
-    case "button": {
-      const running = state.catalogInstalling.includes(row.id);
-      return (
-        `<span class="inst" data-install-box="${esc(row.id)}">` +
-        `<code title="${esc(t.catalogInstallRuns)} ${esc(install.command)}">${esc(install.command)}</code>` +
-        (running
-          ? `<button class="primary narrow" data-install-run="${esc(row.id)}" disabled>${esc(t.catalogInstalling)}</button>`
-          : `<button class="primary narrow" data-install-run="${esc(row.id)}">${esc(t.catalogInstall)}</button>`) +
-        failureNote(row.id, state, t) +
-        `</span>`
-      );
-    }
+    case "button":
+      return installBox(row.id, install.command, t.catalogInstallRuns, state, t);
+    case "layer":
+      return installBox(row.id, `${install.package}@${install.version}`, t.catalogInstallLayer, state, t);
     case "image":
       return `<span class="inst"><span class="pill">${esc(t.catalogImage)}</span><code>${esc(install.command)}</code></span>`;
     case "manual":
@@ -270,6 +262,20 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: S
         `${install.command === undefined ? "" : `<code>${esc(install.command)}</code>`}</span>`
       );
   }
+}
+
+/** The Install button with what it will do beside it, and the note for a failed attempt. */
+function installBox(id: string, what: string, tooltip: string, state: AppState, t: Strings): string {
+  const running = state.catalogInstalling.includes(id);
+  return (
+    `<span class="inst" data-install-box="${esc(id)}">` +
+    `<code title="${esc(tooltip)} ${esc(what)}">${esc(what)}</code>` +
+    (running
+      ? `<button class="primary narrow" data-install-run="${esc(id)}" disabled>${esc(t.catalogInstalling)}</button>`
+      : `<button class="primary narrow" data-install-run="${esc(id)}">${esc(t.catalogInstall)}</button>`) +
+    failureNote(id, state, t) +
+    `</span>`
+  );
 }
 
 /** The note beside Install: empty until an install fails, then what went wrong and what it printed. */

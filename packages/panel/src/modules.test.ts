@@ -228,6 +228,20 @@ describe("listModules: the module layer", () => {
     expect(layer).not.toHaveProperty("imageVersion");
     expect(npm).not.toHaveProperty("imageVersion");
   });
+
+  it("carries layerOnly for a layer connector the image has no copy of, and for nothing else", async () => {
+    const [only, baked, npm, loose] = await read([
+      { ...base, id: "a", version: "0.5.0", install: "layer", layerOnly: true },
+      { ...base, id: "b", version: "0.5.0", install: "layer", imageVersion: "0.4.0" },
+      { ...base, id: "c", version: "0.5.0", install: "npm", layerOnly: true },
+      { ...base, id: "d", version: "0.5.0", install: "layer", layerOnly: "yes" },
+    ]);
+    expect(only).toMatchObject({ install: "layer", layerOnly: true });
+    expect(only).not.toHaveProperty("imageVersion");
+    expect(baked).not.toHaveProperty("layerOnly");
+    expect(npm).not.toHaveProperty("layerOnly");
+    expect(loose).not.toHaveProperty("layerOnly");
+  });
 });
 
 describe("listModules: description", () => {

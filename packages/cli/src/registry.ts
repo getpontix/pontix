@@ -33,7 +33,17 @@ export interface AdapterEntry {
   readonly path: string;
   /** For `layer` only: the version the layer entry was activated at. */
   readonly version?: string;
+  /**
+   * For `layer` only: the image has no copy of this connector at all, so the
+   * layer is the only place it exists. It is what makes a connector installed
+   * from the panel different from an update of a baked one: removing it from
+   * `active.json` removes it, there is no image copy to fall back to.
+   */
+  readonly layerOnly?: true;
 }
+
+/** The connector is neither installed beside this CLI nor built in the workspace. */
+class NotInstalledError extends Error {}
 
 /** A plain release version, `1.2.3`: no prerelease, no build metadata, no range. */
 const RELEASE = /^\d+\.\d+\.\d+$/;
@@ -111,6 +121,29 @@ function layerEntry(id: string, layerDir: string): { path: string; version: stri
   }
 }
 
+/**
+ * The ids `active.json` names, whether or not they resolve; `undefined` when the
+ * file cannot be read right now (corrupt or mid-write), which a caller must not
+ * mistake for "nothing is installed". A missing file is an empty layer.
+ */
+export function layerIds(env: Env = process.env): string[] | undefined {
+  const layerDir = moduleLayerDir(env);
+  if (layerDir === undefined) return undefined;
+  let text: string;
+  try {
+    text = readFileSync(join(layerDir, "active.json"), "utf8");
+  } catch (error) {
+    return (error as { code?: unknown }).code === "ENOENT" ? [] : undefined;
+  }
+  try {
+    const active = JSON.parse(text) as unknown;
+    if (typeof active !== "object" || active === null || Array.isArray(active)) return undefined;
+    return Object.keys(active).filter((id) => ID.test(id));
+  } catch {
+    return undefined;
+  }
+}
+
 /** `version` from the package manifest of the entrypoint (`dist/index.js` layout), if readable. */
 function entryVersion(entryPath: string): string | null {
   try {
@@ -165,11 +198,13 @@ export function installHint(
  *
  * **The module layer** sits above both. `PONTIX_MODULES_DIR` (default
  * `<PONTIX_DATA_DIR>/modules`) may hold `active.json`, `{ "<id>": "<version>" }`,
- * naming a copy of an adapter the image already has, in
- * `adapter-<id>@<version>/`. It is used only when that version is strictly newer
- * than the baked one (see `layerWins`), so a newer image beats an old layer, and
- * it never adds an id: an adapter absent from the image stays absent. Any
- * defect in the layer falls back to the baked copy silently.
+ * naming a copy of an adapter in `adapter-<id>@<version>/`. For an adapter the
+ * image has, it is used only when that version is strictly newer than the baked
+ * one (see `layerWins`), so a newer image beats an old layer. For an adapter the
+ * image does not have at all, the layer's copy is the only one and is used as
+ * it is: that is how the panel adds a connector without a new image. Any defect
+ * in the layer falls back to the baked copy silently, or to "not installed" when
+ * there is none.
  *
  * Only an absent package falls through to the checkout. A package that is
  * installed but whose entrypoint cannot be resolved (a `main` pointing at a
@@ -186,10 +221,21 @@ export function resolveAdapterEntry(
   from = dirname(fileURLToPath(import.meta.url)),
   env: Env = process.env,
 ): AdapterEntry {
-  const baked = resolveBakedEntry(id, from);
+  let baked: AdapterEntry | undefined;
+  let absent: NotInstalledError | undefined;
+  try {
+    baked = resolveBakedEntry(id, from);
+  } catch (error) {
+    // Only an absent package; a broken one is a fault the operator has to see.
+    if (!(error instanceof NotInstalledError)) throw error;
+    absent = error;
+  }
   const layerDir = moduleLayerDir(env);
-  if (layerDir === undefined) return baked;
-  const layer = layerEntry(id, layerDir);
+  const layer = layerDir === undefined ? undefined : layerEntry(id, layerDir);
+  if (baked === undefined) {
+    if (layer === undefined) throw absent as NotInstalledError;
+    return { source: "layer", path: layer.path, version: layer.version, layerOnly: true };
+  }
   if (layer !== undefined && layerWins(layer.version, entryVersion(baked.path))) {
     return { source: "layer", path: layer.path, version: layer.version };
   }
@@ -212,7 +258,7 @@ function resolveBakedEntry(id: string, from: string): AdapterEntry {
     if (!isPackageAbsent(cause, packageName)) throw cause;
     const path = builtAdapters(from).get(id);
     if (path === undefined) {
-      throw new Error(`Adapter "${id}" is not installed. Try: ${installHint(packageName)}`, { cause });
+      throw new NotInstalledError(`Adapter "${id}" is not installed. Try: ${installHint(packageName)}`, { cause });
     }
     return { source: "checkout", path };
   }
@@ -259,6 +305,8 @@ export interface AdapterInstall {
   readonly installRoot: string | null;
   /** For `layer` only: the version of the copy the layer replaces, when readable. */
   readonly imageVersion?: string | null;
+  /** For `layer` only: the image has no copy of this connector, so it can be uninstalled but not rolled back. */
+  readonly layerOnly?: true;
   /**
    * `pontix.icon` from the package's own manifest: where the service's official
    * icon lives. Absent when undeclared or not an https raster URL.
@@ -382,6 +430,17 @@ export function describeInstall(
     /* An unreadable manifest costs the version, not the module. */
   }
 
+  // What only a layer entry has to say. A layer-only connector has no baked copy,
+  // so `resolveBakedEntry` must not be called for it: it would throw "not
+  // installed" for a connector that is installed, in the layer.
+  let layerFields: { imageVersion?: string | null; layerOnly?: true } = {};
+  if (entry.source === "layer") {
+    layerFields =
+      entry.layerOnly === true
+        ? { layerOnly: true }
+        : { imageVersion: entryVersion(resolveBakedEntry(id, from).path) };
+  }
+
   const underNodeModules = root.split(sep).includes("node_modules");
   const install =
     entry.source === "layer"
@@ -394,7 +453,7 @@ export function describeInstall(
     version,
     install,
     installRoot: install === "npm" ? installRootOf(root, id) : null,
-    ...(install === "layer" ? { imageVersion: entryVersion(resolveBakedEntry(id, from).path) } : {}),
+    ...layerFields,
     ...(icon === undefined ? {} : { icon }),
     ...(description === undefined ? {} : { description }),
     ...(descriptions === undefined ? {} : { descriptions }),
@@ -500,10 +559,15 @@ function isAdapter(value: unknown): value is Adapter<AdapterSession> {
  *   also added it to `packages/cli/package.json`, and that second step was pure
  *   friction: the module was on disk, working, and reported as missing.
  *
- * An id found in both is listed once. Which copy is then loaded is
- * `loadAdapter`'s decision, and it is the installed one.
+ * A third source is the module layer, for connectors the panel installed that
+ * the image does not bake in. An id found in more than one is listed once.
+ * Which copy is then loaded is `loadAdapter`'s decision: the installed one, or
+ * the layer's when it is newer (see `resolveAdapterEntry`).
  */
-export function discoverAdapterIds(from = dirname(fileURLToPath(import.meta.url))): string[] {
+export function discoverAdapterIds(
+  from = dirname(fileURLToPath(import.meta.url)),
+  env: Env = process.env,
+): string[] {
   const found = new Set<string>();
 
   for (const dir of ancestors(from)) {
@@ -521,6 +585,15 @@ export function discoverAdapterIds(from = dirname(fileURLToPath(import.meta.url)
   }
 
   for (const id of builtAdapters(from).keys()) found.add(id);
+
+  // The module layer's own: a connector the image does not have. Only an entry
+  // that would actually load is listed, as with the two sources above.
+  const layerDir = moduleLayerDir(env);
+  if (layerDir !== undefined) {
+    for (const id of layerIds(env) ?? []) {
+      if (layerEntry(id, layerDir) !== undefined) found.add(id);
+    }
+  }
 
   return [...found].sort();
 }

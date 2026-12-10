@@ -12,6 +12,7 @@ import {
   checkModule,
   installConnector,
   loadAll,
+  loadCatalog,
   loadConnect,
   loginModule,
   removeAccount,
@@ -20,6 +21,7 @@ import {
   signIn,
   startSignIn,
   switchModule,
+  uninstallModule,
 } from "./api.js";
 
 /**
@@ -530,10 +532,28 @@ describe("installConnector", () => {
 
   it("returns the version, and the modules only when the server sent them", async () => {
     reply(200, { ok: true, version: "1.0.0", modules: [{ id: "x" }], restartRequired: true });
-    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0", modules: [{ id: "x" }] });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0", live: false, modules: [{ id: "x" }] });
 
     reply(200, { ok: true, version: "1.0.0", modulesStale: true, restartRequired: true });
-    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0" });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0", live: false });
+  });
+
+  it("says when the server applied it live, as the container's module layer does", async () => {
+    reply(200, { ok: true, version: "1.0.0", live: true, modules: [{ id: "x" }] });
+    await expect(installConnector("x", "tok")).resolves.toEqual({ ok: true, version: "1.0.0", live: true, modules: [{ id: "x" }] });
+
+    reply(200, { ok: true, version: "1.0.0", live: "yes" });
+    await expect(installConnector("x", "tok")).resolves.toMatchObject({ live: false });
+  });
+
+  it("maps a layer refusal to its code and message", async () => {
+    reply(422, { ok: false, error: "dependency_changed", message: "it needs a new image" });
+
+    await expect(installConnector("x", "tok")).resolves.toEqual({
+      ok: false,
+      error: "dependency_changed",
+      message: "it needs a new image",
+    });
   });
 
   it("maps a failed install to its message and output tail", async () => {
@@ -555,5 +575,61 @@ describe("installConnector", () => {
       Promise.resolve({ ok: false, status: 403, json: () => Promise.reject(new Error("not json")) }),
     );
     await expect(installConnector("x", null)).resolves.toEqual({ ok: false, error: "http_403" });
+  });
+});
+
+describe("loadCatalog", () => {
+  it("returns the connectors the server describes now, install descriptors included", async () => {
+    const connectors = [{ id: "x", installed: false, install: { kind: "layer", package: "@pontix/adapter-x", version: "1.0.0" } }];
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ connectors }) }));
+    await expect(loadCatalog()).resolves.toEqual(connectors);
+  });
+
+  it("is null when there is no session or the answer cannot be read", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }));
+    await expect(loadCatalog()).resolves.toBeNull();
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+    await expect(loadCatalog()).resolves.toBeNull();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    await expect(loadCatalog()).resolves.toBeNull();
+  });
+});
+
+describe("uninstallModule", () => {
+  function reply(status: number, body: unknown): { calls: { path: string; init: { method?: string; headers?: Record<string, string> } }[] } {
+    const calls: { path: string; init: { method?: string; headers?: Record<string, string> } }[] = [];
+    vi.stubGlobal("fetch", (path: string, init: { method?: string; headers?: Record<string, string> }) => {
+      calls.push({ path, init });
+      return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
+    });
+    return { calls };
+  }
+
+  it("posts only the id, URL-encoded, with the CSRF header", async () => {
+    const { calls } = reply(200, { ok: true, id: "a b", live: true });
+
+    await uninstallModule("a b", "tok");
+
+    expect(calls[0]?.path).toBe("/api/modules/a%20b/uninstall");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.headers?.["x-pontix-token"]).toBe("tok");
+  });
+
+  it("returns the modules only when the server sent them", async () => {
+    reply(200, { ok: true, modules: [{ id: "x" }] });
+    await expect(uninstallModule("x", "tok")).resolves.toEqual({ ok: true, modules: [{ id: "x" }] });
+
+    reply(200, { ok: true, modulesStale: true });
+    await expect(uninstallModule("x", "tok")).resolves.toEqual({ ok: true });
+  });
+
+  it("maps a refusal to its code and message, and survives a body that is not JSON", async () => {
+    reply(409, { error: "not_layer_only", message: "part of the image" });
+    await expect(uninstallModule("x", "tok")).resolves.toEqual({ ok: false, error: "not_layer_only", message: "part of the image" });
+
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve({ ok: false, status: 500, json: () => Promise.reject(new Error("not json")) }),
+    );
+    await expect(uninstallModule("x", null)).resolves.toEqual({ ok: false, message: "HTTP 500" });
   });
 });

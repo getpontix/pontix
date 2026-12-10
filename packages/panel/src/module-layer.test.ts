@@ -648,13 +648,13 @@ describe("package checks", () => {
 
   it("refuses any dependency outside the contract, and any other peer", async () => {
     const dependency = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { lodash: "4.17.21" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
     const core = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@pontix/core": "0.5.2" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(core).fetch }).install(core));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(core).fetch }).install(core));
     const peer = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: { "@pontix/core": "^0.5.0", react: "*" } } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(peer).fetch }).install(peer));
     const optional = { id: "wallapop", version: "0.6.0", manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
     const bundled = { id: "wallapop", version: "0.6.0", manifest: { bundleDependencies: ["x"] } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(bundled).fetch }).install(bundled));
   });
@@ -798,6 +798,169 @@ describe("rollback", () => {
 
   it("refuses an id that is not a connector id", async () => {
     await expectRefused("not_official", layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("../x"));
+  });
+});
+
+/**
+ * A connector the image does not bake in (`baked` has no entry for it): the layer
+ * is the only copy there will be. The same checks apply, and a library is out.
+ */
+describe("a connector the image does not bake in", () => {
+  const renfe = { id: "renfe", version: "0.2.0" };
+
+  it("installs under the same checks, linking only the image's core", async () => {
+    const fake = registryFor(renfe);
+
+    const result = await layer({ fetch: fake.fetch }).install(renfe);
+
+    const directory = join(layerDir, "adapter-renfe@0.2.0");
+    expect(result).toEqual({ id: "renfe", version: "0.2.0", previous: null, path: directory });
+    expect(activeJson()).toEqual({ renfe: "0.2.0" });
+    expect(readdirSync(join(directory, "node_modules")).sort()).toEqual(["@pontix"]);
+    expect(realpathSync(join(directory, "node_modules", "@pontix", "core"))).toBe(realpathSync(imageCore));
+    // Exactly what an update asks the registry for, and nothing else.
+    expect(fake.requests).toEqual([
+      `${REGISTRY}/@pontix%2fadapter-renfe/0.2.0`,
+      `${REGISTRY}/-/npm/v1/attestations/@pontix%2fadapter-renfe@0.2.0`,
+      `${REGISTRY}/@pontix/adapter-renfe/-/adapter-renfe-0.2.0.tgz`,
+    ]);
+  });
+
+  it("still asks the verifier, and refuses what it refuses", async () => {
+    const verifier: ProvenanceVerifier = {
+      verify: () => Promise.reject(new LayerRefusal("identity_mismatch", "someone else signed it")),
+    };
+    await expectRefused("identity_mismatch", layer({ fetch: registryFor(renfe).fetch, verifier }).install(renfe));
+  });
+
+  it("still fails closed without provenance, on a wrong digest and on a tampered tarball", async () => {
+    await expectRefused("no_provenance", layer({ fetch: registryFor(renfe, { noAttestations: true }).fetch }).install(renfe));
+    await expectRefused("integrity_mismatch", layer({ fetch: registryFor(renfe, { attestedDigest: "00".repeat(64) }).fetch }).install(renfe));
+    await expectRefused("integrity_mismatch", layer({ fetch: registryFor(renfe, { tarball: Buffer.from("not the package") }).fetch }).install(renfe));
+    await expectRefused(
+      "identity_mismatch",
+      layer({ fetch: registryFor(renfe, { workflow: { repository: "https://github.com/someone/else" } }).fetch }).install(renfe),
+    );
+  });
+
+  it("still refuses an id that is not a plain official connector, and a version that is not a plain release", async () => {
+    for (const id of ["../renfe", "Renfe", "renfe@evil", "", "a".repeat(41)]) {
+      await expectRefused("not_official", layer({ fetch: registryFor(renfe).fetch }).install({ id, version: "0.2.0" }));
+    }
+    for (const version of ["0.2.0-beta.1", "^0.2.0", "latest", "0.2"]) {
+      await expectRefused("bad_version", layer({ fetch: registryFor(renfe).fetch }).install({ id: "renfe", version }));
+    }
+  });
+
+  it("still refuses a core the image does not satisfy: it needs a new image", async () => {
+    const pkg = { ...renfe, manifest: { peerDependencies: { "@pontix/core": "^0.6.0" } } };
+    const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    expect(refused.code).toBe("core_incompatible");
+    expect(refused.message).toContain("needs a new image");
+    expect(snapshot()).toEqual([]);
+  });
+
+  it("refuses any library, since the image has no copy of the connector to take it from", async () => {
+    const withLibrary = { ...renfe, manifest: { dependencies: { lodash: "4.17.21" } } };
+    const refused = await refusal(layer({ fetch: registryFor(withLibrary).fetch }).install(withLibrary));
+    expect(refused.code).toBe("layer_only_dependency");
+    expect(refused.message).toContain("the image has no copy of the connector");
+    expect(refused.message).toContain("needs a new image");
+    expect(snapshot()).toEqual([]);
+
+    const optional = { ...renfe, manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
+  });
+
+  it("does not let the contract's exception for telegram stand in for a copy the image lacks", async () => {
+    // The image has no telegram, so even @mtcute/node, which the contract allows
+    // it, has nothing to be compared with or linked from.
+    const pkg = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+  });
+
+  it("is installed again as an update without being asked for a newer version than the image's", async () => {
+    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
+    const next = { id: "renfe", version: "0.3.0" };
+
+    const result = await layer({ fetch: registryFor(next).fetch }).install(next);
+
+    expect(result.previous).toBe("0.2.0");
+    expect(activeJson()).toEqual({ renfe: "0.3.0" });
+  });
+
+  it("is dropped at the next start once the image bakes it at that version or newer", async () => {
+    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
+    baked.set("renfe", bake("renfe", "0.2.0"));
+
+    const result = await layer({ fetch: registryFor(renfe).fetch }).cleanup();
+
+    expect(result.dropped).toEqual(["renfe@0.2.0"]);
+    expect(activeJson()).toEqual({});
+  });
+});
+
+describe("uninstall", () => {
+  const renfe = { id: "renfe", version: "0.2.0" };
+  const lupa = { id: "lupa", version: "0.1.0" };
+
+  it("drops a layer-only connector from active.json, keeps the others, and keeps its directory until cleanup", async () => {
+    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
+    await layer({ fetch: registryFor(lupa).fetch }).install(lupa);
+
+    const result = await layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe");
+
+    expect(result).toEqual({ removed: "0.2.0" });
+    expect(activeJson()).toEqual({ lupa: "0.1.0" });
+    // A running server may still import from it: nothing is deleted now.
+    expect(snapshot()).toEqual(["active.json", "adapter-lupa@0.1.0", "adapter-renfe@0.2.0"]);
+
+    await layer({ fetch: registryFor(renfe).fetch }).cleanup();
+    expect(snapshot()).toEqual(["active.json", "adapter-lupa@0.1.0"]);
+  });
+
+  it("can be undone by installing again, which reuses the directory that was kept", async () => {
+    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
+    await layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe");
+    const again = registryFor(renfe);
+
+    await layer({ fetch: again.fetch }).install(renfe);
+
+    expect(activeJson()).toEqual({ renfe: "0.2.0" });
+    expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
+  });
+
+  it("refuses a connector the image bakes in: that is a rollback", async () => {
+    baked.set("wallapop", bake("wallapop", "0.5.0"));
+    const pkg = { id: "wallapop", version: "0.6.0" };
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+
+    const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).uninstall("wallapop"));
+
+    expect(refused.code).toBe("has_image_copy");
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+  });
+
+  it("refuses a connector the layer does not hold, and writes nothing", async () => {
+    await expectRefused("not_installed", layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe"));
+    expect(existsSync(join(layerDir, "active.json"))).toBe(false);
+  });
+
+  it("refuses an id that is not a connector id", async () => {
+    for (const id of ["../renfe", "Renfe", "", "a b"]) {
+      await expectRefused("not_official", layer({ fetch: registryFor(renfe).fetch }).uninstall(id));
+    }
+  });
+
+  it("never touches anything outside the layer", async () => {
+    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
+    const outside = join(root, "data", "keep.txt");
+    writeFileSync(outside, "mine");
+
+    await layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe");
+    await layer({ fetch: registryFor(renfe).fetch }).cleanup();
+
+    expect(readFileSync(outside, "utf8")).toBe("mine");
   });
 });
 
