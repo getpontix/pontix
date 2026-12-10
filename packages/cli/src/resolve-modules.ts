@@ -7,6 +7,16 @@ import { panelStamp } from "./watch-enabled.js";
 export interface ModuleRoots {
   readonly discover?: () => string[];
   readonly layerDir?: () => string | undefined;
+  readonly load?: typeof loadAdapterEntry;
+}
+
+/**
+ * Whether the server may start with no module at all: only when a module layer
+ * exists to add connectors while it runs. Without one an empty server could
+ * never gain anything, so it stays a usage error.
+ */
+export function mayStartEmpty(where: ModuleRoots = {}): boolean {
+  return (where.layerDir ?? moduleLayerDir)() !== undefined;
 }
 
 /**
@@ -55,7 +65,7 @@ export async function resolveModules(
   // With a module layer there is a way to get a connector without restarting:
   // the container image ships none, and the panel installs them from npm while
   // this server runs. Without one, an empty server could never gain anything.
-  if (discovered.length === 0 && (where.layerDir ?? moduleLayerDir)() === undefined) {
+  if (discovered.length === 0 && !mayStartEmpty(where)) {
     throw new Error(`No modules installed. Try: ${installHint("@pontix/adapter-duin")}`);
   }
 
@@ -64,7 +74,7 @@ export async function resolveModules(
   const loadedEntries = new Map<string, AdapterEntry>();
   for (const id of discovered) {
     try {
-      const loaded = await loadAdapterEntry(id);
+      const loaded = await (where.load ?? loadAdapterEntry)(id);
       adapters.push(loaded.adapter);
       loadedEntries.set(id, loaded.entry);
     } catch (error) {
@@ -85,9 +95,10 @@ export async function resolveModules(
     adapters.map((adapter) => adapter.id),
     choice.state === "chosen"
       ? choice.ids
-      : // No choice recorded: everything the image has. A connector that lives
-        // only in the module layer stays off until the panel enables it.
-        adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
+      : // No choice recorded: everything installed, the module layer's connectors
+        // included. The image carries none, so leaving the layer's ones off would
+        // serve nothing at all to a deployment that never recorded a choice.
+        adapters.map((adapter) => adapter.id),
   );
   if (enabled.length === 0) {
     logger.warn(

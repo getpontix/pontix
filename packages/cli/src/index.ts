@@ -28,7 +28,7 @@ import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
-import { resolveModules } from "./resolve-modules.js";
+import { mayStartEmpty, resolveModules } from "./resolve-modules.js";
 import { followLayerAndPanel, type Served } from "./follow.js";
 import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, loadAdapter } from "./registry.js";
 
@@ -189,13 +189,14 @@ async function main(argv: readonly string[]): Promise<void> {
     ...(secretKey === undefined ? {} : { secretKey }),
   };
   const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
-  // Nothing installed yet is a valid start when the layer can add connectors
-  // while this runs (`follow`): resolveModules refused every other case.
+  // Nothing installed yet is a valid start only when a module layer can add
+  // connectors while this runs; a checkout whose modules all fail to import
+  // still refuses, as before.
   const serveOptions = {
     ...shared,
     thirdPartyConsent,
     ...(enabled === undefined ? {} : { enabled }),
-    ...(adapters.length === 0 ? { allowEmpty: true } : {}),
+    ...(mayStartEmpty() ? { allowEmpty: true } : {}),
   };
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
