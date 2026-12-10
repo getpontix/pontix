@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { compatibleLatest, newestCompatible } from "./compatible-version.js";
+import { describe, expect, it, vi } from "vitest";
+import { REGISTRY_DOWN_MS, REMEMBER_MS, compatibleLatest, newestCompatible } from "./compatible-version.js";
 import { UpdateChecker } from "./updates.js";
 
 const peer = (range: string) => ({ peerDependencies: { "@pontix/core": range } });
@@ -28,14 +28,16 @@ describe("compatibleLatest", () => {
     expect(await latest("renfe")).toEqual({ ok: true, version: "1.0.0" });
   });
 
-  it("says registry_unavailable when the registry cannot be read, and does not remember it", async () => {
+  it("says registry_unavailable when the registry cannot be read, and recovers once it is back", async () => {
     let up = false;
     const checker = new UpdateChecker({
       fetch: (async () => (up ? new Response(JSON.stringify({ versions: { "1.0.0": peer("^0.7.0") } })) : new Response("no", { status: 503 }))) as never,
     });
-    const latest = compatibleLatest(checker, "0.7.1");
+    let clock = 1_000_000;
+    const latest = compatibleLatest(checker, "0.7.1", { now: () => clock });
     expect(await latest("renfe")).toEqual({ ok: false, reason: "registry_unavailable" });
     up = true;
+    clock += REGISTRY_DOWN_MS + 1;
     expect(await latest("renfe")).toEqual({ ok: true, version: "1.0.0" });
   });
 
@@ -53,5 +55,50 @@ describe("compatibleLatest", () => {
     expect(await latest("lupa")).toEqual({ ok: false, reason: "core_unknown" });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("core_unknown");
+  });
+});
+
+describe("compatibleLatest remembers its answers", () => {
+  const body = JSON.stringify({ versions: { "1.0.0": peer("^0.7.0") } });
+  const counting = (answer: () => Response) => {
+    const fetch = vi.fn(async () => answer());
+    return { fetch, checker: new UpdateChecker({ fetch: fetch as never }) };
+  };
+
+  it("reuses an answer inside REMEMBER_MS and asks again after it", async () => {
+    let clock = 1_000_000;
+    const { fetch, checker } = counting(() => new Response(body));
+    const latest = compatibleLatest(checker, "0.7.1", { now: () => clock });
+
+    await latest("renfe");
+    clock += REMEMBER_MS - 1;
+    await latest("renfe");
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    clock += 2;
+    await latest("renfe");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers an unreachable registry for REGISTRY_DOWN_MS only, so a second load makes no call", async () => {
+    let clock = 1_000_000;
+    const { fetch, checker } = counting(() => new Response("no", { status: 503 }));
+    const latest = compatibleLatest(checker, "0.7.1", { now: () => clock });
+
+    expect(await latest("renfe")).toEqual({ ok: false, reason: "registry_unavailable" });
+    clock += REGISTRY_DOWN_MS - 1;
+    expect(await latest("renfe")).toEqual({ ok: false, reason: "registry_unavailable" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    clock += 2;
+    await latest("renfe");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up on a registry that does not answer within the deadline", async () => {
+    const checker = new UpdateChecker({ fetch: (() => new Promise<Response>(() => {})) as never });
+    const latest = compatibleLatest(checker, "0.7.1", { deadlineMs: 20 });
+
+    expect(await latest("renfe")).toEqual({ ok: false, reason: "registry_unavailable" });
   });
 });

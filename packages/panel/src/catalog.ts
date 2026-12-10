@@ -1,3 +1,4 @@
+import type { NoVersionReason } from "./compatible-version.js";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,7 +74,7 @@ export type InstallDescriptor =
    */
   | { readonly kind: "layer"; readonly package: string; readonly version: string }
   /** The layer is on but no version can be installed: the reason is shown, translated, in the row. */
-  | { readonly kind: "unfit"; readonly reason: "registry_unavailable" | "no_compatible_version" | "core_unknown" }
+  | { readonly kind: "unfit"; readonly reason: NoVersionReason }
   /** The panel will not run it (checkout, yarn, unknown layout); the operator does. */
   | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command?: string };
 

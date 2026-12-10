@@ -141,7 +141,8 @@ export interface PanelOptions {
    * The version of an official connector to install into the layer: the newest
    * that fits the image's core, or why there is none. Absent: the registry's
    * `latest`, as listed. The catalogue labels the button with it and the install
-   * route installs it, so the two cannot differ.
+   * route installs it; both read the same cached answer within its window, and
+   * when they still differ the install response reports the version installed.
    */
   readonly compatibleVersion?: (id: string) => Promise<VersionChoice>;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */

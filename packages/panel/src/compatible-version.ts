@@ -39,17 +39,28 @@ export interface CompatibleOptions {
   /** Called once, the first time the image's core turns out to be unknown. */
   readonly warn?: (line: string) => void;
   readonly now?: () => number;
+  /** The longest one lookup may take before it counts as `registry_unavailable`. Defaults to `LOOKUP_DEADLINE_MS`. */
+  readonly deadlineMs?: number;
 }
 
-/** How long an answer about a published version stays good; an unreachable registry is never remembered. */
-const REMEMBER_MS = 5 * 60_000;
+/** How long an answer about a published version stays good. */
+export const REMEMBER_MS = 5 * 60_000;
+/** How long `registry_unavailable` is remembered, so a slow or down registry is not asked again on every page load. */
+export const REGISTRY_DOWN_MS = 30_000;
+/** A catalogue load never waits longer than this for the registry. */
+export const LOOKUP_DEADLINE_MS = 5_000;
 
 /**
  * What the catalogue, the Install button and the start-up install ask for: the
  * newest release of an official connector that fits the image's core, not
  * blindly the registry's `latest`, which may need a newer core than this image
- * carries. The answer is remembered for a few minutes, so the label a page shows
- * and the version its button then installs are the same one.
+ * carries.
+ *
+ * The answer is remembered (`REMEMBER_MS`; an unreachable registry only for
+ * `REGISTRY_DOWN_MS`), so the label a page shows and the version its button then
+ * installs come from the same cached answer. That holds within that window only:
+ * past it, or after a restart, a newer release may be chosen, and the install
+ * response reports the version actually installed.
  */
 export function compatibleLatest(
   checker: UpdateChecker,
@@ -68,12 +79,35 @@ export function compatibleLatest(
       return { ok: false, reason: "core_unknown" };
     }
     const known = remembered.get(id);
-    if (known !== undefined && now() - known.at < REMEMBER_MS) return known.choice;
-    const versions = await checker.versions(`@pontix/adapter-${id}`);
-    if (versions === null) return { ok: false, reason: "registry_unavailable" };
-    const best = newestCompatible(versions, coreVersion);
-    const choice: VersionChoice = best === null ? { ok: false, reason: "no_compatible_version" } : { ok: true, version: best };
+    if (known !== undefined) {
+      const window = known.choice.ok || known.choice.reason !== "registry_unavailable" ? REMEMBER_MS : REGISTRY_DOWN_MS;
+      if (now() - known.at < window) return known.choice;
+    }
+    const versions = await withDeadline(checker.versions(`@pontix/adapter-${id}`), options.deadlineMs ?? LOOKUP_DEADLINE_MS);
+    const choice: VersionChoice =
+      versions === null
+        ? { ok: false, reason: "registry_unavailable" }
+        : ((best) => (best === null ? ({ ok: false, reason: "no_compatible_version" } as const) : ({ ok: true, version: best } as const)))(
+            newestCompatible(versions, coreVersion),
+          );
     remembered.set(id, { at: now(), choice });
     return choice;
   };
+}
+
+/** `promise`, or null once `ms` has passed: the lookup carries on unobserved. */
+function withDeadline<T>(promise: Promise<T | null>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
 }
