@@ -262,7 +262,7 @@ two seconds up to five minutes) without waiting for `active.json` to change. A
 version the runtime refuses is logged once and not retried on a timer, because
 every attempt takes the serving version down and signs in twice; rewriting
 `active.json` tries it again. A change to `active.json` starts every wait over. Removing
-an id from `active.json` swaps the image's copy back in. Consent is applied
+an id from `active.json` removes a connector that only the layer had, and swaps back a checkout's copy where there is one (never in the image). Consent is applied
 afresh to the new tools, so a tool whose declared third-party data kinds changed
 stays off until the operator allows the new kinds.
 
@@ -340,12 +340,21 @@ script runs and `npm` is never invoked.
 **Uninstall and cleanup.** Uninstall removes the id from `active.json`, so the
 server removes the connector (and the panel switches it off). The version
 directory stays, because a running server may import files from it lazily.
-(Rollback, which returns to an image's copy, applies only where a copy exists
-outside the layer: a checkout, not the Docker image.) Cleanup runs once, when the
-panel starts (before anything is served): it deletes directories `active.json`
-does not reference, interrupted temp directories and entries not newer than a
-copy outside the layer. The panel's start-up log reports it
+(Rollback, which returns to an installed copy, applies only where one exists
+outside the layer: a checkout, never the Docker image.) Cleanup runs once, when
+the panel starts (before anything is served): it deletes directories
+`active.json` does not reference and interrupted temp directories. Since the
+image has no connector, no entry can be dropped for being older than one. The
+panel's start-up log reports it
 (`module layer ready: N stale directories removed, M entries dropped`).
+
+**Offline.** A fresh or lost volume has an empty layer, so its first start needs
+the network: the start-up install and the Install button contact
+`registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`. A volume that already holds
+the connectors keeps working offline: the CLI resolves them from
+`active.json` and the version directories in `/data/modules` with no request, the
+start-up install only acts on enabled ids the layer lacks, and the trust root is
+read (from the `/data/tuf` cache) only when something is installed.
 
 **Installing what is enabled, at start.** After the panel is listening it
 compares the ids enabled in `panel.json` with what `pontix inspect` lists (the

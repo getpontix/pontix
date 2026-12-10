@@ -159,9 +159,11 @@ server picks it up, and an Uninstall removes it. A connector's third-party libra
 signed release, each pinned by version and integrity hash and checked on install;
 a library with native code is refused. At start, the panel also installs, the same
 verified way, any connector enabled in its config that the layer does not hold, so
-**the first start of a fresh volume needs network access** for each of those (a
+**the first start of a fresh (or lost) volume needs network access** for each of those (a
 failure is shown per connector and retried a few times; the rest start
-regardless). It contacts `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`;
+regardless). A volume that already holds its connectors keeps working offline:
+installed versions stay in `/data/modules` and are not fetched again. The panel
+contacts `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`;
 `PONTIX_PANEL_MODULE_UPDATES=false` turns it off, and then no connector can be
 installed at all. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
 
