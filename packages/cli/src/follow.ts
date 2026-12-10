@@ -49,10 +49,11 @@ export function followLayerAndPanel(args: {
   const { served, follow, enabled, since } = args;
   const { watchLayer, watchPanel } = args.watchers ?? { watchLayer: watchModuleLayer, watchPanel: watchEnabled };
   const installed = new Set(args.adapters.map((adapter) => adapter.id));
-  // Connectors the layer added while serving. With no panel choice recorded the
-  // server runs everything it started with, and these stay off until chosen:
-  // installing a connector never enables it by itself.
-  const addedLive = new Set<string>();
+  // Every connector that lives only in the module layer, loaded at start or added
+  // while serving. With no panel choice recorded the server runs the rest, and
+  // these stay off until the panel enables them: installing a connector never
+  // enables it by itself.
+  const layerOnly = new Set([...args.loadedEntries].filter(([, loadedEntry]) => loadedEntry.layerOnly === true).map(([id]) => id));
   const followsLayerMembership = follow !== undefined && enabled !== undefined;
 
   const stopLayer = watchLayer({
@@ -63,12 +64,12 @@ export function followLayerAndPanel(args: {
           addModule: async (id: string, adapter: Adapter<AdapterSession>) => {
             await served.addModule(adapter);
             installed.add(id);
-            addedLive.add(id);
+            layerOnly.add(id);
           },
           removeModule: async (id: string) => {
             await served.removeModule(id);
             installed.delete(id);
-            addedLive.delete(id);
+            layerOnly.delete(id);
           },
         }
       : {}),
@@ -77,7 +78,7 @@ export function followLayerAndPanel(args: {
   const stopPanel = followsLayerMembership
     ? watchPanel({
         installed: () => [...installed],
-        whenNoChoice: () => [...installed].filter((id) => !addedLive.has(id)),
+        whenNoChoice: () => [...installed].filter((id) => !layerOnly.has(id)),
         applied: enabled,
         ...(since === undefined ? {} : { since }),
         setEnabled: served.setEnabled,

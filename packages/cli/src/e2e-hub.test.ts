@@ -217,6 +217,32 @@ describe("a connector that only the module layer has, and that cannot be loaded"
   });
 });
 
+describe("a working connector that only the module layer has", () => {
+  it("stays off after a restart when the panel has recorded no choice", async () => {
+    const layer = mkdtempSync(join(tmpdir(), "pontix-layer-only-"));
+    const dir = join(layer, "adapter-layerfine@1.0.0");
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "@pontix/adapter-layerfine", version: "1.0.0", type: "module" }),
+    );
+    writeFileSync(
+      join(dir, "dist", "index.js"),
+      `export default { id: "layerfine", displayName: "L", credentials: { fields: [] }, tools: [], createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }) };\n`,
+    );
+    writeFileSync(join(layer, "active.json"), JSON.stringify({ layerfine: "1.0.0" }));
+
+    const connected = await serveEverything({ ...MERCADONA, ...bases(), PONTIX_MODULES_DIR: layer });
+
+    const status = await connected.callTool({ name: "pontix_status", arguments: {} });
+    const { modules } = JSON.parse(
+      (status.content as Array<{ text: string }>)[0]?.text ?? "{}",
+    ) as { modules: Array<{ id: string }> };
+    expect(modules.map((module) => module.id)).toContain("mercadona");
+    expect(modules.map((module) => module.id)).not.toContain("layerfine");
+  });
+});
+
 describe("the control panel's switch actually decides what runs", () => {
   /** Writes a panel config the way the panel writes one. */
   function choose(enabled: readonly string[]): string {

@@ -495,7 +495,11 @@ async function resolveModules(
   const choice = readPanelChoice();
   const enabled = selectEnabled(
     adapters.map((adapter) => adapter.id),
-    choice.state === "chosen" ? choice.ids : undefined,
+    choice.state === "chosen"
+      ? choice.ids
+      : // No choice recorded: everything the image has. A connector that lives
+        // only in the module layer stays off until the panel enables it.
+        adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
   );
   if (enabled.length === 0) {
     logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {

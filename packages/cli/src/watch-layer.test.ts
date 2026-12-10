@@ -250,6 +250,7 @@ describe("a connector only the layer has", () => {
   const NEW = "addedfix";
   let added: Array<{ id: string; tag: string }>;
   let removed: string[];
+  let failRemoves = 0;
 
   const install = (version: string, broken = false): void => {
     const dir = join(layer, `adapter-${NEW}@${version}`);
@@ -279,6 +280,10 @@ describe("a connector only the layer has", () => {
         added.push({ id, tag: (adapter as unknown as { tag: string }).tag });
       },
       removeModule: async (id) => {
+        if (failRemoves > 0) {
+          failRemoves -= 1;
+          throw new Error("could not take it down");
+        }
         removed.push(id);
       },
     });
@@ -287,6 +292,7 @@ describe("a connector only the layer has", () => {
   beforeEach(() => {
     added = [];
     removed = [];
+    failRemoves = 0;
   });
 
   it("is loaded and added once, without touching the module the server has", async () => {
@@ -322,6 +328,26 @@ describe("a connector only the layer has", () => {
     await sleep(80);
     expect(removed).toEqual([NEW]);
     expect(replaced).toEqual([]);
+  });
+
+  it("retries a failed removal on its own, so an uninstalled connector does not keep serving", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    failRemoves = 2;
+    rollback();
+    await vi.waitFor(() => expect(removed).toEqual([NEW]), { timeout: 3000 });
+  });
+
+  it("refuses a module whose id is not the one the layer named", async () => {
+    const dir = join(layer, "adapter-liarfix@0.1.0");
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@pontix/adapter-liarfix", version: "0.1.0", type: "module" }));
+    writeFileSync(join(dir, "dist", "index.js"), `export default { id: "other", tools: [], createSession: async () => ({}) };\n`);
+    writeFileSync(join(layer, "active.json"), JSON.stringify({ liarfix: "0.1.0" }));
+    watchAdding();
+    await sleep(150);
+    expect(added).toEqual([]);
   });
 
   it("is not removed while active.json cannot be read", async () => {

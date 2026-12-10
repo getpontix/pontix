@@ -1587,9 +1587,10 @@ async function updateInPlace(
  * The Install button in a container with the module layer on: adds an official
  * connector the image does not bake in. The version is the registry's own
  * `latest` for an id from the live official list (never anything the request
- * says), and the layer applies the checks an update gets. It answers that the
- * connector is live: the running server loads it without a restart, and the
- * operator switches it on like any other.
+ * says), and the layer applies the checks an update gets. `live` says the layer
+ * holds it; whether the running server takes it up depends on whether that server
+ * follows the panel's choice, which the panel cannot know, so the page words it
+ * as a possibility rather than a fact.
  */
 async function installIntoLayer(
   response: ServerResponse,
@@ -1607,7 +1608,7 @@ async function installIntoLayer(
   console.error(`pontix-panel: install ${id} ${version}: ok (module layer)`);
   // The install is done; a failed re-list must not turn it into a failure, or
   // the retry would meet 409 already_installed.
-  const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+  const refreshed = await (async () => listModules(readConfig(options.configPath), options.sources, options.secrets))().catch(() => null);
   send(response, 200, {
     ok: true,
     id,

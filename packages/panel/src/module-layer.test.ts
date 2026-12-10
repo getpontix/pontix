@@ -648,13 +648,13 @@ describe("package checks", () => {
 
   it("refuses any dependency outside the contract, and any other peer", async () => {
     const dependency = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { lodash: "4.17.21" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(dependency).fetch }).install(dependency));
     const core = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@pontix/core": "0.5.2" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(core).fetch }).install(core));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(core).fetch }).install(core));
     const peer = { id: "wallapop", version: "0.6.0", manifest: { peerDependencies: { "@pontix/core": "^0.5.0", react: "*" } } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(peer).fetch }).install(peer));
     const optional = { id: "wallapop", version: "0.6.0", manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
     const bundled = { id: "wallapop", version: "0.6.0", manifest: { bundleDependencies: ["x"] } };
     await expectRefused("dependency_changed", layer({ fetch: registryFor(bundled).fetch }).install(bundled));
   });
@@ -863,20 +863,20 @@ describe("a connector the image does not bake in", () => {
   it("refuses any library, since the image has no copy of the connector to take it from", async () => {
     const withLibrary = { ...renfe, manifest: { dependencies: { lodash: "4.17.21" } } };
     const refused = await refusal(layer({ fetch: registryFor(withLibrary).fetch }).install(withLibrary));
-    expect(refused.code).toBe("dependency_changed");
+    expect(refused.code).toBe("layer_only_dependency");
     expect(refused.message).toContain("the image has no copy of the connector");
     expect(refused.message).toContain("needs a new image");
     expect(snapshot()).toEqual([]);
 
     const optional = { ...renfe, manifest: { optionalDependencies: { fsevents: "2.3.3" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(optional).fetch }).install(optional));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(optional).fetch }).install(optional));
   });
 
   it("does not let the contract's exception for telegram stand in for a copy the image lacks", async () => {
     // The image has no telegram, so even @mtcute/node, which the contract allows
     // it, has nothing to be compared with or linked from.
     const pkg = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
-    await expectRefused("dependency_changed", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
+    await expectRefused("layer_only_dependency", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
   });
 
   it("is installed again as an update without being asked for a newer version than the image's", async () => {

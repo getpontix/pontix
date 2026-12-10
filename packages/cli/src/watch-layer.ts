@@ -89,9 +89,11 @@ export function watchModuleLayer(args: {
     state.failures += 1;
     state.loadFailures = kind.startsWith("load:") ? state.loadFailures + 1 : 0;
     // A refused switch is not retried on a timer: each attempt takes the serving
-    // version down and logs in twice, so only a new active.json tries again.
+    // version down and logs in twice, so only a new active.json tries again. A
+    // refused removal is the exception: it costs nothing to try again, and until
+    // it works an uninstalled connector keeps serving.
     // An import or resolution failure costs the running module nothing, so it is.
-    state.retryAt = kind.startsWith("switch:")
+    state.retryAt = kind.startsWith("switch:") && !kind.startsWith("switch:remove:")
       ? Infinity
       : Date.now() + Math.min(pollMs * 2 ** (state.failures - 1), MAX_RETRY_MS);
     pending.set(id, state);
@@ -133,6 +135,10 @@ export function watchModuleLayer(args: {
         } catch (error) {
           const problem = error instanceof Error ? error.message : String(error);
           fail(id, `load:${errorClass(error)}:${problem}`, `could not load module ${id} from the module layer`, { problem });
+          continue;
+        }
+        if (adapter.id !== id) {
+          fail(id, `load:id:${adapter.id}`, `module ${id} declares the id ${adapter.id}; refusing it`, {});
           continue;
         }
         try {

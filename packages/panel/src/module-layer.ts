@@ -58,6 +58,7 @@ export type RefusalCode =
   | "invalid_package"
   | "core_incompatible"
   | "dependency_changed"
+  | "layer_only_dependency"
   | "too_large"
   | "has_image_copy"
   | "not_installed"
@@ -907,7 +908,7 @@ export class ModuleLayer {
       for (const [dependency, wanted] of Object.entries(declared)) {
         if (!allowed.includes(dependency)) {
           throw new LayerRefusal(
-            "dependency_changed",
+            layerOnly ? "layer_only_dependency" : "dependency_changed",
             layerOnly
               ? `This connector depends on ${dependency}, and the image has no copy of the connector to take it from: it needs a new image.`
               : `This version depends on ${dependency}, which the image does not carry: it needs a new image.`,

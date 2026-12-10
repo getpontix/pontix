@@ -12,7 +12,12 @@ import type { AdapterEntry } from "./registry.js";
 const adapter = (id: string): Adapter<AdapterSession> => ({ id }) as unknown as Adapter<AdapterSession>;
 const entry: AdapterEntry = { source: "installed", path: "/x/index.js" };
 
-function setup(options: { follow: true | undefined; enabled: readonly string[] | undefined }) {
+function setup(options: {
+  follow: true | undefined;
+  enabled: readonly string[] | undefined;
+  loaded?: ReadonlyMap<string, AdapterEntry>;
+  adapters?: readonly Adapter<AdapterSession>[];
+}) {
   const served: Served = {
     setEnabled: vi.fn(async () => undefined),
     setThirdPartyConsent: vi.fn(async () => undefined),
@@ -26,8 +31,8 @@ function setup(options: { follow: true | undefined; enabled: readonly string[] |
   const watchPanel = vi.fn(() => stopPanel);
   const stop = followLayerAndPanel({
     served,
-    adapters: [adapter("alpha")],
-    loadedEntries: new Map([["alpha", entry]]),
+    adapters: options.adapters ?? [adapter("alpha")],
+    loadedEntries: options.loaded ?? new Map([["alpha", entry]]),
     follow: options.follow,
     enabled: options.enabled,
     since: undefined,
@@ -98,6 +103,17 @@ describe("when the panel's choice is followed", () => {
     await wired.layerArgs().removeModule?.("beta");
     await wired.layerArgs().addModule?.("beta", adapter("beta"));
     expect(whenNoChoice()).toEqual(["alpha"]);
+  });
+
+  it("keeps a connector that lives only in the layer off after a restart too, when no choice is recorded", () => {
+    const layerEntry: AdapterEntry = { source: "layer", path: "/l/index.js", version: "1.0.0", layerOnly: true };
+    const wired = setup({
+      follow: true,
+      enabled: ["alpha"],
+      adapters: [adapter("alpha"), adapter("beta")],
+      loaded: new Map<string, AdapterEntry>([["alpha", entry], ["beta", layerEntry]]),
+    });
+    expect((wired.panelArgs().whenNoChoice as () => readonly string[])()).toEqual(["alpha"]);
   });
 
   it("does not list a module the server refused to add", async () => {
