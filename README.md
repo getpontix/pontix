@@ -232,7 +232,7 @@ playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
 Chromium or Chrome executable. Pontix installs neither, on purpose.
 `pontix login telegram` runs in the terminal and needs no browser. `duin` takes
 an email and a password, and `infojobs` and `renfe` need no credential at all (`lupa`
-needs none either, except a pasted token for its ticket and coupon tools). `pontix login
+needs none either, except a sign-in for its ticket and coupon tools: `pontix login lupa`). `pontix login
 gcal` needs no `playwright-core` either: it prints a Google address, you approve
 it in any browser, and Google sends you back to a one-shot listener on
 `127.0.0.1` that Pontix runs for that command. It reads the client id and secret

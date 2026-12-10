@@ -8,7 +8,7 @@ exact price of every line) and your coupons. Read-only.
 - Category: `supermarket`, country `ES`.
 - Source kind: `private_api`: the app's undocumented API, expect breakage.
 - Access: the product, store and offer tools are anonymous. The ticket and
-  coupon tools need your own token (see [Storing your token](#storing-your-token)).
+  coupon tools need your own token (see [Signing in](#signing-in-the-main-path)).
 - Not offered: activating a coupon (a write), sign-in, registration, the privacy
   settings, and anything about the online shop's prices.
 - Field names: the anonymous endpoints were called live on 2026-12-10. The ticket
@@ -29,15 +29,42 @@ shop catalogue price in it: see [Prices](#prices).
 
 | Field | Env | Secret | Needed |
 | --- | --- | --- | --- |
-| `token` | `PONTIX_LUPA_TOKEN` | yes | Only for `lupa_list_tickets`, `lupa_get_ticket` and `lupa_list_coupons`. Without it those three answer `auth_required` with the steps; the others work |
+| `token` | `PONTIX_LUPA_TOKEN` | yes | Stored by `pontix login lupa` (or pasted by hand). Only for `lupa_list_tickets`, `lupa_get_ticket` and `lupa_list_coupons`. Without it those three answer `auth_required` with the steps; the others work |
 | `instanceId` | `PONTIX_LUPA_INSTANCE_ID` | no | Never. The API hands one out to a new caller and the connector saves it; set it only to reuse your app's own |
 
-### Storing your token
+### Signing in (the main path)
 
-The token is the `token` header your own Club Lupa app sends. It is a long-lived
-JWT (its expiry is years away), so treat it like a password: anyone holding it
-can read your tickets and coupons. Pontix never asks for your password and does
-not replicate the app's sign-in.
+```bash
+pontix login lupa
+```
+
+It asks for your Club Lupa user or card number (as the app's login screen does) and
+your password, signs in the way the app does, and stores the token Lupa returns.
+The panel's Club Lupa card has the same thing as its **Connect** button. A running
+server picks the new token up on its own.
+
+- **The password is sent to Lupa as an MD5 hash**, because that is what the app
+  itself sends (`{ cardCode, password: md5(password), isEncrypted: "Y" }`). It is a
+  plain hash, not a key hidden in the app, and it adds no protection: Lupa takes
+  the hash as the password, so it is as sensitive as the password.
+- **Pontix does not store the password or its hash**, and never logs, returns or
+  puts them in an error. They exist in memory for the one request. Only the token
+  is kept, plus the instance id when the sign-in had to take one.
+- A wrong user or password answers `auth_failed` ("Club Lupa did not accept that
+  card number or user and password") and nothing is stored.
+- When the stored token stops working (for example after signing in again in the
+  app), the ticket and coupon tools answer `auth_required` and tell you to run
+  `pontix login lupa` again.
+
+The card code the ticket and coupon calls need is read from the token's `sub`
+claim (decode only; the server is the one that checks the signature). The token is
+a long-lived JWT, so treat it like a password: anyone holding it can read your
+tickets and coupons.
+
+### Plan B: paste a token by hand
+
+If signing in does not work for you, capture the token your own app uses and paste
+it. Pontix never needs your password for this.
 
 1. On your own device, put an HTTPS proxy between the Club Lupa app and the
    internet (Proxyman, mitmproxy or Charles), and trust its certificate on that
@@ -47,16 +74,10 @@ not replicate the app's sign-in.
 3. Copy the value of its `token` request header: three base64 parts separated by
    dots, starting `eyJ`.
 4. Paste it once: in the control panel's Club Lupa card (the `token` field), or as
-   `PONTIX_LUPA_TOKEN` in the environment file. A running server picks up a
-   change on its own. Pasting `token: eyJ...`, with quotes or after `Bearer` is
-   fine; the connector strips them.
+   `PONTIX_LUPA_TOKEN` in the environment file. Pasting `token: eyJ...`, with
+   quotes or after `Bearer` is fine; the connector strips them. A value that is
+   not a JWT, or has no `sub`, is refused as `invalid_input` and never echoed.
 5. Remove the proxy and its certificate from the device when you are done.
-
-The card code the ticket and coupon calls need is read from the token's `sub`
-claim (decode only; the server is the one that checks the signature). A value that
-is not a JWT, or has no `sub`, is refused as `invalid_input` and never echoed. If
-you sign in again in the app and the old token stops working, the tools answer
-`auth_required` and say to capture it again.
 
 ## Tools
 
@@ -132,7 +153,7 @@ Limits, so nobody relies on more than is there:
   The connector takes it, sends it on every later call, saves it through
   `persistCredential` for the next start, and takes a new one (once) when the API
   answers `417`.
-- Errors: a rejected token is `auth_required` ("capture the token again"); any
+- Errors: a rejected token is `auth_required` ("sign in again with `pontix login lupa`"); any
   other `Statuscode` is `upstream_unavailable`; an answer that is not the usual
   `{ Statuscode, Statustext, data }` envelope or a list with a changed shape is
   `upstream_changed`.
