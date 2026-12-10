@@ -45,12 +45,13 @@ services:
       PONTIX_FILES_MAX_TOTAL_BYTES: ${PONTIX_FILES_MAX_TOTAL_BYTES:-}
       PONTIX_FILES_TTL_DAYS: ${PONTIX_FILES_TTL_DAYS:-}
       PONTIX_PANEL_ICONS: /icons
-      # The panel's Update and Install buttons put a newer, or a new, official connector into
-      # /data/modules (verified against its npm provenance) and the running
-      # server picks it up, with no new image. On by default in this image; set
-      # to false to make the image the only source of connector code. It needs
-      # outbound HTTPS to registry.npmjs.org and tuf-repo-cdn.sigstore.dev (the
-      # Sigstore trust root, cached in /data/tuf). Nothing else is contacted.
+      # The image ships no connector. The panel's Install and Update buttons put an
+      # official connector into /data/modules (verified against its npm
+      # provenance) and the running server picks it up, with no new image; at
+      # start the panel also installs the ones panel.json enables. Set to false
+      # and no connector can be added at all. It needs outbound HTTPS to
+      # registry.npmjs.org and tuf-repo-cdn.sigstore.dev (the Sigstore trust
+      # root, cached in /data/tuf). Nothing else is contacted.
       # PONTIX_PANEL_MODULE_UPDATES: "false"
       # Reaching the server by a name other than localhost:7800? List every Host
       # header your clients send, comma-separated. Each entry must equal the

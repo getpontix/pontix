@@ -126,8 +126,9 @@ proxy must forward the `Host` the client used; the value in the list has to be
 the one the proxy sends upstream.
 
 **2. Set up the services.** Open <http://localhost:7801> and sign in with the
-passphrase. Switch on the modules you want, then sign in to each service from
-its row. Mercadona and Wallapop sign in through a browser: the panel shows an
+passphrase. Install the connectors you want from the catalogue (the image has
+none; each is downloaded from npm and verified), switch them on, then sign in to
+each service from its row. Mercadona and Wallapop sign in through a browser: the panel shows an
 "Open the sign-in browser" link to <http://localhost:3000> (plain HTTP works only on the Docker host; for
 another machine see the panel README), which opens already
 signed in to a password Pontix generated for it, and you sign in there by hand.
@@ -147,19 +148,22 @@ client allows it (Claude Code keeps it in your system keychain):
 Restart the client, then ask it for `pontix_status` to see which modules came up
 and what each one still needs.
 
-**Connectors without a new image.** In the panel, a connector with a newer
-release has an Update button, and an official connector the image does not carry
-(one published after the image was built) has an Install button: either installs
-that official `@pontix/adapter-*` version into `/data/modules` (only after its npm
+**Connectors come from npm, not from the image.** The image carries the engine
+only (core, the CLI, the MCP runtime and the panel) and no connector, so a new
+connector or a new connector version never needs a new image. In the panel, the
+catalogue offers every official connector with an Install button, and an
+installed one with a newer release has an Update button. Either puts that
+official `@pontix/adapter-*` version into `/data/modules` (only after its npm
 provenance verifies against this repository's release workflow) and the running
-server picks it up, with a Roll back to the image's copy for an update and an
-Uninstall for a new connector. A connector that needs a library of its own still
-arrives with a new image. At start, the panel also installs, the same verified
-way, any connector enabled in its config that neither the image nor the layer
-holds, so **the first start needs network access** for each of those (a failure
-is shown per connector and retried a few times; the rest start regardless). It contacts `registry.npmjs.org` and
-`tuf-repo-cdn.sigstore.dev`; set `PONTIX_PANEL_MODULE_UPDATES=false` to turn it
-off. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
+server picks it up, and an Uninstall removes it. A connector's third-party libraries come inside its
+signed release, each pinned by version and integrity hash and checked on install;
+a library with native code is refused. At start, the panel also installs, the same
+verified way, any connector enabled in its config that the layer does not hold, so
+**the first start of a fresh volume needs network access** for each of those (a
+failure is shown per connector and retried a few times; the rest start
+regardless). It contacts `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`;
+`PONTIX_PANEL_MODULE_UPDATES=false` turns it off, and then no connector can be
+installed at all. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
 
 **Updating.** `docker compose pull && docker compose up -d`. Your data lives in
 the volume and is kept. `compose.yaml` follows `latest`; to control when you

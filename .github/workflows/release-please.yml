@@ -61,13 +61,22 @@ jobs:
       # Dispatch instead of calling the workflows with workflow_call: npm
       # Trusted Publishing checks the workflow file that started the run, and
       # it must stay release.yml. workflow_dispatch is allowed with the
-      # default token. Both runs wait for the npm-release approval. The image
-      # bundles the panel and every package, so any release rebuilds it.
-      - name: Start the publish workflows
+      # default token. Both runs wait for the npm-release approval.
+      - name: Start the npm publish workflow
         if: steps.release.outputs.releases_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          gh workflow run release.yml --ref main -f dry_run=false
-          gh workflow run docker.yml --ref main -f dry_run=false
+        run: gh workflow run release.yml --ref main -f dry_run=false
+
+      # The image carries the panel and the packages under packages/ and no
+      # connector, so it is rebuilt only when the repository root (the image's
+      # own release-please component, which ignores adapters/) was released: a
+      # connector-only release needs no new image. Output names of the root
+      # component carry no path prefix.
+      - name: Start the image workflow
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run docker.yml --ref main -f dry_run=false

@@ -217,16 +217,17 @@ they could genuinely differ, and there the deliberate install wins.
 (default `$PONTIX_DATA_DIR/modules`, so `/data/modules` in the image; unset
 means no layer) may hold `active.json`, `{ "<id>": "<version>" }`, and a copy of
 that adapter in `adapter-<id>@<version>/`. The copy is used only when its version
-is strictly newer than the one baked into the image, so a newer image always
-beats a stale layer. An id the image does not have at all is the exception: the
-layer's copy is then the only one, so it is resolved and discovered whatever its
-version (`pontix inspect` reports it with `layerOnly: true`), and this is how the
-panel adds a connector without a new image. Any
+is strictly newer than an installed or checkout copy of the same adapter, if
+there is one. An id with no such copy is the usual case in the Docker image,
+which carries no connector: the layer's copy is then the only one, so it is
+resolved and discovered whatever its version (`pontix inspect` reports it with
+`layerOnly: true`), and this is how every connector reaches the image. Any
 defect in it (bad JSON, a version that is not a plain release, a package whose
 name or version disagrees with its directory, an entrypoint outside the version
-directory, a missing file) is ignored and the baked copy loads. `pontix inspect`
-reports such a module as `install: "layer"`, with `imageVersion` for the copy it
-replaces, or `layerOnly: true` when there is none.
+directory, a missing file) is ignored, and the copy beneath it loads, or the
+connector is simply not installed. `pontix inspect` reports such a module as
+`install: "layer"`, with `imageVersion` for the copy it replaces, or
+`layerOnly: true` when there is none.
 
 A running `pontix serve` follows `active.json` (polled every two seconds, and
 free when no layer is configured). It compares what each module resolves to with
@@ -270,13 +271,15 @@ published CLI ships with no connector, and the boundary above still holds.
 
 ### The module layer: updating a connector in a container
 
-The image bakes every adapter and runs with a read-only root, so a connector
-release on npm could not reach a running panel until a new image was built. The
-module layer closes that gap without a Docker socket, root or a second image.
+The image carries the engine only (core, the CLI, the MCP runtime and the
+panel) and runs with a read-only root, so every connector is installed from npm
+into the module layer, which is the one writable place. A connector or a new
+connector version therefore never needs a new image, and it needs no Docker
+socket, root or second image either.
 
 **Layout.** In the data volume: `/data/modules/adapter-<id>@<version>/` (the
 package's files plus `node_modules/@pontix/core`, a symlink to the image's core,
-and links to the image's copy of any allowed dependency), `/data/modules/active.json`
+and its own pinned libraries under `node_modules/.pontix-deps/`), `/data/modules/active.json`
 (`{ "<id>": "<version>" }`, written by temp file and rename) and `/data/tuf` (the
 Sigstore trust-root cache). The directory is versioned because Node caches ESM by
 URL: a swap needs a new path. `PONTIX_DATA_DIR=/data` is set in the image and
@@ -303,17 +306,19 @@ two writers: the server keeps its running total in memory and recounts at each
 sweep, so uploads made in the panel show up in it at the next sweep, and a save
 that would pass the cap sweeps and recounts before it is refused.
 
-**Resolution.** Covered above: the CLI uses the layer's copy only when its version
-is strictly newer than the baked one, and ignores any defect in it. The panel
-finds the baked copy the same way: an install under `node_modules`, then
-`/app/adapters/<id>` (the image links only `mercadona` into the CLI's
-dependencies; the rest are found as checkouts).
+**Resolution.** Covered above. In the image there is nothing under it: the
+panel's search for a baked copy (an install under `node_modules`, then
+`adapters/<id>` beside a workspace root) finds none, so the set of baked
+connectors is empty without any special case, and the layer's copy is the only
+one. The same search is what a checkout or an npm install of the CLI uses.
 
 **Live swap.** The panel only writes `active.json`; `pontix serve` follows it and
 swaps the module through `replaceModule` with no restart (rules above: nothing
 broken replaces something working; a refused version is not retried on a timer).
-A connector the image does not have is added through `addModule` the same way, and
-removed through `removeModule` on uninstall.
+A connector the layer holds and the server has not loaded is added through
+`addModule` the same way, and removed through `removeModule` on uninstall. A
+server started with nothing installed (`allowEmpty`, set by the CLI whenever it
+follows the panel) serves only `pontix_status` until the first install.
 
 **Installer verification chain** (`packages/panel/src/module-layer.ts`), refusing
 and writing nothing at the first failure: the request names only a connector id
@@ -325,30 +330,28 @@ statement must name this package and version, carry the sha512 the registry
 publishes, and record that workflow as its build; the tarball is downloaded once
 (at most 20 MB), its sha512 compared, and unpacked from those same bytes with
 no symlinks, absolute paths or traversal; the adapter's `@pontix/core` peer range
-must accept the image's core, and no dependency beyond the contract's one
-exception (`telegram` and its `@mtcute/core`, `@mtcute/wasm`, `@fuman/node` and `@fuman/net`, at the exact version the image has) is
-allowed, otherwise the answer is "needs a new image". That rule is "unchanged from
-the image's copy", so a connector the image does not have, which has no copy to
-vouch for a library, may bring none: only `@pontix/core`. Adapters that depend on
-nothing else (Renfe, Lupa) install this way; one with a library arrives with a
-new image. No lifecycle script runs and
-`npm` is never invoked.
+must accept the image's core, otherwise the answer is "needs a new image"; any
+library the connector uses comes from `pontix-deps.json` inside the signed
+tarball, with each package's exact version and sha512 (see "Versions and what a
+published manifest pins"), fetched from the registry's origin, refused on any
+integrity mismatch, floating range, install script or native code. No lifecycle
+script runs and `npm` is never invoked.
 
-**Rollback, uninstall and cleanup.** Rollback removes the id from `active.json`, so
-the server swaps the image's copy back in; uninstall does the same for a connector
-the image does not have, so the server removes it (and the panel switches it off).
-The version directory stays in both, because a running server may import files
-from it lazily. Cleanup runs once, when the panel
-starts (before anything is served): it deletes directories `active.json` does not
-reference, interrupted temp directories and entries not newer than the image's, so
-a newer image always wins over an old layer. The panel's start-up log reports it
+**Uninstall and cleanup.** Uninstall removes the id from `active.json`, so the
+server removes the connector (and the panel switches it off). The version
+directory stays, because a running server may import files from it lazily.
+(Rollback, which returns to an image's copy, applies only where a copy exists
+outside the layer: a checkout, not the Docker image.) Cleanup runs once, when the
+panel starts (before anything is served): it deletes directories `active.json`
+does not reference, interrupted temp directories and entries not newer than a
+copy outside the layer. The panel's start-up log reports it
 (`module layer ready: N stale directories removed, M entries dropped`).
 
 **Installing what is enabled, at start.** After the panel is listening it
-compares the ids enabled in `panel.json` with what `pontix inspect` lists (image
-plus layer) and installs each missing one at the registry's `latest` release
-through the same `ModuleLayer.install`, so an existing install survives
-connectors leaving the image. It lives in the panel because the panel owns the
+compares the ids enabled in `panel.json` with what `pontix inspect` lists (the
+layer) and installs each missing one at the registry's `latest` release through
+the same `ModuleLayer.install`, so a fresh or upgraded volume gets its enabled
+connectors without a click. It lives in the panel because the panel owns the
 config and the installer; `pontix serve` never blocks on the network and picks
 each connector up through the layer watcher. Failures are kept per connector
 (`GET /api/modules` reports them as `pendingInstalls`), retried at most six times
@@ -365,8 +368,8 @@ only as strong as that workflow and the npm account behind it, and it says the
 code is authentic, not harmless.
 
 **Off switch and network.** `PONTIX_PANEL_MODULE_UPDATES=false` removes the
-button and makes the image the only source of connector code; outside a
-container the layer is off. Installing contacts `registry.npmjs.org` and
+buttons and the start-up install, and since the image carries no connector, no
+connector can then be added; outside a container the layer is off. Installing contacts `registry.npmjs.org` and
 `tuf-repo-cdn.sigstore.dev` (the trust root, cached under `/data/tuf`), nothing
 else: the signed bundle travels with the registry's attestations, so
 verification needs no further request. The update check itself (`registry.npmjs.org`,
