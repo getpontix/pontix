@@ -85,6 +85,21 @@ describe("when the panel's choice is followed", () => {
     expect(installed()).toEqual(["alpha"]);
   });
 
+  it("never switches a connector the layer added on by itself when the panel has recorded no choice", async () => {
+    const wired = setup({ follow: true, enabled: ["alpha"] });
+    const whenNoChoice = wired.panelArgs().whenNoChoice as () => readonly string[];
+    expect(whenNoChoice()).toEqual(["alpha"]);
+
+    await wired.layerArgs().addModule?.("beta", adapter("beta"));
+    // Listed, so a choice can select it; but not part of what runs without one.
+    expect((wired.panelArgs().installed as () => readonly string[])()).toEqual(["alpha", "beta"]);
+    expect(whenNoChoice()).toEqual(["alpha"]);
+
+    await wired.layerArgs().removeModule?.("beta");
+    await wired.layerArgs().addModule?.("beta", adapter("beta"));
+    expect(whenNoChoice()).toEqual(["alpha"]);
+  });
+
   it("does not list a module the server refused to add", async () => {
     const wired = setup({ follow: true, enabled: ["alpha"] });
     vi.mocked(wired.served.addModule).mockRejectedValueOnce(new Error("refused"));

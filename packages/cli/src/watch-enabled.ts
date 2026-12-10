@@ -27,6 +27,12 @@ export function watchEnabled(args: {
    * before it was loaded starts as soon as it is.
    */
   readonly installed: readonly string[] | (() => readonly string[]);
+  /**
+   * What runs when the panel has recorded no choice at all, when it is not every
+   * installed module: a connector the module layer added while the server runs
+   * must not switch itself on, because nobody chose it. Defaults to `installed`.
+   */
+  readonly whenNoChoice?: () => readonly string[];
   /** What is being served now, so a change that selects the same set is not applied. */
   readonly applied: readonly string[];
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
@@ -69,7 +75,7 @@ export function watchEnabled(args: {
       args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
       return;
     }
-    const wanted = choice.state === "none" ? installed : selectEnabled(installed, choice.ids);
+    const wanted = choice.state === "none" ? (args.whenNoChoice?.() ?? installed) : selectEnabled(installed, choice.ids);
     // An absent file records no consent, as it records no choice.
     const consent = choice.state === "none" ? {} : choice.consent;
     const consentKey = JSON.stringify(sorted(consent));

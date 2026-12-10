@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -194,6 +194,26 @@ describe("pontix serve — one entry, every module", () => {
     // Actionable: it names the variables to go and set.
     expect(down?.credentials).toContain("PONTIX_GCAL_REFRESH_TOKEN");
     expect(down?.problem).toContain("auth_required");
+  });
+});
+
+describe("a connector that only the module layer has, and that cannot be loaded", () => {
+  it("is skipped at start, and the other connectors keep serving", async () => {
+    const layer = mkdtempSync(join(tmpdir(), "pontix-broken-layer-"));
+    const dir = join(layer, "adapter-brokenlayer@1.0.0");
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "@pontix/adapter-brokenlayer", version: "1.0.0", type: "module" }),
+    );
+    writeFileSync(join(dir, "dist", "index.js"), `throw new Error("this connector is broken");\n`);
+    writeFileSync(join(layer, "active.json"), JSON.stringify({ brokenlayer: "1.0.0" }));
+
+    const connected = await serveEverything({ ...MERCADONA, ...bases(), PONTIX_MODULES_DIR: layer });
+
+    const names = (await connected.listTools()).tools.map((tool) => tool.name);
+    expect(names).toContain("mercadona_get_customer");
+    expect(names.some((name) => name.startsWith("brokenlayer_"))).toBe(false);
   });
 });
 

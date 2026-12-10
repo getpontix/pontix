@@ -472,8 +472,11 @@ export async function rollbackModule(id: string, token: string | null): Promise<
   };
 }
 
+/** What `POST /api/modules/:id/uninstall` answered: the same shape as a rollback today. */
+export type UninstallResult = RollbackResult;
+
 /** Asks the panel to uninstall a connector only the module layer has. Only the id travels. */
-export async function uninstallModule(id: string, token: string | null): Promise<RollbackResult> {
+export async function uninstallModule(id: string, token: string | null): Promise<UninstallResult> {
   const response = await fetch(`/api/modules/${encodeURIComponent(id)}/uninstall`, {
     method: "POST",
     headers: header(token),

@@ -89,6 +89,24 @@ describe("following the panel's file", () => {
     await vi.waitFor(() => expect(applied).toEqual([[...INSTALLED]]));
   });
 
+  it("with no choice recorded, runs what `whenNoChoice` says and not every installed module", async () => {
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      whenNoChoice: () => ["alpha", "beta"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+
+    unlinkSync(path);
+
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+  });
+
   it("keeps the current set for a truncated or invalid file", async () => {
     watch(["alpha"]);
 
