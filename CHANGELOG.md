@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.0](https://github.com/getpontix/pontix/compare/pontix@0.18.2...pontix@0.19.0) (2026-12-10)
+
+
+### Features
+
+* **core:** a per-adapter file store, downloadable from the panel ([#107](https://github.com/getpontix/pontix/issues/107)) ([b9a921b](https://github.com/getpontix/pontix/commit/b9a921b4875aaeb4ad2234bd39f8d39b7d57339b))
+* **lupa:** a read-only Club Lupa connector ([#113](https://github.com/getpontix/pontix/issues/113)) ([eba581d](https://github.com/getpontix/pontix/commit/eba581d006ba03631e8908764b62017ea5d5aea3))
+* **panel:** a file area for connector downloads and owner uploads ([#112](https://github.com/getpontix/pontix/issues/112)) ([9028fa4](https://github.com/getpontix/pontix/commit/9028fa4b5122958b9911a0e4f28282c2463d9ad0))
+* **renfe:** timetables and live train status from Renfe's open data ([#111](https://github.com/getpontix/pontix/issues/111)) ([84adb30](https://github.com/getpontix/pontix/commit/84adb30023c5e3a852e2229da24226597112f1a9))
+* **telegram:** download one message's attachment ([#108](https://github.com/getpontix/pontix/issues/108)) ([70f4866](https://github.com/getpontix/pontix/commit/70f4866a1c0ae871ed7e92a31bfff13220ee26f6))
+
 ## [0.18.2](https://github.com/getpontix/pontix/compare/pontix@0.18.1...pontix@0.18.2) (2026-12-09)
 
 

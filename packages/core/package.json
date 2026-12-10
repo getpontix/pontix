@@ -1,6 +1,6 @@
 {
   "name": "@pontix/core",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "The contract, authentication lifecycle, HTTP client, rate limiting and cache that every Pontix connector and the runtime build on.",
   "keywords": [
     "pontix",

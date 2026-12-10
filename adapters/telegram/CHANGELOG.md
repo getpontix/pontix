@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.5.2...@pontix/adapter-telegram@0.6.0) (2026-12-10)
+
+
+### Features
+
+* **core:** a per-adapter file store, downloadable from the panel ([#107](https://github.com/getpontix/pontix/issues/107)) ([b9a921b](https://github.com/getpontix/pontix/commit/b9a921b4875aaeb4ad2234bd39f8d39b7d57339b))
+* **telegram:** download one message's attachment ([#108](https://github.com/getpontix/pontix/issues/108)) ([70f4866](https://github.com/getpontix/pontix/commit/70f4866a1c0ae871ed7e92a31bfff13220ee26f6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.7.0
+  * peerDependencies
+    * @pontix/core bumped to 0.7.0
+
 ## [0.5.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.5.1...@pontix/adapter-telegram@0.5.2) (2026-12-09)
 
 
