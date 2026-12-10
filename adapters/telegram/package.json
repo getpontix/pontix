@@ -43,7 +43,8 @@
     "test": "vitest run"
   },
   "files": [
-    "dist"
+    "dist",
+    "pontix-deps.json"
   ],
   "dependencies": {
     "@mtcute/node": "0.32.8"

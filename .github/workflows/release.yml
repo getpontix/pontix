@@ -86,7 +86,16 @@ jobs:
               echo "skip $name@$version (already on npm)"
               continue
             fi
+            # An adapter's exact third-party dependency closure (name, version,
+            # integrity, from pnpm-lock.yaml) rides inside the tarball that gets
+            # signed, so the panel's module layer can install it without trusting
+            # anything outside our signature. Empty for an adapter with none.
+            case "$dir" in adapters/*) node scripts/pack-deps.mjs "$dir" ;; esac
             tarball=$(cd "$dir" && pnpm pack --pack-destination "$out" | tail -n 1)
+            case "$dir" in adapters/*)
+              tar -tzf "$tarball" | grep -x 'package/pontix-deps.json' >/dev/null \
+                || { echo "::error::$name@$version: pontix-deps.json is not in the tarball (check \"files\" in its package.json)"; exit 1; } ;;
+            esac
             if [ "$DRY_RUN" = "true" ]; then
               echo "would publish $name@$version from $tarball"
               tar -tzf "$tarball"
