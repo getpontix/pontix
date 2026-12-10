@@ -1362,21 +1362,21 @@ describe("a connector with pinned libraries", () => {
   });
 
   it("keeps #72 for a connector the image bakes in: the image's copy is linked and the manifest is not used", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
-    const pkg = pinned([{ name: "@mtcute/node", version: "0.20.0" }], { "@mtcute/node": "0.20.0" });
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
+    const pkg = pinned([{ name: "@mtcute/core", version: "0.20.0" }], { "@mtcute/core": "0.20.0" });
     const fake = registryFor(pkg);
 
     await layer({ fetch: fake.fetch }).install(pkg);
 
-    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "node");
-    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "node")));
+    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "core");
+    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "core")));
     expect(fake.requests.some((url) => url.includes("mtcute"))).toBe(false);
 
   });
 
   it("still asks for a new image when a baked connector pins a library the image does not carry", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
-    const other = pinned([{ name: "@mtcute/node", version: "0.21.0" }], { "@mtcute/node": "0.21.0" });
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
+    const other = pinned([{ name: "@mtcute/core", version: "0.21.0" }], { "@mtcute/core": "0.21.0" });
     await expectRefused("dependency_changed", install(other));
   });
 });
