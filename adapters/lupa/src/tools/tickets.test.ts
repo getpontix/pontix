@@ -87,7 +87,7 @@ describe("lupa_get_ticket", () => {
 
   it("downloads the PDF with the token and returns the parsed ticket", async () => {
     const token = fakeToken();
-    const { fetchMock, seen } = fakeApi({ getTicketPDF: () => pdfResponse(pdf) });
+    const { fetchMock, seen } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(pdf) });
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(testContext({ token }));
 
@@ -98,41 +98,70 @@ describe("lupa_get_ticket", () => {
     expect(seen.at(-1)?.headers["token"]).toBe(token);
   });
 
-  it("says so when the API answers with a message instead of a PDF", async () => {
-    const { fetchMock } = fakeApi({ getTicketPDF: () => envelope({ Message: "El ticket no existe" }) });
+  it("refuses an id that is not in the owner's own list, and makes no PDF request", async () => {
+    const { fetchMock, seen } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(pdf) });
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(testContext({ token: fakeToken() }));
 
-    await expect(run(getTicketTool, session, { ticketId: "1" })).rejects.toMatchObject({
+    await expect(run(getTicketTool, session, { ticketId: 999 })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(seen.map((s) => s.path)).not.toContain("getTicketPDF");
+  });
+
+  it("reads an id that is in the list, whether given as a string or a number, with the token on both calls", async () => {
+    const token = fakeToken();
+    const { fetchMock, seen } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(pdf) });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(testContext({ token }));
+
+    await expect(run(getTicketTool, session, { ticketId: "303" })).resolves.toMatchObject({ totalEur: 0.85 });
+    const calls = seen.filter((s) => s.path === "getTickets" || s.path === "getTicketPDF");
+    expect(calls.map((s) => s.path)).toEqual(["getTickets", "getTicketPDF"]);
+    expect(calls.every((s) => s.headers["token"] === token)).toBe(true);
+  });
+
+  it("needs the token: without one it is auth_required and nothing is requested", async () => {
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(pdf) });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(testContext());
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "auth_required" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("says so when the API answers with a message instead of a PDF", async () => {
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => envelope({ Message: "El ticket no existe" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(testContext({ token: fakeToken() }));
+
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({
       code: "invalid_input",
       message: expect.stringContaining("El ticket no existe"),
     });
   });
 
   it("reports a changed shape for an answer that is neither a PDF nor a message", async () => {
-    const { fetchMock } = fakeApi({ getTicketPDF: () => envelope({ Other: 1 }) });
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => envelope({ Other: 1 }) });
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(testContext({ token: fakeToken() }));
-    await expect(run(getTicketTool, session, { ticketId: "1" })).rejects.toMatchObject({ code: "upstream_changed" });
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed" });
   });
 
   it("refuses a PDF whose declared size is over the cap, and one that arrives over it", async () => {
-    const declared = fakeApi({ getTicketPDF: () => pdfResponse(pdf, { "content-length": String(MAX_PDF_BYTES + 1) }) });
+    const declared = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(pdf, { "content-length": String(MAX_PDF_BYTES + 1) }) });
     vi.stubGlobal("fetch", declared.fetchMock);
     const session = await adapter.createSession(testContext({ token: fakeToken() }));
-    await expect(run(getTicketTool, session, { ticketId: "1" })).rejects.toMatchObject({ code: "upstream_changed" });
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed" });
 
-    const arrived = fakeApi({ getTicketPDF: () => pdfResponse(Buffer.alloc(MAX_PDF_BYTES + 1, 0x20)) });
+    const arrived = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(Buffer.alloc(MAX_PDF_BYTES + 1, 0x20)) });
     vi.stubGlobal("fetch", arrived.fetchMock);
     const again = await adapter.createSession(testContext({ token: fakeToken() }));
-    await expect(run(getTicketTool, again, { ticketId: "1" })).rejects.toMatchObject({ code: "upstream_changed" });
+    await expect(run(getTicketTool, again, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed" });
   });
 
   it("passes an unreadable PDF through as upstream_changed", async () => {
-    const { fetchMock } = fakeApi({ getTicketPDF: () => pdfResponse(makePdf([placedContent([{ x: 1, y: 1, text: "x" }])], { trailer: "/Encrypt 9 0 R" })) });
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(makePdf([placedContent([{ x: 1, y: 1, text: "x" }])], { trailer: "/Encrypt 9 0 R" })) });
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(testContext({ token: fakeToken() }));
-    await expect(run(getTicketTool, session, { ticketId: "1" })).rejects.toMatchObject({ code: "upstream_changed", message: expect.stringMatching(/encrypted/) });
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed", message: expect.stringMatching(/encrypted/) });
   });
 
   it("only accepts an id that is safe in a query", () => {

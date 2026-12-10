@@ -1,5 +1,7 @@
-import { defineTool, z } from "@pontix/core/adapter";
+import { defineTool, PontixError, z } from "@pontix/core/adapter";
+import { ADAPTER_ID } from "../ids.js";
 import { extractPdfLines } from "../pdf.js";
+import { toTickets } from "./list-tickets.js";
 import type { LupaSession } from "../session.js";
 import { parseTicket } from "../ticket.js";
 
@@ -29,6 +31,13 @@ export const getTicketTool = defineTool<LupaSession, typeof getTicketInput>({
   readOnly: true,
   cacheTtlMs: 3_600_000,
   async execute(session, input) {
+    // Only tickets listed for this card are read: the id must be in the owner's own list.
+    const listed = toTickets(await session.authedData("getTickets", { cardCode: session.card(), orderBy: "date" }));
+    if (!listed.some((ticket) => String(ticket.ticketId) === String(input.ticketId))) {
+      throw new PontixError("invalid_input", `Ticket ${input.ticketId} is not one of your tickets. Use an id from lupa_list_tickets.`, {
+        adapterId: ADAPTER_ID,
+      });
+    }
     const pdf = await session.pdf("getTicketPDF", { ticketId: String(input.ticketId) });
     return { ticketId: input.ticketId, ...parseTicket(extractPdfLines(pdf)) };
   },
