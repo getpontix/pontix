@@ -6,6 +6,7 @@ import {
   type AdapterSession,
 } from "@pontix/core/adapter";
 import { ADAPTER_ID, API_BASE_URL, APP_UUID, INSTANCE_FIELD, TOKEN_FIELD } from "./ids.js";
+import { MAX_PDF_BYTES } from "./pdf.js";
 import { cardCodeFromToken, cleanToken } from "./token.js";
 
 /**
@@ -24,6 +25,8 @@ export interface LupaSession extends AdapterSession {
   data(path: string, query?: Query): Promise<unknown>;
   /** The `data` of a call that carries the owner's token. Refuses, with a way forward, when there is none. */
   authedData(path: string, query?: Query): Promise<unknown>;
+  /** A PDF the owner's token fetches, as bytes. Refuses one over the size cap. */
+  pdf(path: string, query?: Query): Promise<Buffer>;
   /** The club card code, read from the stored token's `sub` claim. */
   card(): string;
 }
@@ -51,6 +54,12 @@ function tokenMissing(): PontixError {
       "(or in the control panel). The products, stores and offers tools need no token.",
     { adapterId: ADAPTER_ID },
   );
+}
+
+function tooLarge(): PontixError {
+  return new PontixError("upstream_changed", `The ticket PDF is larger than ${MAX_PDF_BYTES} bytes, which is not a ticket`, {
+    adapterId: ADAPTER_ID,
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -135,7 +144,7 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
     return cleanToken(value);
   }
 
-  async function once(path: string, query: Query | undefined, authed: boolean): Promise<unknown> {
+  async function once(path: string, query: Query | undefined, authed: boolean, pdf: boolean): Promise<unknown> {
     const headers: Record<string, string> = { lbinstanceid: await instanceId() };
     if (authed) headers[TOKEN_FIELD] = token();
 
@@ -150,6 +159,15 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
       throw error;
     }
 
+    if (pdf && (response.headers.get("content-type") ?? "").includes("application/pdf")) {
+      // Refused on the declared size before reading, and again on what arrived.
+      const declared = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > MAX_PDF_BYTES) throw tooLarge();
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > MAX_PDF_BYTES) throw tooLarge();
+      return bytes;
+    }
+
     let body: unknown;
     try {
       body = await response.json();
@@ -159,15 +177,15 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
     return unwrapEnvelope(body, authed);
   }
 
-  async function call(path: string, query: Query | undefined, authed: boolean): Promise<unknown> {
+  async function call(path: string, query: Query | undefined, authed: boolean, pdf = false): Promise<unknown> {
     try {
-      return await once(path, query, authed);
+      return await once(path, query, authed, pdf);
     } catch (error) {
       if (!(error instanceof InstanceRejected)) throw error;
       // The instance is not one the server knows (it was forgotten, say): take a new one, once.
       instance = undefined;
       try {
-        return await once(path, query, authed);
+        return await once(path, query, authed, pdf);
       } catch (retryError) {
         if (!(retryError instanceof InstanceRejected)) throw retryError;
         throw new PontixError("upstream_unavailable", "Club Lupa keeps refusing the instance id it handed out", {
@@ -180,6 +198,16 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
   return {
     data: (path, query) => call(path, query, false),
     authedData: (path, query) => call(path, query, true),
+    async pdf(path, query) {
+      const answer = await call(path, query, true, true);
+      if (Buffer.isBuffer(answer)) return answer;
+      // No PDF: the API answered with a message instead, such as "El ticket no existe".
+      const message = isRecord(answer) ? answer["Message"] : undefined;
+      if (typeof message === "string" && message.trim() !== "") {
+        throw new PontixError("invalid_input", `Club Lupa answered: ${message.trim()}`, { adapterId: ADAPTER_ID });
+      }
+      throw new UpstreamChangedError(`Club Lupa's answer for ${path} was neither a PDF nor a message`, { adapterId: ADAPTER_ID });
+    },
     card: () => cardCodeFromToken(token()),
     async healthcheck(): Promise<void> {
       // Anonymous on purpose: the connector is useful without a token, and a

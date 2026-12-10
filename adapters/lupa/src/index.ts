@@ -4,6 +4,8 @@ import { createSession, type LupaSession } from "./session.js";
 import { findStoresTool } from "./tools/find-stores.js";
 import { freshOffersTool } from "./tools/fresh-offers.js";
 import { getProductTool } from "./tools/get-product.js";
+import { getTicketTool } from "./tools/get-ticket.js";
+import { listTicketsTool } from "./tools/list-tickets.js";
 import { searchProductsTool } from "./tools/search-products.js";
 
 /**
@@ -49,6 +51,6 @@ export default defineAdapter<LupaSession>({
       },
     ],
   },
-  tools: [searchProductsTool, getProductTool, findStoresTool, freshOffersTool],
+  tools: [searchProductsTool, getProductTool, findStoresTool, freshOffersTool, listTicketsTool, getTicketTool],
   createSession,
 });
