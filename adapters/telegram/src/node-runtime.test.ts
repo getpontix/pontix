@@ -4,7 +4,8 @@ import { type AddressInfo, createServer } from "node:net";
 import { deflateSync, gzipSync } from "node:zlib";
 import { SIMD_AVAILABLE } from "@mtcute/wasm";
 import { describe, expect, it } from "vitest";
-import { NodeCryptoProvider, TcpTransport } from "./node-runtime.js";
+import type { BaseTelegramClient } from "@mtcute/core/client.js";
+import { MemoryStorage, NodeCryptoProvider, TcpTransport, TelegramClient } from "./node-runtime.js";
 
 const hex = (s: string): Uint8Array => Buffer.from(s, "hex");
 const text = (s: string): Uint8Array => Buffer.from(s);
@@ -152,6 +153,51 @@ describe("TcpTransport", () => {
       expect(transport.packetCodec().constructor.name).toBe("IntermediatePacketCodec");
     } finally {
       server.close();
+    }
+  });
+});
+
+describe("the hand-wired TelegramClient", () => {
+  const build = () => new TelegramClient({ apiId: 1, apiHash: "h", storage: new MemoryStorage(), disableUpdates: true });
+  // The wrapper holds the base client the library builds from our options.
+  const base = (client: TelegramClient) => (client as unknown as { _client: BaseTelegramClient })._client;
+
+  it("is built with the ported crypto provider and TCP transport", async () => {
+    const client = build();
+    try {
+      expect(base(client).crypto).toBeInstanceOf(NodeCryptoProvider);
+      expect(base(client).params.transport).toBeInstanceOf(TcpTransport);
+    } finally {
+      await client.destroy();
+    }
+  });
+
+  it("carries the Node platform: a device model, and a log level only from the environment", async () => {
+    const client = build();
+    try {
+      const platform = base(client).params.platform;
+      expect(platform?.getDeviceModel()).toMatch(/^Node\.js\/v/);
+      const previous = process.env["MTCUTE_LOG_LEVEL"];
+      delete process.env["MTCUTE_LOG_LEVEL"];
+      expect(platform?.getDefaultLogLevel()).toBeNull();
+      process.env["MTCUTE_LOG_LEVEL"] = "3";
+      expect(platform?.getDefaultLogLevel()).toBe(3);
+      if (previous === undefined) delete process.env["MTCUTE_LOG_LEVEL"];
+      else process.env["MTCUTE_LOG_LEVEL"] = previous;
+    } finally {
+      await client.destroy();
+    }
+  });
+
+  it("registers no process-wide exit listeners, so the host's own SIGTERM handling is not pre-empted", async () => {
+    const events = ["beforeExit", "SIGINT", "SIGTERM", "exit"] as const;
+    const before = events.map((event) => process.listenerCount(event));
+    const client = build();
+    try {
+      base(client).params.platform?.beforeExit(() => undefined)();
+      expect(events.map((event) => process.listenerCount(event))).toEqual(before);
+    } finally {
+      await client.destroy();
     }
   });
 });

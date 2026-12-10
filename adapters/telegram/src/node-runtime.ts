@@ -6,7 +6,7 @@
  * uses, because every client here runs on `MemoryStorage`.
  *
  * Ported from `@mtcute/node` 0.32.8 (`client.js`, `utils/platform.js`,
- * `utils/tcp.js`, `utils/crypto.js`, `utils/exit-hook.js`, `utils/logging.js`),
+ * `utils/tcp.js`, `utils/crypto.js`, `utils/logging.js`),
  * MIT licence, Copyright 2023 alina sireneva. Left out on purpose: SQLite
  * storage, readline input, file download helpers, proxies and upload
  * normalization, none of which a read-only client with in-memory state uses.
@@ -96,36 +96,17 @@ export class NodeCryptoProvider extends BaseCryptoProvider {
   }
 }
 
-const callbacks = new Set<() => void>();
-const exitHandlers = new Map<string, () => void>();
-let exitHookInstalled = false;
-let exitHandled = false;
-
-function registerExit(shouldManuallyExit: boolean, signal: number, event: string): void {
-  const handler = (): void => {
-    if (exitHandled) return;
-    exitHandled = true;
-    for (const callback of callbacks) callback();
-    for (const [name, h] of exitHandlers) process.off(name, h);
-    if (shouldManuallyExit) process.kill(process.pid, signal);
-  };
-  process.on(event, handler);
-  exitHandlers.set(event, handler);
-}
-
-function beforeExit(fn: () => void): () => void {
-  if (!exitHookInstalled) {
-    exitHookInstalled = true;
-    registerExit(true, 0, "beforeExit");
-    registerExit(true, 2, "SIGINT");
-    registerExit(true, 15, "SIGTERM");
-    registerExit(false, 15, "exit");
-  }
-  callbacks.add(fn);
-  return () => {
-    callbacks.delete(fn);
-  };
-}
+/**
+ * Deliberately not the upstream exit hook. `@mtcute/node` listens process-wide
+ * for `beforeExit`, SIGINT, SIGTERM and `exit`, runs its callbacks and then
+ * re-raises the signal with `process.kill`. Inside `pontix serve` the host
+ * handles SIGTERM itself (`once`, then a bounded graceful close); the re-raised
+ * signal arrives after that listener is spent and kills the process while the
+ * close is still running. The session is closed on module shutdown instead
+ * (`session.close` -> `port.close` -> `client.destroy`), so nothing here
+ * registers a listener.
+ */
+const beforeExit = (_fn: () => void): (() => void) => () => undefined;
 
 const isTty = Boolean(process.stdout?.isTTY);
 const LEVEL_NAMES = isTty
