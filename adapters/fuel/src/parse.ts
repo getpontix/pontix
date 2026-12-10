@@ -86,14 +86,35 @@ export function readPrices(row: unknown): StationPrice[] {
   return prices;
 }
 
-/** The full list: every product's price on every station. Rows and mapped stations are in the same order. */
+/**
+ * The full list: every product's price on every station. Each station is paired
+ * with its raw row by station id, never by position, so a row the mapper skips
+ * cannot shift a neighbour's prices onto it.
+ */
 export function toFullList(payload: unknown): PriceList<FullStation> {
   const list = checked(payload);
-  const raw = rawRows(payload);
+  const rowsById = new Map<string, unknown>();
+  for (const row of rawRows(payload)) {
+    const id = rawStationId(row);
+    if (id !== undefined && !rowsById.has(id)) rowsById.set(id, row);
+  }
   return {
     updatedAt: madridToInstant(list.fecha),
-    stations: list.stations.map((station, index) => ({ ...station, prices: readPrices(raw[index]) })),
+    stations: list.stations.map((station) => ({ ...station, prices: readPrices(rowsById.get(station.id)) })),
   };
+}
+
+/** A raw row's station id, read from the keys `mappers.json` names for it. */
+function rawStationId(row: unknown): string | undefined {
+  if (typeof row !== "object" || row === null) return undefined;
+  const mapper = MAPPERS["station"];
+  const keys = mapper?.kind === "object" ? (mapper.fields["id"]?.from ?? []) : [];
+  for (const key of keys) {
+    const value = (row as Record<string, unknown>)[key];
+    if (typeof value === "string" && value !== "") return value;
+    if (typeof value === "number") return String(value);
+  }
+  return undefined;
 }
 
 /** A decimal written with a comma (`1,599`); an empty string is a product that is not sold. */

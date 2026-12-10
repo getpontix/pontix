@@ -88,6 +88,12 @@ describe("the full station list", () => {
     expect(list.stations.map((station) => station.id)).toEqual(FULL_PAYLOAD.ListaEESSPrecio.map((row) => row.IDEESS));
   });
 
+  it("fails loudly on a row without a station id instead of shifting prices between stations", () => {
+    const [first, second] = FULL_PAYLOAD.ListaEESSPrecio;
+    const broken = { ...FULL_PAYLOAD, ListaEESSPrecio: [{ ...first, IDEESS: "" }, second] };
+    expect(() => toFullList(broken)).toThrow(/did not match the expected shape/);
+  });
+
   it("readPrices ignores columns that are not prices and rows that are not objects", () => {
     expect(readPrices({ "Precio Hidrogeno": "9,5", Municipio: "1,0", "Precio Metanol": "" })).toEqual([{ product: "Hidrogeno", price: 9.5 }]);
     expect(readPrices(null)).toEqual([]);
