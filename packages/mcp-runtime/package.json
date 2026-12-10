@@ -1,6 +1,6 @@
 {
   "name": "@pontix/mcp-runtime",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Serves any number of Pontix adapters from one MCP server, over stdio or HTTP, turning their declared tools into MCP tools.",
   "keywords": [
     "pontix",

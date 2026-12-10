@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.3.0...@pontix/adapter-renfe@0.4.0) (2026-12-10)
+
+
+### Features
+
+* install hash-pinned third-party libraries into the module layer ([#122](https://github.com/getpontix/pontix/issues/122)) ([603031f](https://github.com/getpontix/pontix/commit/603031fb07432d66d41044555fe7d3aef0b67aa3))
+
 ## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.2.0...@pontix/adapter-renfe@0.3.0) (2026-12-10)
 
 
