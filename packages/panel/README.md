@@ -459,9 +459,9 @@ no manifest.
 **Upgrading from a baked image.** A deployment that never recorded a choice
 (no `panel.json`) served every connector the image carried. On the new image its
 layer is empty, so it comes back with no connectors and you install them from the
-catalogue; the panel records a choice at that first start (the connectors the
-layer holds then, none here), so everything installed afterwards starts switched
-off until you enable it. A deployment that did record a choice reinstalls its
+catalogue; the panel records a choice at that first start, with every connector the
+layer holds at that moment enabled (none here), so everything installed afterwards
+starts switched off until you enable it. A deployment that did record a choice reinstalls its
 enabled connectors at start, as above. Credentials and settings are kept.
 
 **Without network.** A fresh or lost data volume has an empty layer, so its
@@ -575,7 +575,10 @@ and refuses (writing nothing) at the first failure:
    image's own.
 
 `active.json` is then rewritten atomically (temp file and rename), keeping every
-other id. **Rollback** and **uninstall** only remove the id from `active.json`: the version
+other id. **Uninstall** (and **rollback**, which exists only where a copy outside the layer
+does, so never in the Docker image, where it answers 409 `layer_only`: the layer
+keeps no previous version, so uninstall and install again to leave a bad one)
+only remove the id from `active.json`: the version
 directory stays, because the running server may still be using it until it swaps
 back or lets go. **Cleanup**,
 at the next start, deletes version directories `active.json` does not reference,

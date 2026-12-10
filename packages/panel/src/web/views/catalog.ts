@@ -254,6 +254,8 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: S
       return installBox(row.id, install.command, t.catalogInstallRuns, state, t);
     case "layer":
       return installBox(row.id, `${install.package}@${install.version}`, t.catalogInstallLayer, state, t);
+    case "unfit":
+      return `<span class="inst"><span class="pill">${esc(t.catalogUnfit[install.reason])}</span></span>`;
     case "manual":
       return (
         `<span class="inst"><span class="pill">${esc(install.message ?? t.catalogManual)}</span>` +

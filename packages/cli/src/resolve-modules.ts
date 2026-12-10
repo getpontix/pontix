@@ -25,8 +25,11 @@ export function mayStartEmpty(where: ModuleRoots = {}): boolean {
  * Naming modules on the command line always wins — it is the escape hatch when
  * the panel is unavailable or wrong — and fixes the set for the life of the
  * process. Otherwise every installed module is loaded and the panel's choice
- * picks the ones to serve, now and as it changes: with no choice recorded
- * everything installed runs, as it did before the panel existed. Loading is not
+ * picks the ones to serve, now and as it changes: with no choice recorded,
+ * everything installed outside the module layer runs, as it did before the
+ * panel existed, and a connector that lives only in the layer stays off (the
+ * panel records a choice at its first start, so in a container this is brief).
+ * Loading is not
  * serving; a module that is switched off is imported and opens nothing.
  *
  * A module named explicitly and missing is a usage error. One that was merely
@@ -95,8 +98,8 @@ export async function resolveModules(
     adapters.map((adapter) => adapter.id),
     choice.state === "chosen"
       ? choice.ids
-      : // No choice recorded: everything the image has. A connector that lives
-        // only in the module layer stays off until the panel enables it.
+      : // No choice recorded: everything installed outside the layer. A connector
+        // that lives only in the module layer stays off until the panel enables it.
         adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
   );
   if (enabled.length === 0) {

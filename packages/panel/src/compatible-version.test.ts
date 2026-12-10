@@ -23,14 +23,35 @@ describe("compatibleLatest", () => {
   const registry = (versions: Record<string, unknown>) =>
     new UpdateChecker({ fetch: (async () => new Response(JSON.stringify({ versions }), { status: 200 })) as never });
 
-  it("asks the registry for the versions and picks the newest compatible one", async () => {
+  it("picks the newest compatible version", async () => {
     const latest = compatibleLatest(registry({ "1.0.0": peer("^0.7.0"), "2.0.0": peer("^0.8.0") }), "0.7.1");
-    expect(await latest("renfe")).toBe("1.0.0");
+    expect(await latest("renfe")).toEqual({ ok: true, version: "1.0.0" });
   });
 
-  it("gives nothing when the registry fails or the image's core is unknown", async () => {
-    const down = new UpdateChecker({ fetch: (async () => new Response("no", { status: 503 })) as never });
-    expect(await compatibleLatest(down, "0.7.1")("renfe")).toBeNull();
-    expect(await compatibleLatest(registry({ "1.0.0": peer("^0.7.0") }), undefined)("renfe")).toBeNull();
+  it("says registry_unavailable when the registry cannot be read, and does not remember it", async () => {
+    let up = false;
+    const checker = new UpdateChecker({
+      fetch: (async () => (up ? new Response(JSON.stringify({ versions: { "1.0.0": peer("^0.7.0") } })) : new Response("no", { status: 503 }))) as never,
+    });
+    const latest = compatibleLatest(checker, "0.7.1");
+    expect(await latest("renfe")).toEqual({ ok: false, reason: "registry_unavailable" });
+    up = true;
+    expect(await latest("renfe")).toEqual({ ok: true, version: "1.0.0" });
+  });
+
+  it("says no_compatible_version when nothing published fits", async () => {
+    expect(await compatibleLatest(registry({ "1.0.0": peer("^0.9.0") }), "0.7.1")("renfe")).toEqual({
+      ok: false,
+      reason: "no_compatible_version",
+    });
+  });
+
+  it("says core_unknown, and warns only once", async () => {
+    const warnings: string[] = [];
+    const latest = compatibleLatest(registry({ "1.0.0": peer("^0.7.0") }), undefined, { warn: (line) => warnings.push(line) });
+    expect(await latest("renfe")).toEqual({ ok: false, reason: "core_unknown" });
+    expect(await latest("lupa")).toEqual({ ok: false, reason: "core_unknown" });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("core_unknown");
   });
 });

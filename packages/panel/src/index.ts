@@ -120,13 +120,20 @@ async function main(): Promise<void> {
       }
     }
   }
-  const compatible = updateCheckOff ? undefined : compatibleLatest(new UpdateChecker(), imageCoreVersion());
+  const compatible = updateCheckOff
+    ? undefined
+    : compatibleLatest(new UpdateChecker(), imageCoreVersion(), { warn: (line) => process.stderr.write(`${line}\n`) });
   const startupInstaller = container
     ? new StartupInstaller({
         configPath,
         installedIds: installedFromCli(configPath, sources, secrets),
         ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
-        ...(compatible === undefined ? {} : { latest: compatible }),
+        ...(compatible === undefined
+          ? {}
+          : { latest: async (id: string) => {
+              const choice = await compatible(id);
+              return choice.ok ? choice.version : null;
+            } }),
       })
     : undefined;
   const { listen } = createPanel({

@@ -1,3 +1,4 @@
+import type { VersionChoice } from "./compatible-version.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,7 +87,7 @@ async function start(
     layer?: ReturnType<typeof fakeLayer>;
     /** `null` is PONTIX_PANEL_UPDATE_CHECK=off. */
     updates?: null;
-    compatibleVersion?: (id: string) => Promise<string | null>;
+    compatibleVersion?: (id: string) => Promise<VersionChoice>;
     run?: (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<Started> {
@@ -597,7 +598,11 @@ describe("in a container with the module layer on", () => {
   it("installs the core-compatible version, not the registry's latest", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const layer = fakeLayer();
-    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => "1.1.0" });
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => ({ ok: true, version: "1.1.0" }) });
+
+    // The row advertises that same version, not the registry's latest.
+    const row = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(row?.install).toEqual({ kind: "layer", package: "@pontix/adapter-fresh", version: "1.1.0" });
 
     const response = await panel.install("fresh");
 
@@ -605,15 +610,21 @@ describe("in a container with the module layer on", () => {
     expect(layer.install).toHaveBeenCalledWith({ id: "fresh", version: "1.1.0" });
   });
 
-  it("installs nothing and says so when no published version fits the image", async () => {
+  it.each([
+    ["no_compatible_version", 409],
+    ["registry_unavailable", 502],
+    ["core_unknown", 500],
+  ] as const)("shows %s in the row, offers no Install and installs nothing", async (reason, status) => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const layer = fakeLayer();
-    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => null });
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => ({ ok: false, reason }) });
+
+    const row = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(row?.install).toEqual({ kind: "unfit", reason });
 
     const response = await panel.install("fresh");
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "no_compatible_version" });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error: reason });
     expect(layer.install).not.toHaveBeenCalled();
   });
 

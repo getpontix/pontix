@@ -171,7 +171,8 @@ installed at all. Details: [panel README](packages/panel/README.md#container-upd
 recorded which connectors are enabled (no `panel.json`) used to serve everything
 the image carried. On the new image its layer is empty, so it comes back with no
 connectors and you install them from the panel's catalogue; the panel records an
-initial choice at that first start, so what you install later starts switched off
+initial choice at that first start (every connector the layer holds then is
+enabled; none on a fresh volume), so what you install later starts switched off
 until you enable it. One that did record a choice reinstalls its enabled
 connectors by itself at start (needs network; see above). Credentials and
 settings stay in the volume.

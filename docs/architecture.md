@@ -340,8 +340,11 @@ script runs and `npm` is never invoked.
 **Uninstall and cleanup.** Uninstall removes the id from `active.json`, so the
 server removes the connector (and the panel switches it off). The version
 directory stays, because a running server may import files from it lazily.
-(Rollback, which returns to an installed copy, applies only where one exists
-outside the layer: a checkout, never the Docker image.) Cleanup runs once, when
+(Rollback returns a connector to a copy that exists outside the layer, so it
+applies only to a checkout, never to the Docker image: there the route answers
+409 `layer_only` ("Uninstall it instead"). The layer keeps no previous version to
+go back to; to leave a bad version, uninstall the connector and install again,
+which takes the newest version that fits the image.) Cleanup runs once, when
 the panel starts (before anything is served): it deletes directories
 `active.json` does not reference and interrupted temp directories. Since the
 image has no connector, no entry can be dropped for being older than one. The
@@ -357,8 +360,8 @@ start-up install only acts on enabled ids the layer lacks, and the trust root is
 read (from the `/data/tuf` cache) only when something is installed.
 
 **The initial choice.** The first time the panel starts with no `panel.json` it
-records one, listing the connectors the layer holds at that moment (none on a
-fresh volume), written atomically and never again. From then on the ordinary
+records one with every connector the layer holds at that moment enabled (none on
+a fresh volume), written atomically and never again. From then on the ordinary
 recorded-choice rules apply, so a connector installed later starts switched off
 until it is enabled. A deployment upgrading from an image that baked its
 connectors and never recorded a choice therefore comes back with an empty layer
