@@ -38,7 +38,7 @@ shop catalogue price in it: see [Prices](#prices).
 pontix login lupa
 ```
 
-It asks for your Club Lupa user or card number (as the app's login screen does) and
+It asks for your Club Lupa phone number or card number (either works, as in the app) and
 your password, signs in the way the app does, and stores the token Lupa returns.
 The panel's Club Lupa card has the same thing as its **Connect** button. A running
 server picks the new token up on its own.
@@ -51,7 +51,7 @@ server picks the new token up on its own.
   puts them in an error. They exist in memory for the one request. Only the token
   is kept, plus the instance id when the sign-in had to take one.
 - A wrong user or password answers `auth_failed` ("Club Lupa did not accept that
-  card number or user and password") and nothing is stored.
+  phone or card number and password") and nothing is stored.
 - When the stored token stops working (for example after signing in again in the
   app), the ticket and coupon tools answer `auth_required` and tell you to run
   `pontix login lupa` again.

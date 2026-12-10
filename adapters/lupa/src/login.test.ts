@@ -109,7 +109,7 @@ describe("signing in", () => {
     const stored = await runLupaLogin(term.io, {});
 
     expect(term.asked).toEqual([
-      { prompt: expect.stringContaining("Club Lupa user / card number"), secret: false },
+      { prompt: expect.stringContaining("Club Lupa phone number or card number"), secret: false },
       { prompt: expect.stringContaining("Password"), secret: true },
     ]);
     expect(stored).toEqual({ token: expect.stringMatching(/^[\w-]+\.[\w-]+\.[\w-]+$/), instanceId: MINTED });
@@ -153,7 +153,7 @@ describe("signing in", () => {
     vi.stubGlobal("fetch", fetchMock);
     const term = terminal([USER, PASSWORD], "es");
     await runLupaLogin(term.io, {});
-    expect(term.asked[0]?.prompt).toContain("Usuario / número de tarjeta Club Lupa");
+    expect(term.asked[0]?.prompt).toContain("Teléfono o número de tarjeta Club Lupa");
     expect(term.said.join(" ")).toContain("hash MD5");
   });
 
@@ -173,7 +173,7 @@ describe("a login that fails", () => {
 
     await expect(runLupaLogin(terminal([USER, PASSWORD]).io, {})).rejects.toMatchObject({
       code: "auth_failed",
-      message: expect.stringMatching(/did not accept that card number or user and password/),
+      message: expect.stringMatching(/did not accept that phone or card number and password/),
     });
   });
 

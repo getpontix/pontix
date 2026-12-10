@@ -35,26 +35,26 @@ const JSON_UTF8 = "application/json;charset=utf-8";
 const TEXT: Record<"en" | "es", Record<"intro" | "id" | "password" | "empty", string>> = {
   en: {
     intro:
-      "Sign in to Club Lupa with the same card or user and password as the app. The password is sent to Lupa as an MD5 hash, " +
+      "Sign in to Club Lupa with the same phone number or card number and password as the app. The password is sent to Lupa as an MD5 hash, " +
       "the way the app does, and is never stored: only the token Lupa returns is kept.",
-    id: "Club Lupa user / card number:",
+    id: "Club Lupa phone number or card number:",
     password: "Password:",
-    empty: "The user and the password cannot be empty.",
+    empty: "The phone or card number and the password cannot be empty.",
   },
   es: {
     intro:
-      "Inicia sesión en Club Lupa con el mismo usuario o número de tarjeta y la misma contraseña que en la app. La contraseña se envía a Lupa " +
+      "Inicia sesión en Club Lupa con el mismo teléfono o número de tarjeta y la misma contraseña que en la app. La contraseña se envía a Lupa " +
       "como hash MD5, igual que hace la app, y no se guarda: solo se conserva el token que devuelve Lupa.",
-    id: "Usuario / número de tarjeta Club Lupa:",
+    id: "Teléfono o número de tarjeta Club Lupa:",
     password: "Contraseña:",
-    empty: "El usuario y la contraseña no pueden estar vacíos.",
+    empty: "El teléfono o número de tarjeta y la contraseña no pueden estar vacíos.",
   },
 };
 
 function refused(): PontixError {
   return new PontixError(
     "auth_failed",
-    "Club Lupa did not accept that card number or user and password. Check them, in the same form you use in the app, and try again.",
+    "Club Lupa did not accept that phone or card number and password. Check them, in the same form you use in the app, and try again.",
     { adapterId: ADAPTER_ID },
   );
 }
