@@ -86,6 +86,7 @@ async function start(
     layer?: ReturnType<typeof fakeLayer>;
     /** `null` is PONTIX_PANEL_UPDATE_CHECK=off. */
     updates?: null;
+    compatibleVersion?: (id: string) => Promise<string | null>;
     run?: (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<Started> {
@@ -112,6 +113,7 @@ async function start(
     container: options.container ?? false,
     runner: runner as unknown as CommandRunner,
     ...(options.layer === undefined ? {} : { moduleLayer: options.layer }),
+    ...(options.compatibleVersion === undefined ? {} : { compatibleVersion: options.compatibleVersion }),
   });
   const address = await listen();
   const url = `http://127.0.0.1:${address.port}`;
@@ -590,6 +592,29 @@ describe("in a container with the module layer on", () => {
 
     const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
     expect(fresh).toMatchObject({ installed: false, install: { kind: "layer", package: "@pontix/adapter-fresh", version: "1.2.3" } });
+  });
+
+  it("installs the core-compatible version, not the registry's latest", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => "1.1.0" });
+
+    const response = await panel.install("fresh");
+
+    expect(response.status).toBe(200);
+    expect(layer.install).toHaveBeenCalledWith({ id: "fresh", version: "1.1.0" });
+  });
+
+  it("installs nothing and says so when no published version fits the image", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => null });
+
+    const response = await panel.install("fresh");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "no_compatible_version" });
+    expect(layer.install).not.toHaveBeenCalled();
   });
 
   it("maps a refusal to its code, and installs nothing else", async () => {

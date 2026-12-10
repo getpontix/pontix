@@ -136,6 +136,12 @@ export interface PanelOptions {
    * as that connector's problem. `index.ts` builds it in a container.
    */
   readonly startupInstalls?: { status(): readonly StartupInstallStatus[] };
+  /**
+   * The version of an official connector to install into the layer: the newest
+   * that fits the image's core. Absent: the registry's `latest`, as listed. `null`
+   * means none fits.
+   */
+  readonly compatibleVersion?: (id: string) => Promise<string | null>;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
   /**
@@ -676,7 +682,15 @@ async function handle(
       return;
     }
     if (registry.layer !== undefined) {
-      await installIntoLayer(response, options, registry.layer, connector);
+      const version = options.compatibleVersion === undefined ? connector.version : await options.compatibleVersion(id);
+      if (version === null) {
+        send(response, 409, {
+          error: "no_compatible_version",
+          message: "No published version of this connector fits this image's @pontix/core, or the registry could not be asked. It needs a newer image, or try again later.",
+        });
+        return;
+      }
+      await installIntoLayer(response, options, registry.layer, { ...connector, version });
       return;
     }
     const planned = await registry.updater.planInstall(connector, cli);
