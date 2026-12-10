@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.20.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.19.0...@pontix/cli@0.20.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **docker:** ship the engine only; every connector comes from npm ([#129](https://github.com/getpontix/pontix/issues/129))
+* **docker:** a deployment whose panel.json never recorded an enabled choice used to serve everything the image baked in; it now comes back with no connectors and they must be installed from the panel. One with a recorded choice reinstalls its connectors at start.
+
+### Features
+
+* **docker:** ship the engine only; every connector comes from npm ([#129](https://github.com/getpontix/pontix/issues/129)) ([8e3cd9b](https://github.com/getpontix/pontix/commit/8e3cd9b0cb2e7d973d1726f37be2ad19ea9e8f77))
+
+
+### Tests
+
+* **docker:** the e2e installs renfe from npm into the empty image, enables it, ([8e3cd9b](https://github.com/getpontix/pontix/commit/8e3cd9b0cb2e7d973d1726f37be2ad19ea9e8f77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.11.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.0
+
 ## [0.19.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.18.0...@pontix/cli@0.19.0) (2026-12-10)
 
 

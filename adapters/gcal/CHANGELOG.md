@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-gcal@0.8.0...@pontix/adapter-gcal@0.9.0) (2026-12-10)
+
+
+### Features
+
+* install hash-pinned third-party libraries into the module layer ([#122](https://github.com/getpontix/pontix/issues/122)) ([603031f](https://github.com/getpontix/pontix/commit/603031fb07432d66d41044555fe7d3aef0b67aa3))
+
 ## [0.8.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-gcal@0.7.1...@pontix/adapter-gcal@0.8.0) (2026-12-10)
 
 

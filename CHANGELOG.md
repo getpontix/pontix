@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.21.0](https://github.com/getpontix/pontix/compare/pontix@0.20.0...pontix@0.21.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **docker:** ship the engine only; every connector comes from npm ([#129](https://github.com/getpontix/pontix/issues/129))
+* **docker:** a deployment whose panel.json never recorded an enabled choice used to serve everything the image baked in; it now comes back with no connectors and they must be installed from the panel. One with a recorded choice reinstalls its connectors at start.
+
+### Features
+
+* **docker:** ship the engine only; every connector comes from npm ([#129](https://github.com/getpontix/pontix/issues/129)) ([8e3cd9b](https://github.com/getpontix/pontix/commit/8e3cd9b0cb2e7d973d1726f37be2ad19ea9e8f77))
+* install hash-pinned third-party libraries into the module layer ([#122](https://github.com/getpontix/pontix/issues/122)) ([603031f](https://github.com/getpontix/pontix/commit/603031fb07432d66d41044555fe7d3aef0b67aa3))
+* **panel:** install enabled connectors missing from the image at start ([#128](https://github.com/getpontix/pontix/issues/128)) ([8c7e2a5](https://github.com/getpontix/pontix/commit/8c7e2a5f2265c84c3952abb4713c9eea03cf6a5a))
+
+
+### Tests
+
+* **docker:** the e2e installs renfe from npm into the empty image, enables it, ([8e3cd9b](https://github.com/getpontix/pontix/commit/8e3cd9b0cb2e7d973d1726f37be2ad19ea9e8f77))
+
 ## [0.20.0](https://github.com/getpontix/pontix/compare/pontix@0.19.0...pontix@0.20.0) (2026-12-10)
 
 
