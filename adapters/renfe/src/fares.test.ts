@@ -21,6 +21,7 @@ describe("parsePrice", () => {
 describe("decodeHtml", () => {
   it("decodes the euro sign Renfe writes as a numeric entity, named entities and strips tags", () => {
     expect(decodeHtml("Cambio (10 &#128; + diferencia)")).toBe("Cambio (10 € + diferencia)");
+    expect(decodeHtml("Un cambio gratuito, siguientes 10 &#128")).toBe("Un cambio gratuito, siguientes 10 €");
     expect(decodeHtml("Convi&eacute;rtelo en <b>Elige</b> por 30&nbsp;&euro; &amp; m&aacute;s &#x41; &unknown;")).toBe(
       "Conviértelo en Elige por 30 € & más A &unknown;",
     );

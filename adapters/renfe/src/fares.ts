@@ -61,11 +61,14 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   ordf: "ª",
 };
 
-/** Renfe's texts carry HTML: `&#128;` for the euro sign, `&eacute;` and the like, sometimes a tag. */
+/**
+ * Renfe's texts carry HTML: `&#128;` for the euro sign, `&eacute;` and the like, sometimes a tag.
+ * Numeric entities sometimes come without their `;` (`10 &#128`), which HTML also accepts.
+ */
 export function decodeHtml(text: string): string {
   return text
     .replace(/<[^>]*>/g, " ")
-    .replace(/&(?:#(\d{1,6})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z]+));/g, (whole, dec?: string, hex?: string, name?: string) => {
+    .replace(/&(?:#(\d{1,6});?|#[xX]([0-9a-fA-F]{1,6});?|([A-Za-z]+);)/g, (whole, dec?: string, hex?: string, name?: string) => {
       if (name !== undefined) return NAMED_ENTITIES[name] ?? whole;
       const code = dec !== undefined ? Number(dec) : Number.parseInt(hex as string, 16);
       // 128 is how Renfe writes the euro sign: the Windows-1252 position, not the Unicode one.
