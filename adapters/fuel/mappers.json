@@ -1,0 +1,60 @@
+{
+  "$comment": "Where each field is read from. Data, not code. Names confirmed anonymously on 2026-12-10 against https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes: Listados/ProductosPetroliferos, Listados/Provincias, EstacionesTerrestres/FiltroProducto/{id} and EstacionesTerrestres. The service writes numbers with a decimal comma (\"1,599\", \"43,458028\") and an empty string for a product a station does not sell, so prices and coordinates read as `money`, which understands both and maps an empty string to null. The province id key is misspelled `IDPovincia` in the province list, so both spellings are listed. The `Precio <product>` columns of the full list are read by the tool, because their names are the product names and grow with them.",
+  "product": {
+    "kind": "object",
+    "describe": "A fuel product",
+    "fields": {
+      "id": { "from": ["IDProducto"], "as": "text", "required": true },
+      "name": { "from": ["NombreProducto"], "as": "text", "required": true },
+      "abbreviation": { "from": ["NombreProductoAbreviatura"], "as": "text" }
+    }
+  },
+  "productList": {
+    "kind": "page",
+    "describe": "The product list",
+    "rows": { "from": ["ListaProductos"], "of": "product", "into": "products" }
+  },
+  "province": {
+    "kind": "object",
+    "describe": "A province",
+    "fields": {
+      "id": { "from": ["IDProvincia", "IDPovincia"], "as": "text", "required": true },
+      "name": { "from": ["Provincia"], "as": "text", "required": true }
+    }
+  },
+  "provinceList": {
+    "kind": "page",
+    "describe": "The province list",
+    "rows": { "from": ["ListaProvincias"], "of": "province", "into": "provinces" }
+  },
+  "station": {
+    "kind": "object",
+    "describe": "A fuel station",
+    "$comment": "`price` exists only in the per-product list (`PrecioProducto`); the full list has one `Precio <product>` column per product instead. `Remisión`, `Margen` and the biofuel percentages are deliberately absent.",
+    "fields": {
+      "id": { "from": ["IDEESS"], "as": "text", "required": true },
+      "brand": { "from": ["Rótulo"], "as": "text" },
+      "address": { "from": ["Dirección"], "as": "text" },
+      "postalCode": { "from": ["C.P."], "as": "text" },
+      "locality": { "from": ["Localidad"], "as": "text" },
+      "municipality": { "from": ["Municipio"], "as": "text" },
+      "province": { "from": ["Provincia"], "as": "text" },
+      "provinceId": { "from": ["IDProvincia", "IDPovincia"], "as": "text" },
+      "hours": { "from": ["Horario"], "as": "text" },
+      "latitude": { "from": ["Latitud"], "as": "money" },
+      "longitude": { "from": ["Longitud (WGS84)"], "as": "money" },
+      "saleType": { "from": ["Tipo Venta"], "as": "text" },
+      "price": { "from": ["PrecioProducto"], "as": "money" }
+    }
+  },
+  "stationList": {
+    "kind": "page",
+    "describe": "The station list",
+    "$comment": "`result` is `OK` when the query worked; the tool refuses anything else. `fecha` is when the prices were taken, as dd/MM/yyyy HH:mm:ss in Madrid time.",
+    "rows": { "from": ["ListaEESSPrecio"], "of": "station", "into": "stations" },
+    "fields": {
+      "fecha": { "from": ["Fecha"], "as": "text" },
+      "result": { "from": ["ResultadoConsulta"], "as": "text", "required": true }
+    }
+  }
+}
