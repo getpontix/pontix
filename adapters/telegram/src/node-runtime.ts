@@ -24,7 +24,7 @@ import { ige256Decrypt, ige256Encrypt, initSync, SIMD_AVAILABLE } from "@mtcute/
 
 export { MemoryStorage, tl } from "@mtcute/core";
 
-class TcpTransport {
+export class TcpTransport {
   async connect(dc: { ipAddress: string; port: number }, abortSignal?: AbortSignal) {
     const conn = await connectTcp({ address: dc.ipAddress, port: dc.port }, abortSignal);
     conn.setNoDelay(true);
@@ -37,7 +37,7 @@ class TcpTransport {
   }
 }
 
-class NodeCryptoProvider extends BaseCryptoProvider {
+export class NodeCryptoProvider extends BaseCryptoProvider {
   createAesCtr(key: Uint8Array, iv: Uint8Array) {
     const cipher = createCipheriv(`aes-${key.length * 8}-ctr`, key, iv);
     return { process: (data: Uint8Array) => cipher.update(data) };
