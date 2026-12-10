@@ -254,8 +254,6 @@ function knownStatus(row: Extract<Row, { kind: "known" }>, state: AppState, t: S
       return installBox(row.id, install.command, t.catalogInstallRuns, state, t);
     case "layer":
       return installBox(row.id, `${install.package}@${install.version}`, t.catalogInstallLayer, state, t);
-    case "image":
-      return `<span class="inst"><span class="pill">${esc(t.catalogImage)}</span><code>${esc(install.command)}</code></span>`;
     case "manual":
       return (
         `<span class="inst"><span class="pill">${esc(install.message ?? t.catalogManual)}</span>` +

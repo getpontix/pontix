@@ -182,16 +182,15 @@ describe("GET /api/catalog", () => {
     expect(panel.runner).not.toHaveBeenCalled();
   });
 
-  it("points at the next image inside a container", async () => {
+  it("says module updates are off inside a container without the layer, and offers no command", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const panel = await start({ fetch: registry(["fresh"]), container: true });
 
     const answer = await panel.catalog();
     expect(answer.container).toBe(true);
-    expect(answer.connectors.find((entry) => entry.id === "fresh")?.install).toEqual({
-      kind: "image",
-      command: "docker compose pull && docker compose up -d",
-    });
+    const install = answer.connectors.find((entry) => entry.id === "fresh")?.install;
+    expect(install).toMatchObject({ kind: "manual", reason: "module_updates_off" });
+    expect(install).not.toHaveProperty("command");
   });
 
   it("refuses to run anything from a checkout, and says what to type", async () => {
@@ -515,14 +514,14 @@ describe("in a container with the module layer on", () => {
     expect(panel.runner).not.toHaveBeenCalled();
   });
 
-  it("keeps the next-image message when the registry cannot vouch for a version", async () => {
+  it("says the registry is unreachable when it cannot vouch for a version", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const panel = await start({ fetch: offline(), container: true, layer: fakeLayer() });
 
     // The bundled entry has no live version, so there is nothing the layer could install.
-    expect((await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install).toEqual({
-      kind: "image",
-      command: "docker compose pull && docker compose up -d",
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install).toMatchObject({
+      kind: "manual",
+      reason: "registry_unavailable",
     });
   });
 

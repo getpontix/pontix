@@ -611,7 +611,16 @@ async function handle(
         // The module layer can add it: the same verified install an update gets.
         install = { kind: "layer", package: item.package as string, version: item.version };
       } else if (registry.container) {
-        install = { kind: "image", command: "docker compose pull && docker compose up -d" };
+        // The image carries no connector, so with the layer off or no version to
+        // install there is nothing the operator can type: say what to change.
+        install =
+          registry.layer === undefined
+            ? {
+                kind: "manual",
+                reason: "module_updates_off",
+                message: "Installing in place is off in this container (PONTIX_PANEL_MODULE_UPDATES=false). Turn it on to install connectors.",
+              }
+            : { kind: "manual", reason: "registry_unavailable", message: "The registry could not be reached, so no version can be installed right now. Try again later." };
       } else if (item.version === undefined) {
         // Bundled only: the registry could not vouch for a version, so the
         // panel will not run anything and the operator keeps the old command.

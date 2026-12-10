@@ -14,13 +14,13 @@ import { listModules, type AccountStore, type Sources } from "./modules.js";
  *
  * What it does and does not do:
  * - it looks only at ids enabled in the config, and only installs the ones the
- *   CLI does not list (neither baked into the image nor active in the layer);
+ *   CLI does not list (neither a checkout's nor active in the layer);
  * - it installs the registry's `latest` official release, through the same
  *   installer the Install button uses, and never enables anything;
  * - one connector failing never stops the others, and each failure is kept per
  *   connector so the panel can show it as that connector's problem;
  * - with module updates off it installs nothing and says the connector needs
- *   to be installed or the image rebuilt.
+ *   to be installed.
  *
  * Retry policy (bounded): at most {@link MAX_ATTEMPTS} attempts per connector
  * per start, the first at once and then after 1, 2, 4, 8 and 16 minutes. Only
@@ -45,7 +45,7 @@ export type StartupInstallState =
   | "waiting"
   /** Refused, or out of attempts: nothing more happens until the next start. */
   | "failed"
-  /** Not attempted, because installing in place is off: install it or rebuild the image. */
+  /** Not attempted, because installing in place is off: turn it on, or install the connector yourself. */
   | "needs_install";
 
 /** What the panel shows for one enabled connector it could not find. Never holds anything but the id and a message. */
@@ -242,8 +242,8 @@ export class StartupInstaller {
       const off = layer === undefined;
       const code = off ? "module_updates_off" : "registry_off";
       const message = off
-        ? "This connector is enabled but not installed, and installing in place is off (PONTIX_PANEL_MODULE_UPDATES=false): install it or rebuild the image."
-        : "This connector is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off): install it or rebuild the image.";
+        ? "This connector is enabled but not installed, and installing in place is off (PONTIX_PANEL_MODULE_UPDATES=false): turn it on to install this connector."
+        : "This connector is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off): turn them on to install this connector.";
       if (previous === undefined) this.#log(`pontix-panel: start-up install ${id}: not installed, and ${off ? "module updates are off" : "registry requests are off"}; nothing done.`);
       this.#entries.set(id, { attempts: 0, state: "needs_install", code, message });
       return;

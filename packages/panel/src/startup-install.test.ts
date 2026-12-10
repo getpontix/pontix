@@ -78,7 +78,7 @@ describe("StartupInstaller", () => {
     const [status] = installer.status();
     expect(status).toMatchObject({ id: "telegram", state: "needs_install", attempts: 0 });
     expect(status?.message).toContain("PONTIX_PANEL_MODULE_UPDATES=false");
-    expect(status?.message).toContain("rebuild the image");
+    expect(status?.message).toContain("to install this connector");
   });
 
   it("makes no request for a connector the image or the layer already has", async () => {

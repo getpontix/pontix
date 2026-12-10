@@ -887,14 +887,6 @@ describe("installing from the catalogue", () => {
     expect(html).toContain("capa de módulos");
   });
 
-  it("offers no button inside a container, only the next-image note and the command", () => {
-    const html = render(live({ install: { kind: "image", command: "docker compose pull" } }), { container: true });
-
-    expect(html).not.toContain("data-install-run");
-    expect(html).toContain("Arrives with the next Pontix image:");
-    expect(html).toContain("<code>docker compose pull</code>");
-  });
-
   it("offers no button for a manual descriptor, and shows its message and command", () => {
     const html = render(
       live({ install: { kind: "manual", reason: "checkout", message: "Run it from the repository.", command: "git pull" } }),

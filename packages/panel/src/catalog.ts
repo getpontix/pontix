@@ -72,8 +72,6 @@ export type InstallDescriptor =
    * server picks it up live. No package manager runs, so there is no command.
    */
   | { readonly kind: "layer"; readonly package: string; readonly version: string }
-  /** A container with module updates off: the connector arrives with the next image. */
-  | { readonly kind: "image"; readonly command: string }
   /** The panel will not run it (checkout, yarn, unknown layout); the operator does. */
   | { readonly kind: "manual"; readonly reason: string; readonly message?: string; readonly command?: string };
 
