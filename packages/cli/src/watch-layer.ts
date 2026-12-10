@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, AdapterSession, createLogger } from "@pontix/core";
-import { loadAdapterEntry, moduleLayerDir, resolveAdapterEntry, type AdapterEntry } from "./registry.js";
+import { layerIds, loadAdapterEntry, moduleLayerDir, resolveAdapterEntry, type AdapterEntry } from "./registry.js";
 
 /** Same cadence as the panel's file and the credential store. */
 const POLL_MS = 2_000;
@@ -32,13 +32,25 @@ const MAX_RETRY_MS = 5 * 60_000;
  * once. A half-written layer directory therefore heals by itself (a retried import
  * is made under a fresh URL, because Node never forgets a failed one). Each distinct
  * failure is logged once, not once per attempt. Only ids in `loaded` are
- * considered, so the layer can replace a module's code but never add a module.
+ * considered, so the layer can replace a module's code and, only when
+ * `addModule` is given, add a connector the image does not bake in (and remove
+ * one that only the layer had once `active.json` drops it).
  * With no layer configured nothing is polled at all.
  */
 export function watchModuleLayer(args: {
   /** What the server imported, per module id; the only ids that can be swapped. */
   readonly loaded: ReadonlyMap<string, AdapterEntry>;
   readonly replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
+  /**
+   * Adds a connector the layer holds and the server did not load: one the image
+   * does not bake in. Without it only ids in `loaded` are considered, as before.
+   */
+  readonly addModule?: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
+  /**
+   * Takes out a connector that exists only in the layer once `active.json` no
+   * longer names it. Without it such a connector keeps serving until a restart.
+   */
+  readonly removeModule?: (id: string) => Promise<void>;
   readonly logger: ReturnType<typeof createLogger>;
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Where the checkout scan starts; tests steer it, the CLI leaves it. */
@@ -87,9 +99,65 @@ export function watchModuleLayer(args: {
     args.logger.warn(message, { module: id, ...fields });
   }
 
+  /** A connector the layer names that the server has not loaded, and still names. */
+  const stillWanted = (id: string): boolean => (layerIds(env) ?? [id]).includes(id);
+
   const check = async (ids: readonly string[]): Promise<void> => {
     for (const id of ids) {
       const current = loaded.get(id);
+
+      if (current === undefined) {
+        // Not loaded: only the layer can have put it here. Uninstalled again
+        // before it was ever loaded is nothing to do and nothing to report.
+        if (args.addModule === undefined || !stillWanted(id)) {
+          pending.delete(id);
+          reported.delete(id);
+          continue;
+        }
+        if (resolveEntry(id) === undefined) {
+          fail(id, "unresolvable", `could not resolve module ${id} from the module layer`, {});
+          continue;
+        }
+        let adapter: Adapter<AdapterSession>;
+        let imported: AdapterEntry;
+        try {
+          ({ adapter, entry: imported } = await loadAdapterEntry(id, from, env, pending.get(id)?.loadFailures ?? 0));
+        } catch (error) {
+          const problem = error instanceof Error ? error.message : String(error);
+          fail(id, `load:${errorClass(error)}:${problem}`, `could not load module ${id} from the module layer`, { problem });
+          continue;
+        }
+        try {
+          await args.addModule(id, adapter);
+        } catch (error) {
+          const problem = error instanceof Error ? error.message : String(error);
+          fail(id, `switch:${errorClass(error)}:${problem}`, `loaded ${id} (${label(imported)}) but could not add it`, { problem });
+          continue;
+        }
+        loaded.set(id, imported);
+        pending.delete(id);
+        reported.delete(id);
+        args.logger.info("module added", { module: id });
+        continue;
+      }
+
+      // A connector that only the layer had, and the layer has dropped: gone.
+      // An unreadable `active.json` says nothing, so nothing is removed on it.
+      if (current.layerOnly === true && args.removeModule !== undefined && !(layerIds(env) ?? [id]).includes(id)) {
+        try {
+          await args.removeModule(id);
+        } catch (error) {
+          const problem = error instanceof Error ? error.message : String(error);
+          fail(id, `switch:remove:${errorClass(error)}:${problem}`, `could not remove module ${id}; still running ${label(current)}`, { problem });
+          continue;
+        }
+        loaded.delete(id);
+        pending.delete(id);
+        reported.delete(id);
+        args.logger.info("module removed", { module: id });
+        continue;
+      }
+
       const wanted = resolveEntry(id);
       if (wanted === undefined) {
         // Cannot be resolved right now: not a reason to touch what is running,
@@ -139,10 +207,17 @@ export function watchModuleLayer(args: {
     // A change starts every wait over; what failed to load stays remembered,
     // since the import cache does too.
     if (changed) for (const state of pending.values()) Object.assign(state, { failures: 0, retryAt: 0 });
-    const due = [...loaded.keys()].filter((id) => changed || (pending.get(id)?.retryAt ?? Infinity) <= Date.now());
-    if (due.length === 0) return;
+    const retryDue = (id: string): boolean => (pending.get(id)?.retryAt ?? Infinity) <= Date.now();
+    const due = new Set([...loaded.keys()].filter((id) => changed || retryDue(id)));
+    // What the layer names and the server has not loaded: looked for when the
+    // file changed, and again for the ones that failed to load.
+    if (args.addModule !== undefined) {
+      if (changed) for (const id of layerIds(env) ?? []) if (!loaded.has(id)) due.add(id);
+      for (const id of pending.keys()) if (!loaded.has(id) && retryDue(id)) due.add(id);
+    }
+    if (due.size === 0) return;
     running = true;
-    void check(due).finally(() => {
+    void check([...due]).finally(() => {
       running = false;
     });
   }, pollMs);

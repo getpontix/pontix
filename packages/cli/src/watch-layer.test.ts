@@ -240,3 +240,145 @@ describe("following the module layer", () => {
     expect(replaced).toEqual([]);
   });
 });
+
+/**
+ * A connector the image does not bake in. The server has loaded only `watchfix`;
+ * `addedfix` exists in the layer alone, and appears and disappears with
+ * `active.json`.
+ */
+describe("a connector only the layer has", () => {
+  const NEW = "addedfix";
+  let added: Array<{ id: string; tag: string }>;
+  let removed: string[];
+
+  const install = (version: string, broken = false): void => {
+    const dir = join(layer, `adapter-${NEW}@${version}`);
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `@pontix/adapter-${NEW}`, version, type: "module" }));
+    writeFileSync(
+      join(dir, "dist", "index.js"),
+      broken
+        ? `throw new Error("boom while importing ${NEW}");\n`
+        : `export default { id: ${JSON.stringify(NEW)}, tag: ${JSON.stringify(`new-${version}`)}, tools: [], createSession: async () => ({}) };\n`,
+    );
+    writeFileSync(join(layer, "active.json"), JSON.stringify({ [NEW]: version }) + " ".repeat(writes++));
+  };
+
+  function watchAdding(): void {
+    stop = watchModuleLayer({
+      loaded: baseline(),
+      from: root,
+      env,
+      pollMs: 10,
+      logger: { ...createLogger("error", "test"), warn } as ReturnType<typeof createLogger>,
+      replaceModule: async (id, adapter: Adapter<AdapterSession>) => {
+        replaced.push({ id, tag: (adapter as unknown as { tag: string }).tag });
+      },
+      addModule: async (id, adapter: Adapter<AdapterSession>) => {
+        if (refuse !== undefined) throw refuse;
+        added.push({ id, tag: (adapter as unknown as { tag: string }).tag });
+      },
+      removeModule: async (id) => {
+        removed.push(id);
+      },
+    });
+  }
+
+  beforeEach(() => {
+    added = [];
+    removed = [];
+  });
+
+  it("is loaded and added once, without touching the module the server has", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toEqual([{ id: NEW, tag: "new-0.1.0" }]));
+    await sleep(80);
+    expect(added).toHaveLength(1);
+    expect(replaced).toEqual([]);
+  });
+
+  it("notices one installed before the watcher started", async () => {
+    install("0.1.0");
+    watchAdding();
+    await vi.waitFor(() => expect(added).toEqual([{ id: NEW, tag: "new-0.1.0" }]));
+  });
+
+  it("swaps a newer version of it in with replaceModule, as for a baked one", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    install("0.2.0");
+    await vi.waitFor(() => expect(replaced).toEqual([{ id: NEW, tag: "new-0.2.0" }]));
+    expect(added).toHaveLength(1);
+  });
+
+  it("is removed when active.json drops it", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    rollback();
+    await vi.waitFor(() => expect(removed).toEqual([NEW]));
+    await sleep(80);
+    expect(removed).toEqual([NEW]);
+    expect(replaced).toEqual([]);
+  });
+
+  it("is not removed while active.json cannot be read", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    writeFileSync(join(layer, "active.json"), "{ half written");
+    await sleep(100);
+    expect(removed).toEqual([]);
+  });
+
+  it("is added again after it was removed", async () => {
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1));
+    rollback();
+    await vi.waitFor(() => expect(removed).toHaveLength(1));
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(2));
+  });
+
+  it("does not remove a connector the image has when active.json drops its layer copy", async () => {
+    watchAdding();
+    activate("1.1.0");
+    await vi.waitFor(() => expect(replaced).toHaveLength(1));
+    rollback();
+    await vi.waitFor(() => expect(replaced.map((r) => r.tag)).toEqual(["layer-1.1.0", "baked"]));
+    expect(removed).toEqual([]);
+  });
+
+  it("says once that it could not load it, and adds nothing", async () => {
+    watchAdding();
+    install("0.1.0", true);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    await sleep(100);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(added).toEqual([]);
+    expect(String(warn.mock.calls[0]?.[0])).toBe(`could not load module ${NEW} from the module layer`);
+  });
+
+  it("does not retry on a timer when the runtime refuses it, only when active.json is rewritten", async () => {
+    refuse = new Error("refused");
+    watchAdding();
+    install("0.1.0");
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    refuse = undefined;
+    await sleep(200);
+    expect(added).toEqual([]);
+    install("0.1.0");
+    await vi.waitFor(() => expect(added).toHaveLength(1), { timeout: 3_000 });
+  });
+
+  it("adds nothing when the watcher was not given addModule", async () => {
+    watch();
+    install("0.1.0");
+    await sleep(100);
+    expect(added).toEqual([]);
+    expect(attempts).toEqual([]);
+  });
+});

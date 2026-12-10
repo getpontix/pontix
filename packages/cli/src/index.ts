@@ -199,19 +199,39 @@ async function main(argv: readonly string[]): Promise<void> {
     setEnabled: (ids: readonly string[]) => Promise<void>;
     setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
     replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
+    addModule: (adapter: Adapter<AdapterSession>) => Promise<void>;
+    removeModule: (id: string) => Promise<void>;
   }): (() => void) => {
+    // What the server has loaded. The layer may add and remove connectors while
+    // it runs, and the panel's choice can only select from what is here now.
+    const installed = new Set(adapters.map((adapter) => adapter.id));
+    // Connectors come and go only when the panel's choice is followed: naming
+    // modules on the command line fixes the set for the life of the process.
+    const growing = follow !== undefined && enabled !== undefined;
     // Independent of the panel's choice: even modules named on the command line
     // run the layer's version when the process starts, so they follow it too.
     const stopLayer = watchModuleLayer({
       loaded: loadedEntries,
       replaceModule: served.replaceModule,
+      ...(growing
+        ? {
+            addModule: async (id: string, adapter: Adapter<AdapterSession>) => {
+              await served.addModule(adapter);
+              installed.add(id);
+            },
+            removeModule: async (id: string) => {
+              await served.removeModule(id);
+              installed.delete(id);
+            },
+          }
+        : {}),
       logger: createLogger(logLevel, "pontix"),
     });
     const stopPanel =
       follow === undefined || enabled === undefined
         ? () => undefined
         : watchEnabled({
-            installed: adapters.map((adapter) => adapter.id),
+            installed: () => [...installed],
             applied: enabled,
             ...(since === undefined ? {} : { since }),
             setEnabled: served.setEnabled,

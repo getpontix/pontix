@@ -192,3 +192,38 @@ describe("following the panel's third-party consent", () => {
     expect(applied).toEqual([["alpha", "beta"]]);
   });
 });
+
+describe("a list of modules that grows while the server runs", () => {
+  const follow = (installed: string[], initial: string[]): void => {
+    stop = watchEnabled({
+      installed: () => installed,
+      applied: initial,
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+  };
+
+  it("starts a module the panel switched on before it was loaded, as soon as it is", async () => {
+    const installed = ["alpha"];
+    choose(["alpha", "beta"]);
+    follow(installed, ["alpha"]);
+    // The file lists beta and the server does not have it yet: nothing to apply.
+    await new Promise((done) => setTimeout(done, 60));
+    expect(applied).toEqual([]);
+
+    installed.push("beta");
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+  });
+
+  it("stops serving a module that left the list", async () => {
+    const installed = ["alpha", "beta"];
+    choose(["alpha", "beta"]);
+    follow(installed, ["alpha", "beta"]);
+    installed.pop();
+    await vi.waitFor(() => expect(applied).toEqual([["alpha"]]));
+  });
+});

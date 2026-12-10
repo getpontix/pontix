@@ -19,8 +19,14 @@ const POLL_MS = 2_000;
  * because half a file was seen would undo the very switches being followed.
  */
 export function watchEnabled(args: {
-  /** The modules that were loaded, which is all the file's ids can select from. */
-  readonly installed: readonly string[];
+  /**
+   * The modules that were loaded, which is all the file's ids can select from.
+   * A function is asked again at every poll, for a server that loads modules
+   * while it runs (the module layer adds connectors): a change in the list is
+   * looked at like a change in the file, so a module the panel switched on
+   * before it was loaded starts as soon as it is.
+   */
+  readonly installed: readonly string[] | (() => readonly string[]);
   /** What is being served now, so a change that selects the same set is not applied. */
   readonly applied: readonly string[];
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
@@ -46,18 +52,24 @@ export function watchEnabled(args: {
   let current = key(args.applied);
   let currentConsent = JSON.stringify(sorted(args.thirdPartyConsent ?? {}));
   let running = false;
+  const listInstalled = (): readonly string[] =>
+    typeof args.installed === "function" ? args.installed() : args.installed;
+  let seenInstalled = key(listInstalled());
 
   const timer = setInterval(() => {
     const now = stamp(path);
-    if (now === seen || running) return;
+    const installed = listInstalled();
+    const installedNow = key(installed);
+    if ((now === seen && installedNow === seenInstalled) || running) return;
     seen = now;
+    seenInstalled = installedNow;
 
     const choice = readPanelChoice(path);
     if (choice.state === "unreadable") {
       args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
       return;
     }
-    const wanted = choice.state === "none" ? args.installed : selectEnabled(args.installed, choice.ids);
+    const wanted = choice.state === "none" ? installed : selectEnabled(installed, choice.ids);
     // An absent file records no consent, as it records no choice.
     const consent = choice.state === "none" ? {} : choice.consent;
     const consentKey = JSON.stringify(sorted(consent));

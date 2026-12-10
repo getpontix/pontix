@@ -6,6 +6,7 @@ import {
   adapterMappersPath,
   describeInstall,
   discoverAdapterIds,
+  layerIds,
   layerWins,
   loadAdapter,
   moduleLayerDir,
@@ -221,13 +222,92 @@ describe("resolveAdapterEntry with a module layer", () => {
     expect(describeInstall(ID, root, {}).install).toBe("checkout");
   });
 
-  it("never adds an id: an adapter only in the layer is not found or discovered", () => {
-    bake("1.0.0");
+  describe("a connector only the layer has", () => {
     const only = "onlylayer";
-    layered("2.0.0", { id: only, name: `@pontix/adapter-${only}` });
-    expect(() => resolveAdapterEntry(only, root, env)).toThrow(/not installed/);
-    expect(discoverAdapterIds(root)).not.toContain(only);
-    expect(discoverAdapterIds(root)).toContain(ID);
+    /** A second connector, in the layer and nowhere in the image. */
+    const addOnly = (version = "0.1.0", options: Parameters<typeof layered>[1] = {}): string =>
+      layered(version, { id: only, name: `@pontix/adapter-${only}`, ...options });
+    const entryOf = (): ReturnType<typeof resolveAdapterEntry> => resolveAdapterEntry(only, root, env);
+
+    it("is resolved from the layer, whatever its version", () => {
+      bake("1.0.0");
+      const dir = addOnly("0.0.1");
+      expect(entryOf()).toEqual({
+        source: "layer",
+        path: join(realpathSync(dir), "dist", "index.js"),
+        version: "0.0.1",
+        layerOnly: true,
+      });
+    });
+
+    it("is discovered next to the baked ones, once", () => {
+      bake("1.0.0");
+      addOnly();
+      expect(discoverAdapterIds(root, env)).toEqual([ID, only].sort());
+    });
+
+    it("is loaded", async () => {
+      bake("1.0.0");
+      addOnly();
+      expect(((await loadAdapter(only, root, env)) as unknown as { tag: string }).tag).toBe("layer-0.1.0");
+    });
+
+    it("reports itself as layer-only, with no image version", () => {
+      bake("1.0.0");
+      addOnly("0.2.0");
+      const install = describeInstall(only, root, env);
+      expect(install).toMatchObject({ install: "layer", version: "0.2.0", layerOnly: true });
+      expect(install).not.toHaveProperty("imageVersion");
+    });
+
+    it("keeps mappers.json next to the layer copy", () => {
+      bake("1.0.0");
+      const dir = addOnly();
+      expect(adapterMappersPath(only, root, env)).toBe(join(realpathSync(dir), "mappers.json"));
+    });
+
+    it("is not found, and not discovered, when the layer entry is unusable", () => {
+      bake("1.0.0");
+      // The manifest names another package.
+      addOnly("0.1.0", { name: "@pontix/adapter-somethingelse" });
+      expect(() => entryOf()).toThrow(/not installed/);
+      expect(discoverAdapterIds(root, env)).toEqual([ID]);
+    });
+
+    it("is not found when active.json no longer names it, though its directory is still there", () => {
+      bake("1.0.0");
+      addOnly();
+      writeFileSync(join(layer, "active.json"), "{}");
+      expect(() => entryOf()).toThrow(/not installed/);
+      expect(discoverAdapterIds(root, env)).toEqual([ID]);
+    });
+
+    it("is not found when no layer is configured", () => {
+      bake("1.0.0");
+      addOnly();
+      expect(() => resolveAdapterEntry(only, root, {})).toThrow(/not installed/);
+      expect(discoverAdapterIds(root, {})).toEqual([ID]);
+    });
+
+    it("never turns a baked connector into a layer-only one", () => {
+      bake("1.0.0");
+      layered("1.1.0");
+      expect(resolved().layerOnly).toBeUndefined();
+      expect(describeInstall(ID, root, env)).not.toHaveProperty("layerOnly");
+    });
+  });
+
+  describe("layerIds", () => {
+    it("lists the ids active.json names, and nothing when it cannot say", () => {
+      expect(layerIds(env)).toEqual([]);
+      writeFileSync(join(layer, "active.json"), JSON.stringify({ a: "1.0.0", "../x": "1.0.0", b: "2.0.0" }));
+      expect(layerIds(env)).toEqual(["a", "b"]);
+      writeFileSync(join(layer, "active.json"), "{ half");
+      expect(layerIds(env)).toBeUndefined();
+      writeFileSync(join(layer, "active.json"), "[]");
+      expect(layerIds(env)).toBeUndefined();
+      expect(layerIds({})).toBeUndefined();
+    });
   });
 
   it("keeps mappers.json next to the layer copy", () => {

@@ -30,8 +30,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "replaceModule">> {
-  const { server, close, setEnabled, setThirdPartyConsent, replaceModule } = await buildServer(adapters, options);
+): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "replaceModule" | "addModule" | "removeModule">> {
+  const { server, close, setEnabled, setThirdPartyConsent, replaceModule, addModule, removeModule } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -50,7 +50,7 @@ export async function serveAdapters(
   // the next process to find dead.
   process.stdin.once("end", () => void shutdown());
   process.stdin.once("close", () => void shutdown());
-  return { setEnabled, setThirdPartyConsent, replaceModule };
+  return { setEnabled, setThirdPartyConsent, replaceModule, addModule, removeModule };
 }
 
 /**
@@ -100,6 +100,26 @@ export interface StartedModules {
    * that id was loaded: this can replace a module's code, never add a module.
    */
   readonly replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
+  /**
+   * Adds a module that was not loaded when the server started: a connector
+   * installed into the module layer while it runs. Runs in the same queue as
+   * `setEnabled`. The module is loaded, not served: it starts switched off, and
+   * the next `setEnabled` that names it brings it up, exactly as for a module
+   * that was loaded at start. Its credentials come from the store, opened
+   * afresh, and from whatever its own variables still hold in the environment.
+   *
+   * Does nothing for an id that is already loaded, so a repeat is harmless;
+   * replacing the code of a loaded module is `replaceModule`.
+   */
+  readonly addModule: (adapter: Adapter<AdapterSession>) => Promise<void>;
+  /**
+   * Takes a module out for good: it is taken down as `setEnabled` would, its
+   * tools leave every connected server, and it is forgotten. Does nothing for an
+   * id that is not loaded. The code it imported stays in the process (Node
+   * cannot unload a module), which is why the layer deletes its directory only
+   * at the next start.
+   */
+  readonly removeModule: (id: string) => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -439,6 +459,25 @@ export async function startModules(
     if (slot.current?.register === undefined) scheduleRetry(slot);
   };
 
+  const add = async (adapter: Adapter<AdapterSession>): Promise<void> => {
+    if (closed || slots.has(adapter.id)) return;
+    // The store is opened afresh: the one the server started with holds the
+    // passwords of that moment, and this module's may have been saved since.
+    const opened = openStore(options);
+    if (opened.problem !== undefined) reportStoreProblem(opened.problem, options.logLevel);
+    const entry = resolve(adapter, env, opened.problem === undefined ? opened.source : undefined);
+    scrubDeclaredCredentials([adapter], env);
+    slots.set(adapter.id, { resolved: entry, limiter: new RateLimiter(requestsPerMinute), enabled: false, retries: 0 });
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    const slot = slots.get(id);
+    if (slot === undefined) return;
+    await takeDown(slot);
+    slots.delete(id);
+    reporter?.modules(currentModules());
+  };
+
   const scheduleRetry = (slot: Slot): void => {
     if (closed || !running || !slot.enabled || slot.retries >= MAX_RETRIES) return;
     slot.retries += 1;
@@ -541,6 +580,8 @@ export async function startModules(
       }
       return closed ? Promise.resolve() : enqueue(() => replace(slot, adapter));
     },
+    addModule: (adapter) => (closed ? Promise.resolve() : enqueue(() => add(adapter))),
+    removeModule: (id) => (closed ? Promise.resolve() : enqueue(() => remove(id))),
     build: () => {
       const server = new McpServer({ name: "pontix", version: options.version ?? "0.0.0" });
       const handles = new Map<string, RegisteredTool[]>();
@@ -583,11 +624,15 @@ export async function buildServer(
   setEnabled: StartedModules["setEnabled"];
   setThirdPartyConsent: StartedModules["setThirdPartyConsent"];
   replaceModule: StartedModules["replaceModule"];
+  addModule: StartedModules["addModule"];
+  removeModule: StartedModules["removeModule"];
 }> {
   const started = await startModules(adapters, options);
   return { server: started.build(), modules: started.modules, close: started.close,
     setEnabled: started.setEnabled,
     setThirdPartyConsent: started.setThirdPartyConsent,
     replaceModule: started.replaceModule,
+    addModule: started.addModule,
+    removeModule: started.removeModule,
   };
 }
