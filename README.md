@@ -154,7 +154,10 @@ that official `@pontix/adapter-*` version into `/data/modules` (only after its n
 provenance verifies against this repository's release workflow) and the running
 server picks it up, with a Roll back to the image's copy for an update and an
 Uninstall for a new connector. A connector that needs a library of its own still
-arrives with a new image. It contacts `registry.npmjs.org` and
+arrives with a new image. At start, the panel also installs, the same verified
+way, any connector enabled in its config that neither the image nor the layer
+holds, so **the first start needs network access** for each of those (a failure
+is shown per connector and retried a few times; the rest start regardless). It contacts `registry.npmjs.org` and
 `tuf-repo-cdn.sigstore.dev`; set `PONTIX_PANEL_MODULE_UPDATES=false` to turn it
 off. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
 

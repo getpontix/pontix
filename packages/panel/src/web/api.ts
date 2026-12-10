@@ -1,6 +1,6 @@
 import type { FieldConfirmation } from "../confirmations.js";
 import { AREA, REF } from "./download.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, UpdatesAnswer, UploadAnswer } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, StartupInstallStatus, UpdatesAnswer, UploadAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -38,6 +38,8 @@ export interface Loaded {
   readonly canStore: boolean;
   /** The config file's name when the panel cannot read it; null when it can. */
   readonly configUnreadable: string | null;
+  /** Enabled connectors that are not installed (yet), each with its own state. Empty when all is well. */
+  readonly pendingInstalls: readonly StartupInstallStatus[];
   /** Where the sign-in browser can be watched, when it is not on this machine's own screen. */
   readonly loginViewUrl: string | null;
   /** The same address with the viewer's login in it. Used to open the window, never drawn. */
@@ -83,7 +85,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   const [session, catalog, modules, activity] = await Promise.all([
     readOrNull<{ signedIn: boolean; token?: string }>("/api/session"),
     readOrNull<{ connectors: readonly CatalogItem[]; registry?: string; container?: boolean }>("/api/catalog"),
-    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; configUnreadable?: string; loginViewUrl?: string; loginViewOpenUrl?: string }>("/api/modules"),
+    readOrNull<{ modules: readonly PanelModule[]; canStore?: boolean; configUnreadable?: string; pendingInstalls?: readonly StartupInstallStatus[]; loginViewUrl?: string; loginViewOpenUrl?: string }>("/api/modules"),
     readOrNull<ActivityReport>("/api/activity"),
   ]);
 
@@ -105,6 +107,7 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
     modules: modules.modules,
     canStore: modules.canStore === true,
     configUnreadable: typeof modules.configUnreadable === "string" ? modules.configUnreadable : null,
+    pendingInstalls: Array.isArray(modules.pendingInstalls) ? modules.pendingInstalls : [],
     loginViewUrl: typeof modules.loginViewUrl === "string" ? modules.loginViewUrl : null,
     loginViewOpenUrl: typeof modules.loginViewOpenUrl === "string" ? modules.loginViewOpenUrl : null,
     activity: activity ?? { reported: false, events: [], drift: [] },

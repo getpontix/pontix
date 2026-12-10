@@ -1137,6 +1137,7 @@ async function load(): Promise<void> {
     state.modules = loaded.modules;
     state.canStore = loaded.canStore;
     state.configUnreadable = loaded.configUnreadable;
+    state.pendingInstalls = loaded.pendingInstalls;
     state.loginViewUrl = loaded.loginViewUrl;
     setLoginViewUrl(loaded.loginViewUrl, loaded.loginViewOpenUrl);
     state.activity = loaded.activity;

@@ -1,7 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId, Platform } from "./client-snippets.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section, StartupInstallStatus } from "./contract.js";
 
 /**
  * Everything the rendered panes read.
@@ -34,6 +34,8 @@ export interface AppState {
   canStore: boolean;
   /** The config file's name while the panel cannot read it, so changes are refused; null otherwise. */
   configUnreadable: string | null;
+  /** Enabled connectors that are not installed (yet), as of the last load. */
+  pendingInstalls: readonly StartupInstallStatus[];
   /** Where the browser a sign-in runs in can be watched; null when it opens on the panel's own screen. */
   loginViewUrl: string | null;
   /** Newer versions npm reports, by module id. Empty until (and unless) known. */
@@ -97,6 +99,7 @@ export function emptyState(locale: Locale): AppState {
     icons: [],
     canStore: false,
     configUnreadable: null,
+    pendingInstalls: [],
     loginViewUrl: null,
     updates: {},
     pontix: null,

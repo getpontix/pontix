@@ -210,6 +210,23 @@ describe("a change the panel refuses because its config is unreadable", () => {
     return expect(switchModule("mercadona", true, "tok")).rejects.toThrow("409");
   });
 
+  it("loads the connectors that are enabled but not installed, and none when the panel sends none", async () => {
+    const pending = [{ id: "telegram", state: "failed", code: "network", message: "x", attempts: 1 }];
+    for (const [extra, expected] of [[{ pendingInstalls: pending }, pending], [{}, []]] as const) {
+      serve({
+        "/api/session": { body: { signedIn: true, token: "t" } },
+        "/api/catalog": { body: { connectors: [] } },
+        "/api/modules": { body: { modules: [], ...extra } },
+        "/api/activity": { body: { reported: false, events: [], drift: [] } },
+        "/api/icons": { body: { ids: [] } },
+      });
+
+      const loaded = await loadAll();
+
+      expect(loaded === SIGNED_OUT ? undefined : loaded.pendingInstalls).toEqual(expected);
+    }
+  });
+
   it("loads the flag with the module list, and null when the panel does not send it", async () => {
     for (const [extra, expected] of [[{ configUnreadable: "panel.json" }, "panel.json"], [{}, null]] as const) {
       serve({

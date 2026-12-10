@@ -1,5 +1,5 @@
 import type { ModuleUpdate, PanelAccount, PanelModule } from "../contract.js";
-import { describes, esc, mark, statusOf, summarise } from "../format.js";
+import { describes, esc, layerRefusalText, mark, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
 
@@ -16,6 +16,27 @@ export function modulesView(state: AppState): string {
   // Persistent, not a toast: until the file is fixed, every change is refused.
   const unreadable =
     state.configUnreadable === null ? "" : `<p class="note">${esc(fmt(t.configUnreadable, { a: state.configUnreadable }))}</p>`;
+  // One note per enabled connector that is not installed: its own problem, not a failure of the list.
+  const pending = state.pendingInstalls
+    .map((install) => {
+      const reason = layerRefusalText(t, install.code);
+      const text =
+        install.state === "unchecked"
+          ? install.retrying === false
+          ? t.startupInstall.uncheckedGaveUp
+          : t.startupInstall.unchecked
+          : install.state === "installing"
+            ? t.startupInstall.installing
+            : install.state === "waiting"
+              ? t.startupInstall.waiting
+              : install.state === "needs_install"
+                ? install.code === "registry_off"
+                  ? t.startupInstall.registryOff
+                  : t.startupInstall.needsInstall
+                : t.startupInstall.failed;
+      return `<p class="note">${esc(fmt(text, { a: install.id, b: reason }))}</p>`;
+    })
+    .join("");
   // Also persistent: the flag overrides every choice below, so it is said
   // wherever those choices are made. Only a server that reports it is believed.
   const allowAll = state.activity.allowThirdPartyData === true ? `<p class="note">${esc(t.allowThirdPartyDataNotice)}</p>` : "";
@@ -24,6 +45,7 @@ export function modulesView(state: AppState): string {
     return (
       `<div class="bar"><h1>${esc(t.modulesTitle)}</h1></div>` +
       unreadable +
+      pending +
       allowAll +
       `<p class="sub">${esc(t.modulesSub)}</p>` +
       `<p class="empty">${esc(t.modulesEmpty)}</p>`
@@ -35,6 +57,7 @@ export function modulesView(state: AppState): string {
     `<div class="summary"><span class="lamp ${ready > 0 ? "live" : "dark"}"></span>` +
     `${esc(fmt(t.modulesReadyOf, { a: ready, b: added.length }))}</div></div>` +
     unreadable +
+    pending +
     allowAll +
     `<p class="sub">${esc(t.modulesSub)}</p>` +
     `<div class="board">${added.map((module) => row(module, state, t)).join("")}</div>`

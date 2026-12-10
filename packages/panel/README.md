@@ -464,6 +464,41 @@ the image does bake in keeps the earlier rule instead: an update may only
 bring the exact library versions the image already carries, which the layer
 links. Connectors with no libraries (Renfe, Lupa) work as before.
 
+**At start.** Once the panel is listening, it checks the connectors enabled in
+`panel.json` against what `pontix inspect` lists (the image's copies plus the
+module layer). Each enabled id that nothing holds is installed from npm at the
+registry's `latest` official release, through the same installer and the same
+checks as the Install button (signer, provenance, checksum, pinned libraries).
+This is what lets an existing install keep working once connectors are no longer
+baked into the image: a fresh or upgraded volume that enables Telegram installs
+it by itself, so **the first start needs network access to `registry.npmjs.org`
+and `tuf-repo-cdn.sigstore.dev`** for every enabled connector the image lacks.
+It runs in the panel, which owns the config and the installer; `pontix serve`
+never waits for it, serves what it already has, and picks each connector up
+live through the layer watcher when its install finishes.
+
+- It installs only ids that are enabled, never enables anything, and ignores
+  (and logs) anything in `enabled` that is not a connector id. A connector that
+  is already baked or in the layer causes no request.
+- Failures are per connector. Each is logged
+  (`start-up install <id>: gave up (<code>)`) and shown as a note on the
+  Modules page ("telegram is enabled but could not be installed: ..."); the
+  other connectors are installed regardless. The page shows the state as of its
+  last load, so reload to see a retry's outcome.
+- Retry policy, bounded: at most six attempts per connector per start, the first
+  at once and then after 1, 2, 4, 8 and 16 minutes, re-reading the config each
+  round (a connector disabled or installed meanwhile is dropped). Only failures
+  that can pass are retried (no network, an unreachable registry or trust root,
+  a volume that cannot be written). A refusal of the package itself (wrong
+  signer, no provenance, checksum mismatch, an unpinned or native library, a
+  core the image does not satisfy) is final until the next start, because
+  another attempt cannot change it. After the sixth attempt the note says it
+  will be tried again at the next start.
+- With `PONTIX_PANEL_MODULE_UPDATES=false`, or with `PONTIX_PANEL_UPDATE_CHECK=off`
+  (no registry request is allowed), nothing is installed; the page says the
+  connector is enabled but not installed and that it must be installed or the
+  image rebuilt with it.
+
 A refusal (wrong signer, no provenance, checksum mismatch, a core or dependency
 the image does not satisfy, no network) is shown in the row with its reason, and
 nothing is written. Set `PONTIX_PANEL_MODULE_UPDATES=false` to turn this off: the
