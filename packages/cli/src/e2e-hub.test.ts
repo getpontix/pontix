@@ -218,7 +218,7 @@ describe("a connector that only the module layer has, and that cannot be loaded"
 });
 
 describe("a working connector that only the module layer has", () => {
-  it("is served when the panel has recorded no choice: the image carries none, so the layer is all there is", async () => {
+  it("stays off after a restart when the panel has recorded no choice", async () => {
     const layer = mkdtempSync(join(tmpdir(), "pontix-layer-only-"));
     const dir = join(layer, "adapter-layerfine@1.0.0");
     mkdirSync(join(dir, "dist"), { recursive: true });
@@ -239,7 +239,7 @@ describe("a working connector that only the module layer has", () => {
       (status.content as Array<{ text: string }>)[0]?.text ?? "{}",
     ) as { modules: Array<{ id: string }> };
     expect(modules.map((module) => module.id)).toContain("mercadona");
-    expect(modules.map((module) => module.id)).toContain("layerfine");
+    expect(modules.map((module) => module.id)).not.toContain("layerfine");
   });
 });
 

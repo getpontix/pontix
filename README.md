@@ -167,12 +167,14 @@ contacts `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`;
 `PONTIX_PANEL_MODULE_UPDATES=false` turns it off, and then no connector can be
 installed at all. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
 
-**Upgrading from an image that baked its connectors.** A deployment whose
-`panel.json` never recorded which connectors are enabled used to serve everything
-the image carried; now the image carries none, so it comes back with no
-connectors and you install them from the panel's catalogue. One that did record a
-choice reinstalls its enabled connectors by itself at start (needs network; see
-above). Nothing is lost: credentials and settings stay in the volume.
+**Upgrading from an image that baked its connectors.** A deployment that never
+recorded which connectors are enabled (no `panel.json`) used to serve everything
+the image carried. On the new image its layer is empty, so it comes back with no
+connectors and you install them from the panel's catalogue; the panel records an
+initial choice at that first start, so what you install later starts switched off
+until you enable it. One that did record a choice reinstalls its enabled
+connectors by itself at start (needs network; see above). Credentials and
+settings stay in the volume.
 
 **Updating.** `docker compose pull && docker compose up -d`. Your data lives in
 the volume and is kept. `compose.yaml` follows `latest`; to control when you

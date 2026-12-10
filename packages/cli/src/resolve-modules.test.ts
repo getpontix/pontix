@@ -44,7 +44,7 @@ describe("mayStartEmpty", () => {
 });
 
 describe("resolveModules with no recorded choice", () => {
-  it("serves a connector that lives only in the module layer", async () => {
+  it("keeps a connector that lives only in the module layer off", async () => {
     const env = process.env["PONTIX_PANEL_CONFIG"];
     process.env["PONTIX_PANEL_CONFIG"] = "/nonexistent/pontix-panel.json";
     try {
@@ -53,7 +53,7 @@ describe("resolveModules with no recorded choice", () => {
         layerDir: () => "/data/modules",
         load: (async (id: string) => ({ adapter: { id }, entry: { path: "/x", version: "1.0.0", layerOnly: true } })) as never,
       });
-      expect(resolved.enabled).toEqual(["alpha"]);
+      expect(resolved.enabled).toEqual([]);
     } finally {
       if (env === undefined) delete process.env["PONTIX_PANEL_CONFIG"];
       else process.env["PONTIX_PANEL_CONFIG"] = env;

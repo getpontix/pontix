@@ -356,6 +356,14 @@ the connectors keeps working offline: the CLI resolves them from
 start-up install only acts on enabled ids the layer lacks, and the trust root is
 read (from the `/data/tuf` cache) only when something is installed.
 
+**The initial choice.** The first time the panel starts with no `panel.json` it
+records one, listing the connectors the layer holds at that moment (none on a
+fresh volume), written atomically and never again. From then on the ordinary
+recorded-choice rules apply, so a connector installed later starts switched off
+until it is enabled. A deployment upgrading from an image that baked its
+connectors and never recorded a choice therefore comes back with an empty layer
+and installs from the panel (`packages/panel/src/initial-choice.ts`).
+
 **Installing what is enabled, at start.** After the panel is listening it
 compares the ids enabled in `panel.json` with what `pontix inspect` lists (the
 layer) and installs each missing one at the newest release whose `@pontix/core` peer range accepts the image's core (not blindly `latest`, which may need a newer core) through

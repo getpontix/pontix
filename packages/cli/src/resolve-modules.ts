@@ -95,10 +95,9 @@ export async function resolveModules(
     adapters.map((adapter) => adapter.id),
     choice.state === "chosen"
       ? choice.ids
-      : // No choice recorded: everything installed, the module layer's connectors
-        // included. The image carries none, so leaving the layer's ones off would
-        // serve nothing at all to a deployment that never recorded a choice.
-        adapters.map((adapter) => adapter.id),
+      : // No choice recorded: everything the image has. A connector that lives
+        // only in the module layer stays off until the panel enables it.
+        adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
   );
   if (enabled.length === 0) {
     logger.warn(
