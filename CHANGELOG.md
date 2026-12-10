@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/getpontix/pontix/compare/pontix@0.19.0...pontix@0.20.0) (2026-12-10)
+
+
+### Features
+
+* **panel:** install new connectors in Docker without a new image ([#120](https://github.com/getpontix/pontix/issues/120)) ([928f84a](https://github.com/getpontix/pontix/commit/928f84aaff7ea550de8e30c2df2d5bdd180d3c1e))
+* **renfe:** one-way fares from Renfe's public sales site ([#117](https://github.com/getpontix/pontix/issues/117)) ([80ead40](https://github.com/getpontix/pontix/commit/80ead403a2db6801de6a363964f04c8ac936b370))
+
 ## [0.19.0](https://github.com/getpontix/pontix/compare/pontix@0.18.2...pontix@0.19.0) (2026-12-10)
 
 

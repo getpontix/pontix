@@ -1,15 +1,15 @@
 {
-  ".": "0.19.0",
+  ".": "0.20.0",
   "packages/core": "0.7.0",
-  "packages/mcp-runtime": "0.9.0",
-  "packages/cli": "0.18.0",
-  "packages/panel": "0.13.0",
+  "packages/mcp-runtime": "0.10.0",
+  "packages/cli": "0.19.0",
+  "packages/panel": "0.14.0",
   "adapters/gcal": "0.8.0",
   "adapters/duin": "0.5.0",
   "adapters/wallapop": "0.7.0",
   "adapters/telegram": "0.6.0",
   "adapters/mercadona": "0.6.0",
   "adapters/infojobs": "0.5.0",
-  "adapters/renfe": "0.2.0",
+  "adapters/renfe": "0.3.0",
   "adapters/lupa": "0.2.0"
 }

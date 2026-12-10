@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.9.0...@pontix/mcp-runtime@0.10.0) (2026-12-10)
+
+
+### Features
+
+* **panel:** install new connectors in Docker without a new image ([#120](https://github.com/getpontix/pontix/issues/120)) ([928f84a](https://github.com/getpontix/pontix/commit/928f84aaff7ea550de8e30c2df2d5bdd180d3c1e))
+
 ## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.8.3...@pontix/mcp-runtime@0.9.0) (2026-12-10)
 
 
