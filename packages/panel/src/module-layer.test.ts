@@ -7,6 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CERTIFICATE_IDENTITY,
+  currentPlatform,
   defaultBakedAdapterDir,
   LayerRefusal,
   ModuleLayer,
@@ -1062,6 +1063,14 @@ describe("a connector with pinned libraries", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("refuses a prebuilt native binary too, not only code to compile", async () => {
+    const prebuilt = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/build/Release/addon.node", data: "ELF" }] }], { top: "1.0.0" });
+    const refused = await refusal(install(prebuilt));
+    expect(refused.code).toBe("dependency_native");
+    expect(refused.message).toContain("top@1.0.0");
+    expect(snapshot()).toEqual([]);
+  });
+
   it("refuses a library with native code to build", async () => {
     const gyp = pinned([{ name: "top", version: "1.0.0", extra: [{ name: "package/binding.gyp", data: "{}" }] }], { top: "1.0.0" });
     expect((await refusal(install(gyp))).code).toBe("dependency_native");
@@ -1208,6 +1217,59 @@ describe("a connector with pinned libraries", () => {
       { entry },
     );
     await expectRefused("deps_manifest_invalid", install(both));
+  });
+
+  describe("libc restrictions", () => {
+    const glibc = { os: "linux", cpu: "x64", libc: "glibc" } as const;
+    const musl = { os: "linux", cpu: "x64", libc: "musl" } as const;
+    const prebuilt = (libc: string[], optionalEdge: boolean): Package =>
+      pinned(
+        [
+          { name: "top", version: "1.0.0", ...(optionalEdge ? { optionalEdges: { bin: "1.0.0" } } : { edges: { bin: "1.0.0" } }) },
+          { name: "bin", version: "1.0.0" },
+        ],
+        { top: "1.0.0" },
+        { entry: { bin: { os: ["linux"], libc } } },
+      );
+
+    it("installs an optional library built for this libc and skips the one built for the other", async () => {
+      const wanted = registryFor(prebuilt(["glibc"], true));
+      await layer({ fetch: wanted.fetch, platform: glibc }).install(prebuilt(["glibc"], true));
+      console.log(wanted.requests);
+      expect(wanted.requests).toContain(`${REGISTRY}/bin/-/bin-1.0.0.tgz`);
+      expect(readdirSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", ".pontix-deps")).sort()).toEqual(["bin@1.0.0", "top@1.0.0"]);
+    });
+
+    it("skips an optional library built for another libc", async () => {
+      const other = registryFor(prebuilt(["musl"], true));
+      await layer({ fetch: other.fetch, platform: glibc }).install(prebuilt(["musl"], true));
+      expect(other.requests.some((url) => url.includes("/bin-1.0.0.tgz"))).toBe(false);
+    });
+
+    it("refuses a required library built for another libc", async () => {
+      await expectRefused("deps_manifest_invalid", install(prebuilt(["musl"], false), { platform: glibc }));
+      await expectRefused("deps_manifest_invalid", install(prebuilt(["glibc"], false), { platform: musl }));
+    });
+
+    it("ignores libc away from Linux", async () => {
+      const mac = registryFor(prebuilt(["musl"], false));
+      // No os restriction match is needed here: libc alone must not decide on a platform that has none.
+      const pkg = pinned([{ name: "top", version: "1.0.0" }, { name: "bin", version: "1.0.0" }], { top: "1.0.0", bin: "1.0.0" }, { entry: { bin: { libc: ["musl"] } } });
+      await layer({ fetch: registryFor(pkg).fetch, platform: { os: "darwin", cpu: "arm64" } }).install(pkg);
+      expect(mac.requests).toEqual([]);
+      expect(activeJson()).toEqual({ telegram: "0.6.0" });
+    });
+  });
+
+  it("tells glibc from musl the way the Node diagnostic report does", () => {
+    const platform = currentPlatform();
+    expect(platform.os).toBe(process.platform);
+    if (process.platform === "linux") {
+      const header = (process.report?.getReport() as { header: { glibcVersionRuntime?: string } }).header;
+      expect(platform.libc).toBe(header.glibcVersionRuntime === undefined ? "musl" : "glibc");
+    } else {
+      expect(platform.libc).toBeUndefined();
+    }
   });
 
   it("refuses an edge listed as both required and optional", async () => {

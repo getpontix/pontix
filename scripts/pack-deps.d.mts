@@ -8,6 +8,7 @@ export interface ClosureEntry {
   tarball?: string;
   os?: string[];
   cpu?: string[];
+  libc?: string[];
   dependencies: Record<string, string>;
   optionalDependencies?: Record<string, string>;
 }

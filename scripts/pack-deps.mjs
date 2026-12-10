@@ -28,7 +28,7 @@
  *           "version": "0.32.8",
  *           "integrity": "sha512-...",
  *           "tarball": "https://registry.npmjs.org/...",   // only when the lockfile has one
- *           "os": ["linux"], "cpu": ["x64"],                // only when the lockfile restricts it
+ *           "os": ["linux"], "cpu": ["x64"], "libc": ["glibc"],  // only when the lockfile restricts it
  *           "dependencies": { "@mtcute/core": "0.32.8" },   // its required edges, exact versions
  *           "optionalDependencies": { "fsevents": "2.3.3" } // its optional edges, only when it has some
  *         }
@@ -136,6 +136,7 @@ export function closureFor(lock, importer) {
       ...(tarball === undefined ? {} : { tarball }),
       ...(Array.isArray(meta.os) ? { os: [...meta.os] } : {}),
       ...(Array.isArray(meta.cpu) ? { cpu: [...meta.cpu] } : {}),
+      ...(Array.isArray(meta.libc) ? { libc: [...meta.libc] } : {}),
       dependencies: edges,
       optionalDependencies: optionalEdges,
     });

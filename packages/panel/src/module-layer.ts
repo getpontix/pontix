@@ -498,6 +498,8 @@ export interface ModuleLayerOptions {
   /** The image's baked directory for an adapter, or undefined when it has none. */
   readonly bakedAdapterDir?: (id: string) => string | undefined;
   readonly timeoutMs?: number;
+  /** What `os`, `cpu` and `libc` restrictions of a library are matched against. Defaults to this process; tests inject one. */
+  readonly platform?: Platform;
   readonly maxTarballBytes?: number;
 }
 
@@ -568,6 +570,30 @@ const entryKey = (name: string, version: string): string => `${name}@${version}`
 const closureSlot = (directory: string, name: string, version: string): string =>
   join(directory, "node_modules", DEPENDENCY_DIRECTORY, `${name.replace("/", "+")}@${version}`, "node_modules");
 
+/** What a library's `os`, `cpu` and `libc` lists are matched against; `libc` is only known on Linux. */
+export interface Platform {
+  readonly os: string;
+  readonly cpu: string;
+  readonly libc?: "glibc" | "musl" | undefined;
+}
+
+/**
+ * This process's platform. On Linux the libc is told the way npm and pnpm do:
+ * the Node diagnostic report names a glibc runtime version, and a Linux build
+ * without one is musl.
+ */
+export function currentPlatform(): Platform {
+  if (process.platform !== "linux") return { os: process.platform, cpu: process.arch };
+  let glibc = false;
+  try {
+    const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: unknown } } | undefined)?.header;
+    glibc = typeof header?.glibcVersionRuntime === "string";
+  } catch {
+    glibc = false;
+  }
+  return { os: process.platform, cpu: process.arch, libc: glibc ? "glibc" : "musl" };
+}
+
 /** Whether an npm `os` or `cpu` list, with its `!` negations, admits `current`. */
 function platformAllows(list: unknown, current: string): boolean {
   if (!Array.isArray(list) || list.length === 0) return true;
@@ -594,7 +620,7 @@ function parseDependencyManifest(
   declared: Readonly<Record<string, unknown>>,
   optional: ReadonlySet<string>,
   sameOrigin: (url: string) => boolean,
-  platform: { readonly os: string; readonly cpu: string },
+  platform: Platform,
 ): DependencyPlan {
   let parsed: unknown;
   try {
@@ -661,7 +687,9 @@ function parseDependencyManifest(
       tarball,
       edges,
       optionalEdges,
-      installable: platformAllows(item["os"], platform.os) && platformAllows(item["cpu"], platform.cpu),
+      installable: platformAllows(item["os"], platform.os) && platformAllows(item["cpu"], platform.cpu) &&
+        // npm and pnpm look at libc on Linux only.
+        (platform.libc === undefined || platformAllows(item["libc"], platform.libc)),
     });
   }
 
@@ -727,6 +755,7 @@ export class ModuleLayer {
   readonly #imageCoreDir: string | undefined;
   readonly #bakedDir: (id: string) => string | undefined;
   readonly #timeout: number;
+  readonly #platform: Platform;
   readonly #maxTarball: number;
   /** Installs, rollbacks and cleanups run one at a time: they all rewrite `active.json`. */
   #tail: Promise<unknown> = Promise.resolve();
@@ -740,6 +769,7 @@ export class ModuleLayer {
     this.#imageCoreDir = options.imageCoreDir;
     this.#bakedDir = options.bakedAdapterDir ?? defaultBakedAdapterDir;
     this.#timeout = options.timeoutMs ?? TIMEOUT_MS;
+    this.#platform = options.platform ?? currentPlatform();
     this.#maxTarball = options.maxTarballBytes ?? MAX_TARBALL_BYTES;
   }
 
@@ -1189,10 +1219,7 @@ export class ModuleLayer {
       );
     }
     const optional = new Set(isRecord(manifest["optionalDependencies"]) ? Object.keys(manifest["optionalDependencies"]) : []);
-    const plan = parseDependencyManifest(raw, name, version, declared, optional, (url) => this.#sameOrigin(url), {
-      os: process.platform,
-      cpu: process.arch,
-    });
+    const plan = parseDependencyManifest(raw, name, version, declared, optional, (url) => this.#sameOrigin(url), this.#platform);
     return plan.entries.length === 0 ? undefined : plan;
   }
 
@@ -1252,10 +1279,11 @@ export class ModuleLayer {
     if (!isRecord(manifest) || manifest["name"] !== entry.name || manifest["version"] !== entry.version) {
       throw new LayerRefusal("invalid_package", `${label} is not the package its manifest entry names.`);
     }
-    if (files.some((candidate) => candidate.path === "binding.gyp") || manifest["gypfile"] === true) {
+    // A compiled addon is native code too, whether it is built here or shipped prebuilt.
+    if (files.some((candidate) => candidate.path === "binding.gyp" || candidate.path.endsWith(".node")) || manifest["gypfile"] === true) {
       throw new LayerRefusal(
         "dependency_native",
-        `${label} has native code that must be compiled when it is installed, which the module layer never does: it needs a new image.`,
+        `${label} has native code (a binding.gyp to compile, or a prebuilt .node binary), which the module layer never installs: it needs a new image.`,
       );
     }
     const scripts = isRecord(manifest["scripts"]) ? manifest["scripts"] : {};

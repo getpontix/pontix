@@ -43,6 +43,8 @@ packages:
     resolution: {integrity: ${sha("leaf2")}}
   peer@3.0.0:
     resolution: {integrity: ${sha("peer")}}
+    os: [linux]
+    libc: [glibc]
 snapshots:
   '@scope/top@1.0.0(peer@3.0.0)':
     dependencies:
@@ -79,6 +81,7 @@ describe("pack-deps: the closure from a lockfile", () => {
       optionalDependencies: { peer: "3.0.0" },
     });
     expect(closure.dependencies.find((entry) => entry.name === "mid")?.tarball).toBe("https://registry.npmjs.org/mid/-/mid-2.0.0.tgz");
+    expect(closure.dependencies.find((entry) => entry.name === "peer")).toMatchObject({ os: ["linux"], libc: ["glibc"] });
     expect(JSON.stringify(closure)).not.toContain("@pontix/core");
   });
 
