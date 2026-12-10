@@ -354,13 +354,24 @@ function readOctal(block: Buffer, from: number, length: number): number {
   return Number.parseInt(digits, 8);
 }
 
-function pathOf(raw: string): string | null {
+/**
+ * The path below the archive's single top-level folder, or null for that folder itself.
+ *
+ * npm packs into `package/`, but npm itself strips whatever the first folder is,
+ * and some published tarballs use another name (DefinitelyTyped's `@types/*`
+ * ship under `events/`, for instance). So any one name is accepted as the root,
+ * as long as every entry shares it: an archive with two roots is refused.
+ */
+function pathOf(raw: string, root: { name?: string }): string | null {
   if (raw === "" || raw.includes("\0") || raw.includes("\\") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) {
     throw unsafe(`"${raw}" is not a relative path`);
   }
   const segments = raw.split("/").filter((segment) => segment !== "" && segment !== ".");
   if (segments.some((segment) => segment === "..")) throw unsafe(`"${raw}" climbs out of the package`);
-  if (segments[0] !== "package") throw unsafe(`"${raw}" is outside the package/ prefix`);
+  const first = segments[0];
+  if (first === undefined) throw unsafe(`"${raw}" is not a relative path`);
+  if (root.name === undefined) root.name = first;
+  else if (first !== root.name) throw unsafe(`"${raw}" is outside the ${root.name}/ folder the rest of the archive is in`);
   const rest = segments.slice(1);
   if (rest.length === 0) return null;
   // The installer builds node_modules itself; an archive's own would be code nobody linked.
@@ -388,7 +399,8 @@ function paxPath(data: Buffer): string | undefined {
  * The regular files of a gzipped tar, or a refusal.
  *
  * Accepts files and directories only. A symlink, hardlink, device, FIFO or any
- * other type, an absolute or `..` path, and anything outside `package/` is
+ * other type, an absolute or `..` path, and anything outside the archive's one
+ * top-level folder (`package/` for anything npm packed) is
  * refused for the whole archive rather than skipped: an archive that tries is
  * not one to extract the rest of.
  */
@@ -407,6 +419,7 @@ export function readPackageTarball(tgz: Buffer): readonly TarFile[] {
   let offset = 0;
   let longName: string | undefined;
   let paxName: string | undefined;
+  const root: { name?: string } = {};
   while (offset + 512 <= tar.length) {
     const header = tar.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) break;
@@ -442,7 +455,7 @@ export function readPackageTarball(tgz: Buffer): readonly TarFile[] {
     if (type !== "0" && type !== "\0" && type !== "5") {
       throw unsafe(`"${raw}" is a link, device or other special entry`);
     }
-    const path = pathOf(raw);
+    const path = pathOf(raw, root);
     if (path === null || type === "5") {
       if (path !== null && size !== 0) throw unsafe("a directory has content");
       continue;

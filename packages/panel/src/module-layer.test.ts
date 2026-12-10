@@ -592,11 +592,22 @@ describe("archive safety", () => {
     ["an absolute path", { name: "/etc/cron.d/x", data: "x" }],
     ["a traversal", { name: "package/../../escape.js", data: "x" }],
     ["a traversal in the middle", { name: "package/dist/../../escape.js", data: "x" }],
-    ["an entry outside package/", { name: "other/index.js", data: "x" }],
+    ["a second top-level folder beside package/", { name: "other/index.js", data: "x" }],
     ["a bundled node_modules", { name: "package/node_modules/@pontix/core/index.js", data: "x" }],
     ["a backslash path", { name: "package/dist\\..\\x.js", data: "x" }],
   ])("refuses an archive with %s and writes nothing", async (_label, entry) => {
     await expectRefused("unsafe_archive", install([entry]));
+  });
+
+  it("reads an archive whose one top-level folder is not package/, as @types/events ships under events/", () => {
+    const files = readPackageTarball(
+      tgz([
+        { name: "events/", type: "5" },
+        { name: "events/package.json", data: "{}" },
+        { name: "events/index.d.ts", data: "export {};" },
+      ]),
+    );
+    expect(files.map((file) => file.path).sort()).toEqual(["index.d.ts", "package.json"]);
   });
 
   it("refuses bytes that are not gzip", async () => {
