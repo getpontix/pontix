@@ -1,0 +1,18 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.1.0...@pontix/adapter-renfe@0.2.0) (2026-12-10)
+
+
+### Features
+
+* **panel:** a file area for connector downloads and owner uploads ([#112](https://github.com/getpontix/pontix/issues/112)) ([9028fa4](https://github.com/getpontix/pontix/commit/9028fa4b5122958b9911a0e4f28282c2463d9ad0))
+* **renfe:** timetables and live train status from Renfe's open data ([#111](https://github.com/getpontix/pontix/issues/111)) ([84adb30](https://github.com/getpontix/pontix/commit/84adb30023c5e3a852e2229da24226597112f1a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.7.0
+  * peerDependencies
+    * @pontix/core bumped to 0.7.0

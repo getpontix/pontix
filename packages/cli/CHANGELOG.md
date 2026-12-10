@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.18.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.17.2...@pontix/cli@0.18.0) (2026-12-10)
+
+
+### Features
+
+* **core:** a per-adapter file store, downloadable from the panel ([#107](https://github.com/getpontix/pontix/issues/107)) ([b9a921b](https://github.com/getpontix/pontix/commit/b9a921b4875aaeb4ad2234bd39f8d39b7d57339b))
+* **lupa:** a read-only Club Lupa connector ([#113](https://github.com/getpontix/pontix/issues/113)) ([eba581d](https://github.com/getpontix/pontix/commit/eba581d006ba03631e8908764b62017ea5d5aea3))
+* **renfe:** timetables and live train status from Renfe's open data ([#111](https://github.com/getpontix/pontix/issues/111)) ([84adb30](https://github.com/getpontix/pontix/commit/84adb30023c5e3a852e2229da24226597112f1a9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.7.0
+    * @pontix/mcp-runtime bumped to 0.9.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.6.0
+
 ## [0.17.2](https://github.com/getpontix/pontix/compare/@pontix/cli@0.17.1...@pontix/cli@0.17.2) (2026-12-09)
 
 

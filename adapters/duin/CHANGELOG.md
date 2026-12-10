@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.4.2...@pontix/adapter-duin@0.5.0) (2026-12-10)
+
+
+### Features
+
+* **core:** a per-adapter file store, downloadable from the panel ([#107](https://github.com/getpontix/pontix/issues/107)) ([b9a921b](https://github.com/getpontix/pontix/commit/b9a921b4875aaeb4ad2234bd39f8d39b7d57339b))
+* **panel:** a file area for connector downloads and owner uploads ([#112](https://github.com/getpontix/pontix/issues/112)) ([9028fa4](https://github.com/getpontix/pontix/commit/9028fa4b5122958b9911a0e4f28282c2463d9ad0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.7.0
+  * peerDependencies
+    * @pontix/core bumped to 0.7.0
+
 ## [0.4.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.4.1...@pontix/adapter-duin@0.4.2) (2026-12-09)
 
 

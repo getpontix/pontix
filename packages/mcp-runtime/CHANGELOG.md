@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.8.3...@pontix/mcp-runtime@0.9.0) (2026-12-10)
+
+
+### Features
+
+* **core:** a per-adapter file store, downloadable from the panel ([#107](https://github.com/getpontix/pontix/issues/107)) ([b9a921b](https://github.com/getpontix/pontix/commit/b9a921b4875aaeb4ad2234bd39f8d39b7d57339b))
+* **panel:** a file area for connector downloads and owner uploads ([#112](https://github.com/getpontix/pontix/issues/112)) ([9028fa4](https://github.com/getpontix/pontix/commit/9028fa4b5122958b9911a0e4f28282c2463d9ad0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.7.0
+
 ## [0.8.3](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.8.2...@pontix/mcp-runtime@0.8.3) (2026-12-09)
 
 
