@@ -475,6 +475,13 @@ function findPackageDir(from: string, name: string): string | undefined {
   }
 }
 
+/** The version of the `@pontix/core` this panel runs with (the image's), or undefined when it cannot be read. */
+export function imageCoreVersion(from = dirname(fileURLToPath(import.meta.url))): string | undefined {
+  const dir = findPackageDir(from, "@pontix/core");
+  const version = dir === undefined ? undefined : readManifestSync(dir)?.version;
+  return typeof version === "string" ? version : undefined;
+}
+
 function readManifestSync(directory: string): { name?: unknown; version?: unknown } | undefined {
   try {
     return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
@@ -1225,7 +1232,7 @@ export class ModuleLayer {
       if (Object.keys(declared).length === 0) return undefined;
       throw new LayerRefusal(
         "deps_manifest_missing",
-        `This connector depends on ${Object.keys(declared).join(", ")}, but its release carries no pinned dependency manifest (${DEPENDENCY_MANIFEST}), so the module layer cannot vouch for them: it needs a newer release of the connector, or a new image.`,
+        `This connector depends on ${Object.keys(declared).join(", ")}, but its release carries no pinned dependency manifest (${DEPENDENCY_MANIFEST}), so the module layer cannot vouch for them: it needs a newer release of the connector.`,
       );
     }
     const optional = new Set(isRecord(manifest["optionalDependencies"]) ? Object.keys(manifest["optionalDependencies"]) : []);
@@ -1293,7 +1300,7 @@ export class ModuleLayer {
     if (files.some((candidate) => candidate.path === "binding.gyp" || candidate.path.endsWith(".node")) || manifest["gypfile"] === true) {
       throw new LayerRefusal(
         "dependency_native",
-        `${label} has native code (a binding.gyp to compile, or a prebuilt .node binary), which the module layer never installs: it needs a new image.`,
+        `${label} has native code (a binding.gyp to compile, or a prebuilt .node binary), which the module layer never installs.`,
       );
     }
     const scripts = isRecord(manifest["scripts"]) ? manifest["scripts"] : {};

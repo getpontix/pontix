@@ -887,12 +887,11 @@ describe("installing from the catalogue", () => {
     expect(html).toContain("capa de módulos");
   });
 
-  it("offers no button inside a container, only the next-image note and the command", () => {
-    const html = render(live({ install: { kind: "image", command: "docker compose pull" } }), { container: true });
+  it("says why nothing can be installed, with no button, for an unfit descriptor", () => {
+    const html = render(live({ install: { kind: "unfit", reason: "no_compatible_version" } }));
 
     expect(html).not.toContain("data-install-run");
-    expect(html).toContain("Arrives with the next Pontix image:");
-    expect(html).toContain("<code>docker compose pull</code>");
+    expect(html).toContain("No published version fits this image");
   });
 
   it("offers no button for a manual descriptor, and shows its message and command", () => {

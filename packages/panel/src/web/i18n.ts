@@ -373,12 +373,12 @@ export interface Strings {
   readonly catalogInstalledRestart: string;
   readonly catalogInstallDone: string;
   readonly catalogInstallFailed: string;
-  readonly catalogImage: string;
   /** Tooltip of the code beside Install when the module layer adds the connector: `package@version`. */
   readonly catalogInstallLayer: string;
   /** Toast after a connector was installed live; the next step is to switch it on. */
   readonly catalogInstallLive: string;
   readonly catalogManual: string;
+  readonly catalogUnfit: { readonly registry_unavailable: string; readonly no_compatible_version: string; readonly core_unknown: string };
   readonly catalogOffline: string;
   readonly catalogOutput: string;
 
@@ -765,10 +765,14 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogInstalledRestart: "installed — restart your MCP client to load it",
     catalogInstallDone: "Installed {a}.",
     catalogInstallFailed: "The install failed:",
-    catalogImage: "Arrives with the next Pontix image:",
     catalogInstallLayer: "Pontix will download this verified official package into its module layer:",
     catalogInstallLive: "Installed {a}. A server that follows the panel's choice loads it within seconds, so switch it on to use it; one started with fixed modules serves it after a restart.",
     catalogManual: "Install it yourself:",
+    catalogUnfit: {
+      registry_unavailable: "The npm registry could not be reached; try again later.",
+      no_compatible_version: "No published version fits this image: it needs a newer Pontix image.",
+      core_unknown: "This image's core version could not be read, so nothing can be installed.",
+    },
     catalogOffline: "This list may be incomplete: npm could not be reached.",
     catalogOutput: "Output",
 
@@ -1150,10 +1154,14 @@ export const STRINGS: Record<Locale, Strings> = {
     catalogInstalledRestart: "instalado — reinicia tu cliente MCP para cargarlo",
     catalogInstallDone: "Instalado {a}.",
     catalogInstallFailed: "La instalación falló:",
-    catalogImage: "Llega con la próxima imagen de Pontix:",
     catalogInstallLayer: "Pontix descargará este paquete oficial verificado en su capa de módulos:",
     catalogInstallLive: "Instalado {a}. Un servidor que sigue la elección del panel lo carga en unos segundos, así que enciéndelo para usarlo; uno iniciado con módulos fijos lo sirve tras reiniciar.",
     catalogManual: "Instálalo tú:",
+    catalogUnfit: {
+      registry_unavailable: "No se pudo contactar con el registro de npm; inténtalo más tarde.",
+      no_compatible_version: "Ninguna versión publicada encaja con esta imagen: necesita una imagen de Pontix más reciente.",
+      core_unknown: "No se pudo leer la versión del núcleo de esta imagen, así que no se puede instalar nada.",
+    },
     catalogOffline: "Esta lista puede estar incompleta: no se pudo contactar con npm.",
     catalogOutput: "Salida",
 

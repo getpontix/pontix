@@ -38,9 +38,12 @@ A second CI job, `docker-e2e`, builds the Docker image and starts the real compo
 stack under a throwaway project name. It checks that the `pontix` service becomes
 healthy, the panel answers, the MCP endpoint answers `initialize` (and refuses a
 request without its token), and the sign-in browser on port 3000 returns 401
-without credentials and 200 with the generated password. It signs in to nothing.
-Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose 2.24 or
-later); it uses `compose.e2e.yaml` only to move ports out of the way and always
+without credentials and 200 with the generated password. The image ships no
+connector, so it also installs the anonymous official `renfe` connector from the
+real npm registry through the panel (this needs network access), checks its tools
+over MCP, and checks that a deleted layer is reinstalled at start. It signs in to
+nothing. Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose
+2.24 or later, curl and jq); it uses `compose.e2e.yaml` only to move ports out of the way and always
 removes the stack and its volumes. If you change `compose.yaml`, the `Dockerfile`
 or `docker/entrypoint.mjs`, run it before opening the pull request.
 

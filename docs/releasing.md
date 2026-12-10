@@ -66,14 +66,17 @@ Rules that make the PR right:
   panel-only change still ships, but `release.yml` never publishes it to npm.
 - The Docker image has a version of its own: the repository root (`.`,
   component `pontix`, tag `pontix@<version>`) is a release-please package that
-  receives every commit, so any `feat` or `fix` anywhere in the repository,
-  the Dockerfile and `docker/` included, bumps it. A change under another type
+  receives every commit except those under `adapters/` (`exclude-paths`: the
+  image carries no connector, so a connector change never bumps it), so any
+  `feat` or `fix` in `packages/`, the Dockerfile or `docker/` bumps it. A change under another type
   (`chore`, `build`, `docs`, …) does not: to ship a Dockerfile, `docker/` or
   `compose.yaml` change on its own, give it a `fix(docker): …` title so the
   image gets a new version; running `docker.yml` by hand without one stops at
   the existing tag. The image is tagged with
-  that version and rebuilt whenever any release is created. The root
-  `CHANGELOG.md` therefore lists every change that reached the image.
+  that version and rebuilt when the root itself is released (the release workflow
+  dispatches `docker.yml` only then); a release of connectors alone does not
+  rebuild it. The root `CHANGELOG.md` therefore lists every change that reached
+  the image.
   (Until #91 the image took the `@pontix/cli` version, and a panel-only
   release pushed the same tag again with different content.) The root starts
   at 0.16.0 only so its first version (0.16.1 or 0.17.0) sorts after every
@@ -126,8 +129,9 @@ that did not publish. A failure in core or the runtime stops the run at once.
 ### The pinned dependency closure inside an adapter tarball
 
 An adapter that has third-party dependencies ships them pinned, so the panel's
-module layer can install it in a container without a new image (see "Container
-updates" in the panel README). `release.yml` runs `node scripts/pack-deps.mjs
+module layer can install it in a container (see "Container updates" in the panel
+README). The image carries no connector and no connector library, so a connector
+release, with or without dependencies, never needs a new image. `release.yml` runs `node scripts/pack-deps.mjs
 <adapter dir>` before `pnpm pack` for every adapter, and fails the run if
 `package/pontix-deps.json` is not in the tarball it just packed. The file is
 therefore inside the package that gets its Sigstore provenance, and the
@@ -148,8 +152,9 @@ installer reads it only after verifying that.
   tarball).
 - **Limits.** Every package must resolve to a registry package pinned by
   integrity (no git, directory or off-registry tarball source); the installer
-  refuses a library with an install script or native code to build, so such an
-  adapter (Telegram today, through `better-sqlite3`) still needs a new image.
+  refuses a library with an install script or native code to build, so a
+  connector may not depend on one (Telegram used `better-sqlite3`, which it never
+  needed, and dropped `@mtcute/node` for `@mtcute/core` and `@mtcute/wasm`).
   Bumping a dependency changes `pnpm-lock.yaml`; the next release of the adapter
   picks the new closure up on its own.
 
@@ -295,12 +300,16 @@ manifest also sets `publishConfig.access`.
 
 ## Publishing the Docker image
 
-The image `ghcr.io/getpontix/pontix` (the panel and `pontix serve --http`, every
-official connector baked in) is published by `.github/workflows/docker.yml`, by
-hand, and only from `main`. The release PR flow dispatches it for you. Before
-that, every pull request and push to `main` runs the `docker-e2e` job in `ci.yml`
-(`scripts/e2e-docker.sh`), which starts the built image with `compose.yaml` and
-checks the panel, the MCP endpoint and the sign-in browser's password.
+The image `ghcr.io/getpontix/pontix` (the panel and `pontix serve --http`, with
+no connector: those come from npm) is published by `.github/workflows/docker.yml`,
+by hand, and only from `main`. The release PR flow dispatches it for you when the
+image's own version was released, not for a connector-only release. Before that,
+every pull request and push to `main` runs the `docker-e2e` job in `ci.yml`
+(`scripts/e2e-docker.sh`), which starts the built image with `compose.yaml`,
+checks the panel, the MCP endpoint and the sign-in browser's password, and
+installs the official `renfe` connector from the real npm registry through the
+panel to prove the empty image gets its connectors (so that job needs network
+access to `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`).
 
 1. GitHub, Actions, **docker**, **Run workflow** on `main`. `dry_run` is on by
    default: it builds linux/amd64 and linux/arm64 and pushes nothing. Run it
@@ -318,8 +327,9 @@ checks the panel, the MCP endpoint and the sign-in browser's password.
    Packages settings, `pontix`, Package settings, Change visibility. GHCR creates
    it private, and until it is public `docker compose pull` fails for everyone.
 
-A pull request that touches the Dockerfile, `docker/`, `compose.yaml` or the
-workflow builds the image without pushing it.
+A pull request that touches the Dockerfile, `docker/`, `compose.yaml`, `packages/`
+or the workflow builds the image without pushing it. `adapters/` is not on that
+list: no connector is in the image.
 
 ## What ships
 

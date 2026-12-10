@@ -1,3 +1,4 @@
+import type { VersionChoice } from "./compatible-version.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,6 +85,9 @@ async function start(
     fetch?: unknown;
     container?: boolean;
     layer?: ReturnType<typeof fakeLayer>;
+    /** `null` is PONTIX_PANEL_UPDATE_CHECK=off. */
+    updates?: null;
+    compatibleVersion?: (id: string) => Promise<VersionChoice>;
     run?: (file: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<Started> {
@@ -106,10 +110,11 @@ async function start(
     catalogPath,
     sources: { cli, envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") },
     port: 0,
-    updates: new UpdateChecker({ fetch: (options.fetch ?? registry([])) as never }),
+    updates: options.updates === null ? null : new UpdateChecker({ fetch: (options.fetch ?? registry([])) as never }),
     container: options.container ?? false,
     runner: runner as unknown as CommandRunner,
     ...(options.layer === undefined ? {} : { moduleLayer: options.layer }),
+    ...(options.compatibleVersion === undefined ? {} : { compatibleVersion: options.compatibleVersion }),
   });
   const address = await listen();
   const url = `http://127.0.0.1:${address.port}`;
@@ -182,16 +187,15 @@ describe("GET /api/catalog", () => {
     expect(panel.runner).not.toHaveBeenCalled();
   });
 
-  it("points at the next image inside a container", async () => {
+  it("says module updates are off inside a container without the layer, and offers no command", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const panel = await start({ fetch: registry(["fresh"]), container: true });
 
     const answer = await panel.catalog();
     expect(answer.container).toBe(true);
-    expect(answer.connectors.find((entry) => entry.id === "fresh")?.install).toEqual({
-      kind: "image",
-      command: "docker compose pull && docker compose up -d",
-    });
+    const install = answer.connectors.find((entry) => entry.id === "fresh")?.install;
+    expect(install).toMatchObject({ kind: "manual", reason: "module_updates_off" });
+    expect(install).not.toHaveProperty("command");
   });
 
   it("refuses to run anything from a checkout, and says what to type", async () => {
@@ -515,15 +519,24 @@ describe("in a container with the module layer on", () => {
     expect(panel.runner).not.toHaveBeenCalled();
   });
 
-  it("keeps the next-image message when the registry cannot vouch for a version", async () => {
+  it("says the registry is unreachable when it cannot vouch for a version", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const panel = await start({ fetch: offline(), container: true, layer: fakeLayer() });
 
     // The bundled entry has no live version, so there is nothing the layer could install.
-    expect((await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install).toEqual({
-      kind: "image",
-      command: "docker compose pull && docker compose up -d",
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install).toMatchObject({
+      kind: "manual",
+      reason: "registry_unavailable",
     });
+  });
+
+  it("says registry requests are off, not unreachable, when the update check is switched off", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const panel = await start({ updates: null, container: true, layer: fakeLayer() });
+
+    const install = (await panel.catalog()).connectors.find((entry) => entry.id === "bundled")?.install;
+    expect(install).toMatchObject({ kind: "manual", reason: "registry_off" });
+    expect(install).toMatchObject({ message: expect.stringContaining("PONTIX_PANEL_UPDATE_CHECK=off") });
   });
 
   it("offers nothing for a connector that is installed, whether the image or the layer has it", async () => {
@@ -580,6 +593,39 @@ describe("in a container with the module layer on", () => {
 
     const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
     expect(fresh).toMatchObject({ installed: false, install: { kind: "layer", package: "@pontix/adapter-fresh", version: "1.2.3" } });
+  });
+
+  it("installs the core-compatible version, not the registry's latest", async () => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => ({ ok: true, version: "1.1.0" }) });
+
+    // The row advertises that same version, not the registry's latest.
+    const row = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(row?.install).toEqual({ kind: "layer", package: "@pontix/adapter-fresh", version: "1.1.0" });
+
+    const response = await panel.install("fresh");
+
+    expect(response.status).toBe(200);
+    expect(layer.install).toHaveBeenCalledWith({ id: "fresh", version: "1.1.0" });
+  });
+
+  it.each([
+    ["no_compatible_version", 409],
+    ["registry_unavailable", 502],
+    ["core_unknown", 500],
+  ] as const)("shows %s in the row, offers no Install and installs nothing", async (reason, status) => {
+    writeInspect({ install: "npm", installRoot: root("app") });
+    const layer = fakeLayer();
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer, compatibleVersion: async () => ({ ok: false, reason }) });
+
+    const row = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(row?.install).toEqual({ kind: "unfit", reason });
+
+    const response = await panel.install("fresh");
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error: reason });
+    expect(layer.install).not.toHaveBeenCalled();
   });
 
   it("maps a refusal to its code, and installs nothing else", async () => {

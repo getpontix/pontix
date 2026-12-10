@@ -10,6 +10,9 @@ import { startModuleLayer } from "./layer-start.js";
 import { type Sources } from "./modules.js";
 import { StartupInstaller, installedFromCli } from "./startup-install.js";
 import { UpdateChecker } from "./updates.js";
+import { compatibleLatest } from "./compatible-version.js";
+import { imageCoreVersion, moduleLayerDir } from "./module-layer.js";
+import { recordInitialChoice } from "./initial-choice.js";
 import { existsSync } from "node:fs";
 
 /**
@@ -104,17 +107,34 @@ async function main(): Promise<void> {
   // Connectors the config enables but nothing holds are installed after the
   // panel is up, never in front of it; see startup-install.ts. Only a container
   // has a layer to install into.
+  // The first start with no panel.json records a choice (what the layer holds
+  // now), so everything installed afterwards starts switched off.
+  if (container && moduleLayer !== undefined) {
+    const layerDir = moduleLayerDir();
+    if (layerDir !== undefined) {
+      try {
+        const recorded = recordInitialChoice(configPath, layerDir);
+        if (recorded !== null) process.stderr.write(`pontix-panel: recorded the initial choice: ${recorded.length} connector(s) enabled.\n`);
+      } catch (error) {
+        process.stderr.write(`pontix-panel: could not record the initial choice: ${error instanceof Error ? error.message : String(error)}\n`);
+      }
+    }
+  }
+  const compatible = updateCheckOff
+    ? undefined
+    : compatibleLatest(new UpdateChecker(), imageCoreVersion(), { warn: (line) => process.stderr.write(`${line}\n`) });
   const startupInstaller = container
     ? new StartupInstaller({
         configPath,
         installedIds: installedFromCli(configPath, sources, secrets),
         ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
-        ...(updateCheckOff ? {} : { latest: officialLatest(new UpdateChecker()) }),
+        ...(compatible === undefined ? {} : { latest: compatible }),
       })
     : undefined;
   const { listen } = createPanel({
     container,
     ...(startupInstaller === undefined ? {} : { startupInstalls: startupInstaller }),
+    ...(compatible === undefined ? {} : { compatibleVersion: compatible }),
     ...(moduleLayer === undefined ? {} : { moduleLayer }),
     ...(passphrase === undefined ? {} : { passphrase }),
     openAccess,
@@ -166,15 +186,6 @@ async function main(): Promise<void> {
       "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",
     );
   }
-}
-
-/** The registry's `latest` release of an official id. Forgets the last answer first: a retry must ask again. */
-function officialLatest(checker: UpdateChecker): (id: string) => Promise<string | null> {
-  return async (id) => {
-    const name = `@pontix/adapter-${id}`;
-    checker.forget(name);
-    return checker.latest(name);
-  };
 }
 
 function readPort(raw: string | undefined): number {

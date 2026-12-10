@@ -17,7 +17,6 @@ import {
   type Adapter,
   type AdapterSession,
   type LogLevel,
-  type ThirdPartyConsent,
 } from "@pontix/core";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -25,14 +24,13 @@ import { join } from "node:path";
 import { readAllowWrites } from "./allow-writes.js";
 import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
-import { readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
-import { panelStamp } from "./watch-enabled.js";
+import { mayStartEmpty, resolveModules } from "./resolve-modules.js";
 import { followLayerAndPanel, type Served } from "./follow.js";
-import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, type AdapterEntry } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, loadAdapter } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -191,7 +189,15 @@ async function main(argv: readonly string[]): Promise<void> {
     ...(secretKey === undefined ? {} : { secretKey }),
   };
   const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
-  const serveOptions = { ...shared, thirdPartyConsent, ...(enabled === undefined ? {} : { enabled }) };
+  // Nothing installed yet is a valid start only when a module layer can add
+  // connectors while this runs; a checkout whose modules all fail to import
+  // still refuses, as before.
+  const serveOptions = {
+    ...shared,
+    thirdPartyConsent,
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(mayStartEmpty() ? { allowEmpty: true } : {}),
+  };
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
   // afterwards either.
@@ -423,90 +429,6 @@ function readPort(raw: string | undefined): number | undefined {
     throw new Error(`PONTIX_HTTP_PORT must be a port number, got "${raw}"`);
   }
   return value;
-}
-
-/**
- * Loads the modules, and says which of them to serve.
- *
- * Naming modules on the command line always wins — it is the escape hatch when
- * the panel is unavailable or wrong — and fixes the set for the life of the
- * process. Otherwise every installed module is loaded and the panel's choice
- * picks the ones to serve, now and as it changes: with no choice recorded
- * everything installed runs, as it did before the panel existed. Loading is not
- * serving; a module that is switched off is imported and opens nothing.
- *
- * A module named explicitly and missing is a usage error. One that was merely
- * discovered and fails to import is a broken install, so it is reported and
- * skipped rather than taking the whole hub down with it.
- */
-async function resolveModules(
-  named: readonly string[],
-  logLevel: LogLevel,
-): Promise<{
-  adapters: Adapter<AdapterSession>[];
-  /** The entrypoint each of them was imported from: what the layer's watcher compares against. */
-  loadedEntries: ReadonlyMap<string, AdapterEntry>;
-  /** Absent when every adapter loaded is to be served. */
-  enabled?: readonly string[];
-  /** Present when the panel's choice should be followed while serving. */
-  follow?: true;
-  /** The panel file's stamp from before it was read, so the watcher misses no change after it. */
-  since?: string;
-  /** What the panel recorded as allowed for tools that return other people's data. */
-  thirdPartyConsent: ThirdPartyConsent;
-}> {
-  if (named.length > 0) {
-    // Not watched in this mode, so read once. Naming modules escapes the
-    // panel's choice of modules, not its consent for what they return.
-    const loaded = await Promise.all(named.map((id) => loadAdapterEntry(id)));
-    return {
-      adapters: loaded.map((one) => one.adapter),
-      loadedEntries: new Map(named.map((id, index) => [id, loaded[index]!.entry])),
-      thirdPartyConsent: readThirdPartyConsent(),
-    };
-  }
-
-  const discovered = discoverAdapterIds();
-  if (discovered.length === 0) {
-    throw new Error(`No modules installed. Try: ${installHint("@pontix/adapter-duin")}`);
-  }
-
-  const logger = createLogger(logLevel, "pontix");
-  const adapters: Adapter<AdapterSession>[] = [];
-  const loadedEntries = new Map<string, AdapterEntry>();
-  for (const id of discovered) {
-    try {
-      const loaded = await loadAdapterEntry(id);
-      adapters.push(loaded.adapter);
-      loadedEntries.set(id, loaded.entry);
-    } catch (error) {
-      logger.warn("skipping a module that could not be loaded", {
-        module: id,
-        problem: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  // Stamped before the read, and handed to the watcher: importing adapters and
-  // starting modules take long enough for a switch to land in between.
-  const since = panelStamp();
-  // An empty choice is a choice: the server runs with `pontix_status` alone, so
-  // that switching a module on in the panel is enough to bring it up.
-  const choice = readPanelChoice();
-  const enabled = selectEnabled(
-    adapters.map((adapter) => adapter.id),
-    choice.state === "chosen"
-      ? choice.ids
-      : // No choice recorded: everything the image has. A connector that lives
-        // only in the module layer stays off until the panel enables it.
-        adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
-  );
-  if (enabled.length === 0) {
-    logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {
-      installed: discovered.join(", "),
-    });
-  }
-  return { adapters, loadedEntries, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
 }
 
 /**

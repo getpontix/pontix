@@ -168,7 +168,7 @@ export async function startModules(
     },
   };
 
-  if (adapters.length === 0) {
+  if (adapters.length === 0 && given.allowEmpty !== true) {
     throw new PontixError("invalid_input", "No modules to serve. Install one, or name one to serve.");
   }
 

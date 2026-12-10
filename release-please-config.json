@@ -16,7 +16,8 @@
   "packages": {
     ".": {
       "component": "pontix",
-      "package-name": "pontix"
+      "package-name": "pontix",
+      "exclude-paths": ["adapters"]
     },
     "packages/core": {
       "component": "@pontix/core"

@@ -1,3 +1,4 @@
+import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
 import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -136,6 +137,14 @@ export interface PanelOptions {
    * as that connector's problem. `index.ts` builds it in a container.
    */
   readonly startupInstalls?: { status(): readonly StartupInstallStatus[] };
+  /**
+   * The version of an official connector to install into the layer: the newest
+   * that fits the image's core, or why there is none. Absent: the registry's
+   * `latest`, as listed. The catalogue labels the button with it and the install
+   * route installs it; both read the same cached answer within its window, and
+   * when they still differ the install response reports the version installed.
+   */
+  readonly compatibleVersion?: (id: string) => Promise<VersionChoice>;
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
   /**
@@ -603,15 +612,45 @@ async function handle(
             inspected.cli,
           );
     const planOf = new Map(versioned.map((item, index) => [item.id, plans[index]]));
+    // One choice per offered connector, used for the label and by the install.
+    const fits = new Map<string, VersionChoice>();
+    if (registry.container && registry.layer !== undefined && options.compatibleVersion !== undefined) {
+      await Promise.all(
+        merged
+          .filter((item) => offered(item) && item.version !== undefined)
+          .map(async (item) => fits.set(item.id, await (options.compatibleVersion as NonNullable<typeof options.compatibleVersion>)(item.id))),
+      );
+    }
     const connectors: CatalogItem[] = merged.map((item) => {
       if (!offered(item)) return item;
       const target = `${item.package}${item.version === undefined ? "" : `@${item.version}`}`;
       let install: InstallDescriptor;
       if (registry.container && registry.layer !== undefined && item.version !== undefined) {
         // The module layer can add it: the same verified install an update gets.
-        install = { kind: "layer", package: item.package as string, version: item.version };
+        const fit = fits.get(item.id);
+        install =
+          fit === undefined
+            ? { kind: "layer", package: item.package as string, version: item.version }
+            : fit.ok
+              ? { kind: "layer", package: item.package as string, version: fit.version }
+              : { kind: "unfit", reason: fit.reason };
       } else if (registry.container) {
-        install = { kind: "image", command: "docker compose pull && docker compose up -d" };
+        // The image carries no connector, so with the layer off or no version to
+        // install there is nothing the operator can type: say what to change.
+        install =
+          registry.layer === undefined
+            ? {
+                kind: "manual",
+                reason: "module_updates_off",
+                message: "Installing in place is off in this container (PONTIX_PANEL_MODULE_UPDATES=false). Turn it on to install connectors.",
+              }
+            : registry.updates === null
+              ? {
+                  kind: "manual",
+                  reason: "registry_off",
+                  message: "Registry requests are off in this container (PONTIX_PANEL_UPDATE_CHECK=off). Turn them on to install connectors.",
+                }
+              : { kind: "manual", reason: "registry_unavailable", message: "The registry could not be reached, so no version can be installed right now. Try again later." };
       } else if (item.version === undefined) {
         // Bundled only: the registry could not vouch for a version, so the
         // panel will not run anything and the operator keeps the old command.
@@ -661,7 +700,14 @@ async function handle(
       return;
     }
     if (registry.layer !== undefined) {
-      await installIntoLayer(response, options, registry.layer, connector);
+      const choice: VersionChoice =
+        options.compatibleVersion === undefined ? { ok: true, version: connector.version } : await options.compatibleVersion(id);
+      if (!choice.ok) {
+        const status = choice.reason === "no_compatible_version" ? 409 : choice.reason === "registry_unavailable" ? 502 : 500;
+        send(response, status, { error: choice.reason, message: NO_VERSION_MESSAGE[choice.reason] });
+        return;
+      }
+      await installIntoLayer(response, options, registry.layer, { ...connector, version: choice.version });
       return;
     }
     const planned = await registry.updater.planInstall(connector, cli);

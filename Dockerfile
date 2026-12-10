@@ -11,8 +11,12 @@ RUN corepack enable
 # package this image was built from, and can tell when a newer release exists.
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json .release-please-manifest.json ./
 COPY packages ./packages
-COPY adapters ./adapters
-RUN pnpm install --frozen-lockfile && pnpm -r build
+# No connector is built into the image: each one is installed from npm into the
+# module layer under /data/modules (by the panel's Install button, or at start
+# for the ones panel.json enables), so a new connector or version never needs a
+# new image. The workspace's `adapters/*` is therefore filtered out of the
+# install and the build, and its sources are never copied.
+RUN pnpm install --frozen-lockfile --filter '!./adapters/**' && pnpm --filter '!./adapters/**' -r build
 # `pontix login` loads playwright-core through a dynamic import and deliberately
 # declares it nowhere, so that npm installs of the CLI never carry a browser
 # library. In this image the browser is the sidecar, driven over CDP, which needs
@@ -21,9 +25,15 @@ RUN pnpm install --frozen-lockfile && pnpm -r build
 # the image uses exactly the one the tests ran against and needs no second pin.
 RUN cp -rL node_modules/playwright-core /opt/playwright-core
 # Drops devDependencies in place. Copying only `dist` into a fresh stage would
-# lose the workspace symlinks the CLI uses to find `adapters/<id>`.
-RUN pnpm install --frozen-lockfile --prod \
-    && cp -r /opt/playwright-core node_modules/playwright-core
+# lose the workspace symlinks between the packages (the CLI to core and
+# mcp-runtime, the panel to core), so the whole tree is kept.
+RUN pnpm install --frozen-lockfile --prod --filter '!./adapters/**' \
+    && cp -r /opt/playwright-core node_modules/playwright-core \
+    # Workspace links to the excluded adapters (the CLI's test-only one to
+    # mercadona) survive the prune and would dangle: remove every dangling
+    # symlink, then fail the build if any is left.
+    && find . -xtype l -delete \
+    && test -z "$(find . -xtype l)"
 
 FROM node:22-bookworm-slim
 WORKDIR /app
