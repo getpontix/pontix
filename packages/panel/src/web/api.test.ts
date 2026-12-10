@@ -12,6 +12,7 @@ import {
   checkModule,
   installConnector,
   loadAll,
+  loadCatalog,
   loadConnect,
   loginModule,
   removeAccount,
@@ -574,6 +575,23 @@ describe("installConnector", () => {
       Promise.resolve({ ok: false, status: 403, json: () => Promise.reject(new Error("not json")) }),
     );
     await expect(installConnector("x", null)).resolves.toEqual({ ok: false, error: "http_403" });
+  });
+});
+
+describe("loadCatalog", () => {
+  it("returns the connectors the server describes now, install descriptors included", async () => {
+    const connectors = [{ id: "x", installed: false, install: { kind: "layer", package: "@pontix/adapter-x", version: "1.0.0" } }];
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ connectors }) }));
+    await expect(loadCatalog()).resolves.toEqual(connectors);
+  });
+
+  it("is null when there is no session or the answer cannot be read", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false, status: 401, json: () => Promise.resolve({}) }));
+    await expect(loadCatalog()).resolves.toBeNull();
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+    await expect(loadCatalog()).resolves.toBeNull();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    await expect(loadCatalog()).resolves.toBeNull();
   });
 });
 

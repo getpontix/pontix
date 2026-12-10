@@ -1636,11 +1636,16 @@ async function uninstallFromLayer(
     refuseLayer(response, id, "uninstall", error);
     return;
   }
-  // Best effort: the connector is gone either way, and an unreadable config is
-  // refused by every writer rather than overwritten here.
-  if (inspectConfig(options.configPath).state !== "unreadable") {
-    const config = readConfig(options.configPath);
-    if (config.enabled.includes(id)) writeConfig(options.configPath, toggle(config, id, false));
+  // Best effort: the connector is gone either way, so a config that cannot be
+  // written must not turn a done uninstall into a failure. An unreadable config
+  // is refused by every writer rather than overwritten here.
+  try {
+    if (inspectConfig(options.configPath).state !== "unreadable") {
+      const config = readConfig(options.configPath);
+      if (config.enabled.includes(id)) writeConfig(options.configPath, toggle(config, id, false));
+    }
+  } catch (error) {
+    console.error(`pontix-panel: uninstall ${id}: could not switch it off in the panel config: ${describeError(error)}`);
   }
   const refreshed = await listModules(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
   send(response, 200, { ok: true, id, live: true, ...(refreshed === null ? { modulesStale: true } : { modules: refreshed }) });

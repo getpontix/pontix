@@ -59,6 +59,19 @@ async function readOrNull<T>(path: string): Promise<T | null> {
 }
 
 /**
+ * The catalogue on its own, for a page that changed what is installed: an
+ * uninstalled connector has to be offered again with the install descriptor the
+ * server works out now, which the page cannot. Null when it cannot be read.
+ */
+export async function loadCatalog(): Promise<readonly CatalogItem[] | null> {
+  try {
+    return (await readOrNull<{ connectors: readonly CatalogItem[] }>("/api/catalog"))?.connectors ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Everything the panel knows, or that there is no session.
  *
  * The three independent reads go together; artwork waits for them, because the

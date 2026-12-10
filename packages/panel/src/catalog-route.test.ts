@@ -570,6 +570,18 @@ describe("in a container with the module layer on", () => {
     expect(((await switched.json()) as { modules: { id: string; enabled: boolean }[] }).modules).toMatchObject([{ id: "fresh", enabled: true }]);
   });
 
+  it("offers Install again once the connector is uninstalled, with the descriptor worked out now", async () => {
+    writeLayerOnly("fresh");
+    const panel = await start({ fetch: registry(["fresh"]), container: true, layer: fakeLayer() });
+    expect((await panel.catalog()).connectors.find((entry) => entry.id === "fresh")).not.toHaveProperty("install");
+
+    // What `pontix inspect` says once the layer no longer holds it.
+    writeInspect({ install: "npm", installRoot: root("app") });
+
+    const fresh = (await panel.catalog()).connectors.find((entry) => entry.id === "fresh");
+    expect(fresh).toMatchObject({ installed: false, install: { kind: "layer", package: "@pontix/adapter-fresh", version: "1.2.3" } });
+  });
+
   it("maps a refusal to its code, and installs nothing else", async () => {
     writeInspect({ install: "npm", installRoot: root("app") });
     const layer = fakeLayer();

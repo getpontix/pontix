@@ -5,6 +5,7 @@ import {
   deleteFile,
   installConnector,
   loadAll,
+  loadCatalog,
   loadConnect,
   loadFiles,
   loadModules,
@@ -966,6 +967,13 @@ async function uninstall(id: string, button: HTMLButtonElement): Promise<void> {
   redrawKeepingOpen();
   toast(t.uninstallDone);
   void settleModules();
+  // Installed ones carry no install descriptor, so the row would have nothing to
+  // offer: ask the server for the catalogue as it is now, Install button included.
+  void loadCatalog().then((catalog) => {
+    if (catalog === null) return;
+    state.catalog = catalog;
+    redrawCatalogIfShown();
+  });
 }
 
 /**

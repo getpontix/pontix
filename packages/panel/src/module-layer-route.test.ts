@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -340,6 +340,27 @@ describe("POST /api/modules/:id/uninstall", () => {
     await panel.post("/api/modules/alpha/uninstall");
 
     expect((JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")) as { enabled: string[] }).enabled).toEqual(["beta"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("still reports success, and says why in the log, when the config cannot be written", async () => {
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["alpha"] }));
+    const panel = await start([only()]);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Nothing can be created or renamed in a directory that is not writable.
+    chmodSync(dir, 0o555);
+    let response: Response;
+    try {
+      response = await panel.post("/api/modules/alpha/uninstall");
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+    const logged = spy.mock.calls.map((call) => String(call[0])).join("\n");
+    spy.mockRestore();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, id: "alpha", live: true });
+    expect(panel.layer?.uninstall).toHaveBeenCalledExactlyOnceWith("alpha");
+    expect(logged).toContain("uninstall alpha: could not switch it off in the panel config");
   });
 
   it("leaves an unreadable panel.json exactly as it was, and still uninstalls", async () => {
