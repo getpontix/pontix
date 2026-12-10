@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LayerRefusal } from "./module-layer.js";
-import { MAX_ATTEMPTS, RETRY_DELAYS_MS, StartupInstaller, type StartupInstallerOptions } from "./startup-install.js";
+import { MAX_ATTEMPTS, RETRY_DELAYS_MS, StartupInstaller, installedFromCli, type StartupInstallerOptions } from "./startup-install.js";
 
 let dir: string;
 let configPath: string;
@@ -201,9 +201,90 @@ describe("StartupInstaller", () => {
     await installer.run();
     expect(install).not.toHaveBeenCalled();
     expect(logs.join("\n")).toContain("inspect timed out");
+    expect(installer.status()).toEqual([
+      { id: "", state: "unchecked", code: "inspect", message: expect.stringContaining("inspect timed out"), attempts: 1 },
+    ]);
 
     await installer.run();
     expect(install).toHaveBeenCalledTimes(1);
+    expect(installer.status()).toEqual([]);
+  });
+
+  it("retries a failed listing on the backoff, with the problem visible meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      enable("telegram");
+      const installedIds = vi.fn<() => Promise<ReadonlySet<string>>>().mockRejectedValueOnce(new Error("inspect timed out"));
+      installedIds.mockResolvedValue(new Set());
+      const { installer, install } = setup({ installedIds, now: Date.now });
+
+      installer.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(installer.status()[0]).toMatchObject({ state: "unchecked" });
+
+      await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]!);
+      expect(install).toHaveBeenCalledTimes(1);
+      expect(installer.status()).toEqual([]);
+      installer.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says which switch is off when it cannot install", async () => {
+    enable("telegram");
+    const registryOff = setup({ latest: undefined as never });
+    await registryOff.installer.run();
+    expect(registryOff.installer.status()[0]).toMatchObject({ state: "needs_install", code: "registry_off" });
+    expect(registryOff.installer.status()[0]?.message).toContain("PONTIX_PANEL_UPDATE_CHECK=off");
+
+    const updatesOff = setup({ layer: undefined as never });
+    await updatesOff.installer.run();
+    expect(updatesOff.installer.status()[0]).toMatchObject({ code: "module_updates_off" });
+  });
+
+  it("stops reporting a stuck connector once it is disabled, installed by hand or uninstalled", async () => {
+    enable("telegram", "wallapop");
+    const installed: string[] = [];
+    const { installer, install } = setup({ installed });
+    install.mockRejectedValue(new LayerRefusal("integrity_mismatch", "no"));
+    await installer.run();
+    expect(installer.status().map((entry) => entry.id)).toEqual(["telegram", "wallapop"]);
+
+    // Disabled: gone from the very next read, with no pass in between.
+    enable("telegram");
+    expect(installer.status().map((entry) => entry.id)).toEqual(["telegram"]);
+
+    // Installed by hand: gone at the next pass.
+    installed.push("telegram");
+    await installer.run();
+    expect(installer.status()).toEqual([]);
+
+    // Uninstalled again: it is a new problem, attempted afresh.
+    installed.pop();
+    install.mockResolvedValue({ id: "telegram", version: "1.0.0", previous: null, path: "/x" });
+    await installer.run();
+    expect(install).toHaveBeenLastCalledWith({ id: "telegram", version: "1.0.0" });
+  });
+
+  it("re-reads what is installed now and then while something is stuck", async () => {
+    vi.useFakeTimers();
+    try {
+      enable("telegram");
+      const installed: string[] = [];
+      const { installer, install } = setup({ installed, now: Date.now });
+      install.mockRejectedValue(new LayerRefusal("integrity_mismatch", "no"));
+      installer.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(installer.status()).toHaveLength(1);
+
+      installed.push("telegram");
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(installer.status()).toEqual([]);
+      installer.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never rejects from start(), and stop() ends the schedule", async () => {
@@ -226,5 +307,23 @@ describe("StartupInstaller", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("installedFromCli", () => {
+  it("lists what the CLI holds, so an enabled id it does not list counts as missing", async () => {
+    const cli = join(dir, "pontix");
+    const module = (id: string) => ({ id, displayName: id, homepage: "https://example.test", sourceKind: "private_api", category: "other", credentials: [], tools: [] });
+    writeFileSync(cli, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify({ modules: [module("mercadona")] })}\nJSON\n`, { mode: 0o755 });
+    enable("mercadona", "telegram");
+    const sources = { cli, envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons") };
+    const install = vi.fn(async ({ id, version }: { id: string; version: string }) => ({ id, version, previous: null, path: "/x" }));
+    const latest = vi.fn(async () => "1.0.0");
+
+    expect([...(await installedFromCli(configPath, sources)())]).toEqual(["mercadona"]);
+
+    const installer = new StartupInstaller({ configPath, installedIds: installedFromCli(configPath, sources), layer: { install }, latest, log: () => undefined });
+    await installer.run();
+    expect(install.mock.calls.map(([request]) => request.id)).toEqual(["telegram"]);
   });
 });

@@ -7,9 +7,8 @@ import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
 import { startModuleLayer } from "./layer-start.js";
-import { listModules, type Sources } from "./modules.js";
-import { readConfig } from "./config.js";
-import { StartupInstaller } from "./startup-install.js";
+import { type Sources } from "./modules.js";
+import { StartupInstaller, installedFromCli } from "./startup-install.js";
 import { UpdateChecker } from "./updates.js";
 import { existsSync } from "node:fs";
 
@@ -108,7 +107,7 @@ async function main(): Promise<void> {
   const startupInstaller = container
     ? new StartupInstaller({
         configPath,
-        installedIds: async () => new Set((await listModules(readConfig(configPath), sources, secrets)).map((module) => module.id)),
+        installedIds: installedFromCli(configPath, sources, secrets),
         ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
         ...(updateCheckOff ? {} : { latest: officialLatest(new UpdateChecker()) }),
       })

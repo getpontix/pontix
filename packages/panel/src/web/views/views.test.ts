@@ -314,7 +314,9 @@ describe("the modules pane", () => {
     const pendingInstalls = [
       { id: "telegram", state: "failed" as const, code: "integrity_mismatch", message: "x", attempts: 1 },
       { id: "wallapop", state: "waiting" as const, code: "network", message: "x", attempts: 2 },
-      { id: "renfe", state: "needs_install" as const, message: "x", attempts: 0 },
+      { id: "renfe", state: "needs_install" as const, code: "module_updates_off", message: "x", attempts: 0 },
+      { id: "fuel", state: "needs_install" as const, code: "registry_off", message: "x", attempts: 0 },
+      { id: "", state: "unchecked" as const, code: "inspect", message: "x", attempts: 1 },
       { id: "duin", state: "installing" as const, message: "x", attempts: 1 },
     ];
     const en = modulesView(state({ pendingInstalls }));
@@ -327,6 +329,9 @@ describe("the modules pane", () => {
     expect(en).toContain("will try again on its own");
     expect(en).toContain("renfe is enabled but not installed, and installing in place is off");
     expect(en).toContain("duin is enabled but not installed yet");
+    expect(en).toContain("fuel is enabled but not installed, and registry requests are off");
+    expect(en).toContain("could not check which enabled connectors are installed");
+    expect(es).toContain("no pudo comprobar qué conectores");
     expect(es).toContain("telegram está activado pero no se pudo instalar");
     expect(es).toContain("renfe está activado pero no instalado");
     expect(empty).toContain("telegram is enabled but could not be installed");

@@ -1,5 +1,6 @@
-import { ID, inspectConfig } from "./config.js";
+import { ID, inspectConfig, readConfig } from "./config.js";
 import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
+import { listModules, type AccountStore, type Sources } from "./modules.js";
 
 /**
  * Installs, at start, the connectors the panel config enables but nothing holds.
@@ -36,6 +37,8 @@ export const MAX_ATTEMPTS = 6;
 export const RETRY_DELAYS_MS: readonly number[] = [60_000, 120_000, 240_000, 480_000, 960_000];
 
 export type StartupInstallState =
+  /** What is installed could not be learned (`pontix inspect` failed), so nothing could be checked. `id` is empty. */
+  | "unchecked"
   /** An attempt is running now. */
   | "installing"
   /** The last attempt failed in a way that can pass; the next one is scheduled. */
@@ -49,7 +52,10 @@ export type StartupInstallState =
 export interface StartupInstallStatus {
   readonly id: string;
   readonly state: StartupInstallState;
-  /** A refusal code (`signature`, `network`, ...) or `registry` when the registry gave no release. */
+  /**
+   * A refusal code (`network`, ...), `registry` when the registry gave no release, `inspect` for
+   * `unchecked`, and for `needs_install` which switch is responsible: `module_updates_off` or `registry_off`.
+   */
   readonly code?: string;
   readonly message: string;
   /** Attempts made so far. */
@@ -82,6 +88,8 @@ interface Entry {
 }
 
 /** `verifier_unavailable` is the signing trust root not being reachable: the network again. */
+/** While something is reported that no retry will clear, the installed set is re-read this often, so a hand install or an uninstall is noticed. */
+const REFRESH_MS = 5 * 60_000;
 const TRANSIENT = new Set(["network", "io", "verifier_unavailable"]);
 
 export class StartupInstaller {
@@ -93,6 +101,7 @@ export class StartupInstaller {
   readonly #entries = new Map<string, Entry>();
   readonly #ignored = new Set<string>();
   #listFailures = 0;
+  #listError = "";
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stopped = false;
   #running: Promise<void> | undefined;
@@ -120,7 +129,10 @@ export class StartupInstaller {
 
   /** What is wrong right now, per connector. Empty once everything enabled is present. */
   status(): readonly StartupInstallStatus[] {
-    return [...this.#entries.entries()]
+    // Against the config as it is now, so a connector disabled since is not reported.
+    const wanted = new Set(this.#enabledIds(false));
+    const entries = [...this.#entries.entries()]
+      .filter(([id]) => wanted.has(id))
       .map(([id, entry]): StartupInstallStatus => ({
         id,
         state: entry.state,
@@ -130,6 +142,17 @@ export class StartupInstaller {
         ...(entry.state === "waiting" && entry.nextAt !== undefined ? { nextAttemptAt: new Date(entry.nextAt).toISOString() } : {}),
       }))
       .sort((a, b) => a.id.localeCompare(b.id));
+    if (this.#listFailures === 0) return entries;
+    return [
+      {
+        id: "",
+        state: "unchecked",
+        code: "inspect",
+        message: `Could not tell which connectors are installed: ${this.#listError}`,
+        attempts: this.#listFailures,
+      },
+      ...entries,
+    ];
   }
 
   /** One pass over what is due. Passes never overlap. */
@@ -146,6 +169,8 @@ export class StartupInstaller {
     if (this.#stopped) return;
     const due = [...this.#entries.values()].flatMap((entry) => (entry.nextAt === undefined ? [] : [entry.nextAt]));
     if (this.#listFailures > 0 && this.#listFailures < this.#max) due.push(this.#now() + this.#delayAfter(this.#listFailures));
+    // Entries nothing will retry still get a look now and then: they may have been fixed by hand.
+    if (due.length === 0 && this.#entries.size > 0) due.push(this.#now() + REFRESH_MS);
     if (due.length === 0) return;
     const wait = Math.max(0, Math.min(...due) - this.#now());
     this.#timer = setTimeout(() => void this.#loop(), wait);
@@ -164,6 +189,7 @@ export class StartupInstaller {
       this.#listFailures = 0;
     } catch (error) {
       this.#listFailures += 1;
+      this.#listError = describe(error);
       this.#log(`pontix-panel: start-up install: could not tell which connectors are installed: ${describe(error)}`);
       return;
     }
@@ -183,11 +209,11 @@ export class StartupInstaller {
   }
 
   /** Enabled ids that are plain ids. Anything else in the file is ignored and said once. */
-  #enabledIds(): string[] {
+  #enabledIds(noisy = true): string[] {
     const read = inspectConfig(this.#options.configPath);
     if (read.state === "unreadable") {
-      if (!this.#configNoted) this.#log("pontix-panel: start-up install: the panel config cannot be read; nothing is installed.");
-      this.#configNoted = true;
+      if (noisy && !this.#configNoted) this.#log("pontix-panel: start-up install: the panel config cannot be read; nothing is installed.");
+      if (noisy) this.#configNoted = true;
       return [];
     }
     const raw = Array.isArray(read.document["enabled"]) ? (read.document["enabled"] as unknown[]) : [];
@@ -198,7 +224,7 @@ export class StartupInstaller {
         continue;
       }
       const shown = typeof value === "string" ? JSON.stringify(value.slice(0, 60)) : typeof value;
-      if (!this.#ignored.has(shown)) {
+      if (noisy && !this.#ignored.has(shown)) {
         this.#ignored.add(shown);
         this.#log(`pontix-panel: start-up install: ignoring ${shown} in the panel config: it is not a connector id.`);
       }
@@ -210,11 +236,12 @@ export class StartupInstaller {
     const { layer, latest } = this.#options;
     if (layer === undefined || latest === undefined) {
       const off = layer === undefined;
+      const code = off ? "module_updates_off" : "registry_off";
       const message = off
         ? "This connector is enabled but not installed, and installing in place is off (PONTIX_PANEL_MODULE_UPDATES=false): install it or rebuild the image."
         : "This connector is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off): install it or rebuild the image.";
       if (previous === undefined) this.#log(`pontix-panel: start-up install ${id}: not installed, and ${off ? "module updates are off" : "registry requests are off"}; nothing done.`);
-      this.#entries.set(id, { attempts: 0, state: "needs_install", message });
+      this.#entries.set(id, { attempts: 0, state: "needs_install", code, message });
       return;
     }
 
@@ -259,4 +286,9 @@ export class StartupInstaller {
 
 function describe(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/** The ids `pontix inspect` lists: what the image and the module layer actually hold. */
+export function installedFromCli(configPath: string, sources: Sources, store?: AccountStore): () => Promise<ReadonlySet<string>> {
+  return async () => new Set((await listModules(readConfig(configPath), sources, store)).map((module) => module.id));
 }

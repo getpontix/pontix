@@ -21,13 +21,17 @@ export function modulesView(state: AppState): string {
     .map((install) => {
       const reason = layerRefusalText(t, install.code);
       const text =
-        install.state === "installing"
-          ? t.startupInstall.installing
-          : install.state === "waiting"
-            ? t.startupInstall.waiting
-            : install.state === "needs_install"
-              ? t.startupInstall.needsInstall
-              : t.startupInstall.failed;
+        install.state === "unchecked"
+          ? t.startupInstall.unchecked
+          : install.state === "installing"
+            ? t.startupInstall.installing
+            : install.state === "waiting"
+              ? t.startupInstall.waiting
+              : install.state === "needs_install"
+                ? install.code === "registry_off"
+                  ? t.startupInstall.registryOff
+                  : t.startupInstall.needsInstall
+                : t.startupInstall.failed;
       return `<p class="note">${esc(fmt(text, { a: install.id, b: reason }))}</p>`;
     })
     .join("");
