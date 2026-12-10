@@ -37,7 +37,7 @@ export function toOffers(data: unknown): FreshOffer[] {
       productId,
       name,
       imageUrl: text(row["ImgUrl"]),
-      approxPriceEur: num(row["PVP"]),
+      approxPriceEur: num(row["PVP"], true),
       validFrom: day(row["FechaInicio"]),
       validUntil: day(row["FechaFin"]),
     };

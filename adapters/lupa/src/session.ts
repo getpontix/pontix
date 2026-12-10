@@ -62,6 +62,31 @@ function tooLarge(): PontixError {
   });
 }
 
+/** The body, refused as soon as it is over the cap: on the declared size, then chunk by chunk, cancelling the stream. */
+async function readCapped(response: Response): Promise<Buffer> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_PDF_BYTES) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  if (response.body === null) return Buffer.alloc(0);
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_PDF_BYTES) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -120,7 +145,15 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
     }
     // Kept for the next start, so the instance is not a new one every time. A refusal
     // (an environment-set value, no store) is not an error: the id still works for this session.
-    await context.persistCredential(INSTANCE_FIELD, id);
+    try {
+      await context.persistCredential(INSTANCE_FIELD, id);
+    } catch (error) {
+      // Saving is a convenience: the id is kept in memory for this session and the call goes on.
+      context.logger.warn("could not save the Club Lupa instance id; keeping it for this session only", {
+        adapterId: ADAPTER_ID,
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    }
     return id;
   }
 
@@ -145,8 +178,10 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
   }
 
   async function once(path: string, query: Query | undefined, authed: boolean, pdf: boolean): Promise<unknown> {
+    // The token first: a call that cannot be made must not mint or save an instance id.
+    const tokenValue = authed ? token() : undefined;
     const headers: Record<string, string> = { lbinstanceid: await instanceId() };
-    if (authed) headers[TOKEN_FIELD] = token();
+    if (tokenValue !== undefined) headers[TOKEN_FIELD] = tokenValue;
 
     let response: Response;
     try {
@@ -159,16 +194,20 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
       throw error;
     }
 
-    if (pdf && (response.headers.get("content-type") ?? "").includes("application/pdf")) {
-      // Refused on the declared size before reading, and again on what arrived.
-      const declared = Number(response.headers.get("content-length"));
-      if (Number.isFinite(declared) && declared > MAX_PDF_BYTES) throw tooLarge();
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length > MAX_PDF_BYTES) throw tooLarge();
-      return bytes;
+    let body: unknown;
+    if (pdf) {
+      // Counted while it streams, so a body with no (or a false) content-length cannot be buffered whole.
+      const bytes = await readCapped(response);
+      // A PDF is what starts like one, whatever the content-type says.
+      if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") return bytes;
+      try {
+        body = JSON.parse(bytes.toString("utf8"));
+      } catch (cause) {
+        throw new UpstreamChangedError(`Club Lupa's answer for ${path} was neither a PDF nor valid JSON`, { adapterId: ADAPTER_ID, cause });
+      }
+      return unwrapEnvelope(body, authed);
     }
 
-    let body: unknown;
     try {
       body = await response.json();
     } catch (cause) {

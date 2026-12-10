@@ -1,5 +1,5 @@
 import { defineTool, z } from "@pontix/core/adapter";
-import { drift, num, rows, text } from "../read.js";
+import { drift, isoDay, num, rows, text } from "../read.js";
 import type { LupaSession } from "../session.js";
 
 const DEFAULT_LIMIT = 20;
@@ -39,10 +39,10 @@ export function toTickets(data: unknown): TicketSummary[] {
     if (ticketId === null) throw drift("ticket list");
     return {
       ticketId,
-      date: text(row["Date"])?.slice(0, 10) ?? null,
-      amountEur: num(row["Amount"]),
+      date: isoDay(row["Date"], "ticket list"),
+      amountEur: num(row["Amount"], true),
       storeId: scalar(row["StoreId"]),
-      savedEur: num(row["SavedAmount"]),
+      savedEur: num(row["SavedAmount"], true),
       sad: scalar(row["SAD"]),
       sadStatus: scalar(row["EstadoSAD"]),
     };

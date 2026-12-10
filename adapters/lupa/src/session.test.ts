@@ -25,6 +25,22 @@ describe("the session's instance id", () => {
     expect(persist).toHaveBeenCalledExactlyOnceWith("instanceId", "00000000-0000-4000-8000-000000000001");
   });
 
+  it("keeps the minted id in memory, warns, and carries on when saving it is rejected", async () => {
+    const { fetchMock, seen } = fakeApi({ a: () => envelope(OK) });
+    vi.stubGlobal("fetch", fetchMock);
+    const context = testContext({}, async () => {
+      throw new Error("store is locked");
+    });
+
+    const session = await adapter.createSession(context);
+    await expect(session.data("a")).resolves.toEqual(OK);
+    await expect(session.data("a")).resolves.toEqual(OK);
+
+    expect(context.logger.warn).toHaveBeenCalledWith(expect.stringContaining("could not save"), expect.anything());
+    // Minted once, then reused: the second call did not ask again.
+    expect(seen.filter((s) => s.headers["lbinstanceid"] === undefined)).toHaveLength(1);
+  });
+
   it("mints one instance for concurrent first calls", async () => {
     const { fetchMock, seen } = fakeApi({ a: () => envelope(OK), b: () => envelope(OK) });
     vi.stubGlobal("fetch", fetchMock);
@@ -113,12 +129,16 @@ describe("the token", () => {
   it("says what to do when no token is stored, and sends nothing", async () => {
     const { fetchMock } = fakeApi({});
     vi.stubGlobal("fetch", fetchMock);
+    const persist = vi.fn(async () => undefined);
 
-    const session = await adapter.createSession(testContext());
+    const session = await adapter.createSession(testContext({}, persist));
     await expect(session.authedData("getTickets")).rejects.toMatchObject({
       code: "auth_required",
       message: expect.stringContaining("PONTIX_LUPA_TOKEN"),
     });
+    // Not even the handshake: no instance id is minted or saved for a call that cannot be made.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
     expect(() => session.card()).toThrowError(expect.objectContaining({ code: "auth_required" }));
   });
 

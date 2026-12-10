@@ -75,7 +75,7 @@ export function toCoupons(data: unknown, period: Period): Coupon[] {
       validity: text(row["Line3"]),
       extra: text(row["Line4"]),
       headerMessage: text(row["HeaderMsg"]),
-      value: num(row["Value"]),
+      value: num(row["Value"], true),
       valueType: text(row["ValueType"]),
       expiresOn: text(row["ExpDate"])?.slice(0, 10) ?? null,
       stateId: scalar(row["IdStateFk"]),

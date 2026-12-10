@@ -36,6 +36,21 @@ describe("lupa_list_tickets", () => {
     expect(selectTickets(all, listTicketsInput.parse({ limit: 1 }))).toMatchObject({ total: 3, tickets: [{ ticketId: 303 }] });
   });
 
+  it("validates the date: ISO as is, dd/mm/yyyy normalised, anything else a changed shape", () => {
+    const withDate = (Date: unknown) => toTickets([{ Id: 1, Date }])[0]?.date;
+    expect(withDate("2026-12-09")).toBe("2026-12-09");
+    expect(withDate("09/12/2026")).toBe("2026-12-09");
+    expect(withDate(null)).toBeNull();
+    for (const bad of ["ayer", "2026-02-30", "9/12/26"]) {
+      expect(() => withDate(bad)).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+    }
+  });
+
+  it("reads Spanish money: a comma decimal, and a dotted thousand with no decimals", () => {
+    const [ticket] = toTickets([{ Id: 1, Date: "2026-12-09", Amount: "1.234", SavedAmount: "0,50" }]);
+    expect(ticket).toMatchObject({ amountEur: 1234, savedEur: 0.5 });
+  });
+
   it("reads no tickets as an empty list, and drift for a row without an id", () => {
     expect(toTickets(null)).toEqual([]);
     expect(toTickets([])).toEqual([]);
@@ -153,6 +168,52 @@ describe("lupa_get_ticket", () => {
 
     const arrived = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => pdfResponse(Buffer.alloc(MAX_PDF_BYTES + 1, 0x20)) });
     vi.stubGlobal("fetch", arrived.fetchMock);
+    const again = await adapter.createSession(testContext({ token: fakeToken() }));
+    await expect(run(getTicketTool, again, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed" });
+  });
+
+  it("stops reading, and cancels the stream, once the body is over the cap with no content-length", async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(512 * 1024).fill(0x20);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk); // never ends: a hostile body
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => new Response(stream, { headers: { "content-type": "application/pdf" } }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(testContext({ token: fakeToken() }));
+
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed", message: expect.stringMatching(/larger than/) });
+    expect(cancelled).toBe(true);
+    // The cap is 4 chunks of 512 KiB; a few more may have been queued ahead, but nowhere near unbounded.
+    expect(pulled).toBeLessThan(10);
+  });
+
+  it.each([
+    ["application/octet-stream", { "content-type": "application/octet-stream" }],
+    ["no content-type", {}],
+    ["a wrong content-type", { "content-type": "text/plain" }],
+  ])("takes a body that starts with %%PDF- as a PDF whatever it is labelled (%s)", async (_name, headers) => {
+    const { fetchMock } = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => new Response(new Uint8Array(pdf), { status: 200, headers }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(testContext({ token: fakeToken() }));
+    await expect(run(getTicketTool, session, { ticketId: 303 })).resolves.toMatchObject({ totalEur: 0.85 });
+  });
+
+  it("still reads a JSON message when the body is not a PDF, and refuses what is neither", async () => {
+    const message = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => new Response(envelope({ Message: "El ticket no existe" }), { headers: { "content-type": "application/octet-stream" } }) });
+    vi.stubGlobal("fetch", message.fetchMock);
+    const session = await adapter.createSession(testContext({ token: fakeToken() }));
+    await expect(run(getTicketTool, session, { ticketId: 303 })).rejects.toMatchObject({ code: "invalid_input" });
+
+    const junk = fakeApi({ getTickets: () => envelope(TICKETS), getTicketPDF: () => new Response("<html>") });
+    vi.stubGlobal("fetch", junk.fetchMock);
     const again = await adapter.createSession(testContext({ token: fakeToken() }));
     await expect(run(getTicketTool, again, { ticketId: 303 })).rejects.toMatchObject({ code: "upstream_changed" });
   });
