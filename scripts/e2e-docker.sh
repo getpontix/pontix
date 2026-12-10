@@ -8,13 +8,18 @@
 # Needs Docker with Compose 2.24 or later, and curl. Ports used on 127.0.0.1:
 # 17800 (MCP), 17801 (panel), 13000 and 13001 (sign-in browser); override with
 # E2E_MCP_PORT, E2E_PANEL_PORT, PONTIX_BROWSER_PORT, PONTIX_BROWSER_HTTPS_PORT.
-# PROJECT sets the compose project name; the stack and its volumes are always
-# removed on exit.
+# PROJECT sets the compose project name and must start with pontix-e2e-; the
+# stack and its volumes are always removed on exit.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 project="${PROJECT:-pontix-e2e-$$}"
+# Teardown runs `down -v`, so only ever touch a throwaway project.
+case "$project" in
+  pontix-e2e-*) ;;
+  *) echo "PROJECT must start with pontix-e2e- (got '$project'): teardown deletes its volumes" >&2; exit 2 ;;
+esac
 mcp_port="${E2E_MCP_PORT:-17800}"
 panel_port="${E2E_PANEL_PORT:-17801}"
 viewer_port="${PONTIX_BROWSER_PORT:-13000}"
@@ -40,9 +45,10 @@ cleanup() {
     compose logs --no-color --tail 200 || true
   fi
   compose down -v --remove-orphans || true
-  rm -rf "$icons"
+  rm -rf "$icons" || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1" >&2; failed=1; }
