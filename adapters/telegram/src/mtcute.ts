@@ -16,7 +16,7 @@ import type {
 import { TelegramRpcError } from "./port.js";
 
 /**
- * The only file that imports the protocol library, and the only place its
+ * The only file that imports the protocol library (through `node-runtime.ts`), and the only place its
  * classes exist. Everything leaves here as the plain types in `port.ts`.
  *
  * Two rules hold for every client built here:
@@ -27,7 +27,7 @@ import { TelegramRpcError } from "./port.js";
  * Loaded on first use, so starting `pontix serve` for other connectors does not
  * pay for the library.
  */
-type Mt = typeof import("@mtcute/node");
+type Mt = typeof import("./node-runtime.js");
 type Client = InstanceType<Mt["TelegramClient"]>;
 type MtMessage = Awaited<ReturnType<Client["getHistory"]>>[number];
 type MtPeer = MtMessage["chat"];
@@ -40,7 +40,7 @@ type MtPeer = MtMessage["chat"];
 const DEVICE = { deviceModel: "Pontix", systemVersion: "MCP connector", appVersion: "Pontix" } as const;
 
 async function load(): Promise<Mt> {
-  return import("@mtcute/node");
+  return import("./node-runtime.js");
 }
 
 /** Turns the library's RPC error into ours; anything else passes through. */

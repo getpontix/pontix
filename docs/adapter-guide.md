@@ -153,7 +153,7 @@ There is one narrow way around it, and it is not open to you by asking for it:
 `ADAPTER_DEPENDENCY_EXCEPTIONS` in `packages/cli/src/adapter-contract.ts` names
 an adapter id and the exact libraries that adapter may depend on, each with the
 reason it cannot be done without one. Today that is `telegram` and
-`@mtcute/node`, because Telegram's user API is a binary protocol with no HTTP
+`@mtcute/core`, `@mtcute/wasm`, `@fuman/node` and `@fuman/net` (not `@mtcute/node`, which hard-depends on a native SQLite module), because Telegram's user API is a binary protocol with no HTTP
 endpoint to reach through core. An excepted library must be pinned to an exact
 version (`0.32.8`, never `^0.32.8`), because the operator reviewed one version
 of code that runs beside their credentials. Every other adapter stays under the

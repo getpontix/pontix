@@ -230,7 +230,7 @@ and Type0 fonts. See [../adapters/lupa/README.md](../adapters/lupa/README.md).
 | Category | `messaging` |
 | Country | none |
 | **Field names confirmed** | **not run against a live account yet; tested against a fake connection only** |
-| Base | MTProto through `@mtcute/node` (pinned `0.32.8`), no HTTP endpoint |
+| Base | MTProto through `@mtcute/core` (pinned `0.32.8`, no native dependency), no HTTP endpoint |
 
 | Tool | Returns | Opt-in |
 | --- | --- | --- |

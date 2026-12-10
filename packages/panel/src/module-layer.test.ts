@@ -355,18 +355,18 @@ describe("install", () => {
     });
 
     it("is refused when the image's copy of a pinned library moved to another version", async () => {
-      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
       await installThenRollback(telegram);
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.21.0" }));
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.21.0" }));
 
       await expect(layer({ fetch: registryFor(telegram).fetch }).install(telegram)).rejects.toMatchObject({ code: "dependency_changed" });
       expect(existsSync(join(layerDir, "active.json")) ? activeJson() : {}).toEqual({});
     });
 
     it("re-points its links at the current image's copies", async () => {
-      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
       await installThenRollback(telegram);
 
       // The image moved: same versions, other paths.
@@ -374,14 +374,14 @@ describe("install", () => {
       writeJson(join(movedCore, "package.json"), { name: "@pontix/core", version: "0.5.2" });
       const movedAdapter = join(root, "image2", "adapter-telegram");
       writeJson(join(movedAdapter, "package.json"), { name: "@pontix/adapter-telegram", version: "0.4.0" });
-      writeJson(join(movedAdapter, "node_modules", "@mtcute", "node", "package.json"), { name: "@mtcute/node", version: "0.20.0" });
+      writeJson(join(movedAdapter, "node_modules", "@mtcute", "core", "package.json"), { name: "@mtcute/core", version: "0.20.0" });
       baked.set("telegram", movedAdapter);
 
       await layer({ fetch: registryFor(telegram).fetch, imageCoreDir: movedCore }).install(telegram);
 
       const modules = join(layerDir, "adapter-telegram@0.5.0", "node_modules");
       expect(readlinkSync(join(modules, "@pontix", "core"))).toBe(movedCore);
-      expect(realpathSync(join(modules, "@mtcute", "node"))).toBe(realpathSync(join(movedAdapter, "node_modules", "@mtcute", "node")));
+      expect(realpathSync(join(modules, "@mtcute", "core"))).toBe(realpathSync(join(movedAdapter, "node_modules", "@mtcute", "core")));
       expect(activeJson()).toEqual({ telegram: "0.5.0" });
     });
   });
@@ -678,27 +678,27 @@ describe("package checks", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  describe("telegram and @mtcute/node", () => {
+  describe("telegram and @mtcute/core", () => {
     const telegram = (mtcute: string) => ({
       id: "telegram",
       version: "0.5.0",
-      manifest: { dependencies: { "@mtcute/node": mtcute } },
+      manifest: { dependencies: { "@mtcute/core": mtcute } },
     });
 
     it("accepts the pin the image carries, and links the image's copy", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
       const pkg = telegram("0.20.0");
 
       await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
 
-      const link = join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@mtcute", "node");
+      const link = join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@mtcute", "core");
       expect(lstatSync(link).isSymbolicLink()).toBe(true);
-      expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "node")));
+      expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "core")));
       expect(readlinkSync(join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@pontix", "core"))).toBe(imageCore);
     });
 
     it("refuses a different pin: it needs a new image", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
       const pkg = telegram("0.21.0");
       const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).install(pkg));
       expect(refused.code).toBe("dependency_changed");
@@ -707,7 +707,7 @@ describe("package checks", () => {
     });
 
     it("refuses a range even when it would admit the image's version", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/node": "0.20.0" }));
+      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
       await expectRefused("dependency_changed", layer({ fetch: registryFor(telegram("^0.20.0")).fetch }).install(telegram("^0.20.0")));
     });
 
@@ -717,8 +717,8 @@ describe("package checks", () => {
     });
 
     it("does not extend the exception to another adapter", async () => {
-      const pkg = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
-      baked.set("wallapop", bake("wallapop", "0.5.0", { "@mtcute/node": "0.20.0" }));
+      const pkg = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
+      baked.set("wallapop", bake("wallapop", "0.5.0", { "@mtcute/core": "0.20.0" }));
       await expectRefused("dependency_changed", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
     });
   });
@@ -879,7 +879,7 @@ describe("a connector the image does not bake in", () => {
   });
 
   it("does not let the contract's exception for telegram stand in for a pinned manifest", async () => {
-    const pkg = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/node": "0.20.0" } } };
+    const pkg = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
     await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
   });
 
@@ -1362,21 +1362,21 @@ describe("a connector with pinned libraries", () => {
   });
 
   it("keeps #72 for a connector the image bakes in: the image's copy is linked and the manifest is not used", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
-    const pkg = pinned([{ name: "@mtcute/node", version: "0.20.0" }], { "@mtcute/node": "0.20.0" });
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
+    const pkg = pinned([{ name: "@mtcute/core", version: "0.20.0" }], { "@mtcute/core": "0.20.0" });
     const fake = registryFor(pkg);
 
     await layer({ fetch: fake.fetch }).install(pkg);
 
-    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "node");
-    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "node")));
+    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "core");
+    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "core")));
     expect(fake.requests.some((url) => url.includes("mtcute"))).toBe(false);
 
   });
 
   it("still asks for a new image when a baked connector pins a library the image does not carry", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/node": "0.20.0" }));
-    const other = pinned([{ name: "@mtcute/node", version: "0.21.0" }], { "@mtcute/node": "0.21.0" });
+    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
+    const other = pinned([{ name: "@mtcute/core", version: "0.21.0" }], { "@mtcute/core": "0.21.0" });
     await expectRefused("dependency_changed", install(other));
   });
 });

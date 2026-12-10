@@ -40,17 +40,20 @@ export const ALLOWED_ADAPTER_DEPENDENCIES: readonly string[] = ["@pontix/core"];
  * list above. Each entry owes a reason here, and none of them is a precedent
  * for the next request.
  *
- * - `telegram` -> `@mtcute/node`: Telegram's user API is MTProto, a binary
- *   protocol with its own encryption and handshake. There is no HTTP endpoint
- *   to call through `session.http`, so the adapter needs a protocol library.
- *   One adapter, one library.
+ * - `telegram` -> `@mtcute/core`, `@mtcute/wasm`, `@fuman/node`, `@fuman/net`:
+ *   Telegram's user API is MTProto, a binary protocol with its own encryption
+ *   and handshake. There is no HTTP endpoint to call through `session.http`, so
+ *   the adapter needs a protocol library. These four are that library without
+ *   `@mtcute/node`, which hard-depends on `better-sqlite3` (a native module with
+ *   an install script) and cannot go into the module layer. None of them, nor
+ *   anything they pull in, has native code or an install script.
  *
  * Whatever is listed here must be pinned to an exact version in the manifest
  * (no `^`, no `~`, no range, no tag): the operator reviewed one version of code
  * that runs beside their credentials, and a range would let a later one in.
  */
 export const ADAPTER_DEPENDENCY_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
-  telegram: ["@mtcute/node"],
+  telegram: ["@fuman/net", "@fuman/node", "@mtcute/core", "@mtcute/wasm"],
 };
 
 /** `1.2.3`, with an optional prerelease; no range operator, no tag, no `workspace:`. */

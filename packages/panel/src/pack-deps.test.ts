@@ -165,7 +165,7 @@ describe("pack-deps: the manifest of a package directory", () => {
 });
 
 describe("pack-deps on this repository", () => {
-  it("lists @mtcute/node with its integrity for adapters/telegram, and a closed, pinned closure", () => {
+  it("pins telegram's protocol libraries with their integrity, and no native module, in a closed closure", () => {
     const manifest = JSON.parse(
       buildManifest({
         lockfileText: readFileSync(join(REPO, "pnpm-lock.yaml"), "utf8"),
@@ -175,12 +175,15 @@ describe("pack-deps on this repository", () => {
     ) as Closure & { package: string };
 
     expect(manifest.package).toBe("@pontix/adapter-telegram");
-    const wanted = (JSON.parse(readFileSync(join(REPO, "adapters", "telegram", "package.json"), "utf8")) as { dependencies: Record<string, string> })
-      .dependencies["@mtcute/node"];
-    expect(manifest.direct).toEqual({ "@mtcute/node": wanted });
-    const mtcute = manifest.dependencies.find((entry) => entry.name === "@mtcute/node");
-    expect(mtcute?.version).toBe(wanted);
-    expect(mtcute?.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+    const declared = (JSON.parse(readFileSync(join(REPO, "adapters", "telegram", "package.json"), "utf8")) as { dependencies: Record<string, string> })
+      .dependencies;
+    expect(manifest.direct).toEqual(declared);
+    const core = manifest.dependencies.find((entry) => entry.name === "@mtcute/core");
+    expect(core?.version).toBe(declared["@mtcute/core"]);
+    expect(core?.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+    // The reason telegram dropped @mtcute/node: nothing native may ride along.
+    expect(manifest.dependencies.map((entry) => entry.name)).not.toContain("better-sqlite3");
+    expect(manifest.dependencies.map((entry) => entry.name)).not.toContain("@mtcute/node");
 
     const keys = new Set(manifest.dependencies.map((entry) => `${entry.name}@${entry.version}`));
     for (const entry of manifest.dependencies) {
