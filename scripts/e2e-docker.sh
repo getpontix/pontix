@@ -142,6 +142,7 @@ check "no connector is installed in the empty image" 0 "$(api "$panel/api/module
 backoff=(5 10 20 30)
 unavailable() {
   echo "FAIL $1: the npm registry (registry.npmjs.org) or Sigstore (tuf-repo-cdn.sigstore.dev) was unavailable or unreachable after 5 tries; this is the network, not the image" >&2
+  failed=1
 }
 
 offered=""
@@ -154,22 +155,33 @@ if [ "$offered" = "layer" ]; then
   pass "the catalog offers $connector for install into the layer"
 else
   unavailable "the catalog did not offer $connector (got '${offered:-nothing}')"
-  failed=1
 fi
 
 # Installing downloads the package and verifies its signature and provenance
-# (Sigstore), so it is slow the first time (the trust root is fetched).
+# (Sigstore), so it is slow the first time (the trust root is fetched). Only a
+# refusal that is the network's (or no answer at all) is retried and blamed on
+# the registry or Sigstore; any other refusal code fails at once, with its code
+# and message, because another try cannot change it.
+network_class=" none network io verifier_unavailable registry_unavailable no_compatible_version "
 installed=""
+code="none"
+message=""
 for attempt in 0 1 2 3 4; do
-  installed="$(API_TIMEOUT=240 api -X POST -d '{}' "$panel/api/catalog/$connector/install" | jq -r '.ok // false' 2>/dev/null || true)"
+  body="$(API_TIMEOUT=240 api -X POST -d '{}' "$panel/api/catalog/$connector/install" 2>/dev/null || true)"
+  installed="$(printf '%s' "$body" | jq -r '.ok // false' 2>/dev/null || echo false)"
   [ "$installed" = "true" ] && break
+  code="$(printf '%s' "$body" | jq -r '.error // "none"' 2>/dev/null || echo none)"
+  message="$(printf '%s' "$body" | jq -r '.message // empty' 2>/dev/null || true)"
+  case "$network_class" in *" $code "*) ;; *) break ;; esac
   [ "$attempt" -lt 4 ] && sleep "${backoff[$attempt]}"
 done
 if [ "$installed" = "true" ]; then
   pass "installing $connector from npm into the layer"
 else
-  unavailable "installing $connector from npm into the layer failed (got '${installed:-nothing}')"
-  failed=1
+  case "$network_class" in
+    *" $code "*) unavailable "installing $connector from npm into the layer failed ($code: ${message:-no answer})" ;;
+    *) fail "installing $connector from npm into the layer was refused: $code: $message" ;;
+  esac
 fi
 check "$connector is listed as installed" 1 "$(api "$panel/api/modules" | jq --arg id "$connector" '[.modules[] | select(.id == $id)] | length')"
 
