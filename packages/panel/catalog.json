@@ -21,6 +21,13 @@
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-renfe"
+    },
+    {
+      "id": "lupa",
+      "name": "Club Lupa",
+      "category": "supermarket",
+      "status": "installable",
+      "package": "@pontix/adapter-lupa"
     }
   ]
 }

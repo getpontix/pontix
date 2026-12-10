@@ -188,6 +188,35 @@ behind a login and bot protection that Pontix does not work around. The
 timetable covers long-distance, high-speed and medium-distance trains;
 Cercanías is not in it. See [../adapters/renfe/README.md](../adapters/renfe/README.md).
 
+### `lupa` — Club Lupa (supermarket loyalty app, read-only)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the API of Lupa's own loyalty app |
+| Category | `supermarket` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-10, anonymously: products, stores and fresh offers. Tickets and coupons: not run with a token yet** |
+| Base | `https://digitalexposer.konvergence.it/egapi/api/Lupa/` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_products` | products by name: id, name, image. No price | none |
+| `get_product` | one product's label: nutrition lines, ingredients, storage, producer, alcohol, safety. No price | none |
+| `find_stores` | stores by city, postal code and/or province: id, address, coordinates | none |
+| `fresh_offers` | one store's fresh-food offers, repeats removed, with approximate prices (the API rounds to the euro) | none |
+| `list_tickets` | your tickets newest first: id, date, amount, store, amount saved | your token |
+| `get_ticket` | one of your tickets from its PDF: item lines with the exact price, total, VAT, club points, date and till | your token |
+| `list_coupons` | your current and upcoming coupons | your token |
+
+The product, store and offer tools are anonymous. The three about your own
+account need the `token` header your own app sends, captured once with an HTTPS
+proxy on your own device and pasted as `PONTIX_LUPA_TOKEN` or in the panel; the
+card code is read from it, and there is no password handling. It is the app and
+not the online shop on purpose: the shop is behind an F5 bot filter, which
+Pontix does not work around. Activating a coupon is a write and is not offered.
+The ticket PDF is read by a small in-adapter reader that refuses encrypted files
+and Type0 fonts. See [../adapters/lupa/README.md](../adapters/lupa/README.md).
+
 ### `telegram` — Telegram (your own account, read-only)
 
 | | |
