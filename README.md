@@ -147,11 +147,14 @@ client allows it (Claude Code keeps it in your system keychain):
 Restart the client, then ask it for `pontix_status` to see which modules came up
 and what each one still needs.
 
-**Connector updates without a new image.** In the panel, a connector with a newer
-release has an Update button: it installs that official `@pontix/adapter-*`
-version into `/data/modules` (only after its npm provenance verifies against this
-repository's release workflow) and the running server swaps it in, with a Roll
-back to the image's copy. It contacts `registry.npmjs.org` and
+**Connectors without a new image.** In the panel, a connector with a newer
+release has an Update button, and an official connector the image does not carry
+(one published after the image was built) has an Install button: either installs
+that official `@pontix/adapter-*` version into `/data/modules` (only after its npm
+provenance verifies against this repository's release workflow) and the running
+server picks it up, with a Roll back to the image's copy for an update and an
+Uninstall for a new connector. A connector that needs a library of its own still
+arrives with a new image. It contacts `registry.npmjs.org` and
 `tuf-repo-cdn.sigstore.dev`; set `PONTIX_PANEL_MODULE_UPDATES=false` to turn it
 off. Details: [panel README](packages/panel/README.md#container-updates-how-a-connector-is-verified-before-it-runs).
 

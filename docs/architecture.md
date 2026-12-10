@@ -218,13 +218,15 @@ they could genuinely differ, and there the deliberate install wins.
 means no layer) may hold `active.json`, `{ "<id>": "<version>" }`, and a copy of
 that adapter in `adapter-<id>@<version>/`. The copy is used only when its version
 is strictly newer than the one baked into the image, so a newer image always
-beats a stale layer. The layer only updates ids the image already has: an
-adapter present solely in the layer is neither resolved nor discovered. Any
+beats a stale layer. An id the image does not have at all is the exception: the
+layer's copy is then the only one, so it is resolved and discovered whatever its
+version (`pontix inspect` reports it with `layerOnly: true`), and this is how the
+panel adds a connector without a new image. Any
 defect in it (bad JSON, a version that is not a plain release, a package whose
 name or version disagrees with its directory, an entrypoint outside the version
 directory, a missing file) is ignored and the baked copy loads. `pontix inspect`
 reports such a module as `install: "layer"`, with `imageVersion` for the copy it
-replaces.
+replaces, or `layerOnly: true` when there is none.
 
 A running `pontix serve` follows `active.json` (polled every two seconds, and
 free when no layer is configured). It compares what each module resolves to with
@@ -234,6 +236,19 @@ module's resolved entry differs it imports the new version and swaps it in
 through the runtime's `replaceModule`: the module's tools leave every connected
 client and return from the new code, clients get `tools/list_changed`, and the
 old sessions close once calls in flight return. No restart is needed.
+
+The same poll adds and removes connectors the image does not have. An id that
+`active.json` names and the server has not loaded is imported and handed to the
+runtime's `addModule`, which loads it switched off; the server's list of loaded
+modules grows with it, so the panel's choice, which may already name the id,
+is applied at the next poll and the module starts serving with no restart. When
+`active.json` drops an id that only the layer had, the server calls
+`removeModule`: the module is taken down like a disabled one and forgotten. This
+is only done while the panel's choice is followed: naming modules on the command
+line fixes the set for the life of the process. An unreadable `active.json`
+removes nothing. Node cannot unload code it imported, so a removed connector's
+module stays in memory until the process restarts, which is also when its files
+are deleted.
 
 A swap never trades a working module for a broken one. The new adapter's
 credentials are resolved before anything is taken down; if that fails, the
@@ -297,6 +312,8 @@ dependencies; the rest are found as checkouts).
 **Live swap.** The panel only writes `active.json`; `pontix serve` follows it and
 swaps the module through `replaceModule` with no restart (rules above: nothing
 broken replaces something working; a refused version is not retried on a timer).
+A connector the image does not have is added through `addModule` the same way, and
+removed through `removeModule` on uninstall.
 
 **Installer verification chain** (`packages/panel/src/module-layer.ts`), refusing
 and writing nothing at the first failure: the request names only a connector id
@@ -310,12 +327,18 @@ publishes, and record that workflow as its build; the tarball is downloaded once
 no symlinks, absolute paths or traversal; the adapter's `@pontix/core` peer range
 must accept the image's core, and no dependency beyond the contract's one
 exception (`telegram` and `@mtcute/node`, at the exact version the image has) is
-allowed, otherwise the answer is "needs a new image". No lifecycle script runs and
+allowed, otherwise the answer is "needs a new image". That rule is "unchanged from
+the image's copy", so a connector the image does not have, which has no copy to
+vouch for a library, may bring none: only `@pontix/core`. Adapters that depend on
+nothing else (Renfe, Lupa) install this way; one with a library arrives with a
+new image. No lifecycle script runs and
 `npm` is never invoked.
 
-**Rollback and cleanup.** Rollback removes the id from `active.json`, so the
-server swaps the image's copy back in; the version directory stays, because a
-running server may import files from it lazily. Cleanup runs once, when the panel
+**Rollback, uninstall and cleanup.** Rollback removes the id from `active.json`, so
+the server swaps the image's copy back in; uninstall does the same for a connector
+the image does not have, so the server removes it (and the panel switches it off).
+The version directory stays in both, because a running server may import files
+from it lazily. Cleanup runs once, when the panel
 starts (before anything is served): it deletes directories `active.json` does not
 reference, interrupted temp directories and entries not newer than the image's, so
 a newer image always wins over an old layer. The panel's start-up log reports it
@@ -323,7 +346,8 @@ a newer image always wins over an old layer. The panel's start-up log reports it
 
 **Trust model.** Without this, changing the code that runs needs the host. With
 it, whoever holds the panel passphrase can change which official,
-provenance-verified connector version runs. They cannot run anything this
+provenance-verified connector version runs, and which official connectors run at
+all, with no new image. They cannot run anything this
 repository's release workflow on `main` did not build and sign; the guarantee is
 only as strong as that workflow and the npm account behind it, and it says the
 code is authentic, not harmless.

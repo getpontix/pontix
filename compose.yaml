@@ -45,9 +45,9 @@ services:
       PONTIX_FILES_MAX_TOTAL_BYTES: ${PONTIX_FILES_MAX_TOTAL_BYTES:-}
       PONTIX_FILES_TTL_DAYS: ${PONTIX_FILES_TTL_DAYS:-}
       PONTIX_PANEL_ICONS: /icons
-      # The panel's Update button installs a newer official connector into
+      # The panel's Update and Install buttons put a newer, or a new, official connector into
       # /data/modules (verified against its npm provenance) and the running
-      # server swaps it in, with no new image. On by default in this image; set
+      # server picks it up, with no new image. On by default in this image; set
       # to false to make the image the only source of connector code. It needs
       # outbound HTTPS to registry.npmjs.org and tuf-repo-cdn.sigstore.dev (the
       # Sigstore trust root, cached in /data/tuf). Nothing else is contacted.

@@ -92,7 +92,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
 | `PONTIX_PANEL_UPDATE_CHECK` | on | `off` skips every registry and GitHub request, and every icon download; the panel then never shows "update available". See below. |
-| `PONTIX_PANEL_MODULE_UPDATES` | on in a container | `false` stops the panel installing connector updates into the module layer (`/data/modules`). See "Container updates" below. |
+| `PONTIX_PANEL_MODULE_UPDATES` | on in a container | `false` stops the panel installing connectors and their updates into the module layer (`/data/modules`), so only what the image carries can run. See "Container updates" below. |
 | `PONTIX_PANEL_PUBLIC_URL` | — | The panel's external base URL, e.g. `https://pontix.example.com`. When set, the OAuth sign-in redirects to `<it>/oauth/callback` instead of `http://127.0.0.1:<port>/oauth/callback`. Must be `https://` (`http://` only for loopback), the bare origin with no path, query, fragment or credentials; anything else refuses to start. Operator-set only, never read from a request. It is also the base of the download links a connector hands out for files it stored (`<it>/files/<module>/<ref>`); unset, those links use `http://127.0.0.1:<port>`. |
 | `PONTIX_FILES_DIR` | `$PONTIX_DATA_DIR/files`, else `~/.config/pontix/files` | Where connectors store files for you to download (for example a Telegram attachment), and where the files you upload from the panel go. Laid out `<module>[@account]/<ref>/blob` for what a connector saves and `<module>[@account]/uploads/<ref>/blob` for what you upload; the Docker image creates it on the volume. Server and panel must see the same path. The panel's Files view shows it but cannot change it; see [The Files view](#the-files-view). |
 | `PONTIX_FILES_MAX_BYTES` | `52428800` (50 MiB) | Largest file a connector may store or you may upload; a bigger one is refused before or while it is written, and nothing is kept. |
@@ -127,7 +127,7 @@ made by the panel process, so the page's policy stays `connect-src 'self'`.
   `tuf-repo-cdn.sigstore.dev` (the Sigstore trust root, cached in `/data/tuf`).
   Verification itself is offline: the signed bundle comes from the registry.
   `PONTIX_PANEL_UPDATE_CHECK=off` does not stop it, because it only runs when you
-  press Update; `PONTIX_PANEL_MODULE_UPDATES=false` removes the button.
+  press Update or Install; `PONTIX_PANEL_MODULE_UPDATES=false` removes the buttons.
 - What the badge tells you to do depends on how the connector was installed
   (`pontix inspect` reports it as `install`): in a checkout, `git pull && pnpm
   install && pnpm -r build`; in a container (detected from `/.dockerenv` or
@@ -227,11 +227,14 @@ old code in memory, so **restart your MCP client** to load the new connector.
 A checkout or a layout the panel does not recognise gets the command to run by
 hand instead of a button.
 
-Inside Docker the container is read-only, so there is no **Install** button.
-Every official connector already in the image is available; one published later
-arrives with the next image. Run `docker compose pull` and recreate the
-container. (Updating a connector the image already has is different: see
-"Container updates".)
+Inside Docker the container is read-only, so no package manager runs. With module
+updates on (the default in a container) an official connector the image does not
+carry, such as one published after the image was built, still gets an **Install**
+button: the panel downloads it into the module layer, verifies it exactly as it
+does an update, and the running server loads it live. The new connector starts
+switched off; enable it like any other. See "Container updates". With
+`PONTIX_PANEL_MODULE_UPDATES=false` there is no button: the connector arrives
+with the next image, so run `docker compose pull` and recreate the container.
 
 ## Docker
 
@@ -431,22 +434,43 @@ then the running server swaps it in within a couple of seconds: the row says
 the registry's `latest`, read by the panel; the request carries only the
 connector id. A connector running from the layer shows "Running vX from the
 module layer (image has vY)" and a **Back to the image's version** button
-(`POST /api/modules/<id>/rollback`), which also applies live. A refusal (wrong
-signer, no provenance, checksum mismatch, a core or dependency the image does
-not satisfy, no network) is shown in the row with its reason, and nothing is
-written. Set `PONTIX_PANEL_MODULE_UPDATES=false` to turn this off: the panel then
-says there is no button and to rebuild the image. The layer (`/data/modules`) and
-the Sigstore trust-root cache (`/data/tuf`) live in the data volume, so they
-survive a container being recreated and are cleaned up once, at panel start.
+(`POST /api/modules/<id>/rollback`), which also applies live.
+
+**A connector the image does not carry.** The catalogue shows **Install** on an
+official connector that is published but not baked into the image
+(`POST /api/catalog/<id>/install`; the descriptor is `kind: "layer"`). It goes
+through the same checks as an update, the running server loads it without a
+restart, and it appears in the list switched off, with its settings and
+credentials like any other. It is shown as "Running vX, installed from the panel
+into the module layer. It is not part of the image." with an **Uninstall** button
+(`POST /api/modules/<id>/uninstall`) in place of "Back to the image's version",
+since there is no image copy to go back to. Uninstall removes it from the layer,
+switches it off and takes it out of the running server, live; credentials you
+saved for it stay. Its files are deleted at the next start, like a rolled-back
+version. If a later image bakes the same connector at that version or newer, the
+image's copy wins and the layer entry is dropped at start. A connector that needs
+a library of its own (anything beyond `@pontix/core`) cannot be installed this
+way: there is no baked copy to vouch for the library, so the panel refuses it with
+"this needs a new image". Connectors that depend only on `@pontix/core` (Renfe,
+Lupa) work.
+
+A refusal (wrong signer, no provenance, checksum mismatch, a core or dependency
+the image does not satisfy, no network) is shown in the row with its reason, and
+nothing is written. Set `PONTIX_PANEL_MODULE_UPDATES=false` to turn this off: the
+panel then says there is no button and to rebuild the image. The layer
+(`/data/modules`) and the Sigstore trust-root cache (`/data/tuf`) live in the data
+volume, so they survive a container being recreated and are cleaned up once, at
+panel start.
 
 Trust model: whoever holds the panel passphrase can change which *official,
 verified* connector version runs, without access to the host. They cannot install
 anything that was not built and signed by this repository's release workflow.
 
 In a container a connector is normally updated by pulling a new image. The panel
-can also install a newer **official** connector into the module layer
-(`<data dir>/modules`, or `PONTIX_MODULES_DIR`) and the running server swaps it
-in live; **rollback** returns to the copy baked into the image. Directories the
+can also install a newer **official** connector, or one the image does not carry,
+into the module layer (`<data dir>/modules`, or `PONTIX_MODULES_DIR`) and the
+running server swaps it in or adds it live; **rollback** returns to the copy baked
+into the image, and **uninstall** removes a connector that has none. Directories the
 layer no longer references are deleted at the next start, never while a server
 may still be running from them. The installer
 lives in `src/module-layer.ts`. Before anything is activated it checks, in order,
@@ -455,7 +479,8 @@ and refuses (writing nothing) at the first failure:
 1. **What is asked for.** Only `@pontix/adapter-<id>` at a plain release
    (`1.2.3`: no prerelease, no range, no tag). The name, the registry and every
    URL come from the installer, never from a request. A version the image
-   already has, or one older, is refused.
+   already has, or one older, is refused. An id the image does not carry at all
+   has nothing to be newer than, and is checked the same way from step 2 on.
 2. **Provenance, fail closed.** The version must carry a Sigstore-signed SLSA
    provenance statement, verified with the `sigstore` package against the
    Sigstore trust root (fetched through TUF into `<data dir>/tuf`). The signer is
@@ -476,15 +501,17 @@ and refuses (writing nothing) at the first failure:
 5. **It must fit the image.** The package's `@pontix/core` peer range must accept
    the core the image carries, and it may bring no dependency beyond the
    adapter contract's one exception (`telegram` and `@mtcute/node`), and then
-   only at the exact version the image already has. Otherwise the answer is
-   "this needs a new image".
+   only at the exact version the image already has. A connector the image does
+   not carry has no copy to vouch for any library, so it may bring none: only
+   `@pontix/core`. Otherwise the answer is "this needs a new image".
 6. **No code runs at install.** `npm` is not used and no lifecycle script runs.
    There is no second copy of `@pontix/core`: the version directory links the
    image's own, and the image's `@mtcute/node` for telegram.
 
 `active.json` is then rewritten atomically (temp file and rename), keeping every
-other id. **Rollback** only removes the id from `active.json`: the version directory stays,
-because the running server may still be using it until it swaps back. **Cleanup**,
+other id. **Rollback** and **uninstall** only remove the id from `active.json`: the version
+directory stays, because the running server may still be using it until it swaps
+back or lets go. **Cleanup**,
 at the next start, deletes version directories `active.json` does not reference,
 interrupted temp directories, and entries whose version is not newer than the
 image's (a newer image always wins over an older layer); an image version that
@@ -496,7 +523,7 @@ copies. If the signature verifier cannot be loaded the install is refused
 
 **Trust model.** Turning this on means whoever holds the panel passphrase can
 change which official, provenance-verified connector version runs in the
-container, without a new image. The signature chain guarantees that code came
+container, and which official connectors run at all, without a new image. The signature chain guarantees that code came
 from this project's release workflow on `main`; it does not say the code is
 harmless, and it is only as strong as that workflow and the npm account behind
 it. Installs run one at a time, and only the panel ever writes the layer. Set
