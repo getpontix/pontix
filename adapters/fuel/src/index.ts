@@ -17,7 +17,7 @@ import { searchStationsTool } from "./tools/search-stations.js";
  */
 export default defineAdapter<FuelSession>({
   id: ADAPTER_ID,
-  displayName: "Fuel prices",
+  displayName: "Gasolineras",
   homepage: "https://geoportalgasolineras.es",
   sourceKind: "official_api",
   category: "transport",

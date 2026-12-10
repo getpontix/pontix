@@ -31,7 +31,7 @@
     },
     {
       "id": "fuel",
-      "name": "Fuel prices",
+      "name": "Gasolineras",
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-fuel"
