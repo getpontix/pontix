@@ -1,16 +1,27 @@
 # @pontix/adapter-renfe
 
 Finds [Renfe](https://www.renfe.com) stations, the trains between two stations on
-a date, the live status of a train and the current service alerts. It reads the
-open data Renfe publishes on [data.renfe.com](https://data.renfe.com); nothing
-here touches the signed-in website.
+a date, their prices, the live status of a train and the current service alerts.
+Timetables, status and alerts come from the open data Renfe publishes on
+[data.renfe.com](https://data.renfe.com). Prices come from Renfe's public sales
+site, read as a visitor with no account reads it; nothing here touches the
+signed-in website.
 
 - Category: `transport`, country `ES`.
-- Source kind: `official_api` — published open data from the operator itself.
-- Access: anonymous and read-only. No account, no sign-in, no cookies.
-- Field names confirmed 2026-12-10, anonymously, against the live archive and feeds.
+- Source kind: `private_api`. The open data is published and stable; fares come from
+  the sales site's own, undocumented calls, so the connector is labelled by the
+  less stable of its two sources and can break without warning.
+- Access: anonymous and read-only. No account, no sign-in. The open-data tools use
+  no cookies; `renfe_search_fares` keeps the sales site's cookies in memory for
+  one search and drops them.
+- Field names confirmed 2026-12-10, anonymously, against the live archive, feeds
+  and sales site.
 
 ## Data and licence
+
+Fares are the exception to what follows: they are not open data. They come from
+the sales site and carry their own line, `Data: Renfe sales site (venta.renfe.com)`;
+see [Fares](#fares-renfe_search_fares).
 
 **Data: Renfe (CC BY 4.0).** The timetable and the real-time feeds are published
 by Renfe Operadora under the
@@ -37,11 +48,43 @@ None. The connector declares no credential field, so there is nothing to set.
 | --- | --- | --- |
 | `renfe_search_stations` | yes | Works: `query` (every word must be in the name, any case, accents ignored) and `limit`. Returns id and name, and the total |
 | `renfe_search_trips` | yes | Works: `origin`, `destination` (a station id or a name; a city such as `Madrid` covers all its stations) and `date` (`YYYY-MM-DD`). Returns each train with `tripId`, train number, service, departure and arrival, duration and where it is heading. Earliest first |
+| `renfe_search_fares` | yes | Works: `origin`, `destination` (a station id or a name; `Madrid` alone searches all its stations, any other city must be one station), `date` (`YYYY-MM-DD`, today or later) and `limit`. One adult, one way. Returns each train with departure and arrival, duration, whether it is direct, the train types, whether it is available, the cheapest price and every fare (name, price in euros, conditions). Cached for 5 minutes |
 | `renfe_train_status` | yes | Works: a `tripId` (or a train number). On time, late or early, delay in minutes, expected times at the next stops in local time and, when published, the position |
 | `renfe_service_alerts` | yes | Works: current alerts, newest first, optionally filtered by words |
 
 No tool returns data about other people, so none needs the third-party opt-in.
 Descriptions are in English and Spanish.
+
+## Fares (`renfe_search_fares`)
+
+One search is one anonymous session on `https://venta.renfe.com`, the site anyone
+reaches from renfe.com to buy a ticket: the home page (cookies), a DWR call for a
+script session id, the search form (which redirects to the results page) and the
+DWR call that lists the trains with their prices. Nothing is sent that a browser
+without an account would not send, the cookies live in memory for that one search,
+and one call is one search: no retries.
+
+- **Station codes.** The sales site uses the same numeric codes as the GTFS stop
+  ids (Santander `14223`, Madrid-Chamartín `17000`), so stations are resolved from
+  the timetable. A city that stands for several stations is searched as one only
+  for `Madrid` (`MADRI`, the one city code seen in a real search); for any other
+  city the tool asks for one station and lists the candidates. A code is never
+  guessed.
+- **The DWR reply** is a script whose value is a JavaScript object literal.
+  `src/dwr.ts` is a small recursive-descent reader for that literal. It never uses
+  `eval`, `Function` or `vm`: anything that is not a plain literal is an error.
+- **A waiting queue.** If Renfe puts the sales site behind a waiting room
+  (Queue-it: a redirect off `venta.renfe.com` to `queue-it.net`, or its headers),
+  the tool says so ("Renfe has a waiting queue active right now ... try again
+  later") and stops. It does not wait in the queue, retry, or touch queue tokens.
+  A `401`/`403` is reported the same way and is not worked around either. The
+  queue scripts that the home page may include do not count as a queue; only a
+  redirect or a response that says so does.
+- **What a result is.** A snapshot of one adult, one way, with the prices the site
+  shows a visitor. Prices change with demand, hence the 5-minute cache. Fares that
+  depend on a profile (large family, discount cards, children) are not offered.
+- **`User-Agent`.** The sales site needs an ordinary browser one; nothing else is
+  disguised.
 
 ## How it works
 
@@ -60,14 +103,16 @@ Descriptions are in English and Spanish.
 
 ## Limits, said plainly
 
-- **Fares and your own trips are not offered.** Neither is in the open data. The
-  only way to them is the signed-in website, behind a login and bot protection,
-  and Pontix does not get around either.
+- **Your own trips are not offered**, and neither is buying. They need the
+  signed-in website, behind a login and bot protection, and Pontix does not get
+  around either. Fares are one-way, for one adult, from the public sales site; no
+  return trips, no discount profiles, no seat choice.
 - **No Cercanías (commuter) timetable.** Its archive is 16 MB and unpacks to
   about 280 MB of stop times, too much to keep in memory. Cercanías trains do
   appear in the real-time feeds and in the alerts, but their stops have no names
   here and `renfe_search_trips` does not list them.
-- **No seat availability and no booking.** Scheduled times only.
+- **No seat availability and no booking.** `available` says whether a fare is on
+  sale, not how many seats are left. The other tools return scheduled times only.
 - **Service day, not calendar day.** `renfe_search_trips` lists the trains whose
   service day is the date asked. A train that left the evening before and runs
   past midnight is listed under the day it left.

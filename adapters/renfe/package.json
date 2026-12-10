@@ -1,7 +1,7 @@
 {
   "name": "@pontix/adapter-renfe",
   "version": "0.2.0",
-  "description": "Pontix connector for Renfe: station search, train timetables between two stations and real-time train status, from Renfe's open data (CC BY 4.0). Anonymous and read-only.",
+  "description": "Pontix connector for Renfe: station search, train timetables, one-way fares and real-time train status, from Renfe's open data (CC BY 4.0) and its public sales site. Anonymous and read-only.",
   "keywords": [
     "pontix",
     "mcp",
@@ -9,6 +9,7 @@
     "renfe",
     "trains",
     "gtfs",
+    "fares",
     "transport"
   ],
   "pontix": {
@@ -16,8 +17,8 @@
     "category": "transport",
     "icon": "https://data.renfe.com/base/images/favicon.ico",
     "descriptions": {
-      "en": "Finds stations, train times between two stations and live delays.",
-      "es": "Busca estaciones, horarios de trenes entre dos estaciones y retrasos en directo."
+      "en": "Finds stations, train times and prices between two stations and live delays.",
+      "es": "Busca estaciones, horarios y precios de trenes entre dos estaciones y retrasos en directo."
     }
   },
   "homepage": "https://pontix.dev",

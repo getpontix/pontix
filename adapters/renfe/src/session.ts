@@ -1,6 +1,8 @@
 import { HttpClient, TtlCache, type AdapterContext, type AdapterSession } from "@pontix/core/adapter";
 import type { Gtfs } from "./gtfs.js";
 import { ADAPTER_ID } from "./ids.js";
+import { SalesSite, type FareSearchParams } from "./sales-site.js";
+import type { FareSearchResult } from "./fares.js";
 import { assertFeed, FEED_PATHS, type FeedName } from "./realtime.js";
 import { loadTimetable, TIMETABLE_PATH } from "./timetable.js";
 
@@ -29,6 +31,8 @@ export interface RenfeSession extends AdapterSession {
   timetable(): Promise<Gtfs>;
   /** One real-time feed as Renfe published it. Kept for 30 seconds, and shared by concurrent callers. */
   feed(name: FeedName): Promise<unknown>;
+  /** One-way fares from the sales site: one search with its own cookies, nothing kept between calls. */
+  fares(params: FareSearchParams): Promise<FareSearchResult>;
 }
 
 function client(context: AdapterContext, baseUrl: string): HttpClient {
@@ -48,6 +52,7 @@ function client(context: AdapterContext, baseUrl: string): HttpClient {
 export async function createSession(context: AdapterContext): Promise<RenfeSession> {
   const staticHttp = client(context, TIMETABLE_ORIGIN);
   const realtimeHttp = client(context, REALTIME_ORIGIN);
+  const salesSite = new SalesSite(context);
   const feeds = new TtlCache<unknown>(FEED_TTL_MS, 8);
   const feedsLoading = new Map<FeedName, Promise<unknown>>();
 
@@ -111,6 +116,7 @@ export async function createSession(context: AdapterContext): Promise<RenfeSessi
   return {
     timetable,
     feed,
+    fares: (params) => salesSite.searchFares(params),
     async healthcheck(): Promise<void> {
       // The headers are enough to prove the file is there; the archive itself
       // is only downloaded and parsed when a tool needs it.
