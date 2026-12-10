@@ -344,6 +344,18 @@ reference, interrupted temp directories and entries not newer than the image's, 
 a newer image always wins over an old layer. The panel's start-up log reports it
 (`module layer ready: N stale directories removed, M entries dropped`).
 
+**Installing what is enabled, at start.** After the panel is listening it
+compares the ids enabled in `panel.json` with what `pontix inspect` lists (image
+plus layer) and installs each missing one at the registry's `latest` release
+through the same `ModuleLayer.install`, so an existing install survives
+connectors leaving the image. It lives in the panel because the panel owns the
+config and the installer; `pontix serve` never blocks on the network and picks
+each connector up through the layer watcher. Failures are kept per connector
+(`GET /api/modules` reports them as `pendingInstalls`), retried at most six times
+per start (now, then 1, 2, 4, 8, 16 minutes) when the cause is transient, never
+retried when the package itself was refused, and skipped entirely with
+`PONTIX_PANEL_MODULE_UPDATES=false`. See `packages/panel/src/startup-install.ts`.
+
 **Trust model.** Without this, changing the code that runs needs the host. With
 it, whoever holds the panel passphrase can change which official,
 provenance-verified connector version runs, and which official connectors run at
