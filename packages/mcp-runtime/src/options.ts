@@ -17,6 +17,13 @@ export interface FileStoreHost {
  * the code that happens to call it.
  */
 export interface ServeOptions {
+  /**
+   * Start with no module at all instead of refusing. For a host that adds
+   * modules while it runs (`addModule`), such as a container whose connectors
+   * are installed from npm after start. Without it an empty list is a usage
+   * error: nothing could ever be served.
+   */
+  readonly allowEmpty?: boolean | undefined;
   /** The version reported as the MCP `serverInfo.version`; the host's own, since this package cannot know which CLI embeds it. */
   readonly version?: string | undefined;
   readonly requestsPerMinute?: number | undefined;

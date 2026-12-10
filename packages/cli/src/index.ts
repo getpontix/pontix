@@ -32,7 +32,7 @@ import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
 import { panelStamp } from "./watch-enabled.js";
 import { followLayerAndPanel, type Served } from "./follow.js";
-import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, type AdapterEntry } from "./registry.js";
+import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, installHint, loadAdapter, loadAdapterEntry, moduleLayerDir, type AdapterEntry } from "./registry.js";
 
 const USAGE = `pontix — MCP connectors for services without an official API
 
@@ -191,7 +191,14 @@ async function main(argv: readonly string[]): Promise<void> {
     ...(secretKey === undefined ? {} : { secretKey }),
   };
   const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
-  const serveOptions = { ...shared, thirdPartyConsent, ...(enabled === undefined ? {} : { enabled }) };
+  // Nothing installed yet is a valid start when the layer can add connectors
+  // while this runs (`follow`): resolveModules refused every other case.
+  const serveOptions = {
+    ...shared,
+    thirdPartyConsent,
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(adapters.length === 0 ? { allowEmpty: true } : {}),
+  };
   // The panel's choice is followed only when nothing was named: naming modules
   // is the escape hatch from the panel, so the panel does not get to change them
   // afterwards either.
@@ -467,7 +474,10 @@ async function resolveModules(
   }
 
   const discovered = discoverAdapterIds();
-  if (discovered.length === 0) {
+  // With a module layer there is a way to get a connector without restarting:
+  // the container image ships none, and the panel installs them from npm while
+  // this server runs. Without one, an empty server could never gain anything.
+  if (discovered.length === 0 && moduleLayerDir() === undefined) {
     throw new Error(`No modules installed. Try: ${installHint("@pontix/adapter-duin")}`);
   }
 
@@ -502,9 +512,12 @@ async function resolveModules(
         adapters.map((adapter) => adapter.id).filter((id) => loadedEntries.get(id)?.layerOnly !== true),
   );
   if (enabled.length === 0) {
-    logger.warn("no module is enabled; enable one in the control panel and it will start without a restart", {
-      installed: discovered.join(", "),
-    });
+    logger.warn(
+      discovered.length === 0
+        ? "no connector is installed; install one from the control panel and it will start without a restart"
+        : "no module is enabled; enable one in the control panel and it will start without a restart",
+      { installed: discovered.join(", ") },
+    );
   }
   return { adapters, loadedEntries, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
 }

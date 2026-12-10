@@ -56,8 +56,11 @@ jobs:
 
   # The real Docker stack: builds the image from this commit, starts compose.yaml
   # under a throwaway project name and checks the panel, the MCP endpoint and the
-  # sign-in browser's password. It signs in to nothing and reaches no connector's
-  # service; the only outbound traffic is pulling the pinned browser image.
+  # sign-in browser's password. The image ships no connector, so it also installs
+  # the anonymous official `renfe` connector from the real npm registry through
+  # the panel and checks it is served, live and after a start-up install. It signs
+  # in to nothing and reaches no connector's service; the outbound traffic is the
+  # pinned browser image, registry.npmjs.org and tuf-repo-cdn.sigstore.dev.
   # scripts/e2e-docker.sh does the work and always runs `docker compose down -v`.
   docker-e2e:
     runs-on: ubuntu-latest

@@ -1,7 +1,7 @@
 name: docker
 
-# Builds the image that `compose.yaml` runs: the panel and the HTTP MCP server,
-# every official connector baked in.
+# Builds the image that `compose.yaml` runs: the panel and the HTTP MCP server.
+# It carries no connector: they are installed from npm into the module layer.
 #
 # - A pull request that touches the image builds it for linux/amd64 without
 #   pushing, so a broken Dockerfile fails before it reaches main.
@@ -22,7 +22,6 @@ on:
       - docker/**
       - compose.yaml
       - packages/**
-      - adapters/**
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -77,7 +76,7 @@ jobs:
           persist-credentials: false
 
       # The image has a version of its own (the root package.json, the "."
-      # release-please component), bumped by any change to what it bakes. The
+      # release-please component), bumped by any change to what it ships (the engine only). The
       # CLI version alone missed panel- and adapter-only releases, and the same
       # tag was pushed again with different content (#91).
       - name: Read the versions

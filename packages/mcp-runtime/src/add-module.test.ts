@@ -75,6 +75,30 @@ async function serve(first: Made, env: Record<string, string> = {}) {
   return { built, client, names };
 }
 
+describe("starting with no module", () => {
+  it("is refused unless the host says modules will arrive", async () => {
+    await expect(buildServer([], {})).rejects.toThrow("No modules to serve");
+  });
+
+  it("serves only pontix_status, then a module added later once it is enabled", async () => {
+    const built = await buildServer([], { allowEmpty: true });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await Promise.all([built.server.connect(serverTransport), client.connect(clientTransport)]);
+    teardown.push(async () => {
+      await client.close();
+      await built.close();
+    });
+    const names = async () => (await client.listTools()).tools.map((tool) => tool.name).sort();
+    expect(await names()).toEqual(["pontix_status"]);
+
+    await built.addModule(make("alpha").adapter);
+    await built.setEnabled(["alpha"]);
+
+    expect(await names()).toEqual(["alpha_ping", "pontix_status"]);
+  });
+});
+
 describe("adding a module while the server runs", () => {
   it("loads it switched off: no tools and no session until it is enabled", async () => {
     const first = make("alpha");
