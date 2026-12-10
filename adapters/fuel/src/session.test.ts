@@ -128,11 +128,11 @@ describe("the session", () => {
     await expect(session.products()).rejects.toMatchObject({ code: "upstream_changed" });
   });
 
-  it("checks health with the small product list only", async () => {
+  it("starts without touching the network, so a slow Ministry host never holds up the server", async () => {
     const fetchMock = routes();
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(context());
     await session.healthcheck();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

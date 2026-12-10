@@ -80,8 +80,9 @@ export async function createSession(context: AdapterContext): Promise<FuelSessio
     stationsFor: (productId) => perProduct(productId),
     allStations: () => full("all"),
     async healthcheck(): Promise<void> {
-      // The small product list proves the service is up; the big ones are only fetched when a tool needs them.
-      await http.request("/Listados/ProductosPetroliferos/");
+      // Nothing to check at start: the service is public, with no account or key to prove. A network probe
+      // here would hold up every server start on the Ministry's host (slow or unreachable from some networks)
+      // and switch the module off over a passing outage. Each tool reports `upstream_unavailable` instead.
     },
     async close(): Promise<void> {
       // The memos hold nothing a new session would reuse: they die with this one.
