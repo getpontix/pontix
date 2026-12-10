@@ -21,6 +21,7 @@ import { LOGIN_LOCALES, LoginSessions, type LoginSessionLimits } from "./login-s
 import { Updater, type CommandRunner, type PlannedInstall } from "./updater.js";
 import { OFFICIAL_PACKAGE, UpdateChecker, checkUpdates, compareVersions, type ModuleUpdate, type OfficialConnector, type UpdatesAnswer } from "./updates.js";
 import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
+import type { StartupInstallStatus } from "./startup-install.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
@@ -129,6 +130,12 @@ export interface PanelOptions {
    * one (and runs its cleanup once) when the switch allows; a test hands in a fake.
    */
   readonly moduleLayer?: Pick<ModuleLayer, "install" | "rollback" | "uninstall"> | null;
+  /**
+   * What the start-up installer found wrong with connectors the config enables
+   * but nothing holds. `GET /api/modules` reports it, so the page can show each
+   * as that connector's problem. `index.ts` builds it in a container.
+   */
+  readonly startupInstalls?: { status(): readonly StartupInstallStatus[] };
   /** Runs the package manager for an update. A test hands in a stub; none ever runs a real one. */
   readonly runner?: CommandRunner;
   /**
@@ -491,6 +498,7 @@ async function handle(
     const listed = await listModules(config, options.sources, options.secrets);
     // Fire and forget: the page shows lettering until the file exists.
     for (const module of listed) registry.icons?.ensure(module.id, module.icon);
+    const pendingInstalls = options.startupInstalls?.status() ?? [];
     send(response, 200, {
       modules: marked(listed, registry.confirming),
       // The file name only, never its contents: the page tells the operator what
@@ -501,6 +509,8 @@ async function handle(
       // Whether this panel can write them, so the page offers a form only when
       // there is somewhere to put what gets typed into it.
       canStore: options.secrets !== undefined,
+      // Enabled connectors that are not installed (yet): each one's own problem, never a list-wide failure.
+      ...(pendingInstalls.length === 0 ? {} : { pendingInstalls }),
       ...(options.loginViewUrl === undefined ? {} : { loginViewUrl: options.loginViewUrl }),
       // Behind the same sign-in check as the rest of this answer.
       ...(options.loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl: options.loginViewOpenUrl }),

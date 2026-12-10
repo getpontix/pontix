@@ -7,6 +7,10 @@ import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
 import { startModuleLayer } from "./layer-start.js";
+import { listModules, type Sources } from "./modules.js";
+import { readConfig } from "./config.js";
+import { StartupInstaller } from "./startup-install.js";
+import { UpdateChecker } from "./updates.js";
 import { existsSync } from "node:fs";
 
 /**
@@ -82,10 +86,36 @@ async function main(): Promise<void> {
   const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
+  const sources: Sources = {
+    cli: process.env["PONTIX_CLI"] ?? "pontix",
+    envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),
+    statusFile:
+      process.env["PONTIX_STATUS_FILE"] ?? join(homedir(), ".config", "pontix", "status.json"),
+    iconDir:
+      process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
+    // The same file `pontix serve` reads for each primary account's name.
+    accountsFile: process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()),
+    // What each connector's own account said about its field names.
+    confirmationsFile:
+      process.env["PONTIX_CONFIRMATIONS_FILE"] ?? join(homedir(), ".config", "pontix", "confirmations.json"),
+  };
   const container = inContainer();
   const moduleLayer = await startModuleLayer({ container });
+  const updateCheckOff = process.env["PONTIX_PANEL_UPDATE_CHECK"]?.trim().toLowerCase() === "off";
+  // Connectors the config enables but nothing holds are installed after the
+  // panel is up, never in front of it; see startup-install.ts. Only a container
+  // has a layer to install into.
+  const startupInstaller = container
+    ? new StartupInstaller({
+        configPath,
+        installedIds: async () => new Set((await listModules(readConfig(configPath), sources, secrets)).map((module) => module.id)),
+        ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
+        ...(updateCheckOff ? {} : { latest: officialLatest(new UpdateChecker()) }),
+      })
+    : undefined;
   const { listen } = createPanel({
     container,
+    ...(startupInstaller === undefined ? {} : { startupInstalls: startupInstaller }),
     ...(moduleLayer === undefined ? {} : { moduleLayer }),
     ...(passphrase === undefined ? {} : { passphrase }),
     openAccess,
@@ -102,23 +132,9 @@ async function main(): Promise<void> {
     // The same directory the server writes into; the container entrypoint sets it for both.
     // Only the directory and retention: a malformed size limit is the server's to refuse, not a reason for the panel not to start.
     files: readFilesServing(process.env, homedir()),
-    sources: {
-      cli: process.env["PONTIX_CLI"] ?? "pontix",
-      envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),
-      statusFile:
-        process.env["PONTIX_STATUS_FILE"] ?? join(homedir(), ".config", "pontix", "status.json"),
-      iconDir:
-        process.env["PONTIX_PANEL_ICONS"] ?? join(homedir(), ".config", "pontix", "icons"),
-      // The same file `pontix serve` reads for each primary account's name.
-      accountsFile: process.env["PONTIX_ACCOUNTS_FILE"] ?? defaultAccountsPath(homedir()),
-      // What each connector's own account said about its field names.
-      confirmationsFile:
-        process.env["PONTIX_CONFIRMATIONS_FILE"] ?? join(homedir(), ".config", "pontix", "confirmations.json"),
-    },
+    sources,
     // `off` skips every registry request. Anything else leaves the check on.
-    ...(process.env["PONTIX_PANEL_UPDATE_CHECK"]?.trim().toLowerCase() === "off"
-      ? { updates: null }
-      : {}),
+    ...(updateCheckOff ? { updates: null } : {}),
     ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
     ...(loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl }),
     ...(mcpUrl === undefined && mcpTokenFile === undefined
@@ -134,6 +150,7 @@ async function main(): Promise<void> {
   });
 
   const address = await listen();
+  startupInstaller?.start();
   process.stdout.write(`pontix panel listening on http://${address.host}:${address.port}\n`);
   process.stdout.write(
     secrets === undefined
@@ -150,6 +167,15 @@ async function main(): Promise<void> {
       "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",
     );
   }
+}
+
+/** The registry's `latest` release of an official id. Forgets the last answer first: a retry must ask again. */
+function officialLatest(checker: UpdateChecker): (id: string) => Promise<string | null> {
+  return async (id) => {
+    const name = `@pontix/adapter-${id}`;
+    checker.forget(name);
+    return checker.latest(name);
+  };
 }
 
 function readPort(raw: string | undefined): number {
