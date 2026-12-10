@@ -18,7 +18,7 @@
     "icon": "https://www.miteco.gob.es/favicon.ico",
     "descriptions": {
       "en": "Finds the cheapest fuel at the stations near a point or in a town, and the prices of one station.",
-      "es": "Encuentra el combustible más barato en las gasolineras cercanas a un punto o en una localidad, y los precios de una gasolinera."
+      "es": "Encuentra el combustible más barato cerca de un punto o en una localidad, y los precios de una gasolinera."
     }
   },
   "homepage": "https://pontix.dev",

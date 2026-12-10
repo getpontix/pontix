@@ -19,6 +19,8 @@ body:
         - telegram
         - infojobs
         - renfe
+        - lupa
+        - fuel
         - other
     validations:
       required: true

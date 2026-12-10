@@ -222,6 +222,30 @@ Pontix does not work around. Activating a coupon is a write and is not offered.
 The ticket PDF is read by a small in-adapter reader that refuses encrypted files
 and Type0 fonts. See [../adapters/lupa/README.md](../adapters/lupa/README.md).
 
+### `fuel` — Fuel prices in Spain (Ministry open data)
+
+| | |
+| --- | --- |
+| Source | `official_api` — the open data the Spanish Ministry for the Ecological Transition publishes (also on datos.gob.es) |
+| Category | `transport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-10, anonymously: the product and province lists, the per-product station list and the full station list** |
+| Base | `https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `list_products` | the fuels: id, name and short code (`GOA` diesel, `G95E5` 95 petrol) | none |
+| `search_stations` | the cheapest stations for one fuel around a point (radius default 10 km, at most 50) or in a municipality and/or province, sorted by price then distance: id, brand, address, hours, price, straight-line distance, and when the prices were taken | none |
+| `get_station` | every current price of one station, by id | none |
+
+No credential and no sign-in. The product may be given as an id, a code or a plain
+name such as "diesel" or "gasolina 95". Only public-sale stations are listed unless
+`includeRestricted` is set, and a search returns at most 50 stations. Prices are
+reported by the stations and refreshed about every 30 minutes; the connector keeps
+the national list for each fuel (4 MB) and the full list (12 MB) in memory for 30
+minutes. Every result carries the source credit. Not offered: price history,
+maritime stations, routes. See [../adapters/fuel/README.md](../adapters/fuel/README.md).
+
 ### `telegram` — Telegram (your own account, read-only)
 
 | | |

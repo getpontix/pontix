@@ -11,5 +11,6 @@
   "adapters/mercadona": "0.7.0",
   "adapters/infojobs": "0.6.0",
   "adapters/renfe": "0.4.0",
-  "adapters/lupa": "0.3.0"
+  "adapters/lupa": "0.3.0",
+  "adapters/fuel": "0.1.0"
 }
