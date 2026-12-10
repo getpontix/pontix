@@ -159,7 +159,7 @@ describe("the token", () => {
     const session = await adapter.createSession(testContext({ token: fakeToken() }));
     await expect(session.authedData("getTickets")).rejects.toMatchObject({
       code: "auth_required",
-      message: expect.stringContaining("Capture the `token` header"),
+      message: expect.stringContaining("pontix login lupa"),
     });
   });
 

@@ -39,9 +39,9 @@ class InstanceRejected extends Error {}
 function tokenRejected(): PontixError {
   return new PontixError(
     "auth_required",
-    "Club Lupa did not accept the stored token. It may have been replaced by signing in again in the app. " +
-      "Capture the `token` header from your own Club Lupa app again and store it as PONTIX_LUPA_TOKEN " +
-      "(or in the control panel); a running server picks the change up on its own.",
+    "Club Lupa did not accept the stored token. Sign in again with `pontix login lupa` (or from the control " +
+      "panel's Club Lupa card); a running server picks the new token up on its own. As a fallback, capture the " +
+      "`token` header from your own Club Lupa app and store it as PONTIX_LUPA_TOKEN.",
     { adapterId: ADAPTER_ID },
   );
 }
@@ -49,9 +49,9 @@ function tokenRejected(): PontixError {
 function tokenMissing(): PontixError {
   return new PontixError(
     "auth_required",
-    "This tool reads your own Club Lupa account, and no token is stored. Capture the `token` header your " +
-      "own Club Lupa app sends, with an HTTPS proxy on your own device, and store it as PONTIX_LUPA_TOKEN " +
-      "(or in the control panel). The products, stores and offers tools need no token.",
+    "This tool reads your own Club Lupa account, and no token is stored. Sign in with `pontix login lupa` " +
+      "(or from the control panel's Club Lupa card). As a fallback, capture the `token` header your own app sends " +
+      "and store it as PONTIX_LUPA_TOKEN. The products, stores and offers tools need no token.",
     { adapterId: ADAPTER_ID },
   );
 }
@@ -113,21 +113,47 @@ export function unwrapEnvelope(body: unknown, authed: boolean): unknown {
   });
 }
 
-export async function createSession(context: AdapterContext): Promise<LupaSession> {
-  const http = new HttpClient({
+/** Whether a value is an instance id: a UUID, which is all the API ever hands out. */
+export function isInstanceId(value: string | undefined): value is string {
+  return value !== undefined && INSTANCE_ID.test(value);
+}
+
+/**
+ * The client every call goes through, the sign-in included.
+ *
+ * The least the API accepted from a plain client: it refuses a call with no
+ * `uuid` (418) and tells a caller with no instance id to take one. The app also
+ * sends an `Origin`; the calls work without it, so it is not sent.
+ */
+export function createApiClient(limiter: AdapterContext["limiter"], logger: AdapterContext["logger"]): HttpClient {
+  return new HttpClient({
     baseUrl: API_BASE_URL,
     adapterId: ADAPTER_ID,
-    limiter: context.limiter,
-    logger: context.logger,
-    // The least the API accepted from a plain client: it refuses a call with no
-    // `uuid` (418) and tells a caller with no instance id to take one. The app
-    // also sends an `Origin`; the anonymous calls work without it, so it is not sent.
+    limiter,
+    logger,
     defaultHeaders: {
       accept: "application/json",
       uuid: APP_UUID,
       "user-agent": "pontix-lupa (read-only client)",
     },
   });
+}
+
+/** Asks for an instance id: any call with none gets one handed back instead of data. */
+export async function mintInstanceId(http: HttpClient): Promise<string> {
+  const response = await http.request(HANDSHAKE_PATH);
+  const body: unknown = await response.json().catch(() => undefined);
+  const id = isRecord(body) ? body["lbinstanceid"] : undefined;
+  if (typeof id !== "string" || !INSTANCE_ID.test(id)) {
+    throw new UpstreamChangedError("Club Lupa did not hand out an instance id to a caller without one", {
+      adapterId: ADAPTER_ID,
+    });
+  }
+  return id;
+}
+
+export async function createSession(context: AdapterContext): Promise<LupaSession> {
+  const http = createApiClient(context.limiter, context.logger);
 
   // Per session, never module scope: two accounts of this adapter share a process.
   const stored = context.credentials[INSTANCE_FIELD];
@@ -135,14 +161,7 @@ export async function createSession(context: AdapterContext): Promise<LupaSessio
   let minting: Promise<string> | undefined;
 
   async function mint(): Promise<string> {
-    const response = await http.request(HANDSHAKE_PATH);
-    const body: unknown = await response.json().catch(() => undefined);
-    const id = isRecord(body) ? body["lbinstanceid"] : undefined;
-    if (typeof id !== "string" || !INSTANCE_ID.test(id)) {
-      throw new UpstreamChangedError("Club Lupa did not hand out an instance id to a caller without one", {
-        adapterId: ADAPTER_ID,
-      });
-    }
+    const id = await mintInstanceId(http);
     // Kept for the next start, so the instance is not a new one every time. A refusal
     // (an environment-set value, no store) is not an error: the id still works for this session.
     try {

@@ -1,5 +1,6 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID, INSTANCE_FIELD, TOKEN_FIELD } from "./ids.js";
+import { runLupaLogin } from "./login.js";
 import { createSession, type LupaSession } from "./session.js";
 import { findStoresTool } from "./tools/find-stores.js";
 import { freshOffersTool } from "./tools/fresh-offers.js";
@@ -17,7 +18,9 @@ import { searchProductsTool } from "./tools/search-products.js";
  * behind an F5 bot filter, which this project never works around, and the
  * app's API is plain nginx with no challenge, signing or attestation.
  *
- * Read-only. Coupon activation is a write and is not offered; neither are
+ * Sign-in is the app's own: `pontix login lupa` asks for the card or user and
+ * password, sends the MD5 of the password as the app does, and keeps only the
+ * token. The password is never stored. Coupon activation is a write and is not offered; neither are
  * sign-in, registration or the privacy settings.
  *
  * This file is the manifest and nothing else. Each tool is a file in `tools/`.
@@ -38,7 +41,7 @@ export default defineAdapter<LupaSession>({
         name: TOKEN_FIELD,
         env: "PONTIX_LUPA_TOKEN",
         description:
-          "The `token` header your own Club Lupa app sends (a JWT), captured once with an HTTPS proxy on your own device. Only the ticket and coupon tools need it",
+          "The token Club Lupa returns when you sign in (`pontix login lupa`, or Connect in the panel). Only the ticket and coupon tools need it. To paste one by hand instead, use the `token` header your own app sends",
         secret: true,
         required: false,
       },
@@ -52,6 +55,7 @@ export default defineAdapter<LupaSession>({
       },
     ],
   },
+  interactiveLogin: runLupaLogin,
   tools: [searchProductsTool, getProductTool, findStoresTool, freshOffersTool, listTicketsTool, getTicketTool, listCouponsTool],
   createSession,
 });
