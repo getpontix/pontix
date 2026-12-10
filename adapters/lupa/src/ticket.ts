@@ -62,7 +62,7 @@ const TOTAL = new RegExp(String.raw`^TOTAL\b\s*:?\s*(${AMOUNT})\s*€?`, "i");
 const VAT_ROW = /(?:B\.?\s?Imp\.?\s+)?(\d[\d.]*,\d{2})\s+(?:IVA\s+)?(\d{1,2}(?:,\d{1,2})?)\s*%\s+(\d[\d.]*,\d{2})/i;
 const CARD_LINE = /Tarjeta\s*:|\*{4,}\s*\d{2,4}/i;
 const CIF = /\bC\.?\s?I\.?\s?F\.?\b/i;
-const CUSTOMER = /^N[º°o.]?\s*CLIENTE\b/i;
+const CUSTOMER = /^(?:N[º°o.]{0,2}|N[UÚ]M(?:ERO)?\.?)\s*(?:DE\s+)?CLIENTE\b/i;
 const CLUB = /CLUB\s+DE\s+CLIENTES/i;
 const POINTS_NOW = /PUNTOS\s+conseguidos\s+ahora\s*:?\s*(\d+)/i;
 const POINTS_TOTAL = /PUNTOS\s+acumulados\s*(?:(\d{2})\/(\d{2})\/(\d{4}))?\s*:?\s*(\d+)/i;
@@ -83,12 +83,12 @@ const cents = (value: number): number => Math.round(value * 100) / 100;
 const squash = (line: string): string => line.replace(/\s+/g, " ").trim();
 
 export function parseTicket(rawLines: readonly string[]): Ticket {
-  // The payment-card line is dropped before anything reads it.
-  const lines = rawLines.map(squash).filter((line) => line !== "" && !CARD_LINE.test(line));
+  // The payment-card line and the customer number are dropped before anything reads
+  // them, wherever they sit: above the CIF, below it, or among the items.
+  const lines = rawLines.map(squash).filter((line) => line !== "" && !CARD_LINE.test(line) && !CUSTOMER.test(line));
 
   const cif = lines.findIndex((line) => CIF.test(line));
-  let start = cif === -1 ? 0 : cif + 1;
-  if (lines[start] !== undefined && CUSTOMER.test(lines[start] as string)) start += 1;
+  const start = cif === -1 ? 0 : cif + 1;
   const header = cif === -1 ? [] : lines.slice(0, cif + 1);
 
   const total = lines.findIndex((line, index) => index >= start && TOTAL.test(line));

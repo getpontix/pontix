@@ -133,6 +133,37 @@ describe("parseTicket on shapes that were not observed", () => {
   });
 });
 
+describe("the customer number is never returned, wherever its line is", () => {
+  const where: [string, string[]][] = [
+    ["above the CIF line", ["Nº CLIENTE  1234567", "C.I.F. A00000000", "PAN  0,85", "TOTAL  0,85€"]],
+    ["below the CIF line", ["C.I.F. A00000000", "Nº CLIENTE  1234567", "PAN  0,85", "TOTAL  0,85€"]],
+    ["among the items", ["C.I.F. A00000000", "PAN  0,85", "Nº CLIENTE  1234567", "LECHE  1,10", "TOTAL  1,95€"]],
+    ["after the total", ["C.I.F. A00000000", "PAN  0,85", "TOTAL  0,85€", "Nº CLIENTE  1234567"]],
+    ["with no CIF line at all", ["Nº CLIENTE 1234567", "PAN  0,85", "TOTAL  0,85€"]],
+  ];
+
+  it.each(where)("%s", (_name, lines) => {
+    const ticket = parseTicket(lines);
+    expect(JSON.stringify(ticket)).not.toContain("1234567");
+    expect(JSON.stringify(ticket)).not.toMatch(/CLIENTE/);
+    expect(ticket.unparsedLines).toEqual([]);
+  });
+
+  it.each(["N° CLIENTE 1234567", "Nº. CLIENTE: 1234567", "N CLIENTE 1234567", "NUM. CLIENTE 1234567", "Número de cliente 1234567", "nº cliente 1234567"])(
+    "in the variant %j",
+    (line) => {
+      const ticket = parseTicket(["C.I.F. A00000000", line, "PAN  0,85", "TOTAL  0,85€"]);
+      expect(JSON.stringify(ticket)).not.toContain("1234567");
+      expect(ticket.lines).toHaveLength(1);
+    },
+  );
+
+  it("does not swallow the club block, whose line starts with CLUB DE CLIENTES", () => {
+    const ticket = parseTicket(["C.I.F. A00000000", "PAN  0,85", "TOTAL  0,85€", "== CLUB DE CLIENTES ==", "PUNTOS conseguidos ahora: 9"]);
+    expect(ticket.pointsEarned).toBe(9);
+  });
+});
+
 describe("parseAmount", () => {
   it.each([
     ["12,77", 12.77],
