@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { buildManifest, closureFor, type Closure } from "../../../scripts/pack-deps.mjs";
+import { buildManifest, closureFor, isPlainRegistryVersion, type Closure } from "../../../scripts/pack-deps.mjs";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 const sha = (seed: string): string => `sha512-${Buffer.from(seed.padEnd(64, "x")).toString("base64").replace(/=+$/, "")}==`;
@@ -95,6 +95,37 @@ describe("pack-deps: the closure from a lockfile", () => {
 
     const foreign = parse(LOCK.replace("https://registry.npmjs.org/mid", "https://evil.example/mid"));
     expect(() => closureFor(foreign, "adapters/demo")).toThrow(/not registry\.npmjs\.org/);
+  });
+});
+
+describe("pack-deps: a dependency the lockfile does not describe", () => {
+  it("throws instead of silently cutting the closure short", () => {
+    const lock = parse(LOCK);
+    delete lock.snapshots["mid@2.0.0"];
+    expect(() => closureFor(lock, "adapters/demo")).toThrow(/no snapshots entry for mid@2\.0\.0/);
+  });
+});
+
+describe("pack-deps: isPlainRegistryVersion", () => {
+  it.each(["1.0.0", "0.32.8", "1.2.3-beta.1", "1.0.0+build.5"])("accepts %s", (version) => {
+    expect(isPlainRegistryVersion(version)).toBe(true);
+  });
+
+  it.each([
+    "link:../core",
+    "file:../x",
+    "workspace:^",
+    "github:a/b",
+    "git+https://github.com/a/b.git",
+    "https://codeload.github.com/a/b/tar.gz/abc",
+    "npm:other@1.0.0",
+    "foo@1.0.0",
+    "^1.0.0",
+    "latest",
+    "1.0",
+    "",
+  ])("refuses %s", (version) => {
+    expect(isPlainRegistryVersion(version)).toBe(false);
   });
 });
 

@@ -46,6 +46,11 @@ export const FORMAT = 1;
 /** Drops the peer-dependency suffix pnpm appends to a lockfile version: `1.0.0(react@18.0.0)`. */
 const bare = (version) => String(version).replace(/\(.*$/, "");
 
+/** A version a registry serves: not a link, file, workspace, git or URL source, not an alias, not a tag. */
+export function isPlainRegistryVersion(version) {
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(String(version));
+}
+
 function unsupported(name, version, why) {
   return new Error(`pack-deps: ${name}@${version} ${why}; the module layer can only install registry packages pinned by integrity`);
 }
@@ -65,7 +70,7 @@ export function closureFor(lock, importer) {
   const queue = [];
   for (const [name, spec] of Object.entries(rootEdges)) {
     const version = bare(spec.version);
-    if (/^(link|file|workspace|git|https?):/.test(version) || version.includes("@") || version.startsWith("npm:")) {
+    if (!isPlainRegistryVersion(version)) {
       throw unsupported(name, version, "is not a plain registry version");
     }
     direct[name] = version;
@@ -91,11 +96,14 @@ export function closureFor(lock, importer) {
       throw unsupported(name, version, `resolves to ${tarball}, which is not registry.npmjs.org`);
     }
 
-    const snapshot = snapshots[key] ?? {};
+    const snapshot = snapshots[key];
+    if (snapshot === undefined) {
+      throw new Error(`pack-deps: ${name}@${version} has no snapshots entry for ${key} in the lockfile, so its own dependencies are unknown`);
+    }
     const edges = {};
     for (const [dep, depSpec] of Object.entries({ ...(snapshot.dependencies ?? {}), ...(snapshot.optionalDependencies ?? {}) })) {
       const depVersion = bare(depSpec);
-      if (/^(link|file|workspace|git|https?):/.test(depVersion) || depVersion.includes("@") || depVersion.startsWith("npm:")) {
+      if (!isPlainRegistryVersion(depVersion)) {
         throw unsupported(dep, depVersion, "is not a plain registry version");
       }
       edges[dep] = depVersion;

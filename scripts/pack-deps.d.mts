@@ -16,5 +16,6 @@ export interface Closure {
   dependencies: ClosureEntry[];
 }
 
+export function isPlainRegistryVersion(version: unknown): boolean;
 export function closureFor(lock: unknown, importer: string): Closure;
 export function buildManifest(options: { lockfileText: string; directory: string; repoRoot: string }): string;

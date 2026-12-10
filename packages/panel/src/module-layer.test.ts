@@ -940,6 +940,8 @@ describe("a connector with pinned libraries", () => {
     /** Overrides on single entries of the document, by name. */
     readonly entry?: Record<string, Record<string, unknown>>;
     readonly omitManifest?: boolean;
+    /** Declared names the connector lists under optionalDependencies. */
+    readonly optionalNames?: readonly string[];
   }
 
   /** A signed-looking package whose manifest pins `libs`, and a registry that serves them. */
@@ -956,7 +958,12 @@ describe("a connector with pinned libraries", () => {
     return {
       id,
       version,
-      manifest: { dependencies: options.declared ?? direct },
+      manifest: {
+        dependencies: Object.fromEntries(Object.entries(options.declared ?? direct).filter(([name]) => !options.optionalNames?.includes(name))),
+        ...(options.optionalNames === undefined
+          ? {}
+          : { optionalDependencies: Object.fromEntries(Object.entries(options.declared ?? direct).filter(([name]) => options.optionalNames?.includes(name))) }),
+      },
       extraEntries: options.omitManifest ? [] : [{ name: "package/pontix-deps.json", data: JSON.stringify(document) }],
       registryFiles,
     };
@@ -1159,6 +1166,28 @@ describe("a connector with pinned libraries", () => {
     expect(fake.requests.some((url) => url.includes("fast"))).toBe(false);
   });
 
+  it("skips an optional dependency this platform cannot run, as npm does, and still reuses the directory", async () => {
+    const pkg = pinned(
+      [
+        { name: "top", version: "1.0.0" },
+        { name: "fast", version: "1.0.0" },
+      ],
+      { top: "1.0.0", fast: "1.0.0" },
+      { optionalNames: ["fast"], entry: { fast: { os: ["no-such-os"] } } },
+    );
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    expect(readdirSync(join(directory, "node_modules")).sort()).toEqual([".pontix-deps", "@pontix", "top"]);
+    expect(readdirSync(join(directory, "node_modules", ".pontix-deps"))).toEqual(["top@1.0.0"]);
+
+    await target.rollback("telegram");
+    const again = registryFor(pkg);
+    await layer({ fetch: again.fetch }).install(pkg);
+    expect(again.requests.filter((url) => url.endsWith(".tgz"))).toEqual([]);
+  });
+
   it("refuses a library the connector needs directly when this platform cannot run it", async () => {
     const needed = pinned([{ name: "fast", version: "1.0.0" }], { fast: "1.0.0" }, { entry: { fast: { cpu: ["no-such-cpu"] } } });
     await expectRefused("deps_manifest_invalid", install(needed, {}));
@@ -1182,6 +1211,25 @@ describe("a connector with pinned libraries", () => {
     expect(repaired.requests.filter((url) => url.endsWith(".tgz")).length).toBe(6);
     const directory = join(layerDir, "adapter-telegram@0.6.0");
     expect((createRequire(join(directory, "package.json"))("top") as { id: string }).id).toBe("top@1.0.0");
+  });
+
+  it("fetches again when a transitive package is missing from a version directory it would reuse", async () => {
+    const pkg = standard();
+    const target = layer({ fetch: registryFor(pkg).fetch });
+    await target.install(pkg);
+    await target.rollback("telegram");
+
+    const directory = join(layerDir, "adapter-telegram@0.6.0");
+    // Top-level links and the connector's own files are intact; only a deep package is gone.
+    rmSync(join(directory, "node_modules", ".pontix-deps", "leaf@2.0.0"), { recursive: true, force: true });
+
+    const again = registryFor(pkg);
+    await layer({ fetch: again.fetch }).install(pkg);
+
+    expect(again.requests.filter((url) => url.endsWith(".tgz")).length).toBe(6);
+    const resolved = createRequire(join(directory, "package.json"))("top") as { deps: { mid: { deps: { leaf: { id: string } } } } };
+    expect(resolved.deps.mid.deps.leaf.id).toBe("leaf@2.0.0");
+    expect(activeJson()).toEqual({ telegram: "0.6.0" });
   });
 
   it("keeps #72 for a connector the image bakes in: the image's copy is linked and the manifest is not used", async () => {

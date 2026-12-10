@@ -586,6 +586,7 @@ function parseDependencyManifest(
   name: string,
   version: string,
   declared: Readonly<Record<string, unknown>>,
+  optional: ReadonlySet<string>,
   sameOrigin: (url: string) => boolean,
   platform: { readonly os: string; readonly cpu: string },
 ): DependencyPlan {
@@ -678,7 +679,8 @@ function parseDependencyManifest(
     const entry = all.get(key);
     if (entry === undefined) throw badManifest(`${key} is depended on but not pinned`);
     if (!entry.installable) {
-      if (directKeys.has(key)) throw badManifest(`${key} does not support this platform`);
+      // As npm does: an optional dependency this platform cannot run is skipped, a required one is not.
+      if (directKeys.has(key) && !optional.has(entry.name)) throw badManifest(`${key} does not support this platform`);
       continue;
     }
     reached.set(key, entry);
@@ -691,7 +693,8 @@ function parseDependencyManifest(
     ...entry,
     edges: Object.fromEntries(Object.entries(entry.edges).filter(([edge, wanted]) => reached.has(entryKey(edge, wanted)))),
   }));
-  return { direct, entries };
+  const installed = Object.fromEntries(Object.entries(direct).filter(([dependency, wanted]) => reached.has(entryKey(dependency, wanted))));
+  return { direct: installed, entries };
 }
 
 export class ModuleLayer {
@@ -833,10 +836,15 @@ export class ModuleLayer {
     const finalDir = join(this.#layer, finalName);
     await mkdir(this.#layer, { recursive: true });
 
-    if (await this.#complete(finalDir, name, version)) {
+    let reuse = await this.#complete(finalDir, name, version);
+    if (reuse) {
       // Complete is not the same as still fitting this image: an image upgrade can move
       // core or a library, so the reused directory gets every check and fresh links.
-      await this.#check(finalDir, id, name, version);
+      // It is reused only if its whole pinned closure is there; otherwise it is built again.
+      const plan = await this.#check(finalDir, id, name, version);
+      reuse = plan === undefined || this.#closureIntact(finalDir, plan);
+    }
+    if (reuse) {
       try {
         await this.#link(finalDir, id, await this.#manifestOf(finalDir));
       } catch (error) {
@@ -1039,14 +1047,31 @@ export class ModuleLayer {
       const manifest = await this.#manifestOf(directory);
       if (manifest["name"] !== name || manifest["version"] !== version) return false;
       const main = typeof manifest["main"] === "string" ? manifest["main"] : "dist/index.js";
-      if (!existsSync(resolve(directory, main)) || !existsSync(join(directory, "node_modules", "@pontix", "core"))) return false;
-      // Every library the package declares must resolve too: a half-written layout is not complete.
-      return declaredDependencies(manifest).every(([dependency]) =>
-        existsSync(join(directory, "node_modules", ...dependency.split("/"), "package.json")),
-      );
+      return existsSync(resolve(directory, main)) && existsSync(join(directory, "node_modules", "@pontix", "core"));
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Whether a version directory holds its whole pinned closure: every entry's
+   * package under `.pontix-deps` with the name and version it should have, every
+   * link between entries, and every direct link at the top.
+   */
+  #closureIntact(directory: string, plan: DependencyPlan): boolean {
+    const store = join(directory, "node_modules", DEPENDENCY_DIRECTORY);
+    const slot = (name: string, version: string): string => join(store, `${name.replace("/", "+")}@${version}`, "node_modules");
+    const present = (at: string, name: string, version: string): boolean => {
+      const manifest = readManifestSync(at);
+      return manifest?.name === name && manifest.version === version;
+    };
+    for (const entry of plan.entries) {
+      if (!present(join(slot(entry.name, entry.version), ...entry.name.split("/")), entry.name, entry.version)) return false;
+      for (const [edge, wanted] of Object.entries(entry.edges)) {
+        if (!present(join(slot(entry.name, entry.version), ...edge.split("/")), edge, wanted)) return false;
+      }
+    }
+    return Object.entries(plan.direct).every(([name, wanted]) => present(join(directory, "node_modules", ...name.split("/")), name, wanted));
   }
 
   async #check(directory: string, id: string, name: string, version: string): Promise<DependencyPlan | undefined> {
@@ -1143,7 +1168,8 @@ export class ModuleLayer {
         `This connector depends on ${Object.keys(declared).join(", ")}, but its release carries no pinned dependency manifest (${DEPENDENCY_MANIFEST}), so the module layer cannot vouch for them: it needs a newer release of the connector, or a new image.`,
       );
     }
-    const plan = parseDependencyManifest(raw, name, version, declared, (url) => this.#sameOrigin(url), {
+    const optional = new Set(isRecord(manifest["optionalDependencies"]) ? Object.keys(manifest["optionalDependencies"]) : []);
+    const plan = parseDependencyManifest(raw, name, version, declared, optional, (url) => this.#sameOrigin(url), {
       os: process.platform,
       cpu: process.arch,
     });
