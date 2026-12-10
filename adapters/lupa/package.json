@@ -1,0 +1,54 @@
+{
+  "name": "@pontix/adapter-lupa",
+  "version": "0.1.0",
+  "description": "Pontix connector for Club Lupa (Supermercados Lupa): product search and detail, stores, fresh-food offers, and your own tickets and coupons, through the loyalty app's API. Read-only (private API).",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "lupa",
+    "supermarket"
+  ],
+  "pontix": {
+    "displayName": "Club Lupa",
+    "category": "supermarket",
+    "icon": "https://www.lupa.com/templates/lupa/favicon.ico",
+    "descriptions": {
+      "en": "Searches Lupa products, stores and offers, and reads your tickets and coupons.",
+      "es": "Busca productos, tiendas y ofertas de Lupa, y lee tus tickets y cupones."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/lupa"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

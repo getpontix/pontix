@@ -14,6 +14,7 @@ Pontix publishes nine packages to the `@pontix` npm scope:
 | `@pontix/adapter-mercadona` | `adapters/mercadona` |
 | `@pontix/adapter-infojobs` | `adapters/infojobs` |
 | `@pontix/adapter-renfe` | `adapters/renfe` |
+| `@pontix/adapter-lupa` | `adapters/lupa` |
 
 `@pontix/panel`, `adapters/_template` and `adapters/_parked` stay `private`
 and are never published.

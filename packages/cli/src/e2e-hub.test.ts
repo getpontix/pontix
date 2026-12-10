@@ -119,11 +119,14 @@ describe("pontix serve — one entry, every module", () => {
 
     const { tools } = await connected.listTools();
 
-    // Renfe needs no credential, so whether it is up depends on its start-up
-    // check reaching Renfe's real servers, which this test has no stub for. Its
-    // tools are covered by the adapter's own tests; here they only have to be
-    // left out of a list that must not depend on the network.
-    const names = tools.map((tool) => tool.name).filter((name) => !name.startsWith("renfe_"));
+    // Renfe and Lupa need no credential (Lupa's token is optional), so whether
+    // they are up depends on their start-up check reaching the real servers,
+    // which this test has no stub for. Their tools are covered by the adapters'
+    // own tests; here they only have to be left out of a list that must not
+    // depend on the network.
+    const names = tools
+      .map((tool) => tool.name)
+      .filter((name) => !name.startsWith("renfe_") && !name.startsWith("lupa_"));
     expect(names.sort()).toEqual([
       "mercadona_get_cart",
       "mercadona_get_customer",

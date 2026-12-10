@@ -10,5 +10,6 @@
   "adapters/telegram": "0.5.2",
   "adapters/mercadona": "0.5.2",
   "adapters/infojobs": "0.4.2",
-  "adapters/renfe": "0.1.0"
+  "adapters/renfe": "0.1.0",
+  "adapters/lupa": "0.1.0"
 }

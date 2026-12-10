@@ -50,6 +50,9 @@
     },
     "adapters/renfe": {
       "component": "@pontix/adapter-renfe"
+    },
+    "adapters/lupa": {
+      "component": "@pontix/adapter-lupa"
     }
   }
 }
