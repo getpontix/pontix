@@ -60,7 +60,7 @@ export interface Strings {
   readonly modulesSub: string;
   readonly configUnreadable: string;
   /** One note per enabled connector that is not installed: `{a}` is its id, `{b}` the reason. */
-  readonly startupInstall: { readonly installing: string; readonly waiting: string; readonly failed: string; readonly needsInstall: string; readonly registryOff: string; readonly unchecked: string };
+  readonly startupInstall: { readonly installing: string; readonly waiting: string; readonly failed: string; readonly needsInstall: string; readonly registryOff: string; readonly unchecked: string; readonly uncheckedGaveUp: string };
   readonly stateOff: string;
   readonly stateNeedsCredentials: string;
   readonly stateEnabled: string;
@@ -439,6 +439,7 @@ export const STRINGS: Record<Locale, Strings> = {
       needsInstall: "{a} is enabled but not installed, and installing in place is off. Install it, or rebuild the image with it.",
       registryOff: "{a} is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off). Install it, or rebuild the image with it.",
       unchecked: "Pontix could not check which enabled connectors are installed, so none was installed. It will try again on its own.",
+      uncheckedGaveUp: "Pontix could not check which enabled connectors are installed, and has stopped trying. Restart the container or check the logs.",
     },
     modulesSub: "credentials apply while pontix runs · adding or removing a connector needs a restart",
     stateOff: "off",
@@ -821,6 +822,7 @@ export const STRINGS: Record<Locale, Strings> = {
       needsInstall: "{a} está activado pero no instalado, y la instalación en el sitio está desactivada. Instálalo o reconstruye la imagen con él.",
       registryOff: "{a} está activado pero no instalado, y las consultas al registro están desactivadas (PONTIX_PANEL_UPDATE_CHECK=off). Instálalo o reconstruye la imagen con él.",
       unchecked: "Pontix no pudo comprobar qué conectores activados están instalados, así que no instaló ninguno. Lo volverá a intentar por su cuenta.",
+      uncheckedGaveUp: "Pontix no pudo comprobar qué conectores activados están instalados y ha dejado de intentarlo. Reinicia el contenedor o revisa los registros.",
     },
     modulesSub: "las credenciales se aplican con pontix en marcha · añadir o quitar un conector sí necesita reinicio",
     stateOff: "inactivo",

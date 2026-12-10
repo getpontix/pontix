@@ -332,6 +332,11 @@ describe("the modules pane", () => {
     expect(en).toContain("fuel is enabled but not installed, and registry requests are off");
     expect(en).toContain("could not check which enabled connectors are installed");
     expect(es).toContain("no pudo comprobar qué conectores");
+    const gaveUp = modulesView(state({ pendingInstalls: [{ id: "", state: "unchecked", code: "inspect", message: "x", attempts: 6, retrying: false }] }));
+    const gaveUpEs = modulesView(state({ pendingInstalls: [{ id: "", state: "unchecked", code: "inspect", message: "x", attempts: 6, retrying: false }], locale: "es" }));
+    expect(gaveUp).toContain("has stopped trying. Restart the container");
+    expect(gaveUp).not.toContain("on its own");
+    expect(gaveUpEs).toContain("Reinicia el contenedor");
     expect(es).toContain("telegram está activado pero no se pudo instalar");
     expect(es).toContain("renfe está activado pero no instalado");
     expect(empty).toContain("telegram is enabled but could not be installed");

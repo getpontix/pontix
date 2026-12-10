@@ -62,6 +62,8 @@ export interface StartupInstallStatus {
   readonly attempts: number;
   /** ISO time of the next attempt, for `waiting`. */
   readonly nextAttemptAt?: string;
+  /** For `unchecked`: whether another look is still scheduled. False once the retries ran out. */
+  readonly retrying?: boolean;
 }
 
 export interface StartupInstallerOptions {
@@ -87,9 +89,9 @@ interface Entry {
   nextAt?: number;
 }
 
-/** `verifier_unavailable` is the signing trust root not being reachable: the network again. */
 /** While something is reported that no retry will clear, the installed set is re-read this often, so a hand install or an uninstall is noticed. */
 const REFRESH_MS = 5 * 60_000;
+/** `verifier_unavailable` is the signing trust root not being reachable: the network again. */
 const TRANSIENT = new Set(["network", "io", "verifier_unavailable"]);
 
 export class StartupInstaller {
@@ -130,9 +132,10 @@ export class StartupInstaller {
   /** What is wrong right now, per connector. Empty once everything enabled is present. */
   status(): readonly StartupInstallStatus[] {
     // Against the config as it is now, so a connector disabled since is not reported.
-    const wanted = new Set(this.#enabledIds(false));
+    // An unreadable config says nothing about what is wanted: report every entry rather than hide them all.
+    const wanted = inspectConfig(this.#options.configPath).state === "unreadable" ? undefined : new Set(this.#enabledIds(false));
     const entries = [...this.#entries.entries()]
-      .filter(([id]) => wanted.has(id))
+      .filter(([id]) => wanted === undefined || wanted.has(id))
       .map(([id, entry]): StartupInstallStatus => ({
         id,
         state: entry.state,
@@ -150,6 +153,7 @@ export class StartupInstaller {
         code: "inspect",
         message: `Could not tell which connectors are installed: ${this.#listError}`,
         attempts: this.#listFailures,
+        retrying: this.#listFailures < this.#max,
       },
       ...entries,
     ];

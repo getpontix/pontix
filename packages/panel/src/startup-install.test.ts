@@ -202,7 +202,7 @@ describe("StartupInstaller", () => {
     expect(install).not.toHaveBeenCalled();
     expect(logs.join("\n")).toContain("inspect timed out");
     expect(installer.status()).toEqual([
-      { id: "", state: "unchecked", code: "inspect", message: expect.stringContaining("inspect timed out"), attempts: 1 },
+      { id: "", state: "unchecked", code: "inspect", message: expect.stringContaining("inspect timed out"), attempts: 1, retrying: true },
     ]);
 
     await installer.run();
@@ -229,6 +229,28 @@ describe("StartupInstaller", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("says whether another look is scheduled, and gives up after the bound", async () => {
+    enable("telegram");
+    const installedIds = vi.fn<() => Promise<ReadonlySet<string>>>().mockRejectedValue(new Error("down"));
+    const { installer } = setup({ installedIds, maxAttempts: 2 });
+
+    await installer.run();
+    expect(installer.status()[0]).toMatchObject({ state: "unchecked", retrying: true });
+    await installer.run();
+    expect(installer.status()[0]).toMatchObject({ state: "unchecked", attempts: 2, retrying: false });
+  });
+
+  it("keeps reporting stuck connectors when the config cannot be read", async () => {
+    enable("telegram");
+    const { installer, install } = setup();
+    install.mockRejectedValue(new LayerRefusal("integrity_mismatch", "no"));
+    await installer.run();
+
+    writeFileSync(configPath, "{ not json");
+
+    expect(installer.status().map((entry) => entry.id)).toEqual(["telegram"]);
   });
 
   it("says which switch is off when it cannot install", async () => {

@@ -22,7 +22,9 @@ export function modulesView(state: AppState): string {
       const reason = layerRefusalText(t, install.code);
       const text =
         install.state === "unchecked"
-          ? t.startupInstall.unchecked
+          ? install.retrying === false
+          ? t.startupInstall.uncheckedGaveUp
+          : t.startupInstall.unchecked
           : install.state === "installing"
             ? t.startupInstall.installing
             : install.state === "waiting"
