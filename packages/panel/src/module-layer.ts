@@ -475,6 +475,13 @@ function findPackageDir(from: string, name: string): string | undefined {
   }
 }
 
+/** The version of the `@pontix/core` this panel runs with (the image's), or undefined when it cannot be read. */
+export function imageCoreVersion(from = dirname(fileURLToPath(import.meta.url))): string | undefined {
+  const dir = findPackageDir(from, "@pontix/core");
+  const version = dir === undefined ? undefined : readManifestSync(dir)?.version;
+  return typeof version === "string" ? version : undefined;
+}
+
 function readManifestSync(directory: string): { name?: unknown; version?: unknown } | undefined {
   try {
     return JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { name?: unknown; version?: unknown };

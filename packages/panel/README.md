@@ -456,6 +456,11 @@ refused; so is a connector published before the manifest existed (it asks for a
 newer release of the connector). Connectors with no libraries (Renfe, Lupa) need
 no manifest.
 
+**Upgrading from a baked image.** A `panel.json` with no recorded choice served
+every connector the image carried; with none in the image such a deployment comes
+back with no connectors, and you install them from the catalogue. A recorded
+choice is reinstalled at start, as above. Credentials and settings are kept.
+
 **Without network.** A fresh or lost data volume has an empty layer, so its
 first start **needs network access** (`registry.npmjs.org` and
 `tuf-repo-cdn.sigstore.dev`) to install every connector it enables; until then
@@ -466,7 +471,7 @@ connectors the layer lacks.
 
 **At start.** Once the panel is listening, it checks the connectors enabled in
 `panel.json` against what `pontix inspect` lists (the module layer). Each
-enabled id that nothing holds is installed from npm at the registry's `latest`
+enabled id that nothing holds is installed from npm at the newest release whose `@pontix/core` peer range accepts the image's core (not blindly the registry's `latest`, which may need a newer core than the image carries)
 official release, through the same installer and the same checks as the Install
 button (signer, provenance, checksum, pinned libraries). This is what lets an
 existing install keep working across image upgrades, now that the image carries

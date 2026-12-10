@@ -248,6 +248,21 @@ export class UpdateChecker {
     }
   }
 
+  /**
+   * The registry's abbreviated manifest of an official package: every version
+   * with its `peerDependencies`, or null. Never rejects.
+   */
+  async versions(packageName: string): Promise<Readonly<Record<string, { readonly peerDependencies?: unknown }>> | null> {
+    if (!OFFICIAL_PACKAGE.test(packageName)) return null;
+    try {
+      const body = await this.#get(`${this.#registry}/${packageName.replace("/", "%2f")}`, "application/vnd.npm.install-v1+json");
+      const versions = isRecord(body) ? body["versions"] : undefined;
+      return isRecord(versions) ? (versions as Record<string, { peerDependencies?: unknown }>) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Drops what is remembered about a package, e.g. after it was updated. */
   forget(packageName: string): void {
     this.#remembered.delete(packageName);

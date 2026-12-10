@@ -10,6 +10,8 @@ import { startModuleLayer } from "./layer-start.js";
 import { type Sources } from "./modules.js";
 import { StartupInstaller, installedFromCli } from "./startup-install.js";
 import { UpdateChecker } from "./updates.js";
+import { compatibleLatest } from "./compatible-version.js";
+import { imageCoreVersion } from "./module-layer.js";
 import { existsSync } from "node:fs";
 
 /**
@@ -109,7 +111,7 @@ async function main(): Promise<void> {
         configPath,
         installedIds: installedFromCli(configPath, sources, secrets),
         ...(moduleLayer === undefined ? {} : { layer: moduleLayer }),
-        ...(updateCheckOff ? {} : { latest: officialLatest(new UpdateChecker()) }),
+        ...(updateCheckOff ? {} : { latest: compatibleLatest(new UpdateChecker(), imageCoreVersion()) }),
       })
     : undefined;
   const { listen } = createPanel({
@@ -166,15 +168,6 @@ async function main(): Promise<void> {
       "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",
     );
   }
-}
-
-/** The registry's `latest` release of an official id. Forgets the last answer first: a retry must ask again. */
-function officialLatest(checker: UpdateChecker): (id: string) => Promise<string | null> {
-  return async (id) => {
-    const name = `@pontix/adapter-${id}`;
-    checker.forget(name);
-    return checker.latest(name);
-  };
 }
 
 function readPort(raw: string | undefined): number {

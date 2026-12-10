@@ -15,7 +15,7 @@ import { listModules, type AccountStore, type Sources } from "./modules.js";
  * What it does and does not do:
  * - it looks only at ids enabled in the config, and only installs the ones the
  *   CLI does not list (neither a checkout's nor active in the layer);
- * - it installs the registry's `latest` official release, through the same
+ * - it installs the newest official release whose `@pontix/core` peer range fits the image, through the same
  *   installer the Install button uses, and never enables anything;
  * - one connector failing never stops the others, and each failure is kept per
  *   connector so the panel can show it as that connector's problem;
@@ -72,7 +72,7 @@ export interface StartupInstallerOptions {
   readonly installedIds: () => Promise<ReadonlySet<string>>;
   /** The layer to install into; undefined when installing in place is off. */
   readonly layer?: Pick<ModuleLayer, "install">;
-  /** The registry's `latest` release of an official id, or null. Absent: the registry may not be asked. */
+  /** The version to install for an official id (the newest that fits the image's core), or null. Absent: the registry may not be asked. */
   readonly latest?: (id: string) => Promise<string | null>;
   readonly log?: (line: string) => void;
   readonly now?: () => number;
