@@ -42,7 +42,7 @@ function module(id: string, icon?: unknown) {
   };
 }
 
-async function start(options: { icon?: unknown; off?: boolean; listed?: string[] } = {}) {
+async function start(options: { icon?: unknown; off?: boolean; listed?: string[]; hold?: boolean } = {}) {
   const inspect = join(dir, "inspect.json");
   writeFileSync(inspect, JSON.stringify({ modules: [module("shop", options.icon)] }));
   const cli = join(dir, "pontix");
@@ -50,8 +50,11 @@ async function start(options: { icon?: unknown; off?: boolean; listed?: string[]
   const icons = join(dir, "icons");
 
   const requested: string[] = [];
+  let release: () => void = () => undefined;
+  const gate = options.hold === true ? new Promise<void>((resolve) => (release = resolve)) : undefined;
   const iconFetch = vi.fn(async (input: unknown) => {
     requested.push(String(input));
+    await gate;
     return new Response(PNG, { status: 200, headers: { "content-type": "image/png" } });
   });
   const registry = vi.fn(async (input: unknown) => {
@@ -77,6 +80,7 @@ async function start(options: { icon?: unknown; off?: boolean; listed?: string[]
     sources: { cli, envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: icons },
     port: 0,
     updates: options.off === true ? null : new UpdateChecker({ fetch: registry as never }),
+    iconGraceMs: 60_000,
     iconFetcher: options.off === true ? null : new IconFetcher({ dir: icons, fetch: iconFetch as never, log: () => undefined }),
   });
   const address = await listen();
@@ -89,7 +93,7 @@ async function start(options: { icon?: unknown; off?: boolean; listed?: string[]
   });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const get = (path: string) => fetch(`${base}${path}`, { headers: { cookie } });
-  return { get, requested, icons };
+  return { get, requested, icons, release: () => release() };
 }
 
 describe("icons for installed connectors", () => {
@@ -107,9 +111,14 @@ describe("icons for installed connectors", () => {
   });
 
   it("does not answer the module list any slower than the download", async () => {
-    const panel = await start({ icon: "https://shop.example.test/icon.png" });
+    const panel = await start({ icon: "https://shop.example.test/icon.png", hold: true });
+    // The download is started and stays pending; the list must still answer.
     const response = await panel.get("/api/modules");
     expect(response.status).toBe(200);
+    await vi.waitFor(() => expect(panel.requested).toEqual(["https://shop.example.test/icon.png"]));
+    expect(existsSync(join(panel.icons, "shop.png"))).toBe(false);
+    panel.release();
+    await vi.waitFor(async () => expect(((await (await panel.get("/api/icons?ids=")).json()) as { ids: string[] }).ids).toEqual(["shop"]));
   });
 
   it("never fetches a URL the manifest may not carry", async () => {
