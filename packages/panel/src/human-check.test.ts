@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -131,6 +131,35 @@ describe("passing a human check in the browser's default window", () => {
     expect(await outcome).toEqual({ state: "cancelled" });
   });
 
+  it("closes a page that finishes opening after the deadline", async () => {
+    const f = fake();
+    let openLate: (page: CheckPage) => void = () => undefined;
+    const context = { ...f.context, newPage: vi.fn(() => new Promise<CheckPage>((resolve) => (openLate = resolve))) } as CheckContext;
+    const browser = { contexts: () => [context], close: vi.fn(async () => undefined) } satisfies CheckBrowser;
+    const outcome = await runHumanCheck({ connect: async () => browser, pollMs: 1, timeoutMs: 30 })(SPEC, "http://browser:9223", new AbortController().signal);
+
+    expect(outcome).toEqual({ state: "timeout" });
+    expect(f.page.close).not.toHaveBeenCalled();
+    openLate(f.page);
+    await vi.waitFor(() => expect(f.page.close).toHaveBeenCalledTimes(1));
+  });
+
+  it("moves a late page to a neutral one when it is the window's only page", async () => {
+    const f = fake({ existingPages: 0 });
+    let openLate: (page: CheckPage) => void = () => undefined;
+    const context = { ...f.context, newPage: vi.fn(() => new Promise<CheckPage>((resolve) => (openLate = resolve))) } as CheckContext;
+    const browser = { contexts: () => [context], close: vi.fn(async () => undefined) } satisfies CheckBrowser;
+    const controller = new AbortController();
+    const outcome = runHumanCheck({ connect: async () => browser, pollMs: 1, timeoutMs: 2000 })(SPEC, "http://browser:9223", controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    controller.abort();
+
+    expect(await outcome).toEqual({ state: "cancelled" });
+    openLate(f.page);
+    await vi.waitFor(() => expect(f.page.goto).toHaveBeenCalledWith(expect.stringContaining("data:text/html")));
+    expect(f.page.close).not.toHaveBeenCalled();
+  });
+
   it("ignores another cookie of the same site", async () => {
     const f = fake({ cookies: [[{ name: "session", value: "x" }]] });
 
@@ -243,6 +272,21 @@ describe("the checks the panel runs", () => {
     await vi.waitFor(() => expect(readFileSync(passedFile, "utf8")).toBe('{"iryo":300}'));
 
     expect(new HumanChecks({ cdpUrl: "http://browser:9223", passedFile }).passedAt("iryo")).toBe(300);
+  });
+
+  it.each([
+    ["null", "null"],
+    ["an array", "[1, 2]"],
+    ["a scalar", "7"],
+    ["invalid JSON", "{ not json"],
+    ["non-numeric entries", '{"iryo":"yesterday","other":null,"third":{}}'],
+  ])("loads a passed file holding %s as no passes", (_name, content) => {
+    const passedFile = join(mkdtempSync(join(tmpdir(), "pontix-hc-")), "human-checks.json");
+    writeFileSync(passedFile, content);
+    const checks = new HumanChecks({ cdpUrl: "http://browser:9223", passedFile });
+
+    expect(checks.passedAt("iryo")).toBeUndefined();
+    expect(checks.passedAt("0")).toBeUndefined();
   });
 
   it("remembers when a check passed, and only then", async () => {

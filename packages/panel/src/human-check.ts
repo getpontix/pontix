@@ -98,6 +98,10 @@ const CLEANUP_MS = 3000;
 const withinCleanup = (work: Promise<unknown>): Promise<unknown> =>
   Promise.race([work.catch(() => undefined), sleep(CLEANUP_MS)]);
 
+/** Tidies a page that finished opening after the check had already ended, by the same last-page rule as the rest. */
+const leaveLatePage = (page: CheckPage, aloneInWindow: boolean): Promise<unknown> =>
+  withinCleanup(aloneInWindow ? page.goto(CHECK_OVER_PAGE) : page.close());
+
 /**
  * Opens `spec.url` in the browser's default context and waits for the owner to
  * pass the check. It is passed when the cookie named by `spec.cookie` is
@@ -142,7 +146,15 @@ export function runHumanCheck(options: CheckWorkerOptions = {}): CheckRunner {
       if (context === undefined) return { state: "failed", message: "The browser has no default window to show the check in." };
       const before = (await step(context.cookies(spec.url))).find((cookie) => cookie.name === spec.cookie)?.value;
       aloneInWindow = context.pages().length === 0;
-      page = await step(context.newPage());
+      const opening = context.newPage();
+      try {
+        page = await step(opening);
+      } catch (error) {
+        // The deadline or an abort won while the tab was still opening: it will
+        // exist later, in the owner's window, so tidy it up when it does.
+        if (error instanceof Stop) void opening.then((late) => leaveLatePage(late, aloneInWindow)).catch(() => undefined);
+        throw error;
+      }
       try {
         await step(page.goto(spec.url, { waitUntil: "domcontentloaded" }));
       } catch (error) {
@@ -228,8 +240,11 @@ export class HumanChecks {
     if (this.#passedFile !== undefined) {
       try {
         const saved: unknown = JSON.parse(readFileSync(this.#passedFile, "utf8"));
-        for (const [id, at] of Object.entries(saved as Record<string, unknown>)) {
-          if (typeof at === "number" && Number.isFinite(at)) this.#passed.set(id, at);
+        // An array or a scalar is not what this file ever holds: remember nothing.
+        if (typeof saved === "object" && saved !== null && !Array.isArray(saved)) {
+          for (const [id, at] of Object.entries(saved)) {
+            if (typeof at === "number" && Number.isFinite(at)) this.#passed.set(id, at);
+          }
         }
       } catch {
         // Missing or unreadable: no pass is remembered, and the notice comes back.
