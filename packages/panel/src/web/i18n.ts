@@ -351,6 +351,12 @@ export interface Strings {
     readonly jobs: string;
     readonly other: string;
   };
+  readonly sourceKinds: {
+    readonly official_api: string;
+    readonly authorized_export: string;
+    readonly private_api: string;
+    readonly browser_automation: string;
+  };
   readonly statusPlanned: string;
   readonly statusInstallable: string;
   readonly catalogAdd: string;
@@ -739,6 +745,10 @@ export const STRINGS: Record<Locale, Strings> = {
     allInstalled: "Every connector this project knows about is installed.",
     catalogFoot:
       "The MCP entry in your client never changes, whatever you add here — one server, every connector.",
+    sourceKinds: {
+      official_api: "Official API", authorized_export: "Authorized export",
+      private_api: "Private API", browser_automation: "Browser automation",
+    },
     categories: {
       supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
       telco: "telco", delivery: "delivery", utility: "utility",
@@ -1129,6 +1139,10 @@ export const STRINGS: Record<Locale, Strings> = {
     allInstalled: "Todos los conectores que este proyecto conoce están instalados.",
     catalogFoot:
       "La entrada MCP de tu cliente no cambia nunca, añadas lo que añadas aquí — un solo servidor, todos los conectores.",
+    sourceKinds: {
+      official_api: "API oficial", authorized_export: "Exportación autorizada",
+      private_api: "API privada", browser_automation: "Automatización del navegador",
+    },
     categories: {
       supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
       telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",

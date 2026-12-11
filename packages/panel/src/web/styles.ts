@@ -116,7 +116,7 @@ export const STYLES = `
                border-radius:4px;transform:rotate(-10deg);z-index:-1}
   .tile.blocks::before{background:var(--tint-2);left:0;top:.05rem;width:1.45rem;height:1.45rem}
   .tile.blocks::after{background:var(--tint);right:0;bottom:.05rem;width:1.5rem;height:1.5rem}
-  .id{font-family:var(--mono);font-weight:600;font-size:.92rem}
+  .id{font-weight:600;font-size:.95rem}
   .name{color:var(--ink-faint);font-size:.79rem}
   .state{font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);display:flex;align-items:center;gap:.45rem;white-space:nowrap}
   .switch{position:relative;width:2.9rem;height:1.55rem;flex:none}

@@ -642,6 +642,34 @@ describe("the catalogue as the place connectors are added", () => {
   });
 });
 
+describe("connector names in the panel's language", () => {
+  const head = (html: string): string => html.match(/<div class="head">[\s\S]*?<span class="state">/)?.[0] ?? "";
+  const withId = { ...MERCADONA, id: "fuel", displayName: "Gasolineras", sourceKind: "official_api" as const };
+
+  it("shows the display name in a row and not the bare id", () => {
+    const html = head(modulesView(state({ locale: "es", modules: [withId] })));
+
+    expect(html).toContain('<span class="id">Gasolineras</span>');
+    expect(html).not.toContain(">fuel<");
+    expect(modulesView(state({ modules: [withId] }))).toContain('data-id="fuel"');
+  });
+
+  it("says the source kind in each locale", () => {
+    expect(head(modulesView(state({ locale: "es", modules: [withId] })))).toContain("API oficial");
+    expect(head(modulesView(state({ locale: "en", modules: [withId] })))).toContain("Official API");
+    expect(head(modulesView(state({ locale: "es", modules: [withId] })))).not.toContain("official_api");
+  });
+
+  it("shows only the name on a catalogue tile, yet still finds it by id", () => {
+    const entry: CatalogItem = { id: "fuel", name: "Gasolineras", category: "utility", status: "installable", package: "@pontix/adapter-fuel", installed: false };
+    const view = (q: string): string => catalogView(state({ modules: [], catalog: [entry], catalogQuery: q }));
+
+    expect(view("")).toContain('<span class="ctile-names"><span class="id">Gasolineras</span></span>');
+    expect(view("fuel")).toContain('data-id="fuel"');
+    expect(view("zzz")).not.toContain('data-id="fuel"');
+  });
+});
+
 describe("the catalogue as tiles to search and narrow", () => {
   const withDescriptions = (over: Partial<AppState> = {}): string =>
     catalogView(
