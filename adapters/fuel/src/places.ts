@@ -74,7 +74,13 @@ export function inMunicipality<T extends Station>(stations: readonly T[], query:
   const exact = stations.filter((station) => named(station) === wanted);
   if (exact.length > 0) return exact;
   const partial = stations.filter((station) => named(station).includes(wanted));
-  const names = [...new Set(partial.map((station) => station.municipality ?? ""))].sort((a, b) => a.localeCompare(b, "es"));
+  // One municipality may be written with different case or accents on different
+  // stations: count it once, by the same folded name the match uses.
+  const byFolded = new Map<string, string>();
+  for (const station of partial) {
+    if (!byFolded.has(named(station))) byFolded.set(named(station), station.municipality ?? "");
+  }
+  const names = [...byFolded.values()].sort((a, b) => a.localeCompare(b, "es"));
   if (names.length > 1) {
     throw new PontixError("invalid_input", `"${query}" fits several municipalities: ${listed(names)}. Give the full name, or add the province.`, {
       adapterId: ADAPTER_ID,
