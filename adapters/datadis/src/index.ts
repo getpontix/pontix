@@ -15,8 +15,7 @@ import { listSuppliesTool } from "./tools/list-supplies.js";
  * holder's own NIF and password and reads, read-only, the supply points, the
  * contract, the hourly consumption and the maximum power.
  *
- * The field names come from open-source clients and are not yet confirmed
- * against a live account, so `verifiedAt` is absent on purpose.
+ * Checked live with one account (distributor Viesgo) on 2026-12-11.
  *
  * This file is the manifest and nothing else. Each tool is a file in `tools/`.
  */
@@ -25,6 +24,7 @@ export default defineAdapter<DatadisSession>({
   displayName: "Datadis",
   homepage: "https://datadis.es",
   sourceKind: "official_api",
+  verifiedAt: "2026-12-11",
   category: "utility",
   country: "ES",
   credentials: {

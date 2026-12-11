@@ -172,3 +172,17 @@ describe("get_max_power", () => {
     await expect(run(getMaxPowerTool, fakeSession().session, getMaxPowerInput.parse({ from: "2023-01", to: "2023-02" }))).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
+
+describe("get_consumption coverage", () => {
+  it("reports the holes of a month and leaves the totals alone", async () => {
+    const hours = (date: string, count: number) => Array.from({ length: count }, (_, hour) => ({ date, hour, kwh: 0.5, real: true }));
+    const records = [...hours("2026-11-12", 24), ...hours("2026-11-16", 1), ...hours("2026-11-17", 24)];
+    const out = await run(getConsumptionTool, fakeSession({ consumption: { "2026-11": records } }).session, getConsumptionInput.parse({ from: "2026-11", to: "2026-11" }));
+
+    expect(out["totals"]).toMatchObject({ kwh: 24.5, hours: 49 });
+    expect(out["coverage"]).toMatchObject({ firstDay: "2026-11-12", lastDay: "2026-11-17", missingDayCount: 14 });
+    expect(out["coverage"]["missingDays"]).toContain("2026-11-13");
+    expect(out["coverage"]["missingDays"]).not.toContain("2026-11-18");
+    expect(out["coverage"]["incompleteDays"]).toEqual([{ date: "2026-11-16", hours: 1, expectedHours: 24 }]);
+  });
+});

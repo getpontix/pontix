@@ -253,14 +253,14 @@ maritime stations, routes. See [../adapters/fuel/README.md](../adapters/fuel/REA
 | Source | `official_api` — Datadis, the platform the Spanish electricity distributors publish meter readings on |
 | Category | `utility` |
 | Country | `ES` |
-| **Field names confirmed** | **not yet: taken from open-source clients (python-edata, MrMarble/datadis), never run against a live account** |
+| **Field names confirmed** | **2026-12-11, against one live account (distributor Viesgo), all four tools** |
 | Base | `https://datadis.es` (`/nikola-auth/tokens/login`, `/api-private/api/*-v2`) |
 
 | Tool | Returns | Opt-in |
 | --- | --- | --- |
 | `list_supplies` | the supply points: cups, address, distributor, point type, validity | none |
 | `get_contract` | contracts newest first, the current one marked: contracted power per period, marketer, tariff, dates | none |
-| `get_consumption` | kWh over a range of months summed by month, day (default) or hour, real versus estimated readings, an average per hour of the day | none |
+| `get_consumption` | kWh over a range of months summed by month, day (default) or hour, real versus estimated readings, an average per hour of the day, and a `coverage` block with the missing and incomplete days | none |
 | `get_max_power` | maximum power readings, the highest, and the comparison with the contracted power | none |
 
 Credentials: `nif` and `password` of your own Datadis account, both secret. `cups` may be

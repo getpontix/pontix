@@ -9,9 +9,14 @@ publish the meter readings of every supply, whatever company bills it. It answer
 - Category: `utility`, country `ES`.
 - Source kind: `official_api`.
 - Access: read-only, with the NIF or NIE and the password of your own Datadis account.
-- **Field names are not confirmed live.** They come from open-source clients
-  (python-edata, MrMarble/datadis) and the connector declares no `verifiedAt` until an
-  account has run `pontix capture datadis`. Expect `upstream_changed` where they differ.
+- **Verified live on 2026-12-11** with one account (distributor Viesgo): the four tools
+  returned real data matching the field names taken from open-source clients
+  (python-edata, MrMarble/datadis). Other distributors may differ; expect
+  `upstream_changed` where they do.
+- `datadis_get_consumption` adds a `coverage` block: first and last day with readings,
+  `missingDays` (no reading at all, up to the last day with data) and `incompleteDays`
+  (fewer hours than the day has; 23 or 25 on the clock-change days). Days after the last
+  day are not published yet (about two days), not missing.
 - Not offered: invoices and prices (they belong to the billing company), quarter-hourly
   data, and supplies you only have authorised access to.
 

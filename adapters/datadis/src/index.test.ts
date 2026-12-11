@@ -18,10 +18,10 @@ describe("the manifest and the tools directory", () => {
     expect(registered).toEqual(files);
   });
 
-  it("is read-only, official-source, Spanish and unverified until a live run says otherwise", () => {
+  it("is read-only, official-source, Spanish and verified live", () => {
     expect(adapter.tools.every((tool) => tool.readOnly)).toBe(true);
     expect(adapter.tools.every((tool) => tool.descriptions?.["es"] !== undefined)).toBe(true);
     expect(adapter).toMatchObject({ id: "datadis", sourceKind: "official_api", category: "utility", country: "ES" });
-    expect("verifiedAt" in adapter).toBe(false);
+    expect(adapter.verifiedAt).toBe("2026-12-11");
   });
 });
