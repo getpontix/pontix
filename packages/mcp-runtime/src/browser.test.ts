@@ -406,6 +406,23 @@ describe("an adapter's context.browser in a runtime", () => {
     expect(seen).toEqual([]);
   });
 
+  it("gives two named accounts of one connector, sharing one pool, separate browser contexts", async () => {
+    const fake = fakePlaywright();
+    const seen: AdapterContext[] = [];
+    const shared = pool(fake.pw);
+    const first = await ModuleRuntime.open(adapterWith([SHOP], seen), {}, undefined, new RateLimiter(600), logger, { browsers: shared, account: "first" });
+    const second = await ModuleRuntime.open(adapterWith([SHOP], seen), {}, undefined, new RateLimiter(600), logger, { browsers: shared, account: "second" });
+    await seen[0]?.browser?.open(`${SHOP}/`);
+    await seen[1]?.browser?.open(`${SHOP}/`);
+
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    expect(fake.contexts[0]?.pages).toHaveLength(1);
+    expect(fake.contexts[1]?.pages).toHaveLength(1);
+    await first.close();
+    await second.close();
+    await shared.close();
+  });
+
   it("closes the browser it owns when the runtime closes, and leaves a shared one alone", async () => {
     const fake = fakePlaywright();
     const seen: AdapterContext[] = [];

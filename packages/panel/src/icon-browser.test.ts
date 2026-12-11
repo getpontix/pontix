@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { IconFetcher } from "./icon-fetch.js";
+import { IconFetcher, type IconBrowser } from "./icon-fetch.js";
 
 // The production wiring of `IconBrowser`: a pool per fetch, from `@pontix/mcp-runtime`.
 const pool = vi.hoisted(() => ({ fetchBytes: vi.fn(), close: vi.fn(async () => undefined) }));
@@ -38,5 +38,17 @@ describe("the default icon browser", () => {
     pool.fetchBytes.mockImplementationOnce(() => new Promise(() => undefined));
     await run(50);
     expect(pool.close).toHaveBeenCalled();
+  });
+
+  it("never starts a browser when the deadline passed before it could", async () => {
+    pool.close.mockClear();
+    pool.fetchBytes.mockClear();
+    const { BrowserPool } = await import("@pontix/mcp-runtime");
+    vi.mocked(BrowserPool).mockClear();
+    // Reach the production wiring directly, with a signal that is already aborted.
+    const { defaultBrowser } = (await import("./icon-fetch.js")) as unknown as { defaultBrowser: IconBrowser };
+    await expect(defaultBrowser("shop", [ORIGIN], `${ORIGIN}/`, "/favicon.ico", 10, AbortSignal.abort())).rejects.toThrow(/deadline/);
+    expect(pool.fetchBytes).not.toHaveBeenCalled();
+    expect(BrowserPool).not.toHaveBeenCalled();
   });
 });

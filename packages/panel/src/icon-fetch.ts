@@ -114,8 +114,10 @@ export const BROWSER_TIMEOUT_MS = 20_000;
  * One short-lived pool per fetch, so the browser connection and the context
  * opened for it are released as soon as the icon is in.
  */
-const defaultBrowser: IconBrowser = async (id, origins, pageUrl, path, maxBytes, signal) => {
+export const defaultBrowser: IconBrowser = async (id, origins, pageUrl, path, maxBytes, signal) => {
   const { BrowserPool } = await import("@pontix/mcp-runtime");
+  // The deadline may have passed while the module loaded: nothing is started then.
+  if (signal.aborted) throw new Error("icon fetch deadline passed before the browser started");
   const pool = new BrowserPool(process.env);
   // Closing the pool is what ends a page that never answers, so it happens at
   // the deadline and not only after `fetchBytes` settles.
