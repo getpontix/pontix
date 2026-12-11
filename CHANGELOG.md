@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.23.0](https://github.com/getpontix/pontix/compare/pontix@0.22.1...pontix@0.23.0) (2026-12-11)
+
+
+### Features
+
+* **alsa:** bus journeys, fares and fare packages from ALSA ([#148](https://github.com/getpontix/pontix/issues/148)) ([d6c1caf](https://github.com/getpontix/pontix/commit/d6c1caf49a9dd6e3b0beb66221624c512cdb18f6))
+* **core:** let an adapter declare origins for a real browser ([#145](https://github.com/getpontix/pontix/issues/145)) ([eb75b70](https://github.com/getpontix/pontix/commit/eb75b70bac74568daa50ba17993c69e52490c7f9))
+* **datadis:** electricity supplies, contract, consumption and max power from Datadis ([#143](https://github.com/getpontix/pontix/issues/143)) ([140ed67](https://github.com/getpontix/pontix/commit/140ed678f5904c79d24a8bddcc0df87ca1b2c6ae))
+* **mcp-runtime:** run an adapter's calls in a real browser page ([#146](https://github.com/getpontix/pontix/issues/146)) ([92b55cf](https://github.com/getpontix/pontix/commit/92b55cf4fa2d44a6bb0f161f3d23d0b3b7af8134))
+* **panel:** fetch a connector's icon through the real browser ([#149](https://github.com/getpontix/pontix/issues/149)) ([2802851](https://github.com/getpontix/pontix/commit/2802851d681d3c7d697d03f895d6ba7cf2a561ba))
+
+
+### Bug Fixes
+
+* **panel:** show connector display names and localized source kinds instead of ids ([51276bb](https://github.com/getpontix/pontix/commit/51276bb26aa26533db7bb4a6c5eee62211041416))
+* **panel:** show connector names and source kinds in the panel's language ([#142](https://github.com/getpontix/pontix/issues/142)) ([51276bb](https://github.com/getpontix/pontix/commit/51276bb26aa26533db7bb4a6c5eee62211041416))
+
 ## [0.22.1](https://github.com/getpontix/pontix/compare/pontix@0.22.0...pontix@0.22.1) (2026-12-11)
 
 

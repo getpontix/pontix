@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-datadis@0.1.0...@pontix/adapter-datadis@0.2.0) (2026-12-11)
+
+
+### Features
+
+* **datadis:** electricity supplies, contract, consumption and max power from Datadis ([#143](https://github.com/getpontix/pontix/issues/143)) ([140ed67](https://github.com/getpontix/pontix/commit/140ed678f5904c79d24a8bddcc0df87ca1b2c6ae))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.8.0
+  * peerDependencies
+    * @pontix/core bumped to 0.8.0

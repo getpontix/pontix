@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-lupa",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Pontix connector for Club Lupa (Supermercados Lupa): product search and detail, stores, fresh-food offers, and your own tickets and coupons, through the loyalty app's API. Read-only (private API).",
   "keywords": [
     "pontix",

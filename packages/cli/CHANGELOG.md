@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.22.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.21.0...@pontix/cli@0.22.0) (2026-12-11)
+
+
+### Features
+
+* **alsa:** bus journeys, fares and fare packages from ALSA ([#148](https://github.com/getpontix/pontix/issues/148)) ([d6c1caf](https://github.com/getpontix/pontix/commit/d6c1caf49a9dd6e3b0beb66221624c512cdb18f6))
+* **mcp-runtime:** run an adapter's calls in a real browser page ([#146](https://github.com/getpontix/pontix/issues/146)) ([92b55cf](https://github.com/getpontix/pontix/commit/92b55cf4fa2d44a6bb0f161f3d23d0b3b7af8134))
+* **panel:** fetch a connector's icon through the real browser ([#149](https://github.com/getpontix/pontix/issues/149)) ([2802851](https://github.com/getpontix/pontix/commit/2802851d681d3c7d697d03f895d6ba7cf2a561ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.8.0
+    * @pontix/mcp-runtime bumped to 0.12.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.1
+
 ## [0.21.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.20.0...@pontix/cli@0.21.0) (2026-12-11)
 
 

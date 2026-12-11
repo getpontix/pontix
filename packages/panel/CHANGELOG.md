@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.17.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.16.0...@pontix/panel@0.17.0) (2026-12-11)
+
+
+### Features
+
+* **alsa:** bus journeys, fares and fare packages from ALSA ([#148](https://github.com/getpontix/pontix/issues/148)) ([d6c1caf](https://github.com/getpontix/pontix/commit/d6c1caf49a9dd6e3b0beb66221624c512cdb18f6))
+* **datadis:** electricity supplies, contract, consumption and max power from Datadis ([#143](https://github.com/getpontix/pontix/issues/143)) ([140ed67](https://github.com/getpontix/pontix/commit/140ed678f5904c79d24a8bddcc0df87ca1b2c6ae))
+* **panel:** fetch a connector's icon through the real browser ([#149](https://github.com/getpontix/pontix/issues/149)) ([2802851](https://github.com/getpontix/pontix/commit/2802851d681d3c7d697d03f895d6ba7cf2a561ba))
+
+
+### Bug Fixes
+
+* **panel:** show connector display names and localized source kinds instead of ids ([51276bb](https://github.com/getpontix/pontix/commit/51276bb26aa26533db7bb4a6c5eee62211041416))
+* **panel:** show connector names and source kinds in the panel's language ([#142](https://github.com/getpontix/pontix/issues/142)) ([51276bb](https://github.com/getpontix/pontix/commit/51276bb26aa26533db7bb4a6c5eee62211041416))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.8.0
+    * @pontix/mcp-runtime bumped to 0.12.0
+  * devDependencies
+    * @pontix/cli bumped to 0.22.0
+
 ## [0.16.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.15.1...@pontix/panel@0.16.0) (2026-12-11)
 
 
