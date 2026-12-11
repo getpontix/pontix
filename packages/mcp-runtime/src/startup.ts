@@ -1,5 +1,6 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createLogger, type Adapter, type AdapterSession, type RateLimiter } from "@pontix/core";
+import type { BrowserPool } from "./browser.js";
 import { ModuleAccounts, primaryNameFor } from "./module-accounts.js";
 import { createSessionLocks } from "./session-lock.js";
 import { storeWriter, type Resolved } from "./credentials.js";
@@ -65,6 +66,8 @@ export async function start(
   reporter: StatusReporter | undefined,
   /** Called when an account's state changed with nobody asking, e.g. a lock was won. */
   changed?: () => void,
+  /** The server's one browser, shared by every module with `browserOrigins`; absent, each runtime keeps its own. */
+  browsers?: BrowserPool,
 ): Promise<StartedModule> {
   const { adapter } = entry;
   const logger = createLogger(options.logLevel ?? "info", adapter.id);
@@ -83,6 +86,7 @@ export async function start(
     ...(options.lockPollMs === undefined ? {} : { lockPollMs: options.lockPollMs }),
     ...(options.drainMs === undefined ? {} : { drainMs: options.drainMs }),
     ...(changed === undefined ? {} : { changed }),
+    ...(browsers === undefined ? {} : { browsers }),
   });
 
   const describe = (state: ModuleStatus["state"], tools: string[], problem?: string): ModuleStatus => ({

@@ -36,8 +36,10 @@ export interface ModuleRuntimeOptions {
   /** What `AdapterContext.files` stores into; without it the call refuses. */
   readonly files?: FileStore;
   /**
-   * The browser a connector with `browserOrigins` runs its calls in. Absent, the
-   * runtime keeps its own and closes it with itself; tests inject a fake one.
+   * The browser a connector with `browserOrigins` runs its calls in. The server
+   * shares one across every module. Absent, the runtime keeps its own, built from
+   * the host process environment (never the scoped credential env), and closes it
+   * with itself; tests inject a fake one.
    */
   readonly browsers?: BrowserPool;
 }
@@ -181,7 +183,7 @@ export class ModuleRuntime {
     let browsers: BrowserPool | undefined;
     if (adapter.browserOrigins !== undefined) {
       validateBrowserOrigins(adapter.browserOrigins);
-      browsers = options.browsers ?? new BrowserPool(env);
+      browsers = options.browsers ?? new BrowserPool(process.env);
     }
     let live: Connection;
     try {

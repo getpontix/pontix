@@ -2,6 +2,7 @@ import { PontixError, RateLimiter, defineAdapter, type Adapter, type AdapterCont
 import { describe, expect, it, vi } from "vitest";
 import { BrowserPool, type PwModule } from "./browser.js";
 import { ModuleRuntime } from "./runtime.js";
+import { startModules } from "./server.js";
 
 const SHOP = "https://www.shop.test";
 
@@ -342,6 +343,19 @@ describe("an adapter's context.browser in a runtime", () => {
     expect(fake.browser.close).toHaveBeenCalled();
   });
   describe("the pool a runtime creates for itself", () => {
+    it("reads the host environment, not the scoped credential env it was opened with", async () => {
+      vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+      const seen: AdapterContext[] = [];
+      try {
+        // `open` hands the runtime an empty scoped env, as a module's credentials are.
+        const runtime = await open(adapterWith([SHOP], seen));
+        expect(seen[0]?.browser).toBeDefined();
+        await runtime.close();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     // The runtime builds this pool with the real Playwright loader, so the
     // proof is on `close`: it must be called for an owned pool, never a shared one.
     const closed = () => vi.spyOn(BrowserPool.prototype, "close").mockResolvedValue(undefined);
@@ -390,5 +404,46 @@ describe("an adapter's context.browser in a runtime", () => {
       expect(fake.browser.close).not.toHaveBeenCalled();
       await shared.close();
     });
+  });
+});
+
+describe("the server's browser", () => {
+  const adapterFor = (id: string, origins: readonly string[] | undefined, seen: AdapterContext[]): Adapter<AdapterSession> =>
+    defineAdapter<AdapterSession>({
+      id,
+      displayName: id,
+      homepage: SHOP,
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      ...(origins === undefined ? {} : { browserOrigins: origins }),
+      tools: [],
+      async createSession(context) {
+        seen.push(context);
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+
+  it("is one pool from the host environment, shared by every module with browserOrigins", async () => {
+    const hosted = vi.spyOn(BrowserPool.prototype, "host");
+    const closed = vi.spyOn(BrowserPool.prototype, "close");
+    const seen: AdapterContext[] = [];
+    // The CDP address is in the host env only: no module declares it, so a
+    // module's scoped env never holds it.
+    const started = await startModules(
+      [adapterFor("one", [SHOP], seen), adapterFor("two", [SHOP], seen), adapterFor("three", undefined, seen)],
+      { env: { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, enabled: ["one", "two", "three"] },
+    );
+    try {
+      expect(seen.filter((context) => context.browser !== undefined)).toHaveLength(2);
+      expect(seen).toHaveLength(3);
+      expect(hosted).toHaveBeenCalledTimes(2);
+      expect(hosted.mock.contexts[0]).toBe(hosted.mock.contexts[1]);
+    } finally {
+      await started.close();
+      expect(closed.mock.contexts).toEqual([hosted.mock.contexts[0]]);
+      hosted.mockRestore();
+      closed.mockRestore();
+    }
   });
 });

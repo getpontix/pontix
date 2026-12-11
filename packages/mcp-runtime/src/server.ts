@@ -1,6 +1,7 @@
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession } from "@pontix/core";
+import { BrowserPool } from "./browser.js";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type ThirdPartyConsent } from "./options.js";
@@ -161,6 +162,10 @@ export async function startModules(
   // through this object each time a tool is registered or reported, so a change
   // reaches sessions opened afterwards without anything being rebuilt.
   let consent: ThirdPartyConsent = given.thirdPartyConsent ?? {};
+  // One browser for the whole server, made from the host environment (where
+  // PONTIX_LOGIN_CDP_URL and PONTIX_LOGIN_BROWSER live) and not from a module's
+  // credential env. Nothing starts until a module with browserOrigins opens.
+  const browsers = new BrowserPool(given.env ?? process.env);
   const options: ServeOptions = {
     ...given,
     get thirdPartyConsent() {
@@ -261,7 +266,7 @@ export async function startModules(
     slot.registrationFailed = false;
     const { store: _startup, ...bare } = slot.resolved;
     const entry: Resolved = source === undefined ? bare : { ...bare, store: source };
-    const started = await start(entry, slot.limiter, options, reporter, () => reporter?.modules(currentModules()));
+    const started = await start(entry, slot.limiter, options, reporter, () => reporter?.modules(currentModules()), browsers);
 
     if (closed) {
       await started.accounts?.close();
@@ -621,6 +626,7 @@ export async function startModules(
       // Settled, so one module that refuses to close cannot keep the others
       // from closing — nor keep the process from exiting.
       await Promise.allSettled([...slots.values()].map((slot) => slot.current?.accounts?.close()));
+      await browsers.close().catch(() => undefined);
     },
   };
 }
