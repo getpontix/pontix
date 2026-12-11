@@ -17,6 +17,7 @@
  * sees.
  */
 
+import { readBrowserOrigins } from "@pontix/core";
 import { ID } from "./config.js";
 import { readDescriptions } from "./descriptions.js";
 import { isFetchableIconUrl } from "./icon-fetch.js";
@@ -60,6 +61,8 @@ export interface OfficialConnector {
   readonly category?: string;
   /** `pontix.icon`: where the service's own icon lives, when it is a URL the panel may fetch. */
   readonly icon?: string;
+  /** `pontix.browserOrigins`: where the icon may be fetched through the real browser, when the site refuses a plain request. */
+  readonly browserOrigins?: readonly string[];
   /** `pontix.descriptions`: one short sentence per locale, which is what a tile shows. */
   readonly descriptions?: Readonly<Record<string, string>>;
 }
@@ -392,6 +395,7 @@ export class UpdateChecker {
         typeof meta["category"] === "string" && CATEGORY.test(meta["category"]) ? meta["category"] : undefined;
 
       const icon = isFetchableIconUrl(meta["icon"]) ? meta["icon"] : undefined;
+      const browserOrigins = readBrowserOrigins(meta["browserOrigins"]);
       const descriptions = readDescriptions(meta["descriptions"]);
 
       return {
@@ -402,6 +406,7 @@ export class UpdateChecker {
         ...(displayName === undefined ? {} : { displayName }),
         ...(category === undefined ? {} : { category }),
         ...(icon === undefined ? {} : { icon }),
+        ...(browserOrigins === undefined ? {} : { browserOrigins }),
         ...(descriptions === undefined ? {} : { descriptions }),
       };
     } catch {

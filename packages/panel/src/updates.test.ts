@@ -265,6 +265,21 @@ describe("listing the official connectors", () => {
     expect(listed?.[2]).not.toHaveProperty("icon");
   });
 
+  it("keeps pontix.browserOrigins only when it is a valid declaration", async () => {
+    const names = ["@pontix/adapter-a", "@pontix/adapter-b", "@pontix/adapter-c"];
+    const fetcher = scope(names, {
+      "@pontix/adapter-a": manifest("@pontix/adapter-a", { pontix: { browserOrigins: ["https://www.example.test"] } }),
+      "@pontix/adapter-b": manifest("@pontix/adapter-b", { pontix: { browserOrigins: ["http://www.example.test"] } }),
+      "@pontix/adapter-c": manifest("@pontix/adapter-c", { pontix: { browserOrigins: "https://www.example.test" } }),
+    });
+
+    const listed = await checker(fetcher).listOfficial();
+
+    expect(listed?.[0]?.browserOrigins).toEqual(["https://www.example.test"]);
+    expect(listed?.[1]).not.toHaveProperty("browserOrigins");
+    expect(listed?.[2]).not.toHaveProperty("browserOrigins");
+  });
+
   it("drops every name that is not an official connector, and never fetches it", async () => {
     const official = "@pontix/adapter-gcal";
     const fetcher = scope(

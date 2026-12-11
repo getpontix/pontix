@@ -76,6 +76,10 @@ re-checks before writing a byte:
   tries the plain request first and, if it fails or does not return an image,
   fetches the same path through the real browser from a page of that origin. The
   same rules apply to what comes back. Any other connector is unchanged.
+- Repeat `browserOrigins` in `package.json` under `pontix` (the same list as the
+  manifest's). The panel's live catalog reads the published manifest, not the
+  adapter, so without it a connector that is not installed yet gets no icon
+  from a site that refuses plain requests.
 
 ## 2. Scaffold
 
