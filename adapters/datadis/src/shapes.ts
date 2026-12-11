@@ -63,11 +63,16 @@ export const rawConsumption = z.object({
 export interface HourRecord {
   /** ISO date. */
   readonly date: string;
-  /** The hour that STARTS at this point, 0 to 23. Datadis labels it by the hour that ends. */
+  /**
+   * The hour that STARTS at this point, 0 to 23. Datadis labels it by the hour that ends.
+   * 24 only on a 25-hour day (autumn clock change), for its extra hour.
+   */
   readonly hour: number;
   readonly kwh: number;
   /** True when the distributor read it from the meter; false for an estimate. */
   readonly real: boolean;
+  /** True for the second reading Datadis gives under one label, on a 25-hour day. */
+  readonly repeated?: true;
 }
 
 export const rawMaxPower = z.object({

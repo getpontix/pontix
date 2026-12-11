@@ -1,3 +1,6 @@
+import { PontixError } from "@pontix/core/adapter";
+import { ADAPTER_ID } from "./mappers.js";
+
 /**
  * Dates as Datadis writes them (`YYYY/MM/dd`, queries take `YYYY/MM`) and as
  * this connector speaks them (ISO `YYYY-MM-DD`, months as `YYYY-MM`).
@@ -10,8 +13,13 @@ export function toIsoDate(value: string | null | undefined): string | null {
   return match === null ? null : `${match[1]}-${match[2]}-${match[3]}`;
 }
 
-/** The month Datadis expects in a query: `2026-11` becomes `2026/11`. */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The month Datadis expects in a query: `2026-11` becomes `2026/11`. Anything but `YYYY-MM` is refused. */
 export function toQueryMonth(month: string): string {
+  if (!MONTH.test(month)) {
+    throw new PontixError("invalid_input", `A month is written YYYY-MM, such as 2026-11 (got "${month}").`, { adapterId: ADAPTER_ID });
+  }
   return month.replace("-", "/");
 }
 

@@ -8,7 +8,7 @@ export function round3(value: number): number {
 }
 
 export interface Bucket {
-  /** `2026-11`, `2026-11-03` or `2026-11-03T05:00`, by granularity (local time). */
+  /** `2026-11`, `2026-11-03` or `2026-11-03T05:00`, by granularity (local time; `#2` marks a repeated hour). */
   readonly period: string;
   readonly kwh: number;
   readonly realCount: number;
@@ -27,7 +27,8 @@ export interface Summary {
 function keyOf(record: HourRecord, granularity: Granularity): string {
   if (granularity === "month") return record.date.slice(0, 7);
   if (granularity === "day") return record.date;
-  return `${record.date}T${String(record.hour).padStart(2, "0")}:00`;
+  // A repeated hour (the autumn clock change) keeps its own row, marked `#2`, rather than merging into the first.
+  return `${record.date}T${String(record.hour).padStart(2, "0")}:00${record.repeated === true ? "#2" : ""}`;
 }
 
 /** Sums hourly records into the periods asked for, without ever rounding a sum before it is complete. */

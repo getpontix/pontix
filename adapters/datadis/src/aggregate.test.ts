@@ -33,6 +33,15 @@ describe("summarise", () => {
     expect(periods[23]?.period).toBe("2026-11-01T23:00");
   });
 
+  it("keeps the repeated hour of a 25-hour day as a row of its own", () => {
+    const records = [
+      { date: "2026-10-25", hour: 2, kwh: 0.25, real: true },
+      { date: "2026-10-25", hour: 2, kwh: 0.6, real: true, repeated: true as const },
+    ];
+    expect(summarise(records, "hour").periods.map((p) => p.period)).toEqual(["2026-10-25T02:00", "2026-10-25T02:00#2"]);
+    expect(summarise(records, "day").periods).toEqual([{ period: "2026-10-25", kwh: 0.85, realCount: 2, estimatedCount: 0 }]);
+  });
+
   it("averages each hour of the day and finds the busiest", () => {
     const { byHourOfDay, busiestHour } = summarise(november, "day");
     expect(byHourOfDay).toHaveLength(24);

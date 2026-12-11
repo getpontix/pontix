@@ -212,6 +212,59 @@ describe("the session", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("does not latch on a login outage: the next call signs in again", async () => {
+    let logins = 0;
+    const fetchMock = routes({
+      "/nikola-auth/tokens/login": () => (++logins === 1 ? new Response("Internal Server Error", { status: 500 }) : new Response(TOKEN, { status: 200 })),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(context());
+
+    await expect(session.supplies()).rejects.toMatchObject({ code: "upstream_unavailable" });
+    expect(await session.supplies()).toHaveLength(1);
+    expect(logins).toBe(2);
+  });
+
+  it("refuses a month that is not YYYY-MM before sending anything", async () => {
+    const fetchMock = routes();
+    vi.stubGlobal("fetch", fetchMock);
+    const session = await adapter.createSession(context());
+    const [supply] = await session.supplies();
+    const before = fetchMock.mock.calls.length;
+
+    await expect(session.consumption(supply!, "2026/11")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(session.maxPower(supply!, "2026-13")).rejects.toMatchObject({ code: "invalid_input" });
+    expect(fetchMock.mock.calls.length).toBe(before);
+  });
+
+  it("sends credentials only to https hosts or a local stub", async () => {
+    await expect(adapter.createSession(context({ nif: "1", password: "2", baseUrl: "http://evil.example.test" }))).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(adapter.createSession(context({ nif: "1", password: "2", baseUrl: "nonsense" }))).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(adapter.createSession(context({ nif: "1", password: "2", baseUrl: "http://127.0.0.1:9999" }))).resolves.toBeDefined();
+  });
+
+  it("keeps the NIF, the password and the token out of every data URL, log line and error", async () => {
+    vi.useFakeTimers();
+    const fetchMock = routes({ "/api-private/api/get-max-power-v2": () => new Response("busy", { status: 503 }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const ctx = context({ nif: "12345678Z", password: "hunter2" });
+    const session = await adapter.createSession(ctx);
+    const [supply] = await session.supplies();
+
+    const failing = session.maxPower(supply!, "2026-11").catch((e: unknown) => e as Error);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = await failing;
+
+    const secrets = ["12345678Z", "hunter2", TOKEN];
+    const dataUrls = dataCalls(fetchMock).map(([url]) => String(url)).join("\n");
+    const logs = JSON.stringify([ctx.logger.warn, ctx.logger.info, ctx.logger.debug, ctx.logger.error].map((fn) => (fn as ReturnType<typeof vi.fn>).mock.calls));
+    for (const secret of secrets) {
+      expect(dataUrls).not.toContain(secret);
+      expect(logs).not.toContain(secret);
+      expect(`${(error as Error).message} ${JSON.stringify(error)}`).not.toContain(secret);
+    }
+  });
+
   it("proves the credentials at start without spending a data query", async () => {
     const fetchMock = routes();
     vi.stubGlobal("fetch", fetchMock);

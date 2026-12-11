@@ -70,16 +70,22 @@ export function toContracts(payload: unknown): Contract[] {
  *
  * A row's `time` names the hour that ENDS: `01:00` is the hour from 00:00 to
  * 01:00 and `24:00` the last of the day. So the start is the label minus one.
+ *
  * A `00:00` row is a distributor glitch on a day that already has its `24:00`
  * and is dropped; on a day that lacks one it is that missing last hour.
  *
+ * Daylight saving days are kept whole. A 23-hour day simply has 23 rows. A
+ * 25-hour day has a 25th label (`25:00`, kept as hour 24) or a label that
+ * comes twice with different readings: the second is kept, marked `repeated`.
+ * A row repeated exactly (same label, reading and method) is a duplicate and
+ * is dropped, so a total never counts an hour twice.
+ *
  * Rows dated outside the month asked for are dropped (a `00:00` of the next
- * day is the usual one), and so is a second row for the same hour, so a total
- * never counts an hour twice.
+ * day is the usual one).
  */
 export function toHourRecords(payload: unknown, month: string): HourRecord[] {
   const { rows } = rawConsumption.parse(applyMapper(MAPPERS, "consumptionList", payload, ADAPTER_ID));
-  const byHour = new Map<string, HourRecord>();
+  const seen = new Map<string, HourRecord[]>();
   const midnights: HourRecord[] = [];
 
   for (const row of rows) {
@@ -87,21 +93,25 @@ export function toHourRecords(payload: unknown, month: string): HourRecord[] {
     const match = /^(\d{1,2}):(\d{2})$/.exec(row.time.trim());
     if (date === null || !date.startsWith(month) || match === null || row.kwh === null) continue;
     const label = Number(match[1]);
-    if (label > 24) continue;
+    if (label > 25) continue;
     const real = (row.method ?? "").trim().toLowerCase() === "real";
     if (label === 0) {
       midnights.push({ date, hour: 23, kwh: row.kwh, real });
       continue;
     }
     const key = `${date}|${label - 1}`;
-    if (!byHour.has(key)) byHour.set(key, { date, hour: label - 1, kwh: row.kwh, real });
+    const existing = seen.get(key) ?? [];
+    if (existing.some((record) => record.kwh === row.kwh && record.real === real)) continue;
+    seen.set(key, [...existing, { date, hour: label - 1, kwh: row.kwh, real, ...(existing.length > 0 ? { repeated: true } : {}) }]);
   }
   for (const record of midnights) {
     const key = `${record.date}|${record.hour}`;
-    if (!byHour.has(key)) byHour.set(key, record);
+    if (!seen.has(key)) seen.set(key, [record]);
   }
 
-  return [...byHour.values()].sort((a, b) => (a.date === b.date ? a.hour - b.hour : a.date < b.date ? -1 : 1));
+  return [...seen.values()]
+    .flat()
+    .sort((a, b) => (a.date === b.date ? a.hour - b.hour : a.date < b.date ? -1 : 1));
 }
 
 export function toMaxPower(payload: unknown, month: string): MaxPowerRecord[] {

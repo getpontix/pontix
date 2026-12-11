@@ -41,12 +41,25 @@ describe("the Datadis sign-in", () => {
     expect(createAuthFlow(client()).authorize(TOKEN)).toEqual({ authorization: `Bearer ${TOKEN}` });
   });
 
-  it("maps Datadis's HTTP 500 Bad credentials to auth_failed, posting once", async () => {
+  it("maps Datadis's HTTP 500 Bad credentials, whatever its case, to auth_failed, posting once", async () => {
     const fetchMock = vi.fn(async () => new Response("Bad credentials", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({ code: "auth_failed", upstreamStatus: 500 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call any other 500 a wrong password: an outage must not latch the session", async () => {
+    const fetchMock = vi.fn(async () => new Response("Internal Server Error", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({ code: "upstream_unavailable", upstreamStatus: 500 });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({ code: "upstream_unavailable" });
+  });
+
+  it("reads the refusal in any case", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("BAD CREDENTIALS", { status: 500 })));
+    await expect(createAuthFlow(client()).login(context())).rejects.toMatchObject({ code: "auth_failed" });
   });
 
   it("maps a 401 to auth_failed too", async () => {

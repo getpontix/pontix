@@ -21,6 +21,29 @@ const API = "/api-private/api";
  */
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** `measurementType` 0 is the hourly curve in kWh; Datadis's other value is quarter-hourly, which is out of scope. */
+const MEASUREMENT_HOURLY = "0";
+
+/**
+ * The host the NIF and password are sent to. Only the testing override can
+ * change it, and it must be https (or a loopback stub), so a typo or a hostile
+ * value cannot send credentials over plain HTTP to somewhere else.
+ */
+function resolveBaseUrl(override: string | undefined): string {
+  if (override === undefined || override === "") return BASE_URL;
+  let url: URL;
+  try {
+    url = new URL(override);
+  } catch {
+    throw new PontixError("invalid_input", "The Datadis base URL override is not a URL.", { adapterId: ADAPTER_ID });
+  }
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+    throw new PontixError("invalid_input", "The Datadis base URL override must be https (or http on localhost).", { adapterId: ADAPTER_ID });
+  }
+  return override;
+}
+
 /** Datadis is slow: a month of hourly readings can take minutes. */
 const DATA_TIMEOUT_MS = 120_000;
 
@@ -65,7 +88,7 @@ function memo<T>(maxEntries: number, produce: (key: string) => Promise<T>): (key
 }
 
 export async function createSession(context: AdapterContext): Promise<DatadisSession> {
-  const baseUrl = context.credentials["baseUrl"] ?? BASE_URL;
+  const baseUrl = resolveBaseUrl(context.credentials["baseUrl"]);
   const defaultHeaders = { "user-agent": "pontix-datadis (own account client)" };
 
   // The sign-in client carries no session and never repeats a failed login.
@@ -121,19 +144,20 @@ export async function createSession(context: AdapterContext): Promise<DatadisSes
 
   const supplies = memo<readonly Supply[]>(1, async () => toSupplies(await get("get-supplies-v2", {})));
 
+  // Keys are the query's own values as JSON, never a credential or a token: the CUPS identifies a supply, nothing more.
   const contracts = memo<readonly Contract[]>(50, async (key) => {
-    const [cups = "", distributorCode = ""] = key.split("|");
+    const [cups = "", distributorCode = ""] = JSON.parse(key) as string[];
     return toContracts(await get("get-contract-detail-v2", { cups, distributorCode }));
   });
 
   const consumption = memo<readonly HourRecord[]>(300, async (key) => {
-    const [cups = "", distributorCode = "", pointType = "", month = ""] = key.split("|");
+    const [cups = "", distributorCode = "", pointType = "", month = ""] = JSON.parse(key) as string[];
     const query = {
       cups,
       distributorCode,
       startDate: toQueryMonth(month),
       endDate: toQueryMonth(month),
-      measurementType: "0",
+      measurementType: MEASUREMENT_HOURLY,
       pointType,
     };
     // Keyed by the whole query, so two supplies or two months never share an entry.
@@ -141,16 +165,16 @@ export async function createSession(context: AdapterContext): Promise<DatadisSes
   });
 
   const maxPower = memo<readonly MaxPowerRecord[]>(300, async (key) => {
-    const [cups = "", distributorCode = "", month = ""] = key.split("|");
+    const [cups = "", distributorCode = "", month = ""] = JSON.parse(key) as string[];
     const query = { cups, distributorCode, startDate: toQueryMonth(month), endDate: toQueryMonth(month) };
     return toMaxPower(await get("get-max-power-v2", query), month);
   });
 
   return {
     supplies: () => supplies("all"),
-    contracts: (supply) => contracts(`${supply.cups}|${supply.distributorCode}`),
-    consumption: (supply, month) => consumption(`${supply.cups}|${supply.distributorCode}|${supply.pointType}|${month}`),
-    maxPower: (supply, month) => maxPower(`${supply.cups}|${supply.distributorCode}|${month}`),
+    contracts: (supply) => contracts(JSON.stringify([supply.cups, supply.distributorCode])),
+    consumption: (supply, month) => consumption(JSON.stringify([supply.cups, supply.distributorCode, supply.pointType, month])),
+    maxPower: (supply, month) => maxPower(JSON.stringify([supply.cups, supply.distributorCode, month])),
     async healthcheck(): Promise<void> {
       // Signing in proves the NIF and password. The data routes are not probed: each is limited to
       // one identical query a day, and a probe would spend it.

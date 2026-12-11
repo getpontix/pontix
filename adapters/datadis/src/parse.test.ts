@@ -86,6 +86,35 @@ describe("hourly consumption", () => {
     expect(records[23]).toMatchObject({ hour: 23, kwh: 9.999 });
   });
 
+  it("keeps a 23-hour day whole: 23 rows, nothing invented", () => {
+    const rows = day("2026/03/29").filter((row) => row.time !== "03:00");
+    const records = toHourRecords({ timeCurve: rows }, "2026-03");
+    expect(records).toHaveLength(23);
+    expect(records.some((record) => record.hour === 2)).toBe(false);
+  });
+
+  it("keeps a 25-hour day whole, whether the extra hour is labelled 25:00 or repeats 03:00", () => {
+    const extra = { date: "2026/10/25", time: "25:00", consumptionKWh: 0.7, obtainMethod: "Real" };
+    const labelled = toHourRecords({ timeCurve: [...day("2026/10/25"), extra, glitch("2026/10/25")] }, "2026-10");
+    expect(labelled).toHaveLength(25);
+    expect(labelled[24]).toMatchObject({ hour: 24, kwh: 0.7 });
+    expect(labelled.some((record) => record.kwh === 9.999)).toBe(false);
+
+    const again = { date: "2026/10/25", time: "03:00", consumptionKWh: 0.6, obtainMethod: "Real" };
+    const repeated = toHourRecords({ timeCurve: [...day("2026/10/25"), again] }, "2026-10");
+    expect(repeated).toHaveLength(25);
+    expect(repeated.filter((record) => record.hour === 2).map((record) => [record.kwh, record.repeated])).toEqual([
+      [0.25, undefined],
+      [0.6, true],
+    ]);
+    expect(repeated.reduce((sum, record) => sum + record.kwh, 0)).toBeCloseTo(DAY_KWH + 0.6, 6);
+  });
+
+  it("drops a row that is an exact duplicate of another", () => {
+    const rows = [...day("2026/11/01"), ...day("2026/11/01").slice(0, 3)];
+    expect(toHourRecords({ timeCurve: rows }, "2026-11")).toHaveLength(24);
+  });
+
   it("marks only the rows Datadis calls Real as real", () => {
     const records = toHourRecords(CONSUMPTION_NOVEMBER, "2026-11").filter((record) => record.date === "2026-11-02");
     expect(records.filter((record) => record.real)).toHaveLength(20);

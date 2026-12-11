@@ -34,10 +34,10 @@ function credential(context: AdapterContext, name: string): string {
  * `client` must be unauthenticated (obtaining a token cannot need one) and
  * should not retry: a wrong password is posted once, not three times.
  *
- * **A wrong NIF or password is HTTP 500 "Bad credentials", not 401.** That is
- * how the service answers it, so a 500 here is read as a refused login. A real
- * outage looks the same from this side (`HttpClient` does not hand back the
- * body), which is the cost: it is named in the message.
+ * **A wrong NIF or password is HTTP 500 "Bad credentials", not 401.** Only a 500
+ * whose body says so is read as a refused login, because that is what latches
+ * the session until somebody corrects the credentials. Any other 5xx is an
+ * outage and stays `upstream_unavailable`, so the next call signs in again.
  *
  * **No `expiresAt`.** The token's lifetime is not published, so none is
  * invented; core recovers from a rejected request by signing in again.
@@ -54,17 +54,21 @@ export function createAuthFlow(client: HttpClient): AuthFlow<string> {
             username: credential(context, "nif"),
             password: credential(context, "password"),
           }).toString(),
-          // Signing in only mints a token, so a repeat changes nothing.
+          // A sign-in only mints a token, so sending it again changes nothing.
           safeToRepeat: true,
         });
         body = await response.text();
       } catch (cause) {
-        if (cause instanceof PontixError && cause.code === "upstream_unavailable" && cause.upstreamStatus === 500) {
-          throw new PontixError(
-            "auth_failed",
-            "Datadis refused the NIF or password (it answers a wrong login with HTTP 500 \"Bad credentials\"; an outage on its side looks the same).",
-            { adapterId: ADAPTER_ID, upstreamStatus: 500, cause },
-          );
+        if (
+          cause instanceof PontixError &&
+          cause.upstreamStatus === 500 &&
+          /bad credentials/i.test(cause.upstreamBody ?? "")
+        ) {
+          throw new PontixError("auth_failed", "Datadis refused the NIF or password (HTTP 500 \"Bad credentials\").", {
+            adapterId: ADAPTER_ID,
+            upstreamStatus: 500,
+            cause,
+          });
         }
         throw cause;
       }

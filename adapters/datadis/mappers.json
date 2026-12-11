@@ -45,7 +45,7 @@
     "fields": {
       "date": { "from": ["date"], "as": "text", "required": true },
       "time": { "from": ["time"], "as": "text", "required": true },
-      "kwh": { "from": ["consumptionKWh"], "as": "money" },
+      "kwh": { "from": ["consumptionKWh"], "as": "number" },
       "method": { "from": ["obtainMethod"], "as": "text" }
     }
   },
@@ -60,7 +60,7 @@
     "fields": {
       "date": { "from": ["date"], "as": "text", "required": true },
       "time": { "from": ["time"], "as": "text" },
-      "maxPowerKw": { "from": ["maxPower"], "as": "money" },
+      "maxPowerKw": { "from": ["maxPower"], "as": "number" },
       "period": { "from": ["period"], "as": "text" }
     }
   },
