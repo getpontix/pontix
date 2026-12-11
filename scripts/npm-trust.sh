@@ -84,6 +84,7 @@ else
 fi
 
 trusted=()
+already=()
 failed=()
 for dir in ${dirs[@]+"${dirs[@]}"}; do
   name="$(field "$dir" name)"
@@ -138,15 +139,26 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
   # yet, so a fresh one gets a few tries.
   attempts=1
   $bootstrapped && attempts=4
-  ok=false
+  result=failed
   for try in $(seq 1 "$attempts"); do
-    if npm11 trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes; then
-      ok=true
-      break
+    # npm's output is shown as it runs and kept, to tell "already trusted" apart.
+    log="$(mktemp)"
+    if npm11 trust github "$name" --repo "$REPO" --file "$WORKFLOW" --allow-publish --yes 2>&1 | tee "$log"; then
+      result=trusted
+    elif grep -q "E409" "$log"; then
+      # npm refuses a second trusted publisher with a 409: this package already
+      # has one, which is what an existing package normally looks like.
+      result=already
     fi
+    rm -f "$log"
+    [ "$result" != failed ] && break
     [ "$try" -lt "$attempts" ] && sleep 10
   done
-  if $ok; then trusted+=("$name"); else failed+=("$name"); fi
+  case "$result" in
+    trusted) trusted+=("$name") ;;
+    already) already+=("$name") ;;
+    *) failed+=("$name") ;;
+  esac
   sleep 2 # npm asks for a pause between calls to avoid rate limiting
 done
 
@@ -157,10 +169,14 @@ if [ "${#trusted[@]}" -gt 0 ]; then
   echo "After it publishes, on npmjs.com set each package's Settings > Publishing access to"
   echo "\"Require two-factor authentication and disallow tokens\": the workflow keeps working, tokens stop."
 fi
+if [ "${#already[@]}" -gt 0 ]; then
+  echo "Already trusted, left as they are: ${already[*]}"
+  echo "If a release then fails with a 404 for one of them, its configuration may point at an"
+  echo "old repository: check with pnpm dlx $NPM11 trust list <package>, revoke it and run this again."
+fi
 if [ "${#failed[@]}" -gt 0 ]; then
   echo "npm did not add a trusted publisher for: ${failed[*]} (see npm's message above)."
-  echo "If it says one already exists, that package is fine. Otherwise the release workflow"
-  echo "cannot publish it. Check with: pnpm dlx $NPM11 trust list <package>"
+  echo "The release workflow cannot publish them. Check with: pnpm dlx $NPM11 trust list <package>"
   exit 1
 fi
 
