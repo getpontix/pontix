@@ -15,7 +15,29 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
   const evaluated: Array<{ fn: (arg: never) => unknown; arg: unknown }> = [];
   const contexts: Array<{ close: ReturnType<typeof vi.fn>; newPage: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
   const disconnected: Array<() => void> = [];
+  type FakePage = { goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+  const newPageIn = (pages: FakePage[]) => async () => {
+    let visited = "";
+    const page = {
+      on: vi.fn(),
+      goto: vi.fn(async (url: string) => {
+        visited = url;
+      }),
+      url: () => options.pageUrl?.(visited) ?? visited,
+      evaluate: vi.fn(async (fn: (arg: never) => unknown, arg: unknown) => {
+        evaluated.push({ fn, arg });
+        return options.fetched ?? { status: 200, contentType: "application/json", text: "{}" };
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    pages.push(page);
+    return page;
+  };
+  // The browser's own default window, as a CDP connection sees it.
+  const defaultPages: FakePage[] = [];
+  const defaultContext = { close: vi.fn(async () => undefined), pages: () => defaultPages, newPage: vi.fn(newPageIn(defaultPages)) };
   const browser = {
+    contexts: vi.fn(() => [defaultContext]),
     newPage: vi.fn(),
     on: vi.fn((_event: string, handler: () => void) => {
       disconnected.push(handler);
@@ -25,23 +47,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
       const context = {
         close: vi.fn(async () => undefined),
         pages: [] as Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
-        newPage: vi.fn(async () => {
-          let visited = "";
-          const page = {
-            on: vi.fn(),
-            goto: vi.fn(async (url: string) => {
-              visited = url;
-            }),
-            url: () => options.pageUrl?.(visited) ?? visited,
-            evaluate: vi.fn(async (fn: (arg: never) => unknown, arg: unknown) => {
-              evaluated.push({ fn, arg });
-              return options.fetched ?? { status: 200, contentType: "application/json", text: "{}" };
-            }),
-            close: vi.fn(async () => undefined),
-          };
-          context.pages.push(page);
-          return page;
-        }),
+        newPage: vi.fn(async () => newPageIn(context.pages)()),
       };
       contexts.push(context);
       return context;
@@ -51,7 +57,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
   const launch = vi.fn(async () => browser);
   const connectOverCDP = vi.fn(async () => browser);
   const pw = { chromium: { launch, connectOverCDP } } as unknown as PwModule;
-  return { pw, launch, connectOverCDP, browser, contexts, evaluated, disconnected };
+  return { pw, launch, connectOverCDP, browser, contexts, defaultContext, defaultPages, evaluated, disconnected };
 }
 
 function pool(pw: PwModule, env: NodeJS.ProcessEnv = {}) {
@@ -131,7 +137,7 @@ describe("a browser host", () => {
     await page.fetch("/api?a=1", { method: "POST", headers: { "x-a": "b" }, body: "q=1" });
 
     const call = fake.evaluated[0];
-    expect(call?.arg).toEqual({ path: "/api?a=1", method: "POST", headers: { "x-a": "b" }, body: "q=1" });
+    expect(call?.arg).toEqual({ path: "/api?a=1", cors: false, method: "POST", headers: { "x-a": "b" }, body: "q=1" });
 
     const seen: Array<[string, RequestInit]> = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
@@ -251,6 +257,115 @@ describe("a browser host", () => {
     expect(fake.launch).not.toHaveBeenCalled();
   });
 
+  describe("with a human check", () => {
+    const CDP = { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" };
+
+    it("opens its pages in the browser's default context, not a context of its own", async () => {
+      const fake = fakePlaywright();
+      const host = pool(fake.pw, CDP).host("iryo", [SHOP], undefined, { sharedContext: true });
+      await host.open(`${SHOP}/a`);
+
+      expect(fake.browser.newContext).not.toHaveBeenCalled();
+      expect(fake.defaultContext.newPage).toHaveBeenCalledTimes(1);
+      expect(fake.defaultPages[0]?.goto).toHaveBeenCalledWith(`${SHOP}/a`, { waitUntil: "load" });
+    });
+
+    it("never closes the default context: a page close and a pool close leave it open", async () => {
+      const fake = fakePlaywright();
+      const browsers = pool(fake.pw, CDP);
+      const page = await browsers.host("iryo", [SHOP], undefined, { sharedContext: true }).open(`${SHOP}/`);
+
+      await page.close();
+      await browsers.close();
+
+      expect(fake.defaultPages[0]?.close).toHaveBeenCalledTimes(1);
+      expect(fake.defaultContext.close).not.toHaveBeenCalled();
+    });
+
+    it("shares the default context between connectors that declare a check, while others keep their own", async () => {
+      const fake = fakePlaywright();
+      const browsers = pool(fake.pw, CDP);
+      await browsers.host("iryo", [SHOP], undefined, { sharedContext: true }).open(`${SHOP}/`);
+      await browsers.host("other", [SHOP], "work", { sharedContext: true }).open(`${SHOP}/`);
+      await browsers.host("plain", [SHOP]).open(`${SHOP}/`);
+
+      expect(fake.defaultContext.newPage).toHaveBeenCalledTimes(2);
+      expect(fake.browser.newContext).toHaveBeenCalledTimes(1);
+      expect(fake.contexts[0]?.pages).toHaveLength(1);
+    });
+
+    it("is not supported without a CDP browser, and starts nothing", async () => {
+      const fake = fakePlaywright();
+      const host = pool(fake.pw).host("iryo", [SHOP], undefined, { sharedContext: true });
+
+      await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({
+        code: "not_supported",
+        message: expect.stringContaining("PONTIX_LOGIN_CDP_URL"),
+      });
+      expect(fake.launch).not.toHaveBeenCalled();
+      expect(fake.connectOverCDP).not.toHaveBeenCalled();
+    });
+
+    it("is not supported when the browser shows no default context", async () => {
+      const fake = fakePlaywright();
+      fake.browser.contexts.mockReturnValue([]);
+
+      await expect(pool(fake.pw, CDP).host("iryo", [SHOP], undefined, { sharedContext: true }).open(`${SHOP}/`)).rejects.toMatchObject({
+        code: "not_supported",
+      });
+    });
+  });
+
+  it("exposes the URL the page landed on, redirects included", async () => {
+    const fake = fakePlaywright({ pageUrl: () => `${SHOP}/challenge` });
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/search`);
+
+    expect(page.url).toBe(`${SHOP}/challenge`);
+  });
+
+  describe("a cross-origin page fetch", () => {
+    const API = "https://api.shop.test";
+
+    it("runs a CORS request without credentials on a declared origin", async () => {
+      const fake = fakePlaywright();
+      const page = await pool(fake.pw).host("shop", [SHOP, API]).open(`${SHOP}/`);
+      await page.fetch(`${API}/b2c/search`, { method: "POST", headers: { "x-a": "b" }, body: "{}" });
+
+      const call = fake.evaluated[0];
+      expect(call?.arg).toEqual({ path: `${API}/b2c/search`, cors: true, method: "POST", headers: { "x-a": "b" }, body: "{}" });
+
+      const seen: Array<[string, RequestInit]> = [];
+      vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
+        seen.push([target, init]);
+        return { status: 200, headers: { get: () => "application/json" }, text: async () => "{}" };
+      });
+      try {
+        await (call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expect(seen[0]?.[0]).toBe(`${API}/b2c/search`);
+      expect(seen[0]?.[1]).toMatchObject({ mode: "cors", credentials: "omit" });
+    });
+
+    it("refuses an absolute URL on an origin that was not declared", async () => {
+      const fake = fakePlaywright();
+      const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+
+      await expect(page.fetch(`${API}/b2c/search`)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(page.fetch("https://evil.test/x")).rejects.toMatchObject({ code: "invalid_input" });
+      expect(fake.evaluated).toEqual([]);
+    });
+
+    it("still needs the page to be on a declared origin", async () => {
+      const fake = fakePlaywright({ pageUrl: () => "https://elsewhere.test/landed" });
+      const page = await pool(fake.pw).host("shop", [SHOP, API]).open(`${SHOP}/`);
+
+      await expect(page.fetch(`${API}/x`)).rejects.toMatchObject({ code: "upstream_unavailable" });
+      expect(fake.evaluated).toEqual([]);
+    });
+  });
+
   it("says there is no browser when Playwright is missing", async () => {
     const missing = new BrowserPool({}, async () => Promise.reject(new Error("install playwright")));
 
@@ -358,7 +473,11 @@ describe("a browser host", () => {
 });
 
 describe("an adapter's context.browser in a runtime", () => {
-  function adapterWith(origins: readonly string[] | undefined, seen: AdapterContext[]): Adapter<AdapterSession> {
+  function adapterWith(
+    origins: readonly string[] | undefined,
+    seen: AdapterContext[],
+    humanCheck?: { url: string; cookie: string },
+  ): Adapter<AdapterSession> {
     return defineAdapter<AdapterSession>({
       id: "shop",
       displayName: "Shop",
@@ -367,6 +486,7 @@ describe("an adapter's context.browser in a runtime", () => {
       category: "other",
       credentials: { fields: [] },
       ...(origins === undefined ? {} : { browserOrigins: origins }),
+      ...(humanCheck === undefined ? {} : { humanCheck }),
       tools: [],
       async createSession(context) {
         seen.push(context);
@@ -403,6 +523,27 @@ describe("an adapter's context.browser in a runtime", () => {
     const seen: AdapterContext[] = [];
 
     await expect(open(adapterWith([], seen))).rejects.toThrow(/browserOrigins is empty/);
+    expect(seen).toEqual([]);
+  });
+
+  it("runs a connector that declared a human check in the browser's default context", async () => {
+    const fake = fakePlaywright();
+    const seen: AdapterContext[] = [];
+    const browsers = pool(fake.pw, { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" });
+    const runtime = await open(adapterWith([SHOP], seen, { url: `${SHOP}/challenge`, cookie: "cf_clearance" }), browsers);
+    await seen[0]?.browser?.open(`${SHOP}/`);
+
+    expect(fake.defaultContext.newPage).toHaveBeenCalledTimes(1);
+    expect(fake.browser.newContext).not.toHaveBeenCalled();
+    await runtime.close();
+    await browsers.close();
+  });
+
+  it("refuses a human check that is not on a declared origin, or has no browserOrigins, before any session opens", async () => {
+    const seen: AdapterContext[] = [];
+
+    await expect(open(adapterWith([SHOP], seen, { url: "https://other.test/c", cookie: "cf_clearance" }))).rejects.toThrow(/not one of the declared/);
+    await expect(open(adapterWith(undefined, seen, { url: `${SHOP}/c`, cookie: "cf_clearance" }))).rejects.toThrow(/needs browserOrigins/);
     expect(seen).toEqual([]);
   });
 
