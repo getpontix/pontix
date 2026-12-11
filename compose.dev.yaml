@@ -1,0 +1,31 @@
+# Local development on top of compose.yaml: the same image and stack, rebuilt
+# from this checkout whenever a source file changes.
+#   pnpm dev
+# which runs
+#   docker compose -f compose.yaml -f compose.dev.yaml watch
+#
+# Each change rebuilds the image (seconds with a warm layer cache) and restarts
+# the `pontix` container, so the panel on 7801 and the MCP server on 7800 serve
+# exactly what a release would ship. Data in the `pontix-data` volume survives
+# the restarts. PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES come from
+# the shell or a `.env` file, as for compose.yaml.
+services:
+  pontix:
+    # A local tag, so a dev build never stands in for the published image.
+    image: pontix:dev
+    develop:
+      watch:
+        - path: ./adapters
+          action: rebuild
+          ignore: &ignored
+            - "**/node_modules/**"
+            - "**/dist/**"
+            - "**/coverage/**"
+            - "**/*.tsbuildinfo"
+        - path: ./packages
+          action: rebuild
+          ignore: *ignored
+        - path: ./Dockerfile
+          action: rebuild
+        - path: ./pnpm-lock.yaml
+          action: rebuild

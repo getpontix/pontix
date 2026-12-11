@@ -47,6 +47,14 @@ nothing. Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose
 removes the stack and its volumes. If you change `compose.yaml`, the `Dockerfile`
 or `docker/entrypoint.mjs`, run it before opening the pull request.
 
+To try a connector by hand while you work on it, run `pnpm dev`. It starts the
+compose stack from this checkout (panel on `localhost:7801`, MCP server on
+`localhost:7800`) and, through `compose.dev.yaml`, rebuilds and restarts it
+whenever a file under `adapters/` or `packages/` changes. It needs
+`PONTIX_PANEL_PASSPHRASE` and `PONTIX_PANEL_SECURE_COOKIES=false` in your shell or
+in a `.env` file at the root (ignored by git), and leaves its data in the
+`pontix-data` volume between restarts.
+
 ## Before your first pull request
 
 Sign off every commit. Pontix takes contributions under the
