@@ -159,6 +159,15 @@ export async function createSession(context: AdapterContext): Promise<AlsaSessio
     farePackages: (search, journeyIndex) =>
       withPage(async (page) => {
         await page.prepareSearch(search);
+        // The site answers an empty body for the packages unless the journey list was fetched first in the same session.
+        const journeys = parseJourneys(await page.json(journeyListPath(), "listing journeys"));
+        if (!journeys.some((journey) => journey.index === journeyIndex)) {
+          throw new PontixError(
+            "invalid_input",
+            `journeyIndex ${journeyIndex} is not in this search (valid: ${journeys.map((journey) => journey.index).join(", ") || "none"}). Use an index from alsa_search_journeys for the same stations and date.`,
+            { adapterId: ADAPTER_ID },
+          );
+        }
         return parsePackages(await page.json(packagesPath(journeyIndex), "listing fare packages"));
       }),
     async healthcheck(): Promise<void> {

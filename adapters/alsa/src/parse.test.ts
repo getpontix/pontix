@@ -71,11 +71,20 @@ describe("parseJourneys", () => {
       line: "Supra",
       serviceTypes: ["Supra"],
       transfers: 0,
-      durationMinutes: 530,
+      durationMinutes: 330,
       nightBus: true,
       wifi: true,
       bookable: true,
     });
+  });
+
+  it("takes the duration from the epoch dates, or decodes `takes` as hours and minutes packed as HMM", () => {
+    expect(journeys[0]?.durationMinutes).toBe(330); // epoch dates: 00:45 to 06:15
+    expect(journeys.map((j) => j.durationMinutes)).toEqual([330, 340, 300]); // the others have only `takes`: 540, 500
+    const base = { index: 0, originId: "1", destinationId: "2", departureDataToFilter: "12/12/2026 16:00", arrivalDataToFilter: "12/12/2026 22:45" };
+    expect(parseJourneys({ journeys: [{ ...base, takes: 645 }] })[0]?.durationMinutes).toBe(405);
+    expect(parseJourneys({ journeys: [{ ...base, takes: 645, departureDate: 0, arrivalDate: 24_300_000 }] })[0]?.durationMinutes).toBe(405);
+    expect(parseJourneys({ journeys: [{ ...base }] })[0]?.durationMinutes).toBeNull();
   });
 
   it("reads the fares and the cheapest price, and a journey with no line has none", () => {

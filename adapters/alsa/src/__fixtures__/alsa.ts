@@ -122,6 +122,8 @@ export const JOURNEYS_FIXTURE = {
   "journeys": [
     {
       "index": 0,
+      "departureDate": 1797032700000,
+      "arrivalDate": 1797052500000,
       "arrivalDataToFilter": "12/12/2026 06:15",
       "departureDataToFilter": "12/12/2026 00:45",
       "arrivalTime": "06:15",

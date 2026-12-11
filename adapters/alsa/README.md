@@ -65,8 +65,9 @@ One page of the browser, closed afterwards, with these requests on `alsa.es`:
 1. `GET /` and read the page's CSRF token (`Liferay.authToken`).
 2. `GET /checkout?...SearchJourneysAction...` which stores the search in the site's
    session (the HTML answer is only checked for status 200).
-3. `GET /checkout?...GetJourneyListResource` (JSON), or `GetPackageFaresResource`
-   for the packages of one journey.
+3. `GET /checkout?...GetJourneyListResource` (JSON). For the packages of one journey,
+   `GetPackageFaresResource` follows it: the site answers an empty body unless the
+   journey list was fetched first in the same session.
 
 Station lists are `GET /home?...GetOriginsResourceCommand` and
 `GetDestinationsResourceCommand`. The origins answer is JSON labelled

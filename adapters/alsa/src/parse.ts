@@ -73,6 +73,20 @@ function toFare(raw: unknown): Fare | undefined {
   return { name, description: str(raw["fareTypeDescription"]) ?? "", priceEur };
 }
 
+/**
+ * Minutes on the road. The site's `takes` packs hours and minutes as HMM (530 is 5 h 30), so the epoch-ms
+ * departure and arrival are preferred and `takes` is decoded only when they are missing.
+ */
+function durationOf(raw: Obj): number | null {
+  const departure = raw["departureDate"];
+  const arrival = raw["arrivalDate"];
+  if (typeof departure === "number" && typeof arrival === "number" && Number.isFinite(departure) && Number.isFinite(arrival) && arrival >= departure) {
+    return Math.round((arrival - departure) / 60_000);
+  }
+  const takes = raw["takes"];
+  return typeof takes === "number" && Number.isFinite(takes) && takes >= 0 ? Math.floor(takes / 100) * 60 + (takes % 100) : null;
+}
+
 function toJourney(raw: unknown): Journey | undefined {
   if (!isObj(raw)) return undefined;
   const departure = splitDateTime(raw["departureDataToFilter"]);
@@ -86,7 +100,6 @@ function toJourney(raw: unknown): Journey | undefined {
   const characteristics = isObj(raw["busCharacteristic"]) ? raw["busCharacteristic"] : {};
   const list = Array.isArray(characteristics["characteristicList"]) ? characteristics["characteristicList"] : [];
   const fares = (Array.isArray(raw["fares"]) ? raw["fares"] : []).map(toFare).filter((fare): fare is Fare => fare !== undefined);
-  const takes = raw["takes"];
   return {
     index,
     departureDate: departure.date,
@@ -100,7 +113,7 @@ function toJourney(raw: unknown): Journey | undefined {
     line: str(raw["lineName"]) || null,
     serviceTypes: (Array.isArray(raw["serviceTypeDescList"]) ? raw["serviceTypeDescList"] : []).filter((s): s is string => typeof s === "string"),
     transfers: typeof raw["transfersNumber"] === "number" ? raw["transfersNumber"] : 0,
-    durationMinutes: typeof takes === "number" ? takes : null,
+    durationMinutes: durationOf(raw),
     nightBus: characteristics["isNightBus"] === true,
     wifi: list.some((entry) => isObj(entry) && entry["description"] === "WIFI"),
     bookable: raw["canBeSold"] === "V",

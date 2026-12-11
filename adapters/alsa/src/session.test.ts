@@ -69,14 +69,26 @@ describe("the session", () => {
     expect(browser.pages[0]?.closed).toBe(true);
   });
 
-  it("re-runs the search before asking for the packages of a journey", async () => {
+  it("re-runs the search and lists the journeys before asking for the packages of a journey", async () => {
     const browser = fakeBrowser(ROUTES);
     const session = await createSession(contextWith(browser));
 
     const packages = await session.farePackages(search, 2);
 
     expect(packages).toHaveLength(3);
-    expect(browser.pages[0]?.paths).toEqual(["/", searchPath(search, "testToken1"), packagesPath(2)]);
+    expect(browser.pages[0]?.paths).toEqual(["/", searchPath(search, "testToken1"), journeyListPath(), packagesPath(2)]);
+  });
+
+  it("refuses a journey index the search did not return, without asking for packages", async () => {
+    const browser = fakeBrowser(ROUTES);
+    const session = await createSession(contextWith(browser));
+    await expect(session.farePackages(search, 1)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(browser.pages[0]?.paths).toEqual(["/", searchPath(search, "testToken1"), journeyListPath()]);
+  });
+
+  it("maps an empty packages body to upstream_unavailable", async () => {
+    const session = await createSession(contextWith(fakeBrowser({ ...ROUTES, GetPackageFaresResource: html("") })));
+    await expect(session.farePackages(search, 2)).rejects.toMatchObject({ code: "upstream_unavailable" });
   });
 
   it("says a browser is needed when there is none", async () => {

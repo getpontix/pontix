@@ -13,7 +13,7 @@ export const getFarePackagesTool = defineTool<AlsaSession, typeof getFarePackage
   description:
     "The fare packages (extras such as free changes, seat choice or luggage) ALSA offers for one journey: id, name, price in euros, the usual price, " +
     "whether it is recommended and enabled, what it includes and its conditions. Give the same stations, date and passengers as the alsa_search_journeys call, " +
-    "and the journeyIndex it returned: the site keeps one search per session, so it is run again first. " +
+    "and the journeyIndex it returned: the site keeps one search per session, so it is run again first, together with the journey list. " +
     "Needs no account, but runs inside a real browser that must be configured. " +
     ATTRIBUTION,
   descriptions: {
