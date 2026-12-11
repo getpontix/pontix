@@ -694,7 +694,7 @@ describe("HttpClient deciding whether to repeat a request", () => {
 describe("the body of an error answer", () => {
   it("is kept, shortened, on the error, so an adapter can tell two failures with one status apart", async () => {
     stubFetch(new Response(`Bad credentials ${"x".repeat(500)}`, { status: 500 }));
-    const error = await client({ maxRetries: 0 }).request("/login").catch((e: unknown) => e as PontixError);
+    const error = (await client({ maxRetries: 0 }).request("/login").catch((e: unknown) => e)) as PontixError;
     expect(error).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 500 });
     expect(error.upstreamBody?.startsWith("Bad credentials")).toBe(true);
     expect(error.upstreamBody).toHaveLength(200);
@@ -703,7 +703,7 @@ describe("the body of an error answer", () => {
 
   it("is absent when the answer had none", async () => {
     stubFetch(status(503));
-    const error = await client({ maxRetries: 0 }).request("/x").catch((e: unknown) => e as PontixError);
+    const error = (await client({ maxRetries: 0 }).request("/x").catch((e: unknown) => e)) as PontixError;
     expect(error.upstreamBody).toBeUndefined();
   });
 });
