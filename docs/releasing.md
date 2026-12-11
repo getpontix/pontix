@@ -1,6 +1,6 @@
 # Releasing
 
-Pontix publishes nine packages to the `@pontix` npm scope:
+Pontix publishes twelve packages to the `@pontix` npm scope:
 
 | Package | Directory |
 | --- | --- |
