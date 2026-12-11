@@ -41,3 +41,10 @@ export function monthsBetween(from: string, to: string): string[] {
   for (let index = monthIndex(from); index <= monthIndex(to); index += 1) months.push(monthFromIndex(index));
   return months;
 }
+
+/** Today's date in Spain as `YYYY-MM-DD`. */
+export function currentDate(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}

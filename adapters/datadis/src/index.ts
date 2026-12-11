@@ -1,6 +1,10 @@
 import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "./mappers.js";
 import { createSession, type DatadisSession } from "./session.js";
+import { getConsumptionTool } from "./tools/get-consumption.js";
+import { getContractTool } from "./tools/get-contract.js";
+import { getMaxPowerTool } from "./tools/get-max-power.js";
+import { listSuppliesTool } from "./tools/list-supplies.js";
 
 /**
  * Datadis connector: your own household electricity data.
@@ -50,6 +54,6 @@ export default defineAdapter<DatadisSession>({
       },
     ],
   },
-  tools: [],
+  tools: [listSuppliesTool, getContractTool, getConsumptionTool, getMaxPowerTool],
   createSession,
 });
