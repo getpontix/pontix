@@ -159,12 +159,21 @@ export function madridToInstant(fecha: string | null): string | null {
   return new Date(wall - madridOffsetMs(first)).toISOString();
 }
 
-/** Great-circle distance in kilometres, rounded to 100 m. */
+/** Great-circle distance in kilometres, rounded to 100 m, for display. */
 export function distanceKm(fromLat: number, fromLon: number, toLat: number, toLon: number): number {
+  return toTenthKm(greatCircleKm(fromLat, fromLon, toLat, toLon));
+}
+
+/** Kilometres rounded to 100 m. */
+export function toTenthKm(km: number): number {
+  return Math.round(km * 10) / 10;
+}
+
+/** Great-circle distance in kilometres, unrounded: what a radius is compared with. */
+export function greatCircleKm(fromLat: number, fromLon: number, toLat: number, toLon: number): number {
   const rad = Math.PI / 180;
   const dLat = (toLat - fromLat) * rad;
   const dLon = (toLon - fromLon) * rad;
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(fromLat * rad) * Math.cos(toLat * rad) * Math.sin(dLon / 2) ** 2;
-  const km = 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(a)));
-  return Math.round(km * 10) / 10;
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
