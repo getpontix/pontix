@@ -73,8 +73,8 @@ describe("interpretCapture", () => {
     expect(interpretCapture("not json", "default")).toBeUndefined();
   });
 
-  it("records nothing when every failure is transient", () => {
-    const transient = report({
+  it("records nothing when every failure proves nothing about the fields", () => {
+    const noEvidence = report({
       login: { ok: false, problem: "503", code: "upstream_unavailable" },
       tools: [{ name: "a", ok: false, problem: "slow down", code: "rate_limited" }],
     });
@@ -82,7 +82,7 @@ describe("interpretCapture", () => {
       tools: [{ name: "a", ok: false, problem: "session expired", code: "auth_required" }, { name: "b", ok: true }],
     });
 
-    expect(interpretCapture(transient, "default")).toBeUndefined();
+    expect(interpretCapture(noEvidence, "default")).toBeUndefined();
     expect(interpretCapture(expired, "default")).toBeUndefined();
   });
 
@@ -94,7 +94,7 @@ describe("interpretCapture", () => {
     expect(interpretCapture(plain, "default", "2026-11-26")?.failed).toEqual([{ tool: "a", problem: "schema said no" }]);
   });
 
-  it("lists only the real failures when transient ones mix in", () => {
+  it("lists only the real failures when no-evidence ones mix in", () => {
     const mixed = report({
       tools: [
         { name: "a", ok: false, problem: "shape", code: "upstream_changed" },
@@ -327,7 +327,7 @@ esac
     }
   });
 
-  it("leaves the stored answer alone when the capture only hit a transient failure", async () => {
+  it("leaves the stored answer alone when the capture only hit a failure that proves nothing", async () => {
     const flaky = await panel(
       "private_api",
       report({ tools: [{ name: "shop_orders", ok: false, problem: "503", code: "upstream_unavailable" }] }),

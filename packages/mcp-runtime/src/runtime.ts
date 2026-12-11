@@ -188,7 +188,7 @@ export class ModuleRuntime {
     }
     // After the origins, because the check's url must be on one of them; a
     // `humanCheck` without `browserOrigins` fails here too.
-    if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins);
+    if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins, adapter);
     let live: Connection;
     try {
       live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);

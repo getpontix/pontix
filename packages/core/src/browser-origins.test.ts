@@ -86,6 +86,26 @@ describe("validateHumanCheck", () => {
   });
 });
 
+describe("validateHumanCheck with the connector's other declarations", () => {
+  const origins = ["https://www.shop.test"];
+  const spec = { url: "https://www.shop.test/", cookie: "cf_clearance" };
+
+  it("accepts a connector with no credential fields and no browserLogin", () => {
+    expect(() => validateHumanCheck(spec, origins, { credentials: { fields: [] } })).not.toThrow();
+  });
+
+  it("refuses a connector that also declares credentials", () => {
+    const credentials = { fields: [{ name: "token", label: "Token", secret: true }] } as never;
+    expect(() => validateHumanCheck(spec, origins, { credentials })).toThrow(/credentials or a browserLogin/);
+  });
+
+  it("refuses a connector that also declares a browserLogin", () => {
+    expect(() => validateHumanCheck(spec, origins, { credentials: { fields: [] }, browserLogin: {} })).toThrow(
+      HumanCheckDeclarationError,
+    );
+  });
+});
+
 describe("readHumanCheck", () => {
   const origins = ["https://www.shop.test"];
 

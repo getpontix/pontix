@@ -1,4 +1,5 @@
 import type { HumanCheckSpec } from "./adapter.js";
+import type { CredentialSpec } from "./credentials.js";
 
 /** A connector's `browserOrigins` declaration is unusable or unsafe to act on. */
 export class BrowserOriginsDeclarationError extends Error {
@@ -115,8 +116,23 @@ export class HumanCheckDeclarationError extends Error {
  * without credentials, on one of the connector's declared `browserOrigins` (so
  * a connector cannot send the owner to a site it never declared), and `cookie`
  * is a plain cookie-name token.
+ *
+ * When `declared` is given (the adapter's own `credentials` and `browserLogin`),
+ * a connector that also has credentials or a browser sign-in is refused: a
+ * connector with a `humanCheck` runs in the browser's one shared default
+ * context, so two accounts of it could not keep their cookies apart. A check
+ * belongs to a connector that is the same for everyone.
  */
-export function validateHumanCheck(spec: HumanCheckSpec, browserOrigins: readonly string[] | undefined): void {
+export function validateHumanCheck(
+  spec: HumanCheckSpec,
+  browserOrigins: readonly string[] | undefined,
+  declared?: { readonly credentials?: CredentialSpec; readonly browserLogin?: unknown },
+): void {
+  if ((declared?.credentials?.fields.length ?? 0) > 0 || declared?.browserLogin !== undefined) {
+    throw new HumanCheckDeclarationError(
+      "A connector with a humanCheck cannot also declare credentials or a browserLogin: it runs in the browser's shared default context, which cannot keep one account's cookies apart from another's.",
+    );
+  }
   if (browserOrigins === undefined) {
     throw new HumanCheckDeclarationError("humanCheck needs browserOrigins: the check is passed in the Pontix browser, on a declared origin.");
   }

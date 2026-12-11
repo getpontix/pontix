@@ -86,7 +86,9 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    * Optional, and absent means the connector has no such check. Requires
    * `browserOrigins`: `url` must be on one of them. Declared as data, like
    * `browserLogin`, so the panel can offer the owner the check without loading
-   * adapter code. A connector that declares it runs its browser pages in the
+   * adapter code. It is only for a connector without credentials and without a
+   * `browserLogin` (the same for everyone): the shared default context below
+   * cannot keep two accounts apart. A connector that declares it runs its browser pages in the
    * browser's default context (the window the owner sees), and needs the
    * browser service rather than a locally started Chrome. See `HumanCheckSpec`.
    */

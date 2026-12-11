@@ -137,7 +137,7 @@ describe("a browser host", () => {
     await page.fetch("/api?a=1", { method: "POST", headers: { "x-a": "b" }, body: "q=1" });
 
     const call = fake.evaluated[0];
-    expect(call?.arg).toEqual({ path: "/api?a=1", cors: false, method: "POST", headers: { "x-a": "b" }, body: "q=1" });
+    expect(call?.arg).toEqual({ target: "/api?a=1", cors: false, method: "POST", headers: { "x-a": "b" }, body: "q=1" });
 
     const seen: Array<[string, RequestInit]> = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
@@ -332,7 +332,7 @@ describe("a browser host", () => {
       await page.fetch(`${API}/b2c/search`, { method: "POST", headers: { "x-a": "b" }, body: "{}" });
 
       const call = fake.evaluated[0];
-      expect(call?.arg).toEqual({ path: `${API}/b2c/search`, cors: true, method: "POST", headers: { "x-a": "b" }, body: "{}" });
+      expect(call?.arg).toEqual({ target: `${API}/b2c/search`, cors: true, method: "POST", headers: { "x-a": "b" }, body: "{}" });
 
       const seen: Array<[string, RequestInit]> = [];
       vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
@@ -544,6 +544,17 @@ describe("an adapter's context.browser in a runtime", () => {
 
     await expect(open(adapterWith([SHOP], seen, { url: "https://other.test/c", cookie: "cf_clearance" }))).rejects.toThrow(/not one of the declared/);
     await expect(open(adapterWith(undefined, seen, { url: `${SHOP}/c`, cookie: "cf_clearance" }))).rejects.toThrow(/needs browserOrigins/);
+    expect(seen).toEqual([]);
+  });
+
+  it("refuses a human check on a connector that also has credentials, before any session opens", async () => {
+    const seen: AdapterContext[] = [];
+    const adapter = defineAdapter<AdapterSession>({
+      ...adapterWith([SHOP], seen, { url: `${SHOP}/c`, cookie: "cf_clearance" }),
+      credentials: { fields: [{ name: "token", label: "Token", secret: true }] },
+    } as never);
+
+    await expect(open(adapter)).rejects.toThrow(/credentials or a browserLogin/);
     expect(seen).toEqual([]);
   });
 

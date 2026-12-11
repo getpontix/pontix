@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import {
   PontixError,
   isAllowedBrowserOrigin,
+  isSameOriginPath,
   resolveBrowserFetchTarget,
   validateBrowserOrigins,
   type BrowserFetchInit,
@@ -155,15 +156,15 @@ export async function connectRemoteBrowser(pw: PwModule, configured: string): Pr
 /** The fixed function every `page.fetch` runs inside the page. Host-owned: an adapter never supplies script. */
 interface PageFetchArgs {
   /** A same-origin path, or an absolute URL on another declared origin (see `cors`). */
-  readonly path: string;
-  /** Whether `path` is an absolute URL on another origin: a CORS request sent without credentials. */
+  readonly target: string;
+  /** Whether `target` is an absolute URL on another origin: a CORS request sent without credentials. */
   readonly cors: boolean;
   readonly method: string;
   readonly headers: Record<string, string>;
   readonly body: string | undefined;
 }
 const pageFetch = async (args: PageFetchArgs): Promise<BrowserFetchResult> => {
-  const response = await fetch(args.path, {
+  const response = await fetch(args.target, {
     method: args.method,
     headers: args.headers,
     ...(args.body === undefined ? {} : { body: args.body }),
@@ -206,6 +207,10 @@ export interface BrowserHostOptions {
  * What a context is kept under: the adapter, and for a named account also the
  * account, so two accounts of one connector never share cookies or a session.
  * NUL cannot occur in an adapter id or an account name.
+ *
+ * Not the whole story: a connector with a `humanCheck` shares the default
+ * context whatever the account (see `host`), which is safe only because such a
+ * connector has no credentials, so it has no accounts to keep apart.
  */
 function contextKey(adapterId: string, account: string | undefined): string {
   return account === undefined ? adapterId : `${adapterId}\u0000${account}`;
@@ -245,7 +250,7 @@ const FETCH_BYTES_TIMEOUT_MS = 15_000;
  * Nothing starts until an adapter opens a page: the browser is connected or
  * launched on the first `open` and kept, and each adapter's pages live in one
  * context that is kept as long as the pool is, so the cookies a site sets in
- * one call are there in the next. One adapter never sees another's context.
+ * one call are there in the next. One adapter never sees another's context, except that connectors with a `humanCheck` (no credentials, no accounts) share the browser's default context.
  * The remote browser is somebody else's process, so `close` only ends this
  * connection and discards the contexts opened here.
  */
@@ -282,6 +287,10 @@ export class BrowserPool {
   host(adapterId: string, origins: readonly string[], account?: string, options: BrowserHostOptions = {}): BrowserHost {
     validateBrowserOrigins(origins);
     const shared = options.sharedContext === true;
+    // `account` is ignored for a shared context on purpose. Only a connector
+    // with a `humanCheck` is shared, and `validateHumanCheck` refuses one that
+    // has credentials or a `browserLogin`, so it never has two accounts to keep
+    // apart: its one default context is the owner's own window.
     const key = shared ? DEFAULT_CONTEXT_KEY : contextKey(adapterId, account);
     return { open: (url) => this.#openReal(adapterId, origins, url, key, shared) };
   }
@@ -494,7 +503,7 @@ class RealBrowserPage implements BrowserPage {
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
     return await this.#page.evaluate(pageFetch, {
-      path: target,
+      target,
       cors: kind === "absolute",
       method,
       headers: { ...headers },
@@ -504,7 +513,7 @@ class RealBrowserPage implements BrowserPage {
 
   /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
   async fetchBytes(path: string, maxBytes: number, timeoutMs: number): Promise<BrowserBytesResult> {
-    if (resolveBrowserFetchTarget(this.#origins, path) !== "path") {
+    if (!isSameOriginPath(path)) {
       throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
     }
     const current = this.#page.url?.() ?? "";
