@@ -13,3 +13,13 @@ export type { CredentialWriter, Persistence } from "./persist.js";
 export { createFileStoreHost, filesBaseUrl, refusingFileStore, sanitizeFileName, sweepFiles } from "./files.js";
 export type { FileStoreHostOptions } from "./files.js";
 export type { FileStoreHost } from "./options.js";
+export {
+  BrowserPool,
+  CDP_URL,
+  INSTALL_HINT,
+  connectRemoteBrowser,
+  launchBrowser,
+  loadPlaywright,
+  resolveCdpEndpoint,
+} from "./browser.js";
+export type { PwBrowser, PwContext, PwModule, PwPage, PwRequest, PwResponse } from "./browser.js";

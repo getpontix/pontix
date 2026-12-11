@@ -1,0 +1,322 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import {
+  PontixError,
+  isAllowedBrowserOrigin,
+  isSameOriginPath,
+  validateBrowserOrigins,
+  type BrowserFetchInit,
+  type BrowserFetchResult,
+  type BrowserHost,
+  type BrowserPage,
+} from "@pontix/core";
+
+/**
+ * The real browser, as the host drives it: Playwright, loaded only when
+ * something needs a browser and never a declared dependency of any package
+ * (serving connectors must not carry one). Both `pontix login` and an adapter's
+ * `context.browser` start from here, so there is one place that knows how to
+ * find a browser: a running one over CDP, or a Chrome started locally.
+ */
+
+/**
+ * Where a browser that is already running can be driven from, for installs with
+ * no display of their own (the Docker sidecar). Unset, a Chrome is launched here.
+ */
+export const CDP_URL = "PONTIX_LOGIN_CDP_URL";
+
+export const INSTALL_HINT =
+  "The browser login needs Playwright, which pontix does not install. Install it where pontix can find it " +
+  "(for example: npm install -g playwright-core) and have Google Chrome available, or set PONTIX_LOGIN_BROWSER " +
+  "to the path of a Chromium or Chrome executable.";
+
+/** Minimal shapes of what is used from Playwright, so no type package is needed. */
+export interface PwRequest {
+  url(): string;
+  method(): string;
+}
+export interface PwResponse {
+  headers(): Record<string, string>;
+  url(): string;
+  status(): number;
+  request(): PwRequest;
+  text(): Promise<string>;
+}
+export interface PwPage {
+  on(event: "response", handler: (response: PwResponse) => void): void;
+  on(event: "requestfailed" | "request", handler: (request: PwRequest) => void): void;
+  on(event: "close", handler: () => void): void;
+  goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
+  url?(): string;
+  evaluate?<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  close?(): Promise<void>;
+}
+export interface PwContext {
+  newPage(): Promise<PwPage>;
+  close(): Promise<void>;
+}
+export interface PwBrowser {
+  newPage(): Promise<PwPage>;
+  newContext(options?: { viewport?: null }): Promise<PwContext>;
+  /** A connected browser's own contexts; the first is its default window. */
+  contexts?(): Array<{ pages(): PwPage[] }>;
+  close(): Promise<void>;
+}
+export interface PwModule {
+  chromium: {
+    launch(options: Record<string, unknown>): Promise<PwBrowser>;
+    connectOverCDP(endpoint: string): Promise<PwBrowser>;
+  };
+}
+
+/** Loads Playwright if it is there. Non-literal specifier: nothing resolves or installs it. */
+export async function loadPlaywright(): Promise<PwModule> {
+  const specifier = "playwright-core";
+  const mod = (await import(specifier).catch(() => undefined)) as PwModule | undefined;
+  if (mod === undefined || mod.chromium === undefined) throw new Error(INSTALL_HINT);
+  return mod;
+}
+
+/** Starts the person's visible browser; the window is theirs to sign in with. */
+export async function launchBrowser(pw: PwModule): Promise<PwBrowser> {
+  const executable = process.env["PONTIX_LOGIN_BROWSER"];
+  return await pw.chromium
+    .launch(
+      executable === undefined || executable === ""
+        ? { headless: false, channel: "chrome" }
+        : { headless: false, executablePath: executable },
+    )
+    .catch((error: unknown) => {
+      // Playwright is installed (we loaded it); the browser itself would not
+      // start. That is a different problem from a missing library, so the real
+      // cause is kept rather than replaced with the install hint.
+      const cause = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Could not start a browser. Install Google Chrome, or set PONTIX_LOGIN_BROWSER to a Chromium or ` +
+          `Chrome executable. (${cause})`,
+      );
+    });
+}
+
+/**
+ * The address to hand to Playwright for a remote browser.
+ *
+ * Chromium answers DevTools HTTP requests only when the Host header is an IP
+ * address or `localhost`, so a compose service name such as `browser` is
+ * refused. Resolving the name here makes the Host header an IP and keeps the
+ * configured value a readable service name. Only the host is replaced: scheme,
+ * port and path are the operator's.
+ */
+export async function resolveCdpEndpoint(
+  raw: string,
+  resolve: (host: string) => Promise<{ address: string; family: number }> = (host) => lookup(host),
+): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
+  }
+  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) {
+    throw new Error(`${CDP_URL} must start with http://, https://, ws:// or wss://.`);
+  }
+  // `hostname` keeps the brackets of an IPv6 literal.
+  const bare = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(bare) !== 0 || bare === "localhost") return raw;
+  const found = await resolve(bare);
+  url.hostname = found.family === 6 ? `[${found.address}]` : found.address;
+  return url.toString().replace(/\/$/, "");
+}
+
+/**
+ * Connects to the browser already running at `PONTIX_LOGIN_CDP_URL`. The error
+ * names the origin only: the configured value may carry credentials.
+ */
+export async function connectRemoteBrowser(pw: PwModule, configured: string): Promise<PwBrowser> {
+  let origin: string;
+  try {
+    origin = new URL(configured).origin;
+  } catch {
+    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
+  }
+  try {
+    return await pw.chromium.connectOverCDP(await resolveCdpEndpoint(configured));
+  } catch (error) {
+    const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    throw new Error(
+      `Could not reach the sign-in browser at ${origin}. Is the browser service running and on the same network? (${cause})`,
+    );
+  }
+}
+
+/** The fixed function every `page.fetch` runs inside the page. Host-owned: an adapter never supplies script. */
+interface PageFetchArgs {
+  readonly path: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly body: string | undefined;
+}
+const pageFetch = async (args: PageFetchArgs): Promise<BrowserFetchResult> => {
+  const response = await fetch(args.path, {
+    method: args.method,
+    headers: args.headers,
+    ...(args.body === undefined ? {} : { body: args.body }),
+    credentials: "same-origin",
+  });
+  return { status: response.status, contentType: response.headers.get("content-type"), text: await response.text() };
+};
+
+/**
+ * One real browser for a runtime, and a context of it per adapter.
+ *
+ * Nothing starts until an adapter opens a page: the browser is connected or
+ * launched on the first `open` and kept, and each adapter's pages live in one
+ * context that is kept as long as the pool is, so the cookies a site sets in
+ * one call are there in the next. One adapter never sees another's context.
+ * The remote browser is somebody else's process, so `close` only ends this
+ * connection and discards the contexts opened here.
+ */
+export class BrowserPool {
+  readonly #env: NodeJS.ProcessEnv;
+  readonly #load: () => Promise<PwModule>;
+  #module: Promise<PwModule> | undefined;
+  #browser: Promise<PwBrowser> | undefined;
+  readonly #contexts = new Map<string, Promise<PwContext>>();
+  #closed = false;
+
+  constructor(env: NodeJS.ProcessEnv = process.env, load: () => Promise<PwModule> = loadPlaywright) {
+    this.#env = env;
+    this.#load = load;
+  }
+
+  /**
+   * Whether there is a browser to offer: one configured over CDP, or Playwright
+   * present to start a local Chrome. Whether the browser then answers is found
+   * out on the first `open`.
+   */
+  async available(): Promise<boolean> {
+    if (this.#closed) return false;
+    if ((this.#env[CDP_URL] ?? "").trim() !== "") return true;
+    return await this.#playwright().then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** The browser an adapter declared `origins` for, as the adapter sees it. */
+  host(adapterId: string, origins: readonly string[]): BrowserHost {
+    validateBrowserOrigins(origins);
+    return {
+      open: async (url) => {
+        if (!isAllowedBrowserOrigin(origins, url)) {
+          throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
+        }
+        const context = await this.#context(adapterId);
+        const page = await context.newPage();
+        try {
+          await page.goto(url, { waitUntil: "load" });
+        } catch (error) {
+          await page.close?.().catch(() => undefined);
+          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+          throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
+        }
+        return new RealBrowserPage(page, origins);
+      },
+    };
+  }
+
+  /** Disconnects, or closes a browser started here. Idempotent; the pool offers nothing afterwards. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    const browser = this.#browser;
+    const contexts = [...this.#contexts.values()];
+    this.#browser = undefined;
+    this.#contexts.clear();
+    for (const context of contexts) await (await context.catch(() => undefined))?.close().catch(() => undefined);
+    await (await browser?.catch(() => undefined))?.close().catch(() => undefined);
+  }
+
+  #playwright(): Promise<PwModule> {
+    this.#module ??= this.#load();
+    return this.#module;
+  }
+
+  #context(adapterId: string): Promise<PwContext> {
+    if (this.#closed) return Promise.reject(new PontixError("not_supported", "The browser is shut down."));
+    let context = this.#contexts.get(adapterId);
+    if (context === undefined) {
+      context = this.#openContext();
+      this.#contexts.set(adapterId, context);
+      // A failed start is not kept: the next call tries again.
+      context.catch(() => this.#contexts.delete(adapterId));
+    }
+    return context;
+  }
+
+  async #openContext(): Promise<PwContext> {
+    try {
+      this.#browser ??= this.#start();
+      const browser = await this.#browser;
+      // `viewport: null` so a viewer window of any size shows the real page.
+      return await browser.newContext({ viewport: null });
+    } catch (error) {
+      this.#browser = undefined;
+      if (error instanceof PontixError) throw error;
+      throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async #start(): Promise<PwBrowser> {
+    const pw = await this.#playwright();
+    const configured = (this.#env[CDP_URL] ?? "").trim();
+    return configured === "" ? await launchBrowser(pw) : await connectRemoteBrowser(pw, configured);
+  }
+}
+
+class RealBrowserPage implements BrowserPage {
+  readonly #page: PwPage;
+  readonly #origins: readonly string[];
+
+  constructor(page: PwPage, origins: readonly string[]) {
+    this.#page = page;
+    this.#origins = origins;
+  }
+
+  async fetch(path: string, init: BrowserFetchInit = {}): Promise<BrowserFetchResult> {
+    if (!isSameOriginPath(path)) {
+      throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
+    }
+    const method = init.method ?? "GET";
+    if (method !== "GET" && method !== "POST") {
+      throw new PontixError("invalid_input", "A page fetch method must be GET or POST.");
+    }
+    if (method === "GET" && init.body !== undefined) {
+      throw new PontixError("invalid_input", "A GET page fetch cannot carry a body.");
+    }
+    const headers = init.headers ?? {};
+    for (const [name, value] of Object.entries(headers)) {
+      if (typeof value !== "string") throw new PontixError("invalid_input", `The header ${name} must be a string.`);
+    }
+    // A redirect or a script may have moved the page off its origin since it
+    // loaded; a relative path would then reach somebody else's site.
+    const current = this.#page.url?.() ?? "";
+    if (!isAllowedBrowserOrigin(this.#origins, current)) {
+      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+    }
+    if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
+    return await this.#page.evaluate(pageFetch, { path, method, headers: { ...headers }, body: init.body });
+  }
+
+  async close(): Promise<void> {
+    await this.#page.close?.().catch(() => undefined);
+  }
+}
+
+/** The origin of a URL for a message, never the whole value: it may carry a token. */
+function safeOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "that address";
+  }
+}
