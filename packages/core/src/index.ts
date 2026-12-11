@@ -2,6 +2,7 @@ export * from "./accounts.js";
 export * from "./adapter.js";
 export * from "./auth.js";
 export * from "./browser-login.js";
+export * from "./browser-origins.js";
 export * from "./cache.js";
 export * from "./credentials.js";
 export * from "./errors.js";

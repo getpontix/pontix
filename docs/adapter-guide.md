@@ -446,6 +446,56 @@ path with a query, and a target that is not a declared field before a browser
 opens. A connector that declares `interactiveLogin` as well gets that one.
 Mercadona's `refreshToken` is the reference.
 
+### When the site only answers a real browser
+
+Some sites sit behind bot protection that a plain request never passes: the
+page runs JavaScript that mints cookies, and the data calls need them. Pontix
+does not fake that. If a real browser passes it normally, the connector may run
+its data calls **in that browser**. Declare the origins as data, and use
+`context.browser`:
+
+```ts
+browserOrigins: ["https://www.example.test"],
+```
+
+```ts
+async createSession(context) {
+  const browser = context.browser;
+  if (browser === undefined) {
+    throw new PontixError("not_supported", "This connector needs a browser: set PONTIX_LOGIN_CDP_URL or install Chrome.");
+  }
+  // ...
+  return {
+    async search(date: string) {
+      const page = await browser.open("https://www.example.test/");
+      try {
+        const res = await page.fetch(`/api/journeys?date=${encodeURIComponent(date)}`);
+        return JSON.parse(res.text);
+      } finally {
+        await page.close();
+      }
+    },
+  };
+}
+```
+
+`browserOrigins` is a non-empty list of https origins (no path, query, fragment
+or credentials, no duplicates); `validateBrowserOrigins` refuses anything else.
+`context.browser` exists only when the connector declared it **and** the process
+has a browser (the compose `browser` service through `PONTIX_LOGIN_CDP_URL`, or
+a Chrome it can start); otherwise it is `undefined`, so check it. `open(url)`
+loads the page, runs the site's own JavaScript, and refuses any origin you did
+not declare. The one thing a page does is `fetch(path, init)`: a same-origin
+request run inside the page with the page's own cookies, answering `status`,
+`contentType` and `text`. `path` starts with a single `/`. A connector's pages
+share one browser context while the server runs, so cookies persist between
+calls.
+
+The rule is real-browser navigation plus same-origin fetch, and nothing more.
+**Never** forge a token, copy cookies the browser minted into `session.http`,
+spoof the browser's fingerprint or solve a CAPTCHA, and do not look for a way to
+evaluate script in the page: there is none on purpose.
+
 ### When the service allows one connection per account
 
 Some upstreams kill a session that is used from two connections at once:
