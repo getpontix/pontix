@@ -189,6 +189,18 @@ describe("a browser host", () => {
     await expect(shared.available()).resolves.toBe(false);
   });
 
+  it("closes a browser it started when its context cannot be opened, and starts a fresh one next time", async () => {
+    const fake = fakePlaywright();
+    fake.browser.newContext.mockRejectedValueOnce(new Error("context refused"));
+    const host = pool(fake.pw).host("shop", [SHOP]);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "not_supported" });
+    expect(fake.browser.close).toHaveBeenCalledTimes(1);
+
+    await host.open(`${SHOP}/`);
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a malformed declaration when the host is built", () => {
     expect(() => pool(fakePlaywright().pw).host("shop", ["https://www.shop.test/path"])).toThrow(/origin only/);
   });
@@ -253,5 +265,55 @@ describe("an adapter's context.browser in a runtime", () => {
     expect(fake.browser.close).not.toHaveBeenCalled();
     await shared.close();
     expect(fake.browser.close).toHaveBeenCalled();
+  });
+  describe("the pool a runtime creates for itself", () => {
+    // The runtime builds this pool with the real Playwright loader, so the
+    // proof is on `close`: it must be called for an owned pool, never a shared one.
+    const closed = () => vi.spyOn(BrowserPool.prototype, "close").mockResolvedValue(undefined);
+
+    it("is closed when the runtime closes", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith([SHOP], []));
+        expect(close).not.toHaveBeenCalled();
+        await runtime.close();
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("is closed when the runtime is retired with no call running", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith([SHOP], []));
+        await runtime.retire();
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("is not created for a connector that declared no origins", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith(undefined, []));
+        await runtime.close();
+        expect(close).not.toHaveBeenCalled();
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("leaves a shared pool open on retire", async () => {
+      const fake = fakePlaywright();
+      const shared = pool(fake.pw);
+      const seen: AdapterContext[] = [];
+      const runtime = await open(adapterWith([SHOP], seen), shared);
+      await seen[0]?.browser?.open(`${SHOP}/`);
+      await runtime.retire();
+      expect(fake.browser.close).not.toHaveBeenCalled();
+      await shared.close();
+    });
   });
 });

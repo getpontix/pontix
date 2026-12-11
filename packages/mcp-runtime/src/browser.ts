@@ -236,6 +236,7 @@ export class BrowserPool {
     await (await browser?.catch(() => undefined))?.close().catch(() => undefined);
   }
 
+  /** Loaded once and kept, a failed load included: a missing Playwright is not looked for again while the pool lives. */
   #playwright(): Promise<PwModule> {
     this.#module ??= this.#load();
     return this.#module;
@@ -247,20 +248,26 @@ export class BrowserPool {
     if (context === undefined) {
       context = this.#openContext();
       this.#contexts.set(adapterId, context);
-      // A failed start is not kept: the next call tries again.
+      // A failed context open is not kept: the next call tries again (a failed
+      // Playwright load is, see `#playwright`).
       context.catch(() => this.#contexts.delete(adapterId));
     }
     return context;
   }
 
   async #openContext(): Promise<PwContext> {
+    let started: PwBrowser | undefined;
     try {
       this.#browser ??= this.#start();
-      const browser = await this.#browser;
+      started = await this.#browser;
       // `viewport: null` so a viewer window of any size shows the real page.
-      return await browser.newContext({ viewport: null });
+      return await started.newContext({ viewport: null });
     } catch (error) {
+      // The browser is dropped so the next call starts a fresh one; one that did
+      // start but could not open a context is closed first, or it would be left
+      // running with nothing holding it.
       this.#browser = undefined;
+      await started?.close().catch(() => undefined);
       if (error instanceof PontixError) throw error;
       throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
     }
