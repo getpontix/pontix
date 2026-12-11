@@ -1,0 +1,72 @@
+{
+  "$comment": "Where each field is read from. Data, not code. NOT confirmed against a live account yet: the names come from the open-source clients python-edata and MrMarble/datadis (v2 endpoints get-supplies-v2, get-contract-detail-v2, get-consumption-data-v2, get-max-power-v2). One live run settles them. The contracted power list (`contractedPowerkW`) is an array of numbers, which a mapper cannot read, so parse.ts reads it by name. Dates arrive as YYYY/MM/dd and are converted in code.",
+  "supply": {
+    "kind": "object",
+    "describe": "A supply point",
+    "fields": {
+      "cups": { "from": ["cups"], "as": "text", "required": true },
+      "address": { "from": ["address"], "as": "text" },
+      "postalCode": { "from": ["postalCode"], "as": "text" },
+      "municipality": { "from": ["municipality"], "as": "text" },
+      "province": { "from": ["province"], "as": "text" },
+      "distributor": { "from": ["distributor"], "as": "text" },
+      "distributorCode": { "from": ["distributorCode"], "as": "text", "required": true },
+      "pointType": { "from": ["pointType"], "as": "text", "required": true },
+      "validFrom": { "from": ["validDateFrom"], "as": "text" },
+      "validTo": { "from": ["validDateTo"], "as": "text" }
+    }
+  },
+  "supplyList": {
+    "kind": "page",
+    "describe": "The supply list",
+    "rows": { "from": ["supplies"], "of": "supply", "into": "supplies" }
+  },
+  "contract": {
+    "kind": "object",
+    "describe": "A contract",
+    "fields": {
+      "startDate": { "from": ["startDate"], "as": "text" },
+      "endDate": { "from": ["endDate"], "as": "text" },
+      "marketer": { "from": ["marketer"], "as": "text" },
+      "accessFare": { "from": ["accessFare"], "as": "text" },
+      "tariffCode": { "from": ["codeFare"], "as": "text" },
+      "timeDiscrimination": { "from": ["timeDiscrimination"], "as": "text" },
+      "tension": { "from": ["tension"], "as": "text" }
+    }
+  },
+  "contractList": {
+    "kind": "page",
+    "describe": "The contract list",
+    "rows": { "from": ["contract"], "of": "contract", "into": "contracts" }
+  },
+  "consumptionRow": {
+    "kind": "object",
+    "describe": "A consumption row",
+    "fields": {
+      "date": { "from": ["date"], "as": "text", "required": true },
+      "time": { "from": ["time"], "as": "text", "required": true },
+      "kwh": { "from": ["consumptionKWh"], "as": "money" },
+      "method": { "from": ["obtainMethod"], "as": "text" }
+    }
+  },
+  "consumptionList": {
+    "kind": "page",
+    "describe": "The consumption curve",
+    "rows": { "from": ["timeCurve"], "of": "consumptionRow", "into": "rows" }
+  },
+  "maxPowerRow": {
+    "kind": "object",
+    "describe": "A maximum power row",
+    "fields": {
+      "date": { "from": ["date"], "as": "text", "required": true },
+      "time": { "from": ["time"], "as": "text" },
+      "maxPowerKw": { "from": ["maxPower"], "as": "money" },
+      "period": { "from": ["period"], "as": "text" }
+    }
+  },
+  "maxPowerList": {
+    "kind": "page",
+    "describe": "The maximum power list",
+    "rows": { "from": ["maxPower"], "of": "maxPowerRow", "into": "rows" }
+  }
+}
