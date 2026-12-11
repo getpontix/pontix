@@ -5,8 +5,11 @@
 #   docker compose -f compose.yaml -f compose.dev.yaml watch
 #
 # Each change rebuilds the image (seconds with a warm layer cache) and restarts
-# the `pontix` container, so the panel on 7801 and the MCP server on 7800 serve
-# exactly what a release would ship. Data in the `pontix-data` volume survives
+# the `pontix` container, so the panel on 7801 and the MCP server on 7800 run
+# exactly the engine a release would ship. The image carries no connector
+# (#129): the stack installs them from npm like any deployment, so it tries the
+# engine (core, cli, mcp-runtime, panel), never a connector's local source.
+# `adapters/` is therefore not watched: a rebuild would change nothing. Data in the `pontix-data` volume survives
 # the restarts. PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES come from
 # the shell or a `.env` file, as for compose.yaml.
 services:
@@ -15,16 +18,13 @@ services:
     image: pontix:dev
     develop:
       watch:
-        - path: ./adapters
+        - path: ./packages
           action: rebuild
-          ignore: &ignored
+          ignore:
             - "**/node_modules/**"
             - "**/dist/**"
             - "**/coverage/**"
             - "**/*.tsbuildinfo"
-        - path: ./packages
-          action: rebuild
-          ignore: *ignored
         - path: ./Dockerfile
           action: rebuild
         - path: ./pnpm-lock.yaml
