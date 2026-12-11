@@ -93,7 +93,28 @@ jobs:
             tar -tzf "$probe" | grep -x 'package/pontix-deps.json' >/dev/null \
               || { echo "::error::$dir: pontix-deps.json is not in the tarball (check \"files\" in its package.json)"; exit 1; }
           done
+          # `npm publish`, with its output kept so a failure can be named by
+          # npm's own error code. A 5xx from the registry or from Sigstore's
+          # transparency log (TLOG_CREATE_ENTRY_ERROR) is a service hiccup, not
+          # ours: it is retried once, after a pause, before it counts.
+          log="$RUNNER_TEMP/publish.log"
+          publish() {
+            npm publish "$1" --access public 2>&1 | tee "$log"
+          }
+          error_code() {
+            # No pipe into head: under pipefail a SIGPIPE would end the step.
+            sed -n '/^npm error code /{s/^npm error code \([A-Z0-9_]*\).*/\1/p;q;}' "$log"
+          }
+          transient() {
+            case "$1" in TLOG_CREATE_ENTRY_ERROR|E5[0-9][0-9]|ECONNRESET|ETIMEDOUT|EAI_AGAIN) return 0 ;; *) return 1 ;; esac
+          }
+          # A network or 5xx error can arrive after the registry accepted the
+          # upload; then the version is live and a retry would only be refused.
+          landed() {
+            npm view "$1" version >/dev/null 2>&1 || grep -q 'previously published' "$log"
+          }
           failed=""
+          untrusted=""
           for dir in $dirs; do
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
@@ -105,17 +126,40 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then
               echo "would publish $name@$version from $tarball"
               tar -tzf "$tarball"
-            elif npm publish "$tarball" --access public; then
-              echo "published $name@$version"
-            else
-              # Core and the runtime stop the run: everything depends on them.
-              # An adapter (usually one never trusted with `pnpm release:trust`)
-              # or the cli does not hold back the rest; the cli depends only on
-              # core and the runtime, never on an adapter. All are named below.
-              case "$dir" in packages/core|packages/mcp-runtime) exit 1 ;; *) failed="$failed $name@$version" ;; esac
+              continue
             fi
+            if publish "$tarball"; then
+              echo "published $name@$version"
+              continue
+            fi
+            code=$(error_code)
+            if transient "$code" && landed "$name@$version"; then
+              echo "published $name@$version (the registry had it despite $code)"
+              continue
+            fi
+            if transient "$code"; then
+              echo "::warning::$name@$version: $code, a registry or Sigstore hiccup; trying once more in 30 s"
+              sleep 30
+              if publish "$tarball" || landed "$name@$version"; then
+                echo "published $name@$version"
+                continue
+              fi
+              code=$(error_code)
+            fi
+            # Core and the runtime stop the run: everything depends on them.
+            # An adapter or the cli does not hold back the rest; the cli
+            # depends only on core and the runtime, never on an adapter.
+            failed="$failed $name@$version (${code:-unknown error})"
+            # E404 and E403 on a package's first publish are what a missing
+            # trusted publisher looks like; only those point at release:trust.
+            case "$code" in E404|E403|ENEEDAUTH) untrusted="$untrusted $name" ;; esac
+            case "$dir" in packages/core|packages/mcp-runtime) break ;; esac
           done
           if [ -n "$failed" ]; then
-            echo "::error::not published:$failed. Run pnpm release:trust for them (see docs/releasing.md), then this workflow again."
+            echo "::error::not published:$failed"
+            if [ -n "$untrusted" ]; then
+              echo "::error::$untrusted may lack a trusted publisher: run pnpm release:trust for them (see docs/releasing.md)."
+            fi
+            echo "::error::Run this workflow again with dry_run off once fixed: gh workflow run release.yml --ref main -f dry_run=false"
             exit 1
           fi
