@@ -32,6 +32,7 @@ export interface CheckStatus {
 
 /** What the worker uses of a page, a context and a browser: a fraction of Playwright's. */
 export interface CheckPage {
+  url(): string;
   goto(url: string, options?: { waitUntil?: "domcontentloaded" }): Promise<unknown>;
   close(): Promise<void>;
   isClosed(): boolean;
@@ -56,7 +57,11 @@ export interface CheckWorkerOptions {
 
 /** How often the worker looks for the cookie. */
 export const CHECK_POLL_MS = 1000;
-/** How long the owner has to tick the box. */
+/**
+ * How long the owner has to tick the box. Written out as "5 minutes" in
+ * `humanCheckTimeout` (web/i18n.ts, en and es) and in README.md: the page is a
+ * separate bundle that cannot import this constant, so change them together.
+ */
 export const CHECK_TIMEOUT_MS = 5 * 60_000;
 
 /**
@@ -79,11 +84,46 @@ async function connectOverCdp(cdpUrl: string): Promise<CheckBrowser> {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Thrown inside the worker when the deadline passes or the panel aborts, to unwind to one place. */
+class Stop extends Error {
+  constructor(readonly state: "timeout" | "cancelled") {
+    super(state);
+  }
+}
+
+/** How long tidying up may take: a browser that stopped answering must not hold the session. */
+const CLEANUP_MS = 3000;
+
+const withinCleanup = (work: Promise<unknown>): Promise<unknown> =>
+  Promise.race([work.catch(() => undefined), sleep(CLEANUP_MS)]);
+
+/**
+ * Whether the page has settled on something that is not the challenge: the
+ * same origin as the check's url, and a path that does not mention
+ * "challenge". Data, not a per-site rule: a site that keeps its challenge
+ * elsewhere keeps waiting for the cookie to change.
+ */
+function settledPastChallenge(pageUrl: string, specUrl: string): boolean {
+  try {
+    const page = new URL(pageUrl);
+    return page.origin === new URL(specUrl).origin && !page.pathname.toLowerCase().includes("challenge");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Opens `spec.url` in the browser's default context and waits for the owner to
- * pass the check: the cookie named by `spec.cookie` shows up for that origin
- * with a value it did not have before (a stale cookie from an earlier pass
- * proves nothing, and a pass always issues a fresh one).
+ * pass the check. It is passed when the cookie named by `spec.cookie` is
+ * present for that origin and either its value changed since before the check
+ * (a pass issues a fresh one), or the page has settled on a URL that is not a
+ * challenge (see `settledPastChallenge`), checked from the second look on so
+ * the site's first redirect has happened. The second case covers a cookie that
+ * is still valid: the site shows no challenge and issues no new cookie.
+ *
+ * The 5-minute deadline starts before connecting, and every step before the
+ * poll races it and the abort signal, so a browser that never answers ends as
+ * a timeout instead of holding the session open.
  *
  * Only the page opened here is ever touched. The default context is the
  * owner's window: it is never created, closed or cleared. When that page is
@@ -96,53 +136,69 @@ export function runHumanCheck(options: CheckWorkerOptions = {}): CheckRunner {
   const timeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
 
   return async (spec, cdpUrl, signal) => {
-    let browser: CheckBrowser;
-    try {
-      browser = await connect(cdpUrl);
-    } catch (error) {
-      return { state: "failed", message: error instanceof Error ? error.message : String(error) };
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const stopped = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Stop("timeout")), timeoutMs);
+      onAbort = () => reject(new Stop("cancelled"));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    });
+    stopped.catch(() => undefined);
+    /** Waits for `work`, or throws `Stop` the moment the deadline passes or the panel aborts. */
+    const step = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped]);
+
+    const connecting = Promise.resolve().then(() => connect(cdpUrl));
+    let browser: CheckBrowser | undefined;
     let page: CheckPage | undefined;
     let aloneInWindow = false;
     try {
+      browser = await step(connecting);
       const context = browser.contexts()[0];
       if (context === undefined) return { state: "failed", message: "The browser has no default window to show the check in." };
-      const before = (await context.cookies(spec.url)).find((cookie) => cookie.name === spec.cookie)?.value;
+      const before = (await step(context.cookies(spec.url))).find((cookie) => cookie.name === spec.cookie)?.value;
       aloneInWindow = context.pages().length === 0;
-      page = await context.newPage();
+      page = await step(context.newPage());
       try {
-        await page.goto(spec.url, { waitUntil: "domcontentloaded" });
+        await step(page.goto(spec.url, { waitUntil: "domcontentloaded" }));
       } catch (error) {
+        if (error instanceof Stop) throw error;
         // A challenge page that is slow to settle is not a failure; one that
-        // never opened is. The poll below tells which: a page the owner can
-        // see is still worth waiting on, so only a page that is gone fails.
-        if (page.isClosed()) return { state: "cancelled" };
-        const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-        return { state: "failed", message: `The browser could not load the check page. (${cause})` };
+        // never opened is. A page the owner can still see is worth waiting on,
+        // so only a page that is gone fails: the poll below carries on.
+        if (page.isClosed()) {
+          page = undefined;
+          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+          return { state: "failed", message: `The browser could not load the check page. (${cause})` };
+        }
       }
 
-      const deadline = Date.now() + timeoutMs;
-      for (;;) {
-        if (signal.aborted) return { state: "cancelled" };
+      for (let looks = 0; ; looks += 1) {
         // The owner closed the page: they gave up.
         if (page.isClosed()) {
           page = undefined;
           return { state: "cancelled" };
         }
-        const found = (await context.cookies(spec.url)).find((cookie) => cookie.name === spec.cookie);
-        if (found !== undefined && found.value !== before) return { state: "done" };
-        if (Date.now() >= deadline) return { state: "timeout" };
-        await sleep(pollMs);
+        const found = (await step(context.cookies(spec.url))).find((cookie) => cookie.name === spec.cookie);
+        if (found !== undefined && (found.value !== before || (looks > 0 && settledPastChallenge(page.url(), spec.url)))) {
+          return { state: "done" };
+        }
+        await step(sleep(pollMs));
       }
     } catch (error) {
+      if (error instanceof Stop) return { state: error.state };
       return { state: "failed", message: error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error) };
     } finally {
+      clearTimeout(timer);
+      if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
       if (page !== undefined && !page.isClosed()) {
+        const open = page;
         // Never the window's last page: closing it would quit the browser.
-        if (aloneInWindow) await page.goto(CHECK_OVER_PAGE).catch(() => undefined);
-        else await page.close().catch(() => undefined);
+        await withinCleanup(aloneInWindow ? open.goto(CHECK_OVER_PAGE) : open.close());
       }
-      await browser.close().catch(() => undefined);
+      if (browser !== undefined) await withinCleanup(browser.close());
+      // A connection that completes after we gave up is closed, not leaked.
+      else void connecting.then((late) => late.close()).catch(() => undefined);
     }
   };
 }

@@ -109,6 +109,16 @@ describe("passing a human check from the page", () => {
     expect(s.row.note.tone).toBe("ok");
   });
 
+  it("closes no viewer when it never opened one", async () => {
+    const s = setup(null);
+    s.polls.push({ state: "done" });
+    const done = s.flow.run(s.request());
+    await vi.advanceTimersByTimeAsync(HUMAN_CHECK_POLL_MS);
+    await done;
+
+    expect(s.log).toEqual(["reload iryo"]);
+  });
+
   it.each([
     ["timeout", { state: "timeout" as const }, t.humanCheckTimeout, "bad"],
     ["cancelled", { state: "cancelled" as const }, t.humanCheckCancelled, "plain"],

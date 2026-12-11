@@ -180,15 +180,19 @@ describe("listModules: what a login produces", () => {
     const origin = "https://www.shop.test";
     const withCheck = {
       modules: [
-        { ...inspect.modules[0], id: "shop", browserOrigins: [origin], humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
-        { ...inspect.modules[0], id: "elsewhere", browserOrigins: [origin], humanCheck: { url: "https://other.test/", cookie: "cf_clearance" } },
-        { ...inspect.modules[0], id: "noorigins", humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
+        { ...inspect.modules[0], id: "shop", credentials: [], browserOrigins: [origin], humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
+        { ...inspect.modules[0], id: "withaccount", browserOrigins: [origin], humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
+        { ...inspect.modules[0], id: "withlogin", credentials: [], browserLogin: true, browserOrigins: [origin], humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
+        { ...inspect.modules[0], id: "elsewhere", credentials: [], browserOrigins: [origin], humanCheck: { url: "https://other.test/", cookie: "cf_clearance" } },
+        { ...inspect.modules[0], id: "noorigins", credentials: [], humanCheck: { url: `${origin}/challenge`, cookie: "cf_clearance" } },
         inspect.modules[1],
       ],
     };
     const modules = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(withCheck)}\nEOF`));
 
     expect(modules.find((m) => m.id === "shop")?.humanCheck).toEqual({ url: `${origin}/challenge`, cookie: "cf_clearance" });
+    expect(modules.find((m) => m.id === "withaccount")).not.toHaveProperty("humanCheck");
+    expect(modules.find((m) => m.id === "withlogin")).not.toHaveProperty("humanCheck");
     expect(modules.find((m) => m.id === "elsewhere")).not.toHaveProperty("humanCheck");
     expect(modules.find((m) => m.id === "noorigins")).not.toHaveProperty("humanCheck");
     expect(modules.find((m) => m.id === "plain")).not.toHaveProperty("humanCheck");

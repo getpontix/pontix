@@ -242,6 +242,16 @@ describe("a browser host", () => {
     expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
   });
 
+  it("still refuses an absolute or protocol-relative target on a page's bytes fetch", async () => {
+    const fake = fakePlaywright();
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+    const bytes = (page as unknown as { fetchBytes(path: string, max: number, ms: number): Promise<unknown> }).fetchBytes.bind(page);
+
+    await expect(bytes("https://evil.test/x", 10, 1000)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(bytes("//evil.test/x", 10, 1000)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(fake.evaluated).toHaveLength(0);
+  });
+
   it("keeps one context for an adapter across two opens, and starts the browser once", async () => {
     const fake = fakePlaywright();
     const host = pool(fake.pw).host("shop", [SHOP]);

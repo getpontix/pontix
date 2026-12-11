@@ -671,7 +671,7 @@ on the site's check page, and you **tick the box yourself, once**. The panel
 only watches for the cookie the site sets when you pass; it never clicks, types
 or fills anything in the page. When the cookie is there the panel closes the
 page and the window, redraws the list and the notice goes away. If the box is
-not ticked within 5 minutes, or you close the page, the check ends and nothing
+not ticked within 5 minutes (`CHECK_TIMEOUT_MS` in `src/human-check.ts`), or you close the page, the check ends and nothing
 changes; press the button again when you are ready.
 
 It needs the browser service (`PONTIX_LOGIN_CDP_URL`, the Docker `browser`

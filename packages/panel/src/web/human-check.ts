@@ -86,8 +86,9 @@ export function createHumanCheck(deps: HumanCheckDeps): { run(request: HumanChec
           if (last === null || last.state !== "running") break;
         }
 
-        // Over either way: the window has nothing left to show.
-        viewer.close();
+        // Over either way: the window has nothing left to show. Only one this
+        // flow opened is closed.
+        if (inBrowser) viewer.close();
         if (last === null) {
           fail(t.humanCheckLost);
         } else if (last.state === "done") {

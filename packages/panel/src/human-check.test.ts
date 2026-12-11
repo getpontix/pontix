@@ -18,14 +18,23 @@ interface FakeOptions {
   /** The check page is closed by the owner from this poll on. */
   readonly closedAtPoll?: number;
   readonly gotoFails?: boolean;
+  /** `goto` of the check page rejects (a slow challenge), but the page stays open. */
+  readonly gotoTimesOut?: boolean;
+  /** Where the page is when asked; the challenge itself by default. */
+  readonly pageUrl?: string;
 }
 
 function fake(options: FakeOptions = {}) {
   let polls = 0;
   let closed = false;
   const page = {
+    url: () => options.pageUrl ?? SPEC.url,
     goto: vi.fn(async (url: string) => {
-      if (options.gotoFails === true && url === SPEC.url) throw new Error("net::ERR_NAME_NOT_RESOLVED\nmore");
+      if (options.gotoTimesOut === true && url === SPEC.url) throw new Error("Timeout 30000ms exceeded");
+      if (options.gotoFails === true && url === SPEC.url) {
+        closed = true;
+        throw new Error("net::ERR_NAME_NOT_RESOLVED\nmore");
+      }
     }),
     close: vi.fn(async () => {
       closed = true;
@@ -33,6 +42,7 @@ function fake(options: FakeOptions = {}) {
     isClosed: () => closed,
   };
   const others: CheckPage[] = Array.from({ length: options.existingPages ?? 1 }, () => ({
+    url: () => "about:blank",
     goto: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
     isClosed: () => false,
@@ -85,6 +95,51 @@ describe("passing a human check in the browser's default window", () => {
     expect(await run(f)).toEqual({ state: "done" });
   });
 
+  it("is done with a cookie that never changed when the page has settled on a normal page", async () => {
+    const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://www.shop.test/home" });
+
+    expect(await run(f)).toEqual({ state: "done" });
+  });
+
+  it("keeps waiting on an unchanged cookie while the page is still on the challenge", async () => {
+    const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://www.shop.test/challenge?x=1" });
+
+    expect(await run(f, 40)).toEqual({ state: "timeout" });
+  });
+
+  it("does not take another origin for a settled page", async () => {
+    const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://evil.test/home" });
+
+    expect(await run(f, 40)).toEqual({ state: "timeout" });
+  });
+
+  it("keeps waiting when goto times out but the page is still open", async () => {
+    const f = fake({ gotoTimesOut: true, cookies: [[], [{ name: "cf_clearance", value: "fresh" }]] });
+
+    expect(await run(f)).toEqual({ state: "done" });
+  });
+
+  it("times out, and does not hang, when the browser never answers the connection", async () => {
+    const close = vi.fn(async () => undefined);
+    let resolveLate: (browser: CheckBrowser) => void = () => undefined;
+    const connect = () => new Promise<CheckBrowser>((resolve) => (resolveLate = resolve));
+    const outcome = await runHumanCheck({ connect, pollMs: 1, timeoutMs: 30 })(SPEC, "http://browser:9223", new AbortController().signal);
+
+    expect(outcome).toEqual({ state: "timeout" });
+    // A connection that completes after the deadline is closed, not leaked.
+    resolveLate({ contexts: () => [], close });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("is cancelled when the panel stops it while still connecting", async () => {
+    const controller = new AbortController();
+    const outcome = runHumanCheck({ connect: () => new Promise<CheckBrowser>(() => undefined), timeoutMs: 5000 })(SPEC, "http://browser:9223", controller.signal);
+    controller.abort();
+
+    expect(await outcome).toEqual({ state: "cancelled" });
+  });
+
   it("ignores another cookie of the same site", async () => {
     const f = fake({ cookies: [[{ name: "session", value: "x" }]] });
 
@@ -103,6 +158,8 @@ describe("passing a human check in the browser's default window", () => {
     const f = fake();
     const controller = new AbortController();
     const outcome = run(f, 2000, controller.signal);
+    // Once the page is open and the poll is running.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     controller.abort();
 
     expect(await outcome).toEqual({ state: "cancelled" });
@@ -117,7 +174,7 @@ describe("passing a human check in the browser's default window", () => {
     expect(f.page.goto).toHaveBeenLastCalledWith(expect.stringContaining("data:text/html"));
   });
 
-  it("fails, saying why, when the check page cannot be opened", async () => {
+  it("fails, saying why, when the check page is gone after a failed load", async () => {
     const f = fake({ gotoFails: true });
     const outcome = await run(f);
 

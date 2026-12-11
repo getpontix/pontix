@@ -60,11 +60,13 @@ describe("isSameOriginPath", () => {
   });
 });
 
+const NONE = { credentials: { fields: [] } };
+
 describe("validateHumanCheck", () => {
   const origins = ["https://www.shop.test", "https://api.shop.test"];
 
   it("accepts an https url on a declared origin and a cookie name", () => {
-    expect(() => validateHumanCheck({ url: "https://www.shop.test/challenge", cookie: "cf_clearance" }, origins)).not.toThrow();
+    expect(() => validateHumanCheck({ url: "https://www.shop.test/challenge", cookie: "cf_clearance" }, origins, NONE)).not.toThrow();
   });
 
   it.each([
@@ -76,11 +78,11 @@ describe("validateHumanCheck", () => {
     ["an empty cookie", { url: "https://www.shop.test/", cookie: "" }],
     ["a cookie name with a separator", { url: "https://www.shop.test/", cookie: "a=b; c" }],
   ])("refuses %s", (_label, spec) => {
-    expect(() => validateHumanCheck(spec, origins)).toThrow(HumanCheckDeclarationError);
+    expect(() => validateHumanCheck(spec, origins, NONE)).toThrow(HumanCheckDeclarationError);
   });
 
   it("refuses a humanCheck without browserOrigins", () => {
-    expect(() => validateHumanCheck({ url: "https://www.shop.test/", cookie: "cf_clearance" }, undefined)).toThrow(
+    expect(() => validateHumanCheck({ url: "https://www.shop.test/", cookie: "cf_clearance" }, undefined, NONE)).toThrow(
       HumanCheckDeclarationError,
     );
   });
@@ -111,18 +113,24 @@ describe("readHumanCheck", () => {
 
   it("returns a valid declaration", () => {
     const spec = { url: "https://www.shop.test/c", cookie: "cf_clearance" };
-    expect(readHumanCheck(spec, origins)).toEqual(spec);
+    expect(readHumanCheck(spec, origins, NONE)).toEqual(spec);
   });
 
   it.each([undefined, null, "x", { url: 1, cookie: "a" }, { url: "http://www.shop.test/", cookie: "a" }, { url: "https://www.shop.test/", cookie: "" }])(
     "drops %j",
     (value) => {
-      expect(readHumanCheck(value, origins)).toBeUndefined();
+      expect(readHumanCheck(value, origins, NONE)).toBeUndefined();
     },
   );
 
+  it("drops a declaration of a connector that also has credentials or a browserLogin", () => {
+    const spec = { url: "https://www.shop.test/c", cookie: "cf_clearance" };
+    expect(readHumanCheck(spec, origins, { credentials: { fields: [{ name: "t" }] } })).toBeUndefined();
+    expect(readHumanCheck(spec, origins, { credentials: { fields: [] }, browserLogin: true })).toBeUndefined();
+  });
+
   it("drops a declaration when there are no browserOrigins", () => {
-    expect(readHumanCheck({ url: "https://www.shop.test/", cookie: "a" }, undefined)).toBeUndefined();
+    expect(readHumanCheck({ url: "https://www.shop.test/", cookie: "a" }, undefined, NONE)).toBeUndefined();
   });
 });
 

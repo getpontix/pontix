@@ -427,7 +427,13 @@ function moduleList(
       const credentials = accountList[0]?.credentials ?? [];
       const descriptions = readDescriptions(module.descriptions);
       const browserOrigins = readBrowserOrigins(module.browserOrigins);
-      const humanCheck = readHumanCheck(module.humanCheck, browserOrigins);
+      // The same rule the runtime enforces, re-applied from what inspect prints
+      // (the credential fields and the browserLogin flag), so a declaration that
+      // also has an account is dropped here too.
+      const humanCheck = readHumanCheck(module.humanCheck, browserOrigins, {
+        credentials: { fields: module.credentials },
+        ...(module.browserLogin === true ? { browserLogin: true } : {}),
+      });
       return {
         id: module.id,
         displayName: module.displayName,

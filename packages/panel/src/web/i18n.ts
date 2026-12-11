@@ -523,6 +523,7 @@ export const STRINGS: Record<Locale, Strings> = {
     humanCheckButton: "Confirm you're human",
     humanCheckWaiting: "Waiting for you to tick the box in the Pontix browser…",
     humanCheckDone: "Done. {a} can run again.",
+    // 5 minutes = CHECK_TIMEOUT_MS in ../human-check.ts; keep the two in step.
     humanCheckTimeout: "The check was not passed within 5 minutes. Try again when you can.",
     humanCheckCancelled: "The check window was closed before it was passed.",
     humanCheckFailed: "The check did not complete.",
@@ -927,6 +928,7 @@ export const STRINGS: Record<Locale, Strings> = {
     humanCheckButton: "Confirmá que sos una persona",
     humanCheckWaiting: "Esperando que marqués la casilla en el navegador de Pontix…",
     humanCheckDone: "Listo. {a} ya puede volver a funcionar.",
+    // 5 minutos = CHECK_TIMEOUT_MS en ../human-check.ts; mantenelos juntos.
     humanCheckTimeout: "No se superó la comprobación en 5 minutos. Probá de nuevo cuando puedas.",
     humanCheckCancelled: "Se cerró la ventana de la comprobación antes de superarla.",
     humanCheckFailed: "La comprobación no se completó.",
