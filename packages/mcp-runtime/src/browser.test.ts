@@ -9,8 +9,13 @@ const SHOP = "https://www.shop.test";
 function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetched?: unknown } = {}) {
   const evaluated: Array<{ fn: (arg: never) => unknown; arg: unknown }> = [];
   const contexts: Array<{ close: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
+  const disconnected: Array<() => void> = [];
   const browser = {
     newPage: vi.fn(),
+    on: vi.fn((_event: string, handler: () => void) => {
+      disconnected.push(handler);
+    }),
+    isConnected: vi.fn(() => true),
     newContext: vi.fn(async () => {
       const context = {
         close: vi.fn(async () => undefined),
@@ -41,7 +46,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
   const launch = vi.fn(async () => browser);
   const connectOverCDP = vi.fn(async () => browser);
   const pw = { chromium: { launch, connectOverCDP } } as unknown as PwModule;
-  return { pw, launch, connectOverCDP, browser, contexts, evaluated };
+  return { pw, launch, connectOverCDP, browser, contexts, evaluated, disconnected };
 }
 
 function pool(pw: PwModule, env: NodeJS.ProcessEnv = {}) {
@@ -68,13 +73,15 @@ describe("a browser host", () => {
   it("closes the page and says so when it does not load", async () => {
     const fake = fakePlaywright();
     const host = pool(fake.pw).host("shop", [SHOP]);
+    const pageClose = vi.fn(async () => undefined);
     fake.browser.newContext.mockImplementationOnce((async () => ({
       close: async () => undefined,
-      newPage: async () => ({ goto: async () => Promise.reject(new Error("net::ERR_FAILED\nlog")), close: fake.browser.close }),
+      newPage: async () => ({ goto: async () => Promise.reject(new Error("net::ERR_FAILED\nlog")), close: pageClose }),
     })) as never);
 
     await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("net::ERR_FAILED") });
-    expect(fake.browser.close).toHaveBeenCalled();
+    expect(pageClose).toHaveBeenCalledTimes(1);
+    expect(fake.browser.close).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -199,6 +206,59 @@ describe("a browser host", () => {
 
     await host.open(`${SHOP}/`);
     expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the shared browser and the other adapters' contexts when one adapter's context cannot be opened", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    const shop = shared.host("shop", [SHOP]);
+    await shop.open(`${SHOP}/a`);
+    fake.browser.newContext.mockRejectedValueOnce(new Error("context refused"));
+
+    await expect(shared.host("other", ["https://other.test"]).open("https://other.test/")).rejects.toMatchObject({ code: "not_supported" });
+    await shop.open(`${SHOP}/b`);
+
+    expect(fake.browser.close).not.toHaveBeenCalled();
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+    expect(fake.contexts[0]?.pages).toHaveLength(2);
+  });
+
+  it("maps a page that cannot be opened to upstream_unavailable, and starts a fresh context next time", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    const dead = { close: vi.fn(async () => undefined), newPage: async () => Promise.reject(new Error("Target closed\nlog")) };
+    fake.browser.newContext.mockImplementationOnce((async () => dead) as never);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("Target closed") });
+    expect(dead.close).toHaveBeenCalled();
+    await host.open(`${SHOP}/`);
+
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a fresh browser after a page fails on one that is no longer connected", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    fake.browser.newContext.mockImplementationOnce((async () => ({ close: async () => undefined, newPage: async () => Promise.reject(new Error("gone")) })) as never);
+    fake.browser.isConnected.mockReturnValueOnce(false);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable" });
+    await host.open(`${SHOP}/`);
+
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("relaunches after the browser disconnects, with fresh contexts", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    await host.open(`${SHOP}/`);
+
+    for (const handler of fake.disconnected) handler();
+    await host.open(`${SHOP}/`);
+
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a malformed declaration when the host is built", () => {

@@ -60,6 +60,9 @@ export interface PwBrowser {
   newContext(options?: { viewport?: null }): Promise<PwContext>;
   /** A connected browser's own contexts; the first is its default window. */
   contexts?(): Array<{ pages(): PwPage[] }>;
+  /** Tells when the browser goes away (a remote restart, the person closing Chrome). */
+  on?(event: "disconnected", handler: () => void): void;
+  isConnected?(): boolean;
   close(): Promise<void>;
 }
 export interface PwModule {
@@ -181,6 +184,8 @@ export class BrowserPool {
   readonly #load: () => Promise<PwModule>;
   #module: Promise<PwModule> | undefined;
   #browser: Promise<PwBrowser> | undefined;
+  /** The browser behind `#browser` once it is up, so a late disconnect of an older one is ignored. */
+  #live: PwBrowser | undefined;
   readonly #contexts = new Map<string, Promise<PwContext>>();
   #closed = false;
 
@@ -212,7 +217,16 @@ export class BrowserPool {
           throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
         }
         const context = await this.#context(adapterId);
-        const page = await context.newPage();
+        let page: PwPage;
+        try {
+          page = await context.newPage();
+        } catch (error) {
+          // A context of a browser that is gone cannot open a page: forget it so
+          // the next call starts fresh, and say so in the documented way.
+          await this.#evict(adapterId, context);
+          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+          throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
+        }
         try {
           await page.goto(url, { waitUntil: "load" });
         } catch (error) {
@@ -246,7 +260,7 @@ export class BrowserPool {
     if (this.#closed) return Promise.reject(new PontixError("not_supported", "The browser is shut down."));
     let context = this.#contexts.get(adapterId);
     if (context === undefined) {
-      context = this.#openContext();
+      context = this.#openContext(adapterId);
       this.#contexts.set(adapterId, context);
       // A failed context open is not kept: the next call tries again (a failed
       // Playwright load is, see `#playwright`).
@@ -255,7 +269,24 @@ export class BrowserPool {
     return context;
   }
 
-  async #openContext(): Promise<PwContext> {
+  /** Drops an adapter's context, and the browser too when it is no longer connected. */
+  async #evict(adapterId: string, context: PwContext): Promise<void> {
+    const cached = this.#contexts.get(adapterId);
+    if (cached !== undefined && (await cached.catch(() => undefined)) === context) this.#contexts.delete(adapterId);
+    await context.close().catch(() => undefined);
+    const live = this.#live;
+    if (live !== undefined && live.isConnected?.() === false) this.#drop(live);
+  }
+
+  /** Forgets a browser that is gone, and every context it held. */
+  #drop(browser: PwBrowser): void {
+    if (this.#live !== browser) return;
+    this.#live = undefined;
+    this.#browser = undefined;
+    this.#contexts.clear();
+  }
+
+  async #openContext(adapterId: string): Promise<PwContext> {
     let started: PwBrowser | undefined;
     try {
       this.#browser ??= this.#start();
@@ -263,11 +294,16 @@ export class BrowserPool {
       // `viewport: null` so a viewer window of any size shows the real page.
       return await started.newContext({ viewport: null });
     } catch (error) {
-      // The browser is dropped so the next call starts a fresh one; one that did
-      // start but could not open a context is closed first, or it would be left
-      // running with nothing holding it.
-      this.#browser = undefined;
-      await started?.close().catch(() => undefined);
+      // A browser that did start but could not open a context is dropped and
+      // closed, or it would be left running with nothing holding it. Not while
+      // another adapter's context lives on it: one adapter's failure must not
+      // take the others down, so then only the error is passed on.
+      const shared = [...this.#contexts.keys()].some((id) => id !== adapterId);
+      if (!shared) {
+        if (started === undefined || this.#live === started) this.#browser = undefined;
+        if (started !== undefined) this.#drop(started);
+        await started?.close().catch(() => undefined);
+      }
       if (error instanceof PontixError) throw error;
       throw new PontixError("not_supported", error instanceof Error ? error.message : String(error));
     }
@@ -276,7 +312,10 @@ export class BrowserPool {
   async #start(): Promise<PwBrowser> {
     const pw = await this.#playwright();
     const configured = (this.#env[CDP_URL] ?? "").trim();
-    return configured === "" ? await launchBrowser(pw) : await connectRemoteBrowser(pw, configured);
+    const browser = configured === "" ? await launchBrowser(pw) : await connectRemoteBrowser(pw, configured);
+    this.#live = browser;
+    browser.on?.("disconnected", () => this.#drop(browser));
+    return browser;
   }
 }
 
