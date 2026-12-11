@@ -157,6 +157,9 @@ importers:
       '@pontix/core':
         specifier: workspace:^
         version: link:../core
+      '@pontix/mcp-runtime':
+        specifier: workspace:^
+        version: link:../mcp-runtime
       qr:
         specifier: 0.7.2
         version: 0.7.2

@@ -13,6 +13,7 @@ import {
   namedAccounts,
   primaryAccount,
   readAccounts,
+  validateBrowserOrigins,
 } from "@pontix/core";
 import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
@@ -75,6 +76,11 @@ export interface PanelModule {
   readonly category: string;
   /** Where the service's own icon lives (`pontix.icon`), when `inspect` says and it is fetchable. */
   readonly icon?: string;
+  /**
+   * The https origins the connector runs data calls in a real browser on, when `inspect` says.
+   * Only read to decide whether its icon may be fetched through that browser.
+   */
+  readonly browserOrigins?: readonly string[];
   /** The adapter package's own description, when `inspect` is new enough to say. */
   readonly description?: string;
   /** `pontix.descriptions`: one short sentence per locale, when `inspect` is new enough to say. */
@@ -176,6 +182,17 @@ export interface PanelModule {
   }[];
 }
 
+/** The declared browser origins, only when they are a valid declaration: another process's output is not trusted. */
+function readBrowserOrigins(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
+  try {
+    validateBrowserOrigins(value as string[]);
+  } catch {
+    return undefined;
+  }
+  return value as string[];
+}
+
 interface InspectOutput {
   readonly cli?: unknown;
   readonly modules: readonly {
@@ -186,6 +203,7 @@ interface InspectOutput {
     category: string;
     package?: unknown;
     icon?: unknown;
+    browserOrigins?: unknown;
     description?: unknown;
     descriptions?: unknown;
     version?: unknown;
@@ -405,6 +423,7 @@ function moduleList(
       });
       const credentials = accountList[0]?.credentials ?? [];
       const descriptions = readDescriptions(module.descriptions);
+      const browserOrigins = readBrowserOrigins(module.browserOrigins);
       return {
         id: module.id,
         displayName: module.displayName,
@@ -421,6 +440,7 @@ function moduleList(
           : {}),
         ...(descriptions === undefined ? {} : { descriptions }),
         ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
+        ...(browserOrigins === undefined ? {} : { browserOrigins }),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),

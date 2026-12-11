@@ -508,7 +508,7 @@ async function handle(
     const config = readConfig(options.configPath);
     const listed = await listModules(config, options.sources, options.secrets);
     // Fire and forget: the page shows lettering until the file exists.
-    for (const module of listed) registry.icons?.ensure(module.id, module.icon);
+    for (const module of listed) registry.icons?.ensure(module.id, module.icon, module.browserOrigins);
     const pendingInstalls = options.startupInstalls?.status() ?? [];
     send(response, 200, {
       modules: marked(listed, registry.confirming),
@@ -600,7 +600,7 @@ async function handle(
     const installedIds = new Set((inspected?.modules ?? []).map((module) => module.id));
     // An installed connector's own manifest speaks first, then the registry's
     // `latest` for the ones that are only listed. Never awaited.
-    for (const module of inspected?.modules ?? []) registry.icons?.ensure(module.id, module.icon);
+    for (const module of inspected?.modules ?? []) registry.icons?.ensure(module.id, module.icon, module.browserOrigins);
     for (const connector of live ?? []) registry.icons?.ensure(connector.id, connector.icon);
     const merged = mergeCatalog(readCatalog(options.catalogPath), live, installedIds);
     const offered = (item: CatalogItem) => !item.installed && item.status === "installable" && item.package !== undefined;

@@ -143,6 +143,40 @@ describe("a browser host", () => {
     expect(seen[0]?.[1]).toMatchObject({ method: "POST", credentials: "same-origin", body: "q=1" });
   });
 
+  it("reads the bytes of a same-origin path with one fixed function, and closes the page", async () => {
+    const fake = fakePlaywright({ fetched: { status: 200, contentType: "image/png", base64: Buffer.from([1, 2, 3]).toString("base64"), tooLarge: false } });
+    const result = await pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "/favicon.ico", 1000);
+
+    expect(result).toEqual({ status: 200, contentType: "image/png", bytes: Uint8Array.from([1, 2, 3]), tooLarge: false });
+    expect(fake.evaluated[0]?.arg).toEqual({ path: "/favicon.ico", maxBytes: 1000 });
+    expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
+
+    const call = fake.evaluated[0];
+    vi.stubGlobal("fetch", async () => ({
+      status: 200,
+      headers: { get: () => "image/png" },
+      arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer,
+    }));
+    try {
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg)).resolves.toEqual({
+        status: 200,
+        contentType: "image/png",
+        base64: "AQID",
+        tooLarge: false,
+      });
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)({ path: "/x", maxBytes: 2 })).resolves.toMatchObject({ tooLarge: true, base64: "" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses bytes from an origin the caller did not declare, or a cross-origin path", async () => {
+    const fake = fakePlaywright();
+    await expect(pool(fake.pw).fetchBytes("shop", [SHOP], "https://evil.test/", "/favicon.ico", 10)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "//evil.test/x", 10)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps one context for an adapter across two opens, and starts the browser once", async () => {
     const fake = fakePlaywright();
     const host = pool(fake.pw).host("shop", [SHOP]);

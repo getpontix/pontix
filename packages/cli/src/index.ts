@@ -525,6 +525,10 @@ async function describeModule(id: string) {
     // Which of those runs in a browser: the panel opens the sign-in browser for
     // these with the click that starts them, and never for a QR or a code.
     ...(adapter.browserLogin === undefined ? {} : { browserLogin: true }),
+    // The https origins the connector runs data calls in a real browser on.
+    // The panel reads it to decide whether it may fetch the connector's icon
+    // through the browser when the site blocks a plain request.
+    ...(adapter.browserOrigins === undefined ? {} : { browserOrigins: adapter.browserOrigins }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

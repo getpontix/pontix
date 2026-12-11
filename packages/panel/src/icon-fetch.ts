@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { link, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isAllowedBrowserOrigin, validateBrowserOrigins } from "@pontix/core";
 import { ID } from "./config.js";
 import { MAX_ICON_BYTES, hasIconFile } from "./icons.js";
 
@@ -22,6 +23,12 @@ import { MAX_ICON_BYTES, hasIconFile } from "./icons.js";
  *   claims. No SVG: it is served from the panel's own origin, where it could
  *   carry script.
  * - A file already standing for the id, of any type, is never replaced.
+ * - A site behind bot protection may refuse a plain request (an HTML challenge
+ *   instead of the image). Only for a connector that declares `browserOrigins`,
+ *   and only when the icon's own origin is one of them, the panel then asks the
+ *   real browser for the same path from a page of that origin. The same rules
+ *   apply to what comes back: https, an allowed raster type that matches the
+ *   bytes, the size limit, never SVG, never replacing a file.
  * - It never delays a page: callers fire `ensure` and carry on. A failure is
  *   remembered for an hour so a dead URL is not retried on every page load.
  */
@@ -78,6 +85,43 @@ export function isFetchableIconUrl(value: unknown): value is string {
   return extension !== undefined && EXTENSIONS.has(extension);
 }
 
+/** What the browser path hands back, the same facts a plain response gives. */
+export interface BrowserIcon {
+  readonly status: number;
+  readonly contentType: string | null;
+  readonly bytes: Uint8Array;
+  readonly tooLarge: boolean;
+}
+
+/**
+ * Reads one same-origin file through the real browser. Injected by tests; the
+ * default drives `@pontix/mcp-runtime`'s browser, from this process's environment.
+ */
+export type IconBrowser = (
+  id: string,
+  origins: readonly string[],
+  pageUrl: string,
+  path: string,
+  maxBytes: number,
+) => Promise<BrowserIcon>;
+
+/** How long the browser path may take: it starts or connects to a browser, loads a page, then fetches. */
+export const BROWSER_TIMEOUT_MS = 20_000;
+
+/**
+ * One short-lived pool per fetch, so the browser connection and the context
+ * opened for it are released as soon as the icon is in.
+ */
+const defaultBrowser: IconBrowser = async (id, origins, pageUrl, path, maxBytes) => {
+  const { BrowserPool } = await import("@pontix/mcp-runtime");
+  const pool = new BrowserPool(process.env);
+  try {
+    return await pool.fetchBytes(`icon-${id}`, origins, pageUrl, path, maxBytes);
+  } finally {
+    await pool.close().catch(() => undefined);
+  }
+};
+
 export interface IconFetcherOptions {
   /** The icon directory the panel serves from. */
   readonly dir: string;
@@ -87,6 +131,9 @@ export interface IconFetcherOptions {
   /** Where one line per distinct problem goes. Defaults to stderr. */
   readonly log?: (message: string) => void;
   readonly timeoutMs?: number;
+  /** Injected by tests; defaults to the real browser of this process. */
+  readonly browser?: IconBrowser;
+  readonly browserTimeoutMs?: number;
 }
 
 export class IconFetcher {
@@ -95,6 +142,8 @@ export class IconFetcher {
   readonly #now: () => number;
   readonly #log: (message: string) => void;
   readonly #timeoutMs: number;
+  readonly #browser: IconBrowser;
+  readonly #browserTimeoutMs: number;
   readonly #inFlight = new Map<string, Promise<void>>();
   readonly #failedUntil = new Map<string, number>();
   #warnedAboutDir = false;
@@ -105,6 +154,8 @@ export class IconFetcher {
     this.#now = options.now ?? Date.now;
     this.#log = options.log ?? ((message) => console.error(`pontix-panel: ${message}`));
     this.#timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+    this.#browser = options.browser ?? defaultBrowser;
+    this.#browserTimeoutMs = options.browserTimeoutMs ?? BROWSER_TIMEOUT_MS;
   }
 
   /**
@@ -113,14 +164,18 @@ export class IconFetcher {
    * Does nothing when the id or URL is malformed, when any file already stands
    * for the id, when this id failed within the last hour, or when a download
    * for it is already running. Never throws and never rejects.
+   *
+   * `browserOrigins` is the connector's declaration, when it has one (read from
+   * another process, so checked again here): the browser is a fallback only for
+   * an icon on one of those origins.
    */
-  ensure(id: string, url: unknown): void {
+  ensure(id: string, url: unknown, browserOrigins?: unknown): void {
     if (!ID.test(id) || !isFetchableIconUrl(url)) return;
     if (this.#inFlight.has(id)) return;
     if ((this.#failedUntil.get(id) ?? 0) > this.#now()) return;
     if (hasIconFile(this.#dir, id)) return;
 
-    const run = this.#download(id, url)
+    const run = this.#download(id, url, declaredOrigins(browserOrigins))
       .catch((error: unknown) => this.#fail(id, error))
       .finally(() => this.#inFlight.delete(id));
     this.#inFlight.set(id, run);
@@ -146,7 +201,9 @@ export class IconFetcher {
 
   #fail(id: string, error: unknown): void {
     this.#failedUntil.set(id, this.#now() + FAILURE_TTL_MS);
-    if (error instanceof DirectoryError) {
+    if (error instanceof BrowserFailure) {
+      this.#log(`could not fetch the ${id} icon through the browser (${error.message}); showing lettering instead`);
+    } else if (error instanceof DirectoryError) {
       // Read-only volume, missing permission: said once, not per connector.
       if (!this.#warnedAboutDir) {
         this.#warnedAboutDir = true;
@@ -155,11 +212,9 @@ export class IconFetcher {
     }
   }
 
-  async #download(id: string, url: string): Promise<void> {
-    const signal = AbortSignal.timeout(this.#timeoutMs);
-    const bytes = await this.#read(url, signal);
-    const kind = sniff(bytes.body);
-    if (kind === undefined || kind !== bytes.kind) throw new Error("not the image type it claims to be");
+  async #download(id: string, url: string, origins: readonly string[] | undefined): Promise<void> {
+    const bytes = await this.#obtain(id, url, origins);
+    const kind = bytes.kind;
 
     const destination = join(this.#dir, `${id}.${kind}`);
     const staging = join(this.#dir, `.${id}.${randomBytes(6).toString("hex")}.tmp`);
@@ -187,6 +242,52 @@ export class IconFetcher {
       throw new DirectoryError(error instanceof Error ? error.message : String(error));
     } finally {
       await rm(staging, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * The checked image: a plain request first, then, for a connector whose
+   * declared browser origins cover the icon's origin, the real browser. A
+   * failure of the plain request that is not a refusal to hand over an image
+   * (a network error) falls back too: either way the browser may still succeed.
+   */
+  async #obtain(id: string, url: string, origins: readonly string[] | undefined): Promise<{ body: Uint8Array; kind: Kind }> {
+    try {
+      return this.#checked(await this.#read(url, AbortSignal.timeout(this.#timeoutMs)));
+    } catch (plain) {
+      if (origins === undefined || !isAllowedBrowserOrigin(origins, url)) throw plain;
+      return await this.#viaBrowser(id, url, origins);
+    }
+  }
+
+  #checked(found: { body: Uint8Array; kind: Kind }): { body: Uint8Array; kind: Kind } {
+    const kind = sniff(found.body);
+    if (kind === undefined || kind !== found.kind) throw new Error("not the image type it claims to be");
+    return found;
+  }
+
+  async #viaBrowser(id: string, url: string, origins: readonly string[]): Promise<{ body: Uint8Array; kind: Kind }> {
+    const target = new URL(url);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const limit = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), this.#browserTimeoutMs);
+      });
+      const answer = await Promise.race([
+        this.#browser(id, origins, `${target.origin}/`, `${target.pathname}${target.search}`, MAX_ICON_BYTES),
+        limit,
+      ]);
+      if (answer.status !== 200) throw new Error(`status ${answer.status}`);
+      if (answer.tooLarge) throw new Error("too large");
+      const type = (answer.contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+      const kind = CONTENT_TYPES[type];
+      if (kind === undefined) throw new Error(`content type ${type || "missing"} is not a raster image`);
+      if (answer.bytes.byteLength === 0) throw new Error("empty body");
+      return this.#checked({ body: answer.bytes, kind });
+    } catch (error) {
+      throw new BrowserFailure(error instanceof Error ? error.message.split("\n")[0] ?? "failed" : String(error));
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -234,6 +335,20 @@ export class IconFetcher {
     }
     throw new Error("too many redirects");
   }
+}
+
+/** Marks a failure of the browser path, which is said in the log (the plain one is silent). */
+class BrowserFailure extends Error {}
+
+/** The declared origins, or nothing when they are absent or not a valid declaration. */
+function declaredOrigins(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
+  try {
+    validateBrowserOrigins(value as string[]);
+  } catch {
+    return undefined;
+  }
+  return value as string[];
 }
 
 /** Marks a failure to store the file, as opposed to a failure to get it. */

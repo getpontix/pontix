@@ -22,4 +22,4 @@ export {
   loadPlaywright,
   resolveCdpEndpoint,
 } from "./browser.js";
-export type { PwBrowser, PwContext, PwModule, PwPage, PwRequest, PwResponse } from "./browser.js";
+export type { BrowserBytesResult, PwBrowser, PwContext, PwModule, PwPage, PwRequest, PwResponse } from "./browser.js";

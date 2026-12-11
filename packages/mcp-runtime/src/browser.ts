@@ -169,6 +169,29 @@ const pageFetch = async (args: PageFetchArgs): Promise<BrowserFetchResult> => {
   return { status: response.status, contentType: response.headers.get("content-type"), text: await response.text() };
 };
 
+/** What `BrowserPool.fetchBytes` hands back: the body as bytes, or `tooLarge` when it passed the limit. */
+export interface BrowserBytesResult {
+  readonly status: number;
+  readonly contentType: string | null;
+  readonly bytes: Uint8Array;
+  readonly tooLarge: boolean;
+}
+
+/** The fixed function `fetchBytes` runs inside the page: a same-origin GET, returned as base64. No caller script. */
+const pageFetchBytes = async (args: {
+  readonly path: string;
+  readonly maxBytes: number;
+}): Promise<{ status: number; contentType: string | null; base64: string; tooLarge: boolean }> => {
+  const response = await fetch(args.path, { credentials: "same-origin" });
+  const contentType = response.headers.get("content-type");
+  const buffer = await response.arrayBuffer();
+  if (buffer.byteLength > args.maxBytes) return { status: response.status, contentType, base64: "", tooLarge: true };
+  const view = new Uint8Array(buffer);
+  let binary = "";
+  for (let at = 0; at < view.length; at += 0x8000) binary += String.fromCharCode(...view.subarray(at, at + 0x8000));
+  return { status: response.status, contentType, base64: btoa(binary), tooLarge: false };
+};
+
 /**
  * One real browser for a runtime, and a context of it per adapter.
  *
@@ -211,32 +234,55 @@ export class BrowserPool {
   /** The browser an adapter declared `origins` for, as the adapter sees it. */
   host(adapterId: string, origins: readonly string[]): BrowserHost {
     validateBrowserOrigins(origins);
-    return {
-      open: async (url) => {
-        if (!isAllowedBrowserOrigin(origins, url)) {
-          throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
-        }
-        const context = await this.#context(adapterId);
-        let page: PwPage;
-        try {
-          page = await context.newPage();
-        } catch (error) {
-          // A context of a browser that is gone cannot open a page: forget it so
-          // the next call starts fresh, and say so in the documented way.
-          await this.#evict(adapterId, context);
-          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-          throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
-        }
-        try {
-          await page.goto(url, { waitUntil: "load" });
-        } catch (error) {
-          await page.close?.().catch(() => undefined);
-          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-          throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
-        }
-        return new RealBrowserPage(page, origins);
-      },
-    };
+    return { open: (url) => this.#openReal(adapterId, origins, url) };
+  }
+
+  /**
+   * For the host's own use, never an adapter's: the bytes of one same-origin
+   * path, read by a fixed function inside a page of `pageUrl` (so the site's
+   * own cookies and scripts have run). `BrowserPage.fetch` stays text-only;
+   * this is how the panel gets a binary file, such as an icon, from a site that
+   * refuses a plain request. The page is closed before this returns.
+   */
+  async fetchBytes(
+    adapterId: string,
+    origins: readonly string[],
+    pageUrl: string,
+    path: string,
+    maxBytes: number,
+  ): Promise<BrowserBytesResult> {
+    validateBrowserOrigins(origins);
+    const page = await this.#openReal(adapterId, origins, pageUrl);
+    try {
+      return await page.fetchBytes(path, maxBytes);
+    } finally {
+      await page.close();
+    }
+  }
+
+  async #openReal(adapterId: string, origins: readonly string[], url: string): Promise<RealBrowserPage> {
+    if (!isAllowedBrowserOrigin(origins, url)) {
+      throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
+    }
+    const context = await this.#context(adapterId);
+    let page: PwPage;
+    try {
+      page = await context.newPage();
+    } catch (error) {
+      // A context of a browser that is gone cannot open a page: forget it so
+      // the next call starts fresh, and say so in the documented way.
+      await this.#evict(adapterId, context);
+      const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
+    }
+    try {
+      await page.goto(url, { waitUntil: "load" });
+    } catch (error) {
+      await page.close?.().catch(() => undefined);
+      const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
+    }
+    return new RealBrowserPage(page, origins);
   }
 
   /** Disconnects, or closes a browser started here. Idempotent; the pool offers nothing afterwards. */
@@ -358,6 +404,25 @@ class RealBrowserPage implements BrowserPage {
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
     return await this.#page.evaluate(pageFetch, { path, method, headers: { ...headers }, body: init.body });
+  }
+
+  /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
+  async fetchBytes(path: string, maxBytes: number): Promise<BrowserBytesResult> {
+    if (!isSameOriginPath(path)) {
+      throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
+    }
+    const current = this.#page.url?.() ?? "";
+    if (!isAllowedBrowserOrigin(this.#origins, current)) {
+      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+    }
+    if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
+    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes });
+    return {
+      status: result.status,
+      contentType: result.contentType,
+      bytes: new Uint8Array(Buffer.from(result.base64, "base64")),
+      tooLarge: result.tooLarge,
+    };
   }
 
   async close(): Promise<void> {
