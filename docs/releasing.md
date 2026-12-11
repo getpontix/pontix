@@ -130,7 +130,9 @@ runtime stops the run at once.
 
 A registry 5xx, a network reset or `TLOG_CREATE_ENTRY_ERROR` (Sigstore's
 transparency log failing to record the provenance) is retried once after 30
-seconds; it is the service's hiccup, not a problem with the package. Only
+seconds; it is the service's hiccup, not a problem with the package. Before
+that retry the workflow checks whether the version reached npm anyway (a 5xx or
+a reset can come after the upload was accepted) and counts it as published. Only
 `E404`, `E403` and `ENEEDAUTH` point at `pnpm release:trust`, since that is
 what a package with no trusted publisher gets on its first publish.
 

@@ -102,10 +102,16 @@ jobs:
             npm publish "$1" --access public 2>&1 | tee "$log"
           }
           error_code() {
-            sed -n 's/^npm error code \([A-Z0-9_]*\).*/\1/p' "$log" | head -n 1
+            # No pipe into head: under pipefail a SIGPIPE would end the step.
+            sed -n '/^npm error code /{s/^npm error code \([A-Z0-9_]*\).*/\1/p;q;}' "$log"
           }
           transient() {
-            case "$1" in TLOG_CREATE_ENTRY_ERROR|E500|E502|E503|E504|ECONNRESET|ETIMEDOUT|EAI_AGAIN) return 0 ;; *) return 1 ;; esac
+            case "$1" in TLOG_CREATE_ENTRY_ERROR|E5[0-9][0-9]|ECONNRESET|ETIMEDOUT|EAI_AGAIN) return 0 ;; *) return 1 ;; esac
+          }
+          # A network or 5xx error can arrive after the registry accepted the
+          # upload; then the version is live and a retry would only be refused.
+          landed() {
+            npm view "$1" version >/dev/null 2>&1 || grep -q 'previously published' "$log"
           }
           failed=""
           untrusted=""
@@ -127,10 +133,14 @@ jobs:
               continue
             fi
             code=$(error_code)
+            if transient "$code" && landed "$name@$version"; then
+              echo "published $name@$version (the registry had it despite $code)"
+              continue
+            fi
             if transient "$code"; then
               echo "::warning::$name@$version: $code, a registry or Sigstore hiccup; trying once more in 30 s"
               sleep 30
-              if publish "$tarball"; then
+              if publish "$tarball" || landed "$name@$version"; then
                 echo "published $name@$version"
                 continue
               fi
@@ -139,11 +149,11 @@ jobs:
             # Core and the runtime stop the run: everything depends on them.
             # An adapter or the cli does not hold back the rest; the cli
             # depends only on core and the runtime, never on an adapter.
-            case "$dir" in packages/core|packages/mcp-runtime) echo "::error::$name@$version not published (${code:-unknown error})"; exit 1 ;; esac
             failed="$failed $name@$version (${code:-unknown error})"
             # E404 and E403 on a package's first publish are what a missing
             # trusted publisher looks like; only those point at release:trust.
             case "$code" in E404|E403|ENEEDAUTH) untrusted="$untrusted $name" ;; esac
+            case "$dir" in packages/core|packages/mcp-runtime) break ;; esac
           done
           if [ -n "$failed" ]; then
             echo "::error::not published:$failed"
