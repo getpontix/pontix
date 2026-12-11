@@ -115,24 +115,40 @@ export async function createSession(context: AdapterContext): Promise<AlsaSessio
         { adapterId: ADAPTER_ID },
       );
     }
-    const page = new AlsaPage(await browser.open(`${SITE}/`));
+    let page: AlsaPage | undefined;
     try {
+      page = new AlsaPage(await browser.open(`${SITE}/`));
       return await use(page);
+    } catch (error) {
+      if (error instanceof PontixError) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      throw unavailable(`ALSA could not be reached through the browser: ${reason}`);
     } finally {
-      await page.close();
+      // A failed close must never replace the answer or the original error.
+      await page?.close().catch(() => undefined);
     }
   }
+
+  /** One in-flight load per list, so concurrent callers share a single page. */
+  const loading = new Map<string, Promise<readonly Station[]>>();
 
   return {
     async stations(originId) {
       const key = originId ?? "origins";
       const hit = lists.get(key);
       if (hit !== undefined) return hit;
-      const stations = await withPage(async (page) =>
+      const inFlight = loading.get(key);
+      if (inFlight !== undefined) return inFlight;
+      const load = withPage(async (page) =>
         parseStations(await page.json(stationsPath(originId), originId === undefined ? "listing origins" : "listing destinations")),
-      );
-      lists.set(key, stations);
-      return stations;
+      )
+        .then((stations) => {
+          lists.set(key, stations);
+          return stations;
+        })
+        .finally(() => loading.delete(key));
+      loading.set(key, load);
+      return load;
     },
     journeys: (search) =>
       withPage(async (page) => {

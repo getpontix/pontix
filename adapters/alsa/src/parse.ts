@@ -114,18 +114,32 @@ export function parseJourneys(raw: unknown): Journey[] {
   return raw["journeys"].map(toJourney).filter((journey): journey is Journey => journey !== undefined);
 }
 
-/** HTML to the text a person reads: tags dropped, the common entities decoded, white space collapsed. */
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&", euro: "\u20AC", iexcl: "\u00A1", iquest: "\u00BF",
+  ordm: "\u00BA", ordf: "\u00AA", middot: "\u00B7", hellip: "\u2026", ndash: "\u2013", mdash: "\u2014", laquo: "\u00AB", raquo: "\u00BB",
+  aacute: "\u00E1", eacute: "\u00E9", iacute: "\u00ED", oacute: "\u00F3", uacute: "\u00FA", ntilde: "\u00F1", uuml: "\u00FC",
+  Aacute: "\u00C1", Eacute: "\u00C9", Iacute: "\u00CD", Oacute: "\u00D3", Uacute: "\u00DA", Ntilde: "\u00D1", Uuml: "\u00DC",
+  agrave: "\u00E0", egrave: "\u00E8", ograve: "\u00F2", ccedil: "\u00E7", Ccedil: "\u00C7", copy: "\u00A9", reg: "\u00AE",
+  deg: "\u00B0", times: "\u00D7", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", bull: "\u2022",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z][A-Za-z0-9]*));/g, (whole, dec?: string, hex?: string, name?: string) => {
+    if (name !== undefined) return NAMED_ENTITIES[name] ?? whole;
+    const code = dec !== undefined ? Number.parseInt(dec, 10) : Number.parseInt(hex ?? "", 16);
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/** HTML to the text a person reads: tags dropped, entities decoded, white space collapsed. */
 export function stripHtml(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, " ")
-    .replace(/<\/p>/gi, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
+  // Decoding runs once, after the tags are gone, so `&lt;b&gt;` stays text and `&amp;lt;` is not decoded twice.
+  return decodeEntities(
+    html
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/p>/gi, " ")
+      .replace(/<[^>]*>/g, ""),
+  )
     .replace(/\s+/g, " ")
     .trim();
 }

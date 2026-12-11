@@ -111,4 +111,22 @@ describe("stripHtml", () => {
   it("drops tags, decodes entities and collapses space", () => {
     expect(stripHtml('<p style="x">a&nbsp;&amp; b<br>c</p>')).toBe("a & b c");
   });
+
+  it("decodes named entities generally and leaves unknown ones alone", () => {
+    expect(stripHtml("Selecci&oacute;n &Ntilde;u&ntilde;o &iexcl;Hola&excl;? &iquest;s&iacute;? 5&euro; 1&ordm; &laquo;x&raquo; a&hellip;b &ndash; &mdash; &middot;")).toBe(
+      "Selecci\u00F3n \u00D1u\u00F1o \u00A1Hola&excl;? \u00BFs\u00ED? 5\u20AC 1\u00BA \u00ABx\u00BB a\u2026b \u2013 \u2014 \u00B7",
+    );
+    expect(stripHtml("&madeup; &amp;lt;")).toBe("&madeup; &lt;");
+  });
+
+  it("decodes decimal and hexadecimal numeric entities", () => {
+    expect(stripHtml("&#8364; &#x20AC; &#X20ac; &#65;")).toBe("\u20AC \u20AC \u20AC A");
+    expect(stripHtml("&#0; &#xD800; &#99999999;")).toBe("&#0; &#xD800; &#99999999;");
+  });
+
+  it("turns the euro entity of the fixture observations into the symbol", () => {
+    const text = JSON.stringify(parsePackages(PACKAGES_FIXTURE));
+    expect(text).toContain("2,5\u20AC");
+    expect(text).not.toContain("&euro;");
+  });
 });

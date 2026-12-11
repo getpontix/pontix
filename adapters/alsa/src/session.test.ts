@@ -111,6 +111,62 @@ describe("the session", () => {
     expect(browser.pages[0]?.closed).toBe(true);
   });
 
+  it("maps a failing open to upstream_unavailable, and keeps a PontixError as it is", async () => {
+    const host = { open: () => Promise.reject(new Error("connect ECONNREFUSED")) } as unknown as AdapterContext["browser"];
+    const session = await createSession({ browser: host } as unknown as AdapterContext);
+    await expect(session.journeys(search)).rejects.toMatchObject({ code: "upstream_unavailable", adapterId: "alsa" });
+  });
+
+  it("maps a rejecting fetch to upstream_unavailable and still closes the page", async () => {
+    let closed = false;
+    const host = {
+      open: async () => ({
+        fetch: () => Promise.reject(new Error("Navigation timeout")),
+        close: async () => {
+          closed = true;
+        },
+      }),
+    } as unknown as AdapterContext["browser"];
+    const session = await createSession({ browser: host } as unknown as AdapterContext);
+    await expect(session.stations()).rejects.toMatchObject({ code: "upstream_unavailable" });
+    expect(closed).toBe(true);
+  });
+
+  it("does not let a rejecting close mask the original error or fail a successful call", async () => {
+    const failing = {
+      open: async () => ({ fetch: () => Promise.reject(new Error("boom")), close: () => Promise.reject(new Error("close failed")) }),
+    } as unknown as AdapterContext["browser"];
+    const bad = await createSession({ browser: failing } as unknown as AdapterContext);
+    const error = await bad.stations().catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "upstream_unavailable" });
+    expect((error as Error).message).not.toContain("close failed");
+
+    const inner = fakeBrowser(ROUTES);
+    const wrapped = {
+      open: async (url: string) => ({ ...(await inner.host.open(url)), close: () => Promise.reject(new Error("close failed")) }),
+    } as unknown as AdapterContext["browser"];
+    const good = await createSession({ browser: wrapped } as unknown as AdapterContext);
+    await expect(good.stations()).resolves.toHaveLength(3);
+  });
+
+  it("shares one in-flight list between concurrent calls, and retries after a failure", async () => {
+    const browser = fakeBrowser(ROUTES);
+    const session = await createSession(contextWith(browser));
+    const [a, b] = await Promise.all([session.stations(), session.stations()]);
+    expect(a).toBe(b);
+    expect(browser.pages).toHaveLength(1);
+
+    let fail = true;
+    const flaky = fakeBrowser({ ...ROUTES, GetOriginsResourceCommand: () => (fail ? html("", 503) : json(ORIGINS_FIXTURE)) });
+    const retry = await createSession(contextWith(flaky));
+    const results = await Promise.allSettled([retry.stations(), retry.stations()]);
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
+    expect(flaky.pages).toHaveLength(1);
+    fail = false;
+    await expect(retry.stations()).resolves.toHaveLength(3);
+    expect(flaky.pages).toHaveLength(2);
+  });
+
   it("has nothing to check at start and nothing to release", async () => {
     const session = await createSession(contextWith());
     await expect(session.healthcheck()).resolves.toBeUndefined();
