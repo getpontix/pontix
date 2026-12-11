@@ -108,6 +108,16 @@ function readRetryAfter(response: Response): number | undefined {
   return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
+/** The first characters of an error answer's body, for `PontixError.upstreamBody`; nothing if it cannot be read. */
+async function readBodyStart(response: Response): Promise<{ upstreamBody?: string }> {
+  try {
+    const text = (await response.text()).trim().slice(0, 200);
+    return text === "" ? {} : { upstreamBody: text };
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Rate-limited HTTP client with bounded retries.
  *
@@ -219,6 +229,7 @@ export class HttpClient {
           throw new PontixError(code, message, {
             adapterId: this.#options.adapterId,
             upstreamStatus: response.status,
+            ...(await readBodyStart(response)),
             // Pass the upstream's own instruction on to the caller.
             ...(hintedDelayMs === undefined ? {} : { retryAfterMs: hintedDelayMs }),
           });
