@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.17.0...@pontix/panel@0.17.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **panel:** fetch a catalog connector's icon through the browser ([#150](https://github.com/getpontix/pontix/issues/150)) ([581018c](https://github.com/getpontix/pontix/commit/581018c4cbaee3e4a6e41ccb60845048d859eae0))
+
 ## [0.17.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.16.0...@pontix/panel@0.17.0) (2026-12-11)
 
 
