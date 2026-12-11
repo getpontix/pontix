@@ -73,3 +73,18 @@ export function isAllowedBrowserOrigin(origins: readonly string[], url: string):
 export function isSameOriginPath(path: string): boolean {
   return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") && !/[\u0000-\u001f]/.test(path);
 }
+
+/**
+ * The declared origins from a value that crossed a process boundary, or nothing
+ * when it is absent or not a valid declaration: another process's output is not
+ * trusted, so a bad one is dropped rather than thrown.
+ */
+export function readBrowserOrigins(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
+  try {
+    validateBrowserOrigins(value as string[]);
+  } catch {
+    return undefined;
+  }
+  return value as string[];
+}

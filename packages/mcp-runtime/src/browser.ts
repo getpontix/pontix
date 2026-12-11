@@ -190,16 +190,29 @@ function contextKey(adapterId: string, account: string | undefined): string {
 const pageFetchBytes = async (args: {
   readonly path: string;
   readonly maxBytes: number;
+  readonly timeoutMs: number;
 }): Promise<{ status: number; contentType: string | null; base64: string; tooLarge: boolean }> => {
-  const response = await fetch(args.path, { credentials: "same-origin" });
-  const contentType = response.headers.get("content-type");
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength > args.maxBytes) return { status: response.status, contentType, base64: "", tooLarge: true };
-  const view = new Uint8Array(buffer);
-  let binary = "";
-  for (let at = 0; at < view.length; at += 0x8000) binary += String.fromCharCode(...view.subarray(at, at + 0x8000));
-  return { status: response.status, contentType, base64: btoa(binary), tooLarge: false };
+  // The page's own deadline: a challenge that never answers must not hold the page open.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), args.timeoutMs);
+  try {
+    const response = await fetch(args.path, { credentials: "same-origin", signal: controller.signal });
+    const contentType = response.headers.get("content-type");
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > args.maxBytes) return { status: response.status, contentType, base64: "", tooLarge: true };
+    const view = new Uint8Array(buffer);
+    // `String.fromCharCode(...view)` overflows the argument limit on a large array, so it goes in slices of this many bytes.
+    const SLICE = 0x8000;
+    let binary = "";
+    for (let at = 0; at < view.length; at += SLICE) binary += String.fromCharCode(...view.subarray(at, at + SLICE));
+    return { status: response.status, contentType, base64: btoa(binary), tooLarge: false };
+  } finally {
+    clearTimeout(timer);
+  }
 };
+
+/** How long the in-page fetch of `fetchBytes` may take before it is aborted. */
+const FETCH_BYTES_TIMEOUT_MS = 15_000;
 
 /**
  * One real browser for a runtime, and a context of it per adapter account.
@@ -259,11 +272,12 @@ export class BrowserPool {
     pageUrl: string,
     path: string,
     maxBytes: number,
+    timeoutMs: number = FETCH_BYTES_TIMEOUT_MS,
   ): Promise<BrowserBytesResult> {
     validateBrowserOrigins(origins);
     const page = await this.#openReal(adapterId, origins, pageUrl);
     try {
-      return await page.fetchBytes(path, maxBytes);
+      return await page.fetchBytes(path, maxBytes, timeoutMs);
     } finally {
       await page.close();
     }
@@ -416,7 +430,7 @@ class RealBrowserPage implements BrowserPage {
   }
 
   /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
-  async fetchBytes(path: string, maxBytes: number): Promise<BrowserBytesResult> {
+  async fetchBytes(path: string, maxBytes: number, timeoutMs: number): Promise<BrowserBytesResult> {
     if (!isSameOriginPath(path)) {
       throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
     }
@@ -425,7 +439,7 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes });
+    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
     return {
       status: result.status,
       contentType: result.contentType,

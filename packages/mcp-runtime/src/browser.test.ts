@@ -152,7 +152,7 @@ describe("a browser host", () => {
     const result = await pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "/favicon.ico", 1000);
 
     expect(result).toEqual({ status: 200, contentType: "image/png", bytes: Uint8Array.from([1, 2, 3]), tooLarge: false });
-    expect(fake.evaluated[0]?.arg).toEqual({ path: "/favicon.ico", maxBytes: 1000 });
+    expect(fake.evaluated[0]?.arg).toEqual({ path: "/favicon.ico", maxBytes: 1000, timeoutMs: 15_000 });
     expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
 
     const call = fake.evaluated[0];
@@ -168,7 +168,7 @@ describe("a browser host", () => {
         base64: "AQID",
         tooLarge: false,
       });
-      await expect((call?.fn as (arg: unknown) => Promise<unknown>)({ path: "/x", maxBytes: 2 })).resolves.toMatchObject({ tooLarge: true, base64: "" });
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)({ path: "/x", maxBytes: 2, timeoutMs: 1000 })).resolves.toMatchObject({ tooLarge: true, base64: "" });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -204,6 +204,22 @@ describe("a browser host", () => {
 
     expect(fake.launch).toHaveBeenCalledTimes(1);
     expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the in-page fetch its own deadline, which aborts a response that never comes", async () => {
+    const fake = fakePlaywright({ fetched: { status: 200, contentType: null, base64: "", tooLarge: false } });
+    await pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "/favicon.ico", 1000, 20);
+    const call = fake.evaluated[0];
+    expect((call?.arg as { timeoutMs: number }).timeoutMs).toBe(20);
+
+    vi.stubGlobal("fetch", (_path: string, init: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    );
+    try {
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg)).rejects.toThrow("aborted");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the contexts of two accounts of one adapter apart, and evicting one leaves the other", async () => {

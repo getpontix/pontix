@@ -13,7 +13,7 @@ import {
   namedAccounts,
   primaryAccount,
   readAccounts,
-  validateBrowserOrigins,
+  readBrowserOrigins,
 } from "@pontix/core";
 import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
@@ -180,17 +180,6 @@ export interface PanelModule {
     /** The adapter's own name for the tool, which is what the consent endpoint takes. */
     consentKey?: string;
   }[];
-}
-
-/** The declared browser origins, only when they are a valid declaration: another process's output is not trusted. */
-function readBrowserOrigins(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
-  try {
-    validateBrowserOrigins(value as string[]);
-  } catch {
-    return undefined;
-  }
-  return value as string[];
 }
 
 interface InspectOutput {

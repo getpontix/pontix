@@ -327,7 +327,7 @@ describe("the browser fallback", () => {
     await go(instance, [ORIGIN]);
 
     expect(fetchFn).toHaveBeenCalledTimes(1);
-    expect(browser).toHaveBeenCalledWith("shop", [ORIGIN], `${ORIGIN}/`, "/favicon.ico", MAX_ICON_BYTES);
+    expect(browser).toHaveBeenCalledWith("shop", [ORIGIN], `${ORIGIN}/`, "/favicon.ico", MAX_ICON_BYTES, expect.any(AbortSignal));
     expect(readFileSync(join(icons, "shop.ico"))).toEqual(Buffer.from(ICO));
   });
 
@@ -365,6 +365,7 @@ describe("the browser fallback", () => {
     await go(instance, [ORIGIN]);
     expect(existsSync(icons)).toBe(false);
     expect(String(log.mock.calls[0]?.[0])).toContain("through the browser");
+    expect(String(log.mock.calls[0]?.[0])).toContain("content type image/svg+xml");
   });
 
   it.each([
@@ -383,6 +384,16 @@ describe("the browser fallback", () => {
     await go(instance, [ORIGIN]);
     expect(existsSync(icons)).toBe(false);
     expect(String(log.mock.calls[0]?.[0])).toContain("timed out");
+  });
+
+  it("aborts the signal it handed the browser when the timeout fires", async () => {
+    let signal: AbortSignal | undefined;
+    const { instance } = withBrowser((_id, _o, _p, _path, _max, given) => {
+      signal = given;
+      return new Promise(() => undefined);
+    });
+    await go(instance, [ORIGIN]);
+    expect(signal?.aborted).toBe(true);
   });
 
   it("never replaces an operator's file, and remembers the failure like a plain one", async () => {

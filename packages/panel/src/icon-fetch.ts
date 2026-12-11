@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { link, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isAllowedBrowserOrigin, validateBrowserOrigins } from "@pontix/core";
+import { isAllowedBrowserOrigin, readBrowserOrigins } from "@pontix/core";
 import { ID } from "./config.js";
 import { MAX_ICON_BYTES, hasIconFile } from "./icons.js";
 
@@ -103,6 +103,8 @@ export type IconBrowser = (
   pageUrl: string,
   path: string,
   maxBytes: number,
+  /** Aborted when the fetch is given up on: the browser must be released then, not when it finally answers. */
+  signal: AbortSignal,
 ) => Promise<BrowserIcon>;
 
 /** How long the browser path may take: it starts or connects to a browser, loads a page, then fetches. */
@@ -112,12 +114,17 @@ export const BROWSER_TIMEOUT_MS = 20_000;
  * One short-lived pool per fetch, so the browser connection and the context
  * opened for it are released as soon as the icon is in.
  */
-const defaultBrowser: IconBrowser = async (id, origins, pageUrl, path, maxBytes) => {
+const defaultBrowser: IconBrowser = async (id, origins, pageUrl, path, maxBytes, signal) => {
   const { BrowserPool } = await import("@pontix/mcp-runtime");
   const pool = new BrowserPool(process.env);
+  // Closing the pool is what ends a page that never answers, so it happens at
+  // the deadline and not only after `fetchBytes` settles.
+  const release = () => void pool.close().catch(() => undefined);
+  signal.addEventListener("abort", release, { once: true });
   try {
     return await pool.fetchBytes(`icon-${id}`, origins, pageUrl, path, maxBytes);
   } finally {
+    signal.removeEventListener("abort", release);
     await pool.close().catch(() => undefined);
   }
 };
@@ -175,7 +182,7 @@ export class IconFetcher {
     if ((this.#failedUntil.get(id) ?? 0) > this.#now()) return;
     if (hasIconFile(this.#dir, id)) return;
 
-    const run = this.#download(id, url, declaredOrigins(browserOrigins))
+    const run = this.#download(id, url, readBrowserOrigins(browserOrigins))
       .catch((error: unknown) => this.#fail(id, error))
       .finally(() => this.#inFlight.delete(id));
     this.#inFlight.set(id, run);
@@ -269,12 +276,16 @@ export class IconFetcher {
   async #viaBrowser(id: string, url: string, origins: readonly string[]): Promise<{ body: Uint8Array; kind: Kind }> {
     const target = new URL(url);
     let timer: NodeJS.Timeout | undefined;
+    const deadline = new AbortController();
     try {
       const limit = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("timed out")), this.#browserTimeoutMs);
+        timer = setTimeout(() => {
+          deadline.abort();
+          reject(new Error("timed out"));
+        }, this.#browserTimeoutMs);
       });
       const answer = await Promise.race([
-        this.#browser(id, origins, `${target.origin}/`, `${target.pathname}${target.search}`, MAX_ICON_BYTES),
+        this.#browser(id, origins, `${target.origin}/`, `${target.pathname}${target.search}`, MAX_ICON_BYTES, deadline.signal),
         limit,
       ]);
       if (answer.status !== 200) throw new Error(`status ${answer.status}`);
@@ -339,17 +350,6 @@ export class IconFetcher {
 
 /** Marks a failure of the browser path, which is said in the log (the plain one is silent). */
 class BrowserFailure extends Error {}
-
-/** The declared origins, or nothing when they are absent or not a valid declaration. */
-function declaredOrigins(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
-  try {
-    validateBrowserOrigins(value as string[]);
-  } catch {
-    return undefined;
-  }
-  return value as string[];
-}
 
 /** Marks a failure to store the file, as opposed to a failure to get it. */
 class DirectoryError extends Error {}
