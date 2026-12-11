@@ -104,8 +104,8 @@ and one call is one search: no retries.
 ## Limits, said plainly
 
 - **Your own trips are not offered**, and neither is buying. They need the
-  signed-in website, behind a login and bot protection, and Pontix does not get
-  around either. Fares are one-way, for one adult, from the public sales site; no
+  signed-in website, behind a login and bot protection, and this connector does
+  not log in for you or defeat the protection. Fares are one-way, for one adult, from the public sales site; no
   return trips, no discount profiles, no seat choice.
 - **No Cercanías (commuter) timetable.** Its archive is 16 MB and unpacks to
   about 280 MB of stop times, too much to keep in memory. Cercanías trains do

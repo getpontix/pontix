@@ -750,7 +750,7 @@ async function browserCaptureField(spec: BrowserLoginSpec, signal: AbortSignal):
  * Opens a visible browser on the declared start page and resolves with the one
  * declared field of the one declared response.
  *
- * It only listens. It never clicks, types or runs script in the page, reads no
+ * It only listens during the sign-in: it never clicks, types or runs script in the page, reads no
  * request body, cookie or local storage, and reads a response only when
  * `matchesBrowserLoginResponse` says it is the one declared. A wrong password
  * answers 4xx and is not matched, so the wait goes on and the person tries

@@ -18,8 +18,8 @@ exact price of every line) and your coupons. Read-only.
 ## Why the app, and not the shop
 
 Lupa's online shop (`www.lupaonline.com`) answers even `robots.txt` with a `400
-Request Rejected` from an F5 bot filter. Pontix never works around anti-bot
-protection, so the shop is out. The loyalty app's API
+Request Rejected` from an F5 bot filter. Pontix does not forge tokens or spoof a
+browser to pass it, so this connector does not use the shop. The loyalty app's API
 (`digitalexposer.konvergence.it`, run for Lupa by Konvergence) is plain nginx with
 no challenge, signing or attestation, and it is what the owner's own app uses, so
 that is what this reads, one request per tool call, rate limited. There is no

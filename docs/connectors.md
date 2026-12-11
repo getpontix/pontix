@@ -188,7 +188,7 @@ account reads it, in one session per search with the cookies kept in memory; the
 carry "Data: Renfe sales site". If Renfe puts that site behind a waiting queue the
 tool says so and stops: it does not wait in the queue or get around it. Your own
 trips and buying are not offered: they need the signed-in site, behind a login
-and bot protection that Pontix does not work around. The timetable covers long-distance, high-speed and medium-distance trains;
+and bot protection that Pontix does not defeat. The timetable covers long-distance, high-speed and medium-distance trains;
 Cercanías is not in it. See [../adapters/renfe/README.md](../adapters/renfe/README.md).
 
 ### `lupa` — Club Lupa (supermarket loyalty app, read-only)
@@ -217,8 +217,8 @@ your Club Lupa user and password the way the app does, sending the password as
 an MD5 hash because the app does, and stores only the token, never the password.
 Pasting the `token` header your own app sends, captured with an HTTPS proxy on
 your own device, as `PONTIX_LUPA_TOKEN` still works as a fallback. The card code is read from the token. It is the app and
-not the online shop on purpose: the shop is behind an F5 bot filter, which
-Pontix does not work around. Activating a coupon is a write and is not offered.
+not the online shop on purpose: the shop is behind an F5 bot filter, and the
+app's API needs no browser. Activating a coupon is a write and is not offered.
 The ticket PDF is read by a small in-adapter reader that refuses encrypted files
 and Type0 fonts. See [../adapters/lupa/README.md](../adapters/lupa/README.md).
 

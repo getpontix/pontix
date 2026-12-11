@@ -176,7 +176,9 @@ export interface LoginIO {
  *
  * - The browser opens `startUrl` and Pontix only listens: it never clicks,
  *   types or injects script, so a CAPTCHA is solved by the person and never
- *   by Pontix.
+ *   by Pontix. (Listen-only is the rule for the sign-in. Data calls are a
+ *   separate contract, `BrowserHost`, which may run same-origin fetches in a
+ *   page for the origins an adapter declares in `browserOrigins`.)
  * - A response is captured when its request method is `capture.method`, its URL
  *   is on the **same origin as `startUrl`**, its path **equals** `capture.path`
  *   (a query string is ignored) and its status is 2xx. Anything else is

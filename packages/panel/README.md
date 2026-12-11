@@ -349,8 +349,10 @@ page starts from your browser's):
 you open in a tab (http://localhost:3000 on the Docker host). When you press Connect on Mercadona
 or Wallapop, the panel shows an "Open the sign-in browser" link; open it and
 sign in there. Solving the reCAPTCHA is yours to do, by hand, in that window:
-pontix only listens for the one response it was told to wait for, and never
-clicks, types or solves anything.
+during a sign-in pontix only listens for the one response it was told to wait
+for, and never clicks, types or solves anything. (A connector that declares
+`browserOrigins` may also run its data calls, never the sign-in, inside this
+browser; see docs/adapter-guide.md.)
 
 - The CLI reaches the browser over CDP (`PONTIX_LOGIN_CDP_URL`, set to
   `http://browser:9223` in the compose file) and opens a fresh, empty browser
