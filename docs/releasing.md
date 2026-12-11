@@ -1,6 +1,6 @@
 # Releasing
 
-Pontix publishes twelve packages to the `@pontix` npm scope:
+Pontix publishes thirteen packages to the `@pontix` npm scope:
 
 | Package | Directory |
 | --- | --- |
@@ -16,6 +16,7 @@ Pontix publishes twelve packages to the `@pontix` npm scope:
 | `@pontix/adapter-renfe` | `adapters/renfe` |
 | `@pontix/adapter-lupa` | `adapters/lupa` |
 | `@pontix/adapter-fuel` | `adapters/fuel` |
+| `@pontix/adapter-datadis` | `adapters/datadis` |
 
 `@pontix/panel`, `adapters/_template` and `adapters/_parked` stay `private`
 and are never published.

@@ -35,6 +35,13 @@
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-fuel"
+    },
+    {
+      "id": "datadis",
+      "name": "Datadis",
+      "category": "utility",
+      "status": "installable",
+      "package": "@pontix/adapter-datadis"
     }
   ]
 }

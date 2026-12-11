@@ -57,6 +57,9 @@
     },
     "adapters/fuel": {
       "component": "@pontix/adapter-fuel"
+    },
+    "adapters/datadis": {
+      "component": "@pontix/adapter-datadis"
     }
   }
 }

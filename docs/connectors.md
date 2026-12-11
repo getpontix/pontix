@@ -246,6 +246,30 @@ the national list for each fuel (4 MB) and the full list (12 MB) in memory for 3
 minutes. Every result carries the source credit. Not offered: price history,
 maritime stations, routes. See [../adapters/fuel/README.md](../adapters/fuel/README.md).
 
+### `datadis` — Datadis electricity data (your own account, read-only)
+
+| | |
+| --- | --- |
+| Source | `official_api` — Datadis, the platform the Spanish electricity distributors publish meter readings on |
+| Category | `utility` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-11, against one live account (distributor Viesgo), all four tools** |
+| Base | `https://datadis.es` (`/nikola-auth/tokens/login`, `/api-private/api/*-v2`) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `list_supplies` | the supply points: cups, address, distributor, point type, validity | none |
+| `get_contract` | contracts newest first, the current one marked: contracted power per period, marketer, tariff, dates | none |
+| `get_consumption` | kWh over a range of months summed by month, day (default) or hour, real versus estimated readings, an average per hour of the day, and a `coverage` block with the missing and incomplete days | none |
+| `get_max_power` | maximum power readings, the highest, and the comparison with the contracted power | none |
+
+Credentials: `nif` and `password` of your own Datadis account, both secret. `cups` may be
+left out when the account has one supply. A range is at most 24 months and no older than
+about two years; hour granularity covers one month. Datadis limits each identical query to
+about once a day, so every answer is kept in memory for 24 hours, empty ones included.
+Not offered: invoices and prices, quarter-hourly data, supplies you only have authorised
+access to. See [../adapters/datadis/README.md](../adapters/datadis/README.md).
+
 ### `telegram` — Telegram (your own account, read-only)
 
 | | |

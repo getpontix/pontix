@@ -32,6 +32,13 @@ export class PontixError extends Error {
    * the only place an adapter can tell a 400 from a 404 without reading prose.
    */
   readonly upstreamStatus: number | undefined;
+  /**
+   * The start of the body of the upstream's error answer (at most 200
+   * characters), so an adapter can tell two failures that share a status apart,
+   * such as a service that answers a wrong password with a 500. It is for the
+   * adapter to read and never goes into a message: a body may carry anything.
+   */
+  readonly upstreamBody: string | undefined;
 
   constructor(
     code: PontixErrorCode,
@@ -40,6 +47,7 @@ export class PontixError extends Error {
       adapterId?: string;
       retryAfterMs?: number;
       upstreamStatus?: number;
+      upstreamBody?: string;
       cause?: unknown;
     } = {},
   ) {
@@ -49,6 +57,7 @@ export class PontixError extends Error {
     this.adapterId = options.adapterId;
     this.retryAfterMs = options.retryAfterMs;
     this.upstreamStatus = options.upstreamStatus;
+    this.upstreamBody = options.upstreamBody;
   }
 }
 
