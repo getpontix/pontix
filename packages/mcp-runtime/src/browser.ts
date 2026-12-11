@@ -177,6 +177,15 @@ export interface BrowserBytesResult {
   readonly tooLarge: boolean;
 }
 
+/**
+ * What a context is kept under: the adapter, and for a named account also the
+ * account, so two accounts of one connector never share cookies or a session.
+ * NUL cannot occur in an adapter id or an account name.
+ */
+function contextKey(adapterId: string, account: string | undefined): string {
+  return account === undefined ? adapterId : `${adapterId}\u0000${account}`;
+}
+
 /** The fixed function `fetchBytes` runs inside the page: a same-origin GET, returned as base64. No caller script. */
 const pageFetchBytes = async (args: {
   readonly path: string;
@@ -193,7 +202,7 @@ const pageFetchBytes = async (args: {
 };
 
 /**
- * One real browser for a runtime, and a context of it per adapter.
+ * One real browser for a runtime, and a context of it per adapter account.
  *
  * Nothing starts until an adapter opens a page: the browser is connected or
  * launched on the first `open` and kept, and each adapter's pages live in one
@@ -232,9 +241,9 @@ export class BrowserPool {
   }
 
   /** The browser an adapter declared `origins` for, as the adapter sees it. */
-  host(adapterId: string, origins: readonly string[]): BrowserHost {
+  host(adapterId: string, origins: readonly string[], account?: string): BrowserHost {
     validateBrowserOrigins(origins);
-    return { open: (url) => this.#openReal(adapterId, origins, url) };
+    return { open: (url) => this.#openReal(adapterId, origins, url, contextKey(adapterId, account)) };
   }
 
   /**
@@ -260,18 +269,18 @@ export class BrowserPool {
     }
   }
 
-  async #openReal(adapterId: string, origins: readonly string[], url: string): Promise<RealBrowserPage> {
+  async #openReal(adapterId: string, origins: readonly string[], url: string, key: string = adapterId): Promise<RealBrowserPage> {
     if (!isAllowedBrowserOrigin(origins, url)) {
       throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
     }
-    const context = await this.#context(adapterId);
+    const context = await this.#context(key);
     let page: PwPage;
     try {
       page = await context.newPage();
     } catch (error) {
       // A context of a browser that is gone cannot open a page: forget it so
       // the next call starts fresh, and say so in the documented way.
-      await this.#evict(adapterId, context);
+      await this.#evict(key, context);
       const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
       throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
     }
@@ -302,23 +311,23 @@ export class BrowserPool {
     return this.#module;
   }
 
-  #context(adapterId: string): Promise<PwContext> {
+  #context(key: string): Promise<PwContext> {
     if (this.#closed) return Promise.reject(new PontixError("not_supported", "The browser is shut down."));
-    let context = this.#contexts.get(adapterId);
+    let context = this.#contexts.get(key);
     if (context === undefined) {
-      context = this.#openContext(adapterId);
-      this.#contexts.set(adapterId, context);
+      context = this.#openContext(key);
+      this.#contexts.set(key, context);
       // A failed context open is not kept: the next call tries again (a failed
       // Playwright load is, see `#playwright`).
-      context.catch(() => this.#contexts.delete(adapterId));
+      context.catch(() => this.#contexts.delete(key));
     }
     return context;
   }
 
-  /** Drops an adapter's context, and the browser too when it is no longer connected. */
-  async #evict(adapterId: string, context: PwContext): Promise<void> {
-    const cached = this.#contexts.get(adapterId);
-    if (cached !== undefined && (await cached.catch(() => undefined)) === context) this.#contexts.delete(adapterId);
+  /** Drops one context (an adapter's, or one of its accounts'), and the browser too when it is no longer connected. */
+  async #evict(key: string, context: PwContext): Promise<void> {
+    const cached = this.#contexts.get(key);
+    if (cached !== undefined && (await cached.catch(() => undefined)) === context) this.#contexts.delete(key);
     await context.close().catch(() => undefined);
     const live = this.#live;
     if (live !== undefined && live.isConnected?.() === false) this.#drop(live);
@@ -332,7 +341,7 @@ export class BrowserPool {
     this.#contexts.clear();
   }
 
-  async #openContext(adapterId: string): Promise<PwContext> {
+  async #openContext(key: string): Promise<PwContext> {
     let started: PwBrowser | undefined;
     try {
       const pending = (this.#browser ??= this.#start());
@@ -351,7 +360,7 @@ export class BrowserPool {
       // closed, or it would be left running with nothing holding it. Not while
       // another adapter's context lives on it: one adapter's failure must not
       // take the others down, so then only the error is passed on.
-      const shared = [...this.#contexts.keys()].some((id) => id !== adapterId);
+      const shared = [...this.#contexts.keys()].some((id) => id !== key);
       if (!shared) {
         if (started === undefined || this.#live === started) this.#browser = undefined;
         if (started !== undefined) this.#drop(started);

@@ -6,10 +6,14 @@ import { startModules } from "./server.js";
 
 const SHOP = "https://www.shop.test";
 
+// What `loadPlaywright` imports for a pool a runtime creates for itself.
+const mocked = vi.hoisted(() => ({ connectOverCDP: vi.fn(), launch: vi.fn() }));
+vi.mock("playwright-core", () => ({ chromium: mocked }));
+
 /** A Playwright that opens nothing: it records what the host asked of it. */
 function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetched?: unknown } = {}) {
   const evaluated: Array<{ fn: (arg: never) => unknown; arg: unknown }> = [];
-  const contexts: Array<{ close: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
+  const contexts: Array<{ close: ReturnType<typeof vi.fn>; newPage: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
   const disconnected: Array<() => void> = [];
   const browser = {
     newPage: vi.fn(),
@@ -21,7 +25,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
       const context = {
         close: vi.fn(async () => undefined),
         pages: [] as Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
-        newPage: async () => {
+        newPage: vi.fn(async () => {
           let visited = "";
           const page = {
             on: vi.fn(),
@@ -37,7 +41,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
           };
           context.pages.push(page);
           return page;
-        },
+        }),
       };
       contexts.push(context);
       return context;
@@ -200,6 +204,27 @@ describe("a browser host", () => {
 
     expect(fake.launch).toHaveBeenCalledTimes(1);
     expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the contexts of two accounts of one adapter apart, and evicting one leaves the other", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    const first = shared.host("shop", [SHOP], "first");
+    const second = shared.host("shop", [SHOP], "second");
+    await first.open(`${SHOP}/a`);
+    await second.open(`${SHOP}/a`);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+
+    fake.contexts[0]?.newPage.mockRejectedValueOnce(new Error("context closed"));
+    await expect(first.open(`${SHOP}/b`)).rejects.toMatchObject({ code: "upstream_unavailable" });
+    await second.open(`${SHOP}/b`);
+
+    expect(fake.contexts[1]?.close).not.toHaveBeenCalled();
+    expect(fake.contexts[1]?.pages).toHaveLength(2);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    // The primary account has a context of its own too.
+    await shared.host("shop", [SHOP]).open(`${SHOP}/`);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(3);
   });
 
   it("connects over CDP when PONTIX_LOGIN_CDP_URL is set, and launches nothing", async () => {
@@ -379,14 +404,20 @@ describe("an adapter's context.browser in a runtime", () => {
   describe("the pool a runtime creates for itself", () => {
     it("reads the host environment, not the scoped credential env it was opened with", async () => {
       vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+      const fake = fakePlaywright();
+      mocked.connectOverCDP.mockImplementation(fake.connectOverCDP);
       const seen: AdapterContext[] = [];
       try {
         // `open` hands the runtime an empty scoped env, as a module's credentials are.
         const runtime = await open(adapterWith([SHOP], seen));
-        expect(seen[0]?.browser).toBeDefined();
+        await seen[0]?.browser?.open(`${SHOP}/`);
+        // Only the host env carries the CDP endpoint; the scoped one would have launched.
+        expect(mocked.connectOverCDP).toHaveBeenCalledWith("http://127.0.0.1:9223");
+        expect(mocked.launch).not.toHaveBeenCalled();
         await runtime.close();
       } finally {
         vi.unstubAllEnvs();
+        mocked.connectOverCDP.mockReset();
       }
     });
 
