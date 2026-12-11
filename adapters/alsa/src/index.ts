@@ -23,7 +23,7 @@ export default defineAdapter<AlsaSession>({
   id: ADAPTER_ID,
   displayName: "ALSA",
   homepage: SITE,
-  // The site's own, undocumented portal calls, read through a browser: the least stable kind of source.
+  // The site's own, undocumented portal calls (a private API), made from inside a real browser
   sourceKind: "private_api",
   category: "transport",
   country: "ES",
