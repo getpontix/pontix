@@ -123,6 +123,8 @@ export interface PanelOptions {
    * hands in one with a fake `fetch`; `null` turns fetching off.
    */
   readonly iconFetcher?: IconFetcher | null;
+  /** How long `GET /api/icons` waits for downloads under way. A test widens it so a slow machine cannot beat the wait. */
+  readonly iconGraceMs?: number;
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
   /**
@@ -753,7 +755,7 @@ async function handle(
     // The downloads were started by the module and catalog answers the page
     // asked for a moment ago. Give them a short, bounded chance to land so the
     // first load can show them; a slow network costs this wait and no more.
-    await registry.icons?.settled(ICON_GRACE_MS);
+    await registry.icons?.settled(options.iconGraceMs ?? ICON_GRACE_MS);
     // Catalog entries have no module yet, so their ids are asked for by name.
     const asked = (url.searchParams.get("ids") ?? "").split(",").filter((id) => id !== "");
     send(response, 200, { ids: listIcons(options.sources.iconDir, [...installed, ...asked]) });
