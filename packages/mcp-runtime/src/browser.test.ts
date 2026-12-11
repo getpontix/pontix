@@ -223,6 +223,21 @@ describe("a browser host", () => {
     expect(fake.contexts[0]?.pages).toHaveLength(2);
   });
 
+  it("retries a browser start that failed under two concurrent cold opens", async () => {
+    const fake = fakePlaywright();
+    fake.launch.mockRejectedValueOnce(new Error("launch refused"));
+    const shared = pool(fake.pw);
+
+    const opens = await Promise.allSettled([
+      shared.host("shop", [SHOP]).open(`${SHOP}/`),
+      shared.host("other", ["https://other.test"]).open("https://other.test/"),
+    ]);
+    expect(opens.map((o) => o.status)).toEqual(["rejected", "rejected"]);
+
+    await shared.host("shop", [SHOP]).open(`${SHOP}/`);
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
   it("maps a page that cannot be opened to upstream_unavailable, and starts a fresh context next time", async () => {
     const fake = fakePlaywright();
     const host = pool(fake.pw).host("shop", [SHOP]);

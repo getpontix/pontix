@@ -289,8 +289,15 @@ export class BrowserPool {
   async #openContext(adapterId: string): Promise<PwContext> {
     let started: PwBrowser | undefined;
     try {
-      this.#browser ??= this.#start();
-      started = await this.#browser;
+      const pending = (this.#browser ??= this.#start());
+      try {
+        started = await pending;
+      } catch (error) {
+        // A start that failed is never kept, shared contexts or not: those
+        // belong to adapters still waiting on this same start.
+        if (this.#browser === pending) this.#browser = undefined;
+        throw error;
+      }
       // `viewport: null` so a viewer window of any size shows the real page.
       return await started.newContext({ viewport: null });
     } catch (error) {
