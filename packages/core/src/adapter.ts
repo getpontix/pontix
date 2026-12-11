@@ -66,6 +66,19 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly browserLogin?: BrowserLoginSpec;
   /**
+   * The https origins this connector may open in a real browser to run its data
+   * calls, when the site only answers a browser that loads it and runs its
+   * JavaScript (bot protection that a plain request never passes).
+   *
+   * Optional, and absent means the connector never gets `context.browser`.
+   * Declared as data so the host can read it without loading adapter code, like
+   * `browserLogin`. Each entry is a bare origin (`"https://www.example.test"`:
+   * https, no path, query, fragment or credentials), the list is not empty and
+   * has no duplicates; `validateBrowserOrigins` (in `@pontix/core`) enforces it.
+   * See `BrowserHost`.
+   */
+  readonly browserOrigins?: readonly string[];
+  /**
    * Whether the service allows only one live connection per account.
    *
    * Declared by a connector whose upstream kills a session that is used from
@@ -353,6 +366,71 @@ export interface AdapterContext {
    * Treat an upload's `name` and `mimeType` as untrusted labels.
    */
   readonly files: FileStore;
+  /**
+   * A real browser page to run data calls in, for a site that only answers a
+   * browser. See `BrowserHost` for the whole contract.
+   *
+   * Present only when the connector declared `browserOrigins` **and** this
+   * process has a browser configured (`PONTIX_LOGIN_CDP_URL`, or a Chrome it can
+   * start). Otherwise it is `undefined`: check for it and answer with a clear
+   * error, as the connector cannot work without one.
+   */
+  readonly browser?: BrowserHost;
+}
+
+/**
+ * A real browser an adapter may open pages in, and nothing else.
+ *
+ * **This is the whole contract:**
+ *
+ * - `open(url)` opens a page, navigates it to `url` and waits for it to load,
+ *   so the site's own JavaScript runs as it does for a person. The origin of
+ *   `url` must be one of the connector's declared `browserOrigins`; any other
+ *   throws `invalid_input` and nothing is opened. Throws `not_supported` when
+ *   no browser is available, and `upstream_unavailable` when the page does not
+ *   load.
+ * - The pages of one connector share one browser context for as long as the
+ *   server runs, so the cookies the site sets persist between calls. Nothing is
+ *   shared with another connector.
+ * - The only thing a page does for an adapter is `fetch`: a same-origin request
+ *   run **inside the page**, with the page's own cookies. There is no way to
+ *   evaluate script, read cookies, storage or headers, or reach another origin.
+ * - The adapter must not use this to forge an anti-bot token, to copy cookies
+ *   the browser minted into `session.http`, to hide that the browser is
+ *   automated or to solve a CAPTCHA. Navigate, and fetch what the page itself
+ *   could fetch.
+ */
+export interface BrowserHost {
+  /** Opens a page on `url` and waits for it to load. Close it when done. */
+  open(url: string): Promise<BrowserPage>;
+}
+
+/** What `BrowserPage.fetch` may be asked for. */
+export interface BrowserFetchInit {
+  readonly method?: "GET" | "POST";
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string;
+}
+
+/** What `BrowserPage.fetch` answers with: the response as the page saw it. */
+export interface BrowserFetchResult {
+  readonly status: number;
+  /** The `Content-Type` header, or null when the response had none. */
+  readonly contentType: string | null;
+  /** The body as text. A non-2xx status is returned, not thrown. */
+  readonly text: string;
+}
+
+/** A page of the real browser, on one of the connector's declared origins. */
+export interface BrowserPage {
+  /**
+   * Runs `fetch(path, init)` inside the page, so its cookies apply. `path` is on
+   * the page's own origin: it must start with a single `/` (a `//host` or an
+   * absolute URL throws `invalid_input`). Credentials are same-origin only.
+   */
+  fetch(path: string, init?: BrowserFetchInit): Promise<BrowserFetchResult>;
+  /** Closes this page. The browser and its cookies stay for the next call. */
+  close(): Promise<void>;
 }
 
 export interface AdapterSession {
