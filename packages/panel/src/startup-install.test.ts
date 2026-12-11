@@ -45,12 +45,23 @@ function setup(overrides: Partial<StartupInstallerOptions> & { installed?: strin
 describe("StartupInstaller, when no version can be chosen", () => {
   it("keeps retrying an unreachable registry", async () => {
     enable("telegram");
-    const { installer, install } = setup({ versions: { telegram: null } });
+    const { installer, install, latest, advance } = setup({ versions: { telegram: null } });
 
     await installer.run();
 
     expect(install).not.toHaveBeenCalled();
-    expect(installer.status()[0]).toMatchObject({ state: "waiting", code: "registry" });
+    expect(installer.status()[0]).toMatchObject({ state: "waiting", code: "registry", attempts: 1 });
+
+    // Not due yet: the registry is not asked again.
+    await installer.run();
+    expect(latest).toHaveBeenCalledTimes(1);
+
+    // Past the backoff the registry is asked again, and a registry still down keeps waiting.
+    advance(RETRY_DELAYS_MS[0]!);
+    await installer.run();
+    expect(latest).toHaveBeenCalledTimes(2);
+    expect(install).not.toHaveBeenCalled();
+    expect(installer.status()[0]).toMatchObject({ state: "waiting", code: "registry", attempts: 2 });
   });
 
   it.each(["no_compatible_version", "core_unknown"] as const)("treats %s as final for this start, with its own reason", async (reason) => {
@@ -200,12 +211,21 @@ describe("StartupInstaller", () => {
 
   it("treats a registry with no release as a failure that can pass", async () => {
     enable("telegram");
-    const { installer, install } = setup({ versions: { telegram: null } });
+    const { installer, install, latest, advance } = setup({ versions: { telegram: null } });
 
     await installer.run();
 
     expect(install).not.toHaveBeenCalled();
     expect(installer.status()[0]).toMatchObject({ state: "waiting", code: "registry" });
+
+    // The registry comes back: the retry after the backoff installs and clears the entry.
+    latest.mockResolvedValueOnce({ ok: true, version: "1.2.0" });
+    advance(RETRY_DELAYS_MS[0]!);
+    await installer.run();
+
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(install).toHaveBeenCalledWith({ id: "telegram", version: "1.2.0" });
+    expect(installer.status()).toEqual([]);
   });
 
   it("recovers on a later round and drops what was disabled or installed meanwhile", async () => {

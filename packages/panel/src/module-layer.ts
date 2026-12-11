@@ -76,6 +76,7 @@ export type RefusalCode =
   | "has_image_copy"
   | "not_installed"
   | "network"
+  | "install_timeout"
   | "io";
 
 export class LayerRefusal extends Error {
@@ -124,6 +125,8 @@ const DEPENDENCY_DIRECTORY = ".pontix-deps";
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall"] as const;
 const TIMEOUT_MS = 30_000;
+/** One install, tarball to last library, gets this long: installs are serialized, so a slow registry would hold every layer operation. */
+const INSTALL_DEADLINE_MS = 180_000;
 
 /**
  * The libraries a named adapter may bring, as `packages/cli/src/adapter-contract.ts`
@@ -518,6 +521,8 @@ export interface ModuleLayerOptions {
   /** The image's baked directory for an adapter, or undefined when it has none. */
   readonly bakedAdapterDir?: (id: string) => string | undefined;
   readonly timeoutMs?: number;
+  /** The whole of one install (connector, attestations, every library), in milliseconds. Defaults to 3 minutes. */
+  readonly installDeadlineMs?: number;
   /** What `os`, `cpu` and `libc` restrictions of a library are matched against. Defaults to this process; tests inject one. */
   readonly platform?: Platform;
   readonly maxTarballBytes?: number;
@@ -785,6 +790,9 @@ export class ModuleLayer {
   readonly #imageCoreDir: string | undefined;
   readonly #bakedDir: (id: string) => string | undefined;
   readonly #timeout: number;
+  readonly #deadlineMs: number;
+  /** Aborts when the install that holds the lock runs out of time. Set only while one runs. */
+  #deadline: AbortSignal | undefined;
   readonly #platform: Platform;
   readonly #maxTarball: number;
   /** Installs, rollbacks and cleanups run one at a time: they all rewrite `active.json`. */
@@ -799,13 +807,40 @@ export class ModuleLayer {
     this.#imageCoreDir = options.imageCoreDir;
     this.#bakedDir = options.bakedAdapterDir ?? defaultBakedAdapterDir;
     this.#timeout = options.timeoutMs ?? TIMEOUT_MS;
+    this.#deadlineMs = options.installDeadlineMs ?? INSTALL_DEADLINE_MS;
     this.#platform = options.platform ?? currentPlatform();
     this.#maxTarball = options.maxTarballBytes ?? MAX_TARBALL_BYTES;
   }
 
   /** Installs `id@version` into the layer and makes it the active one. */
   install(request: InstallRequest): Promise<InstallResult> {
-    return this.#exclusive(() => this.#install(request));
+    return this.#exclusive(async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.#deadlineMs);
+      this.#deadline = controller.signal;
+      try {
+        return await this.#install(request);
+      } finally {
+        clearTimeout(timer);
+        this.#deadline = undefined;
+      }
+    });
+  }
+
+  /** Settles with `work`, or refuses `install_timeout` the moment the install's deadline passes, even if `work` never settles. */
+  #within<T>(work: Promise<T>): Promise<T> {
+    const signal = this.#deadline;
+    if (signal === undefined) return work;
+    const expired = (): LayerRefusal => new LayerRefusal("install_timeout", "Installing this connector took too long, so it was stopped. Try again in a moment.");
+    if (signal.aborted) {
+      work.catch(() => undefined);
+      return Promise.reject(expired());
+    }
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = (): void => reject(expired());
+      signal.addEventListener("abort", onAbort, { once: true });
+      work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   /**
@@ -959,13 +994,17 @@ export class ModuleLayer {
 
   async #get(url: string, accept: string): Promise<Response> {
     try {
-      return await this.#fetch(url, {
-        headers: { accept },
-        signal: AbortSignal.timeout(this.#timeout),
-        // The registry serves tarballs directly; a redirect would leave the origin this checks.
-        redirect: "error",
-      });
-    } catch {
+      const limit = AbortSignal.timeout(this.#timeout);
+      return await this.#within(
+        this.#fetch(url, {
+          headers: { accept },
+          signal: this.#deadline === undefined ? limit : AbortSignal.any([limit, this.#deadline]),
+          // The registry serves tarballs directly; a redirect would leave the origin this checks.
+          redirect: "error",
+        }),
+      );
+    } catch (error) {
+      if (error instanceof LayerRefusal) throw error;
       throw new LayerRefusal("network", "Could not reach the npm registry.");
     }
   }
@@ -1028,7 +1067,7 @@ export class ModuleLayer {
     if (!isRecord(entry) || !isRecord(entry["bundle"])) throw none;
     const bundle = entry["bundle"];
 
-    await this.#verifier.verify(bundle);
+    await this.#within(this.#verifier.verify(bundle));
 
     // The signature covers the envelope's payload, so these are the signed claims.
     const envelope = bundle["dsseEnvelope"];
@@ -1080,7 +1119,7 @@ export class ModuleLayer {
       const reader = response.body?.getReader();
       if (reader === undefined) throw new Error("no body");
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await this.#within(reader.read());
         if (done) break;
         total += value.length;
         if (total > this.#maxTarball) {
@@ -1090,7 +1129,7 @@ export class ModuleLayer {
         chunks.push(Buffer.from(value));
       }
     } catch (error) {
-      if (error === tooLarge) throw error;
+      if (error instanceof LayerRefusal) throw error;
       throw new LayerRefusal("network", "The tarball download failed.");
     }
 
