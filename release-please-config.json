@@ -63,6 +63,9 @@
     },
     "adapters/alsa": {
       "component": "@pontix/adapter-alsa"
+    },
+    "adapters/iryo": {
+      "component": "@pontix/adapter-iryo"
     }
   }
 }

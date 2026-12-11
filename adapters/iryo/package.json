@@ -1,0 +1,62 @@
+{
+  "name": "@pontix/adapter-iryo",
+  "version": "0.1.0",
+  "description": "Pontix connector for iryo, the Spanish high-speed train operator: station search and train journeys with fares for a date. Anonymous and read-only; it runs inside a real browser, which must be configured, and may ask the owner to confirm they are human once.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "iryo",
+    "train",
+    "high-speed",
+    "fares",
+    "transport"
+  ],
+  "pontix": {
+    "displayName": "iryo",
+    "category": "transport",
+    "icon": "https://iryo.eu/favicon.ico",
+    "browserOrigins": [
+      "https://iryo.eu",
+      "https://api.iryo.eu"
+    ],
+    "descriptions": {
+      "en": "Finds iryo high-speed train journeys between two stations on a date, with every fare and the cheapest price.",
+      "es": "Busca trenes de alta velocidad de iryo entre dos estaciones en una fecha, con todas sus tarifas y el precio más bajo."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/iryo"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}
