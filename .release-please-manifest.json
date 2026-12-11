@@ -1,9 +1,9 @@
 {
-  ".": "0.23.0",
+  ".": "0.23.1",
   "packages/core": "0.8.0",
   "packages/mcp-runtime": "0.12.0",
   "packages/cli": "0.22.0",
-  "packages/panel": "0.17.0",
+  "packages/panel": "0.17.1",
   "adapters/gcal": "0.9.1",
   "adapters/duin": "0.6.1",
   "adapters/wallapop": "0.8.1",
@@ -14,5 +14,5 @@
   "adapters/lupa": "0.3.1",
   "adapters/fuel": "0.2.2",
   "adapters/datadis": "0.2.0",
-  "adapters/alsa": "0.2.0"
+  "adapters/alsa": "0.2.1"
 }
