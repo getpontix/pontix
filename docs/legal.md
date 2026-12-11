@@ -22,12 +22,24 @@ drawn deliberately.
 - Bulk collection or mirroring of a service's catalog.
 - Redistributing or reselling scraped data.
 - Sharing or pooling credentials between users.
-- Working around access controls, paywalls, or bot protection.
+- Working around access controls or paywalls.
+- Defeating bot protection: forging or generating anti-bot tokens,
+  reverse-engineering a protection's sensors or scripts, replaying tokens or
+  cookies a browser minted from a plain HTTP client, spoofing a browser
+  fingerprint or using stealth plugins, solving CAPTCHAs on your behalf, or
+  logging in for you.
 - Creating, modifying, or deleting anything on your behalf without explicit
   opt-in (`--allow-writes`, off by default). Each write tool (for example
   `gcal_create_event` or `mercadona_add_to_cart`) can be granted by itself, by
   its module, or along with every other write tool. No tool places an order or
   makes a payment.
+
+A connector may run its data calls inside a real browser (the `browser`
+Chromium of the compose file, or a local Chrome) that loads the site and runs its
+JavaScript genuinely, limited to the origins the connector declares, for your own
+low-volume use. That is a browser doing what a browser does, not a way around a
+protection. The account and IP risk is yours, and the site's terms may forbid
+automated access even so; read them before you connect.
 
 ## Personal use is the line, and it is a legal line
 

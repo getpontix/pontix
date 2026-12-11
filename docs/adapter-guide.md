@@ -425,7 +425,8 @@ browserLogin: {
 ```
 
 `pontix login <module>` opens a visible browser at `startUrl`; the person signs
-in themselves. Pontix only listens: a response is captured when its method is
+in themselves. During the sign-in Pontix only listens (data calls are separate, see
+"When the site only answers a real browser"): a response is captured when its method is
 `capture.method`, its URL is on the **same origin as `startUrl`**, its path
 **equals** `capture.path` and its status is 2xx. A wrong password answers 4xx,
 so the wait goes on. The body must be a JSON object and `capture.field` a
@@ -451,7 +452,9 @@ Mercadona's `refreshToken` is the reference.
 Some sites sit behind bot protection that a plain request never passes: the
 page runs JavaScript that mints cookies, and the data calls need them. Pontix
 does not fake that. If a real browser passes it normally, the connector may run
-its data calls **in that browser**. Declare the origins as data, and use
+its data calls **in that browser**, for the owner's own low-volume use. The
+sign-in stays listen-only; only data calls run as same-origin fetches in a page,
+and only for declared origins. Declare the origins as data, and use
 `context.browser`:
 
 ```ts
