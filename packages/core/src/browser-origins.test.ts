@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   BrowserOriginsDeclarationError,
   isAllowedBrowserOrigin,
+  HumanCheckDeclarationError,
   isSameOriginPath,
+  readHumanCheck,
+  resolveBrowserFetchTarget,
   validateBrowserOrigins,
+  validateHumanCheck,
 } from "./browser-origins.js";
 
 describe("validateBrowserOrigins", () => {
@@ -53,5 +57,76 @@ describe("isSameOriginPath", () => {
 
   it.each(["//evil.test/x", "http://evil.test/", "checkout", "", "/\\evil.test", "/a\nb"])("refuses %j", (path) => {
     expect(isSameOriginPath(path)).toBe(false);
+  });
+});
+
+describe("validateHumanCheck", () => {
+  const origins = ["https://www.shop.test", "https://api.shop.test"];
+
+  it("accepts an https url on a declared origin and a cookie name", () => {
+    expect(() => validateHumanCheck({ url: "https://www.shop.test/challenge", cookie: "cf_clearance" }, origins)).not.toThrow();
+  });
+
+  it.each([
+    ["an http url", { url: "http://www.shop.test/challenge", cookie: "cf_clearance" }],
+    ["a url that is not a URL", { url: "www.shop.test", cookie: "cf_clearance" }],
+    ["credentials", { url: "https://me:pw@www.shop.test/", cookie: "cf_clearance" }],
+    ["an origin that was not declared", { url: "https://other.test/challenge", cookie: "cf_clearance" }],
+    ["a lookalike origin", { url: "https://www.shop.test.evil.test/", cookie: "cf_clearance" }],
+    ["an empty cookie", { url: "https://www.shop.test/", cookie: "" }],
+    ["a cookie name with a separator", { url: "https://www.shop.test/", cookie: "a=b; c" }],
+  ])("refuses %s", (_label, spec) => {
+    expect(() => validateHumanCheck(spec, origins)).toThrow(HumanCheckDeclarationError);
+  });
+
+  it("refuses a humanCheck without browserOrigins", () => {
+    expect(() => validateHumanCheck({ url: "https://www.shop.test/", cookie: "cf_clearance" }, undefined)).toThrow(
+      HumanCheckDeclarationError,
+    );
+  });
+});
+
+describe("readHumanCheck", () => {
+  const origins = ["https://www.shop.test"];
+
+  it("returns a valid declaration", () => {
+    const spec = { url: "https://www.shop.test/c", cookie: "cf_clearance" };
+    expect(readHumanCheck(spec, origins)).toEqual(spec);
+  });
+
+  it.each([undefined, null, "x", { url: 1, cookie: "a" }, { url: "http://www.shop.test/", cookie: "a" }, { url: "https://www.shop.test/", cookie: "" }])(
+    "drops %j",
+    (value) => {
+      expect(readHumanCheck(value, origins)).toBeUndefined();
+    },
+  );
+
+  it("drops a declaration when there are no browserOrigins", () => {
+    expect(readHumanCheck({ url: "https://www.shop.test/", cookie: "a" }, undefined)).toBeUndefined();
+  });
+});
+
+describe("resolveBrowserFetchTarget", () => {
+  const origins = ["https://www.shop.test", "https://api.shop.test"];
+
+  it("resolves a same-origin path", () => {
+    expect(resolveBrowserFetchTarget(origins, "/api/x?y=1")).toBe("path");
+  });
+
+  it("resolves an absolute https url on a declared origin", () => {
+    expect(resolveBrowserFetchTarget(origins, "https://api.shop.test/b2c/search")).toBe("absolute");
+  });
+
+  it.each([
+    "https://evil.test/x",
+    "http://api.shop.test/x",
+    "//api.shop.test/x",
+    "https://me:pw@api.shop.test/x",
+    "https://api.shop.test.evil.test/x",
+    "https://api.shop.test/x\n",
+    "relative/path",
+    "",
+  ])("refuses %j", (target) => {
+    expect(resolveBrowserFetchTarget(origins, target)).toBeUndefined();
   });
 });

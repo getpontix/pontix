@@ -79,6 +79,19 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly browserOrigins?: readonly string[];
   /**
+   * A human check the site shows to the Pontix browser (a CAPTCHA-style
+   * challenge such as Cloudflare Turnstile) that the OWNER passes once, by hand,
+   * in the Pontix browser. Pontix never solves, clicks or bypasses it.
+   *
+   * Optional, and absent means the connector has no such check. Requires
+   * `browserOrigins`: `url` must be on one of them. Declared as data, like
+   * `browserLogin`, so the panel can offer the owner the check without loading
+   * adapter code. A connector that declares it runs its browser pages in the
+   * browser's default context (the window the owner sees), and needs the
+   * browser service rather than a locally started Chrome. See `HumanCheckSpec`.
+   */
+  readonly humanCheck?: HumanCheckSpec;
+  /**
    * Whether the service allows only one live connection per account.
    *
    * Declared by a connector whose upstream kills a session that is used from
@@ -210,6 +223,20 @@ export interface BrowserLoginSpec {
     /** The declared credential field it is stored into: `"refreshToken"`. */
     readonly into: string;
   };
+}
+
+/**
+ * A site that shows a human check to the Pontix browser, and how to tell the
+ * owner passed it. `validateHumanCheck` (in `@pontix/core`) enforces the rest.
+ */
+export interface HumanCheckSpec {
+  /** Where to send the owner to pass the check: an https URL on one of the connector's `browserOrigins`. */
+  readonly url: string;
+  /**
+   * The name of the cookie whose presence on `url`'s origin proves the check was
+   * passed (`"cf_clearance"` for Cloudflare). Letters, digits and `_-.` only.
+   */
+  readonly cookie: string;
 }
 
 /**
@@ -393,14 +420,19 @@ export interface AdapterContext {
  *   load.
  * - The pages of one connector share one browser context for as long as the
  *   server runs, so the cookies the site sets persist between calls. Nothing is
- *   shared with another connector.
- * - The only thing a page does for an adapter is `fetch`: a same-origin request
- *   run **inside the page**, with the page's own cookies. There is no way to
- *   evaluate script, read cookies, storage or headers, or reach another origin.
+ *   shared with another connector. (A connector that declares `humanCheck` uses
+ *   the browser's default context instead, the window the owner sees.)
+ * - The only thing a page does for an adapter is `fetch`: a request run
+ *   **inside the page**, to its own origin or to another declared origin. There
+ *   is no way to evaluate script, read cookies, storage or headers, or reach an
+ *   origin that was not declared.
  * - The adapter must not use this to forge an anti-bot token, to copy cookies
  *   the browser minted into `session.http`, to hide that the browser is
  *   automated or to solve a CAPTCHA. Navigate, and fetch what the page itself
- *   could fetch.
+ *   could fetch. A site that shows a human check is the owner's to pass by hand
+ *   in the Pontix browser (`humanCheck`); the adapter still never solves, clicks,
+ *   hides or copies anything, and throws `human_check_required` when it lands
+ *   on the check (see `BrowserPage.url`).
  */
 export interface BrowserHost {
   /** Opens a page on `url` and waits for it to load. Close it when done. */
@@ -426,11 +458,19 @@ export interface BrowserFetchResult {
 /** A page of the real browser, on one of the connector's declared origins. */
 export interface BrowserPage {
   /**
-   * Runs `fetch(path, init)` inside the page, so its cookies apply. `path` is on
-   * the page's own origin: it must start with a single `/` (a `//host` or an
-   * absolute URL throws `invalid_input`). Credentials are same-origin only.
+   * The page's URL after it loaded (redirects followed), so an adapter can tell
+   * it landed on a challenge page instead of the one it asked for.
    */
-  fetch(path: string, init?: BrowserFetchInit): Promise<BrowserFetchResult>;
+  readonly url: string;
+  /**
+   * Runs `fetch(target, init)` inside the page. `target` is either a path on
+   * the page's own origin (a single `/` first; `//host` throws `invalid_input`),
+   * sent with the page's cookies, or an absolute https URL whose origin is one
+   * of the declared `browserOrigins`: a cross-origin (CORS) request the page
+   * itself makes, sent without credentials. Any other target throws
+   * `invalid_input`.
+   */
+  fetch(target: string, init?: BrowserFetchInit): Promise<BrowserFetchResult>;
   /** Closes this page. The browser and its cookies stay for the next call. */
   close(): Promise<void>;
 }

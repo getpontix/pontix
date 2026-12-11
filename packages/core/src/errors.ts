@@ -11,6 +11,11 @@
  * again and must look at the upstream's state instead. Folding it into
  * `upstream_unavailable`, which means the upstream did not act, would invite
  * exactly the resend that recreates a duplicate.
+ *
+ * `human_check_required` means the site wants the owner to pass a human check
+ * (a CAPTCHA-style challenge) in the Pontix browser; see `humanCheck` on the
+ * manifest. Retrying does not help until the owner has passed it, so it is not
+ * transient. Pontix never solves the check itself.
  */
 export type PontixErrorCode =
   | "auth_required"
@@ -20,7 +25,8 @@ export type PontixErrorCode =
   | "outcome_unknown"
   | "upstream_changed"
   | "not_supported"
-  | "invalid_input";
+  | "invalid_input"
+  | "human_check_required";
 
 export class PontixError extends Error {
   readonly code: PontixErrorCode;

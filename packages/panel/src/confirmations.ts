@@ -52,6 +52,9 @@ const TRANSIENT = new Set([
   "auth_required",
   "auth_failed",
   "outcome_unknown",
+  // The site wanted the owner's human check, so the call saw a challenge page and
+  // never a response: that says nothing about the field names either.
+  "human_check_required",
 ]);
 
 function isTransient(code: unknown): boolean {

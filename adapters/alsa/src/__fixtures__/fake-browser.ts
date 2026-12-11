@@ -22,6 +22,7 @@ export function fakeBrowser(routes: Readonly<Record<string, Reply>>): FakeBrowse
       const record = { url, paths: [] as string[], closed: false };
       pages.push(record);
       const page: BrowserPage = {
+        url,
         async fetch(path) {
           record.paths.push(path);
           const key = Object.keys(routes).find((candidate) => (candidate === "/" ? path === "/" : path.includes(candidate)));
