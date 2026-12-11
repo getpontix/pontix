@@ -47,13 +47,22 @@ nothing. Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose
 removes the stack and its volumes. If you change `compose.yaml`, the `Dockerfile`
 or `docker/entrypoint.mjs`, run it before opening the pull request.
 
-To try a connector by hand while you work on it, run `pnpm dev`. It starts the
-compose stack from this checkout (panel on `localhost:7801`, MCP server on
-`localhost:7800`) and, through `compose.dev.yaml`, rebuilds and restarts it
-whenever a file under `adapters/` or `packages/` changes. It needs
-`PONTIX_PANEL_PASSPHRASE` and `PONTIX_PANEL_SECURE_COOKIES=false` in your shell or
-in a `.env` file at the root (ignored by git), and leaves its data in the
-`pontix-data` volume between restarts.
+To try a connector by hand while you work on it, build it and run the CLI from
+this checkout: `node packages/cli/dist/index.js inspect <id>` to check it loads
+and lists its tools, and `node packages/cli/dist/index.js serve` to serve it over
+MCP (see `docs/adapter-guide.md`). The CLI discovers `adapters/*` in the
+checkout, so it runs your local source.
+
+To work on the engine (core, cli, mcp-runtime, panel) in the real container, run
+`pnpm dev`. It starts the compose stack from this checkout (panel on
+`localhost:7801`, MCP server on `localhost:7800`) and, through
+`compose.dev.yaml`, rebuilds and restarts it whenever a file under `packages/`,
+the `Dockerfile` or the lockfile changes. The image carries no connector, so
+this stack installs them from npm like any deployment: it never runs a
+connector's local source. It needs `PONTIX_PANEL_PASSPHRASE` and
+`PONTIX_PANEL_SECURE_COOKIES=false` in your shell or in a `.env` file at the root
+(ignored by git), and leaves its data in the `pontix-data` volume between
+restarts.
 
 ## Before your first pull request
 
