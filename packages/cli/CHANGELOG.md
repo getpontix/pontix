@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.20.0...@pontix/cli@0.21.0) (2026-12-11)
+
+
+### Features
+
+* **fuel:** Spanish fuel prices from the Ministry's open data ([#126](https://github.com/getpontix/pontix/issues/126)) ([9f73952](https://github.com/getpontix/pontix/commit/9f73952ee9012e958d6bb8610c5b95cfed3da7ba))
+
 ## [0.20.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.19.0...@pontix/cli@0.20.0) (2026-12-10)
 
 
