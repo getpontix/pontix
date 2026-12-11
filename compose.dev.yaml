@@ -1,21 +1,30 @@
-# Local development on top of compose.yaml: the same image and stack, rebuilt
-# from this checkout whenever a source file changes.
-#   pnpm dev
-# which runs
-#   docker compose -f compose.yaml -f compose.dev.yaml watch
+# Local development on top of compose.yaml: the same stack, running this
+# checkout's engine and connectors.
+#   pnpm dev      (scripts/dev.sh)
 #
-# Each change rebuilds the image (seconds with a warm layer cache) and restarts
-# the `pontix` container, so the panel on 7801 and the MCP server on 7800 run
-# exactly the engine a release would ship. The image carries no connector
-# (#129): the stack installs them from npm like any deployment, so it tries the
-# engine (core, cli, mcp-runtime, panel), never a connector's local source.
-# `adapters/` is therefore not watched: a rebuild would change nothing. Data in the `pontix-data` volume survives
-# the restarts. PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES come from
-# the shell or a `.env` file, as for compose.yaml.
+# The image ships the engine only and installs connectors from npm. Here the
+# checkout's `adapters/` is mounted at /app/adapters, where the engine already
+# looks for built connectors next to its workspace, so the connectors you are
+# working on load from your sources instead of npm:
+#  - a change under `packages/` rebuilds the image and restarts the container;
+#  - a change under `adapters/` is compiled on the host by `tsc --watch`, and
+#    scripts/dev-restart.mjs restarts the container on the new `dist/` (both
+#    started by scripts/dev.sh; compose watch skips `dist/`, which the
+#    .dockerignore lists).
+#
+# A connector's checkout copy wins over the module layer's npm copy unless the
+# layer holds a strictly newer version. telegram, the one connector with
+# third-party dependencies, starts from the mount but its tools fail: its links
+# point into the host's pnpm store, whose packages are not in the image.
+# PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES
+# come from the shell or a `.env` file, as for compose.yaml. Data in the
+# `pontix-data` volume survives the restarts.
 services:
   pontix:
     # A local tag, so a dev build never stands in for the published image.
     image: pontix:dev
+    volumes:
+      - ./adapters:/app/adapters:ro
     develop:
       watch:
         - path: ./packages

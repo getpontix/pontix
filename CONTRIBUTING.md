@@ -47,22 +47,26 @@ nothing. Run it yourself with `scripts/e2e-docker.sh` (needs Docker with Compose
 removes the stack and its volumes. If you change `compose.yaml`, the `Dockerfile`
 or `docker/entrypoint.mjs`, run it before opening the pull request.
 
-To try a connector by hand while you work on it, build it and run the CLI from
-this checkout: `node packages/cli/dist/index.js inspect <id>` to check it loads
-and lists its tools, and `node packages/cli/dist/index.js serve` to serve it over
-MCP (see `docs/adapter-guide.md`). The CLI discovers `adapters/*` in the
-checkout, so it runs your local source.
-
-To work on the engine (core, cli, mcp-runtime, panel) in the real container, run
-`pnpm dev`. It starts the compose stack from this checkout (panel on
-`localhost:7801`, MCP server on `localhost:7800`) and, through
-`compose.dev.yaml`, rebuilds and restarts it whenever a file under `packages/`,
-the `Dockerfile` or the lockfile changes. The image carries no connector, so
-this stack installs them from npm like any deployment: it never runs a
-connector's local source. It needs `PONTIX_PANEL_PASSPHRASE` and
+To try your work by hand, run `pnpm dev`. It starts the compose stack from this
+checkout (panel on `localhost:7801`, MCP server on `localhost:7800`) running both
+the engine and the connectors you are working on, and keeps it current: a change
+under `packages/`, the `Dockerfile` or the lockfile rebuilds the image, and a
+change under `adapters/` is compiled on your machine and restarts the container.
+The published image carries no connector and installs them from npm (#129);
+`compose.dev.yaml` mounts your `adapters/` instead, where the engine finds built
+connectors next to its workspace, so the panel lists and switches your local
+connectors. Two limits: a connector whose npm copy in the module layer is newer
+than your checkout still loads from npm, and telegram, the one connector with
+third-party dependencies, starts from the mount but its tools fail, because those
+dependencies are not in the image. It needs `PONTIX_PANEL_PASSPHRASE` and
 `PONTIX_PANEL_SECURE_COOKIES=false` in your shell or in a `.env` file at the root
 (ignored by git), and leaves its data in the `pontix-data` volume between
 restarts.
+
+Without Docker, build the workspace and run the CLI from this checkout:
+`node packages/cli/dist/index.js inspect <id>` checks a connector loads and lists
+its tools, and `node packages/cli/dist/index.js serve` serves it over MCP (see
+`docs/adapter-guide.md`). The CLI also discovers `adapters/*` in the checkout.
 
 ## Before your first pull request
 
