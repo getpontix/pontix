@@ -25,7 +25,7 @@ import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import type { StartupInstallStatus } from "./startup-install.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
 import { drift, humanCheckNeeded, readActivity, type CallEvent } from "./status.js";
@@ -219,6 +219,7 @@ export function createPanel(options: PanelOptions): {
   const loginSessions = new LoginSessions(options.loginSessions);
   const humanChecks = new HumanChecks({
     cdpUrl: options.cdpUrl,
+    passedFile: join(dirname(options.configPath), "human-checks.json"),
     ...(options.humanCheckRunner === undefined ? {} : { run: options.humanCheckRunner }),
   });
   const updates =

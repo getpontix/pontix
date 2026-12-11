@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   HumanChecks,
@@ -95,20 +98,8 @@ describe("passing a human check in the browser's default window", () => {
     expect(await run(f)).toEqual({ state: "done" });
   });
 
-  it("is done with a cookie that never changed when the page has settled on a normal page", async () => {
+  it("keeps waiting on an unchanged cookie even on a normal-looking page", async () => {
     const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://www.shop.test/home" });
-
-    expect(await run(f)).toEqual({ state: "done" });
-  });
-
-  it("keeps waiting on an unchanged cookie while the page is still on the challenge", async () => {
-    const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://www.shop.test/challenge?x=1" });
-
-    expect(await run(f, 40)).toEqual({ state: "timeout" });
-  });
-
-  it("does not take another origin for a settled page", async () => {
-    const f = fake({ cookies: [[{ name: "cf_clearance", value: "valid" }]], pageUrl: "https://evil.test/home" });
 
     expect(await run(f, 40)).toEqual({ state: "timeout" });
   });
@@ -242,6 +233,16 @@ describe("the checks the panel runs", () => {
     pending.resolve({ state: "failed", message: "boom" });
     await vi.waitFor(() => expect(checks.status(started.session, "me")).toEqual({ state: "failed", message: "boom" }));
     expect(checks.isRunning("iryo")).toBe(false);
+  });
+
+  it("keeps a pass across a restart", async () => {
+    const passedFile = join(mkdtempSync(join(tmpdir(), "pontix-hc-")), "human-checks.json");
+    const checks = new HumanChecks({ cdpUrl: "http://browser:9223", run: async () => ({ state: "done" }), now: () => 300, passedFile });
+    const started = checks.start("iryo", SPEC, "me");
+    if (!("session" in started)) throw new Error("not started");
+    await vi.waitFor(() => expect(readFileSync(passedFile, "utf8")).toBe('{"iryo":300}'));
+
+    expect(new HumanChecks({ cdpUrl: "http://browser:9223", passedFile }).passedAt("iryo")).toBe(300);
   });
 
   it("remembers when a check passed, and only then", async () => {

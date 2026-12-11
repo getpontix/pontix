@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { HumanCheckSpec } from "@pontix/core";
 
 /**
@@ -98,28 +99,11 @@ const withinCleanup = (work: Promise<unknown>): Promise<unknown> =>
   Promise.race([work.catch(() => undefined), sleep(CLEANUP_MS)]);
 
 /**
- * Whether the page has settled on something that is not the challenge: the
- * same origin as the check's url, and a path that does not mention
- * "challenge". Data, not a per-site rule: a site that keeps its challenge
- * elsewhere keeps waiting for the cookie to change.
- */
-function settledPastChallenge(pageUrl: string, specUrl: string): boolean {
-  try {
-    const page = new URL(pageUrl);
-    return page.origin === new URL(specUrl).origin && !page.pathname.toLowerCase().includes("challenge");
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Opens `spec.url` in the browser's default context and waits for the owner to
  * pass the check. It is passed when the cookie named by `spec.cookie` is
- * present for that origin and either its value changed since before the check
- * (a pass issues a fresh one), or the page has settled on a URL that is not a
- * challenge (see `settledPastChallenge`), checked from the second look on so
- * the site's first redirect has happened. The second case covers a cookie that
- * is still valid: the site shows no challenge and issues no new cookie.
+ * present for that origin with a value different from the one before the check
+ * (a pass issues a fresh one). An unchanged cookie proves nothing: it may be
+ * stale while the challenge is still on screen.
  *
  * The 5-minute deadline starts before connecting, and every step before the
  * poll races it and the abort signal, so a browser that never answers ends as
@@ -173,14 +157,14 @@ export function runHumanCheck(options: CheckWorkerOptions = {}): CheckRunner {
         }
       }
 
-      for (let looks = 0; ; looks += 1) {
+      for (;;) {
         // The owner closed the page: they gave up.
         if (page.isClosed()) {
           page = undefined;
           return { state: "cancelled" };
         }
         const found = (await step(context.cookies(spec.url))).find((cookie) => cookie.name === spec.cookie);
-        if (found !== undefined && (found.value !== before || (looks > 0 && settledPastChallenge(page.url(), spec.url)))) {
+        if (found !== undefined && found.value !== before) {
           return { state: "done" };
         }
         await step(sleep(pollMs));
@@ -218,6 +202,8 @@ export interface HumanChecksOptions {
   readonly now?: () => number;
   /** How long a finished session stays readable. */
   readonly retainMs?: number;
+  /** JSON file `{ "<moduleId>": <epoch ms> }` that keeps passes across restarts. */
+  readonly passedFile?: string;
 }
 
 /**
@@ -231,12 +217,24 @@ export class HumanChecks {
   readonly #retainMs: number;
   readonly #sessions = new Map<string, Session>();
   readonly #passed = new Map<string, number>();
+  readonly #passedFile: string | undefined;
 
   constructor(options: HumanChecksOptions = {}) {
     this.#cdpUrl = options.cdpUrl === undefined || options.cdpUrl.trim() === "" ? undefined : options.cdpUrl.trim();
     this.#run = options.run ?? runHumanCheck();
     this.#now = options.now ?? Date.now;
     this.#retainMs = options.retainMs ?? 2 * 60_000;
+    this.#passedFile = options.passedFile;
+    if (this.#passedFile !== undefined) {
+      try {
+        const saved: unknown = JSON.parse(readFileSync(this.#passedFile, "utf8"));
+        for (const [id, at] of Object.entries(saved as Record<string, unknown>)) {
+          if (typeof at === "number" && Number.isFinite(at)) this.#passed.set(id, at);
+        }
+      } catch {
+        // Missing or unreadable: no pass is remembered, and the notice comes back.
+      }
+    }
   }
 
   /** Whether this panel can pass a check at all: it needs the browser service. */
@@ -251,7 +249,7 @@ export class HumanChecks {
     return false;
   }
 
-  /** When this connector's check last passed, in this panel's lifetime. */
+  /** When this connector's check last passed, (kept across restarts when a file is given). */
   passedAt(moduleId: string): number | undefined {
     return this.#passed.get(moduleId);
   }
@@ -267,10 +265,24 @@ export class HumanChecks {
       .catch((error: unknown): CheckOutcome => ({ state: "failed", message: error instanceof Error ? error.message : String(error) }))
       .then((outcome) => {
         session.status = outcome.message === undefined ? { state: outcome.state } : { state: outcome.state, message: outcome.message };
-        if (outcome.state === "done") this.#passed.set(moduleId, this.#now());
+        if (outcome.state === "done") {
+          this.#passed.set(moduleId, this.#now());
+          this.#savePassed();
+        }
         setTimeout(() => this.#sessions.delete(id), this.#retainMs).unref();
       });
     return { session: id };
+  }
+
+  #savePassed(): void {
+    if (this.#passedFile === undefined) return;
+    try {
+      const staging = `${this.#passedFile}.tmp`;
+      writeFileSync(staging, JSON.stringify(Object.fromEntries(this.#passed)), { mode: 0o600 });
+      renameSync(staging, this.#passedFile);
+    } catch {
+      // The pass still holds in memory; only a restart forgets it.
+    }
   }
 
   /** The state of a session, or undefined when it is unknown, expired or somebody else's. */
