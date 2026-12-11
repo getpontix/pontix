@@ -661,6 +661,36 @@ A session belongs to the panel session that started it: another one gets a 404. 
 minutes, and every child is killed when the panel stops, SIGINT and SIGTERM included. A refreshed QR replaces the previous one, which then 404s. The QR carries a login
 token, so it is served only to a signed-in session.
 
+### When a site asks you to confirm you are human
+
+Some sites show the Pontix browser a CAPTCHA-style box (Cloudflare Turnstile,
+say) because it is automated. A connector that declares `humanCheck` (see the
+adapter guide) then fails with `human_check_required`, and its row shows a notice
+with **Confirm you're human**. Press it: a window with the Pontix browser opens
+on the site's check page, and you **tick the box yourself, once**. The panel
+only watches for the cookie the site sets when you pass; it never clicks, types
+or fills anything in the page. When the cookie is there the panel closes the
+page and the window, redraws the list and the notice goes away. If the box is
+not ticked within 5 minutes, or you close the page, the check ends and nothing
+changes; press the button again when you are ready.
+
+It needs the browser service (`PONTIX_LOGIN_CDP_URL`, the Docker `browser`
+container): without it the button answers that it is not set up. The check runs
+in the browser's default window, the same one the connector's calls use, so the
+cookie you earn is the one they need. That window's profile is kept in memory
+only, so **a restart of the browser container asks you again**.
+
+Behind the sign-in and the same CSRF header as every other write:
+
+| Route | Does |
+| --- | --- |
+| `POST /api/modules/:id/human-check` | Starts the check. `404` for an unknown connector, `400` (`no_human_check`) when it declares none, `409` (`check_in_progress`) while one runs, `501` (`not_supported`) without `PONTIX_LOGIN_CDP_URL`. Answers `{ "session": "<id>" }`. |
+| `GET /api/human-checks/:sid` | `{ "state": "running" \| "done" \| "failed" \| "timeout" \| "cancelled", "message"? }`. The page polls it once a second. A session belongs to the panel session that started it. |
+
+`GET /api/modules` marks a connector `humanCheckNeeded` when its latest call
+failed with `human_check_required` and nothing has succeeded, or been passed,
+since.
+
 ### What this protects, precisely
 
 A copy of that file — in a backup, on a disk somebody kept, in a folder syncing

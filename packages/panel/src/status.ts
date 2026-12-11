@@ -104,3 +104,21 @@ function alive(pid: number): boolean {
 export function drift(events: readonly CallEvent[]): readonly CallEvent[] {
   return events.filter((event) => event.code === "upstream_changed");
 }
+
+/**
+ * Whether a connector's most recent call failed because its site wanted the
+ * owner's human check, and nothing has settled it since.
+ *
+ * The latest call decides: a later success (or any other outcome) clears it,
+ * because then the check is evidently not in the way any more. `passedAt` is
+ * when the owner last passed the check from the panel; a call that began before
+ * that saw the old state, so it no longer counts.
+ */
+export function humanCheckNeeded(events: readonly CallEvent[], moduleId: string, passedAt?: number): boolean {
+  let latest: CallEvent | undefined;
+  for (const event of events) {
+    if (event.module === moduleId && (latest === undefined || event.at > latest.at)) latest = event;
+  }
+  if (latest?.code !== "human_check_required") return false;
+  return passedAt === undefined || latest.at > passedAt;
+}

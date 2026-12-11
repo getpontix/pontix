@@ -155,6 +155,8 @@ async function main(): Promise<void> {
     // `off` skips every registry request. Anything else leaves the check on.
     ...(updateCheckOff ? { updates: null } : {}),
     ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    // The browser a connector's human check is passed in; the panel never starts one for it.
+    ...((process.env["PONTIX_LOGIN_CDP_URL"] ?? "").trim() === "" ? {} : { cdpUrl: (process.env["PONTIX_LOGIN_CDP_URL"] ?? "").trim() }),
     ...(loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl }),
     ...(mcpUrl === undefined && mcpTokenFile === undefined
       ? {}

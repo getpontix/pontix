@@ -1283,6 +1283,39 @@ describe("Mercadona, which signs in through a browser", () => {
   });
 });
 
+describe("a connector whose site asked for a human check", () => {
+  const checked = (needed: boolean): PanelModule => ({
+    ...MERCADONA,
+    id: "iryo",
+    displayName: "Iryo",
+    humanCheck: { url: "https://www.iryo.eu/challenge", cookie: "cf_clearance" },
+    ...(needed ? { humanCheckNeeded: true as const } : {}),
+  });
+
+  it("offers the button and says what happens, in either language", () => {
+    const en = modulesView(state({ canStore: true, modules: [checked(true)], locale: "en" }));
+    const es = modulesView(state({ canStore: true, modules: [checked(true)], locale: "es" }));
+
+    expect(en).toContain('data-human-check="iryo"');
+    expect(en).toContain('data-human-check-run="iryo">Confirm you&#39;re human<');
+    expect(en).toContain("You tick the box yourself, once");
+    expect(es).toContain('data-human-check-run="iryo">Confirmá que sos una persona<');
+  });
+
+  it("shows no notice until a call needed it, but keeps the place its result is written", () => {
+    const html = modulesView(state({ canStore: true, modules: [checked(false)] }));
+
+    expect(html).not.toContain("data-human-check-run");
+    expect(html).toContain('data-human-check-note="iryo"');
+  });
+
+  it("draws nothing for a connector that declares no check", () => {
+    const html = modulesView(state({ canStore: true, modules: [MERCADONA] }));
+
+    expect(html).not.toContain("data-human-check");
+  });
+});
+
 describe("a connector with an interactive login", () => {
   const field = (name: string, setBy?: "login") => ({
     name,

@@ -576,6 +576,39 @@ export async function startInteractiveLogin(
   return { session: body.session };
 }
 
+/**
+ * Starts the human check of a connector: the panel opens its page in the Pontix
+ * browser and watches for the owner to pass it. The error names why not
+ * (`not_supported`, `check_in_progress`, `no_human_check`, ...).
+ */
+export async function startHumanCheck(id: string, token: string | null): Promise<{ readonly session: string }> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/human-check`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: "{}",
+  });
+  const body = (await response.json().catch(() => ({}))) as { session?: unknown; error?: unknown };
+  if (!response.ok || typeof body.session !== "string") {
+    throw new SignInError(response.status, typeof body.error === "string" ? body.error : `http_${response.status}`);
+  }
+  return { session: body.session };
+}
+
+/** Where a human check stands. */
+export interface HumanCheckPoll {
+  readonly state: "running" | "done" | "failed" | "timeout" | "cancelled";
+  /** English detail of a failure. */
+  readonly message?: string;
+}
+
+/** The state of a check. Null when the session is gone (a panel restart, or it expired). */
+export async function pollHumanCheck(session: string): Promise<HumanCheckPoll | null> {
+  const response = await fetch(`/api/human-checks/${encodeURIComponent(session)}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as HumanCheckPoll;
+}
+
 /** One poll's answer: what is new, whether it is over, and which question is waiting. */
 export interface LoginPoll {
   readonly events: readonly LoginEvent[];

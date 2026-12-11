@@ -539,6 +539,15 @@ what you asked for), close the page and throw `human_check_required`: it is not
 transient, and retrying does not help until the owner has passed the check.
 `validateHumanCheck` refuses a bad declaration before a session opens.
 
+A connector with a `humanCheck` must have **no credentials and no
+`browserLogin`**: the default context is one window shared by every such
+connector, so it cannot keep two accounts' cookies apart, and the declaration is
+refused otherwise. The panel shows the owner a **Confirm you're human** button
+once a call fails with `human_check_required`, opens `url` in the Pontix
+browser, and waits for `cookie` to appear. The owner ticks the box; Pontix never
+does. The browser profile is memory-only, so a restart of the browser container
+asks the owner again.
+
 ### When the service allows one connection per account
 
 Some upstreams kill a session that is used from two connections at once:

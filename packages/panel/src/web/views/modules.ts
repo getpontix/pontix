@@ -113,6 +113,7 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
       : "") +
     fieldNamesNote(module, t) +
     layerNotice(module, state, t) +
+    humanCheckNotice(module, t) +
     (update === undefined ? "" : updateNotice(module, update.latest, state, t)) +
     accounts(module, state, t) +
     tools(module, state, t) +
@@ -197,6 +198,23 @@ function updateNotice(module: PanelModule, latest: string, state: AppState, t: S
     `<div class="update" data-update="${esc(module.id)}" data-install="${esc(module.install ?? "checkout")}">` +
     how +
     `<p class="sub">${esc(t.updateRestart)}</p></div>`
+  );
+}
+
+/**
+ * What a connector whose site asked for a human check shows: why, and the one
+ * button that starts it. The note beside it is always drawn for such a connector,
+ * outside the notice, because passing the check removes the notice and the
+ * message that says it worked has to outlive that redraw.
+ */
+function humanCheckNotice(module: PanelModule, t: Strings): string {
+  if (module.humanCheck === undefined) return "";
+  const id = esc(module.id);
+  return (
+    (module.humanCheckNeeded === true
+      ? `<div class="update" data-human-check="${id}"><p>${esc(fmt(t.humanCheckNotice, { a: module.displayName }))}</p>` +
+        `<button class="primary narrow" data-human-check-run="${id}">${esc(t.humanCheckButton)}</button></div>`
+      : "") + `<span class="verdict" data-human-check-note="${id}"></span>`
   );
 }
 

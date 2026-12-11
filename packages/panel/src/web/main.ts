@@ -12,6 +12,8 @@ import {
   loadUpdates,
   loadPontixUpdate,
   loginModule,
+  startHumanCheck,
+  pollHumanCheck,
   startInteractiveLogin,
   removeAccount,
   rollbackModule,
@@ -47,6 +49,7 @@ import { modulesView } from "./views/modules.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
 import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
+import { createHumanCheck } from "./human-check.js";
 import { createSignIn, type ButtonView, type NoteView, type Ui } from "./signin.js";
 
 /**
@@ -210,6 +213,11 @@ function renderView(): void {
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-signin]")) {
     button.addEventListener("click", () => {
       void connect(button.getAttribute("data-signin") ?? "", accountOf(button), button);
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-human-check-run]")) {
+    button.addEventListener("click", () => {
+      void passHumanCheck(button.getAttribute("data-human-check-run") ?? "", button);
     });
   }
   for (const button of view.querySelectorAll<HTMLButtonElement>("[data-login]")) {
@@ -811,6 +819,37 @@ async function connectInteractive(id: string, account: string, button: HTMLButto
     isRunning: () => isRunning(id, account),
     start: () => startInteractiveLogin(id, state.token, wireAccount(id, account), state.locale),
     carry: (session, onDone) => startRun({ id, account, session, token: state.token, t, onDone }),
+  });
+}
+
+/** The human-check flow, wired to this page's viewer, clock and reload. */
+const humanCheckFlow = createHumanCheck({
+  viewer: {
+    url: () => state.loginViewUrl,
+    open: openLoginView,
+    close: closeLoginView,
+    isOpen: isLoginViewOpen,
+  },
+  reload: reloadKeepingOpen,
+  sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+});
+
+/**
+ * Asks the panel to open the connector's check in the Pontix browser, shows the
+ * viewer, and waits for the owner to pass it. Pontix never ticks the box.
+ */
+async function passHumanCheck(id: string, button: HTMLButtonElement): Promise<void> {
+  const module = state.modules.find((candidate) => candidate.id === id);
+  const noteSelector = `[data-human-check-note="${id}"]`;
+  const note = document.querySelector<HTMLElement>(noteSelector);
+  if (module === undefined || note === null) return;
+  await humanCheckFlow.run({
+    id,
+    displayName: module.displayName,
+    t: stringsFor(state),
+    ui: signInUi(note, button, noteSelector, `[data-human-check-run="${id}"]`),
+    start: () => startHumanCheck(id, state.token),
+    poll: pollHumanCheck,
   });
 }
 

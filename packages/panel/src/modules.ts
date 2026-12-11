@@ -14,6 +14,8 @@ import {
   primaryAccount,
   readAccounts,
   readBrowserOrigins,
+  readHumanCheck,
+  type HumanCheckSpec,
 } from "@pontix/core";
 import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
@@ -140,6 +142,17 @@ export interface PanelModule {
    * sign-in. It names credential fields and never holds a value.
    */
   readonly oauth?: PanelOAuth;
+  /**
+   * The human check the connector's site may ask the owner for, when `inspect`
+   * says and it is valid for the connector's origins. Never a credential.
+   */
+  readonly humanCheck?: HumanCheckSpec;
+  /**
+   * The connector's latest call failed because the site wanted that check, and
+   * it has not been passed since. Set by the server from the activity file and
+   * what it holds in memory, never by `listModules`.
+   */
+  readonly humanCheckNeeded?: true;
   /** True when `pontix login <id> --io=json` can sign in to this connector. */
   readonly interactiveLogin?: true;
   /** True when that sign-in runs in a browser, so the panel opens the sign-in browser for it. */
@@ -193,6 +206,7 @@ interface InspectOutput {
     package?: unknown;
     icon?: unknown;
     browserOrigins?: unknown;
+    humanCheck?: unknown;
     description?: unknown;
     descriptions?: unknown;
     version?: unknown;
@@ -413,6 +427,7 @@ function moduleList(
       const credentials = accountList[0]?.credentials ?? [];
       const descriptions = readDescriptions(module.descriptions);
       const browserOrigins = readBrowserOrigins(module.browserOrigins);
+      const humanCheck = readHumanCheck(module.humanCheck, browserOrigins);
       return {
         id: module.id,
         displayName: module.displayName,
@@ -430,6 +445,7 @@ function moduleList(
         ...(descriptions === undefined ? {} : { descriptions }),
         ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
         ...(browserOrigins === undefined ? {} : { browserOrigins }),
+        ...(humanCheck === undefined ? {} : { humanCheck }),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),
