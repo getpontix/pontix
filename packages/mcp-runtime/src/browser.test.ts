@@ -1,0 +1,449 @@
+import { PontixError, RateLimiter, defineAdapter, type Adapter, type AdapterContext, type AdapterSession, type createLogger } from "@pontix/core";
+import { describe, expect, it, vi } from "vitest";
+import { BrowserPool, type PwModule } from "./browser.js";
+import { ModuleRuntime } from "./runtime.js";
+import { startModules } from "./server.js";
+
+const SHOP = "https://www.shop.test";
+
+/** A Playwright that opens nothing: it records what the host asked of it. */
+function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetched?: unknown } = {}) {
+  const evaluated: Array<{ fn: (arg: never) => unknown; arg: unknown }> = [];
+  const contexts: Array<{ close: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
+  const disconnected: Array<() => void> = [];
+  const browser = {
+    newPage: vi.fn(),
+    on: vi.fn((_event: string, handler: () => void) => {
+      disconnected.push(handler);
+    }),
+    isConnected: vi.fn(() => true),
+    newContext: vi.fn(async () => {
+      const context = {
+        close: vi.fn(async () => undefined),
+        pages: [] as Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
+        newPage: async () => {
+          let visited = "";
+          const page = {
+            on: vi.fn(),
+            goto: vi.fn(async (url: string) => {
+              visited = url;
+            }),
+            url: () => options.pageUrl?.(visited) ?? visited,
+            evaluate: vi.fn(async (fn: (arg: never) => unknown, arg: unknown) => {
+              evaluated.push({ fn, arg });
+              return options.fetched ?? { status: 200, contentType: "application/json", text: "{}" };
+            }),
+            close: vi.fn(async () => undefined),
+          };
+          context.pages.push(page);
+          return page;
+        },
+      };
+      contexts.push(context);
+      return context;
+    }),
+    close: vi.fn(async () => undefined),
+  };
+  const launch = vi.fn(async () => browser);
+  const connectOverCDP = vi.fn(async () => browser);
+  const pw = { chromium: { launch, connectOverCDP } } as unknown as PwModule;
+  return { pw, launch, connectOverCDP, browser, contexts, evaluated, disconnected };
+}
+
+function pool(pw: PwModule, env: NodeJS.ProcessEnv = {}) {
+  return new BrowserPool(env, async () => pw);
+}
+
+describe("a browser host", () => {
+  it("refuses an origin the adapter did not declare, and opens nothing", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+
+    await expect(host.open("https://evil.test/")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(host.open("http://www.shop.test/")).rejects.toBeInstanceOf(PontixError);
+    expect(fake.launch).not.toHaveBeenCalled();
+  });
+
+  it("navigates to the page and waits for it to load", async () => {
+    const fake = fakePlaywright();
+    await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/home`);
+
+    expect(fake.contexts[0]?.pages[0]?.goto).toHaveBeenCalledWith(`${SHOP}/home`, { waitUntil: "load" });
+  });
+
+  it("closes the page and says so when it does not load", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    const pageClose = vi.fn(async () => undefined);
+    fake.browser.newContext.mockImplementationOnce((async () => ({
+      close: async () => undefined,
+      newPage: async () => ({ goto: async () => Promise.reject(new Error("net::ERR_FAILED\nlog")), close: pageClose }),
+    })) as never);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("net::ERR_FAILED") });
+    expect(pageClose).toHaveBeenCalledTimes(1);
+    expect(fake.browser.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a protocol-relative path", "//evil.test/x"],
+    ["an absolute URL", "http://x"],
+    ["a path without a leading slash", "api/x"],
+  ])("refuses %s in a page fetch", async (_label, path) => {
+    const fake = fakePlaywright();
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+
+    await expect(page.fetch(path)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(fake.evaluated).toEqual([]);
+  });
+
+  it("refuses a method other than GET and POST, and a GET with a body", async () => {
+    const fake = fakePlaywright();
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+
+    await expect(page.fetch("/x", { method: "DELETE" as "GET" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(page.fetch("/x", { body: "a=b" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("refuses to fetch once the page has left the declared origins", async () => {
+    const fake = fakePlaywright({ pageUrl: () => "https://elsewhere.test/landed" });
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+
+    await expect(page.fetch("/api")).rejects.toMatchObject({ code: "upstream_unavailable" });
+    expect(fake.evaluated).toEqual([]);
+  });
+
+  it("returns the page's answer as it came", async () => {
+    const answer = { status: 404, contentType: null, text: "gone" };
+    const fake = fakePlaywright({ fetched: answer });
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+
+    await expect(page.fetch("/api")).resolves.toEqual(answer);
+  });
+
+  it("runs one fixed function in the page, with the path, method, headers and body, same-origin", async () => {
+    const fake = fakePlaywright();
+    const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+    await page.fetch("/api?a=1", { method: "POST", headers: { "x-a": "b" }, body: "q=1" });
+
+    const call = fake.evaluated[0];
+    expect(call?.arg).toEqual({ path: "/api?a=1", method: "POST", headers: { "x-a": "b" }, body: "q=1" });
+
+    const seen: Array<[string, RequestInit]> = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      seen.push([path, init]);
+      return { status: 201, headers: { get: () => "text/plain" }, text: async () => "ok" };
+    });
+    try {
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg)).resolves.toEqual({ status: 201, contentType: "text/plain", text: "ok" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(seen[0]?.[0]).toBe("/api?a=1");
+    expect(seen[0]?.[1]).toMatchObject({ method: "POST", credentials: "same-origin", body: "q=1" });
+  });
+
+  it("keeps one context for an adapter across two opens, and starts the browser once", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+
+    const first = await host.open(`${SHOP}/a`);
+    await first.close();
+    await host.open(`${SHOP}/b`);
+
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(1);
+    expect(fake.contexts[0]?.pages).toHaveLength(2);
+    expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalled();
+    expect(fake.contexts[0]?.close).not.toHaveBeenCalled();
+  });
+
+  it("gives each adapter its own context of the same browser", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    await shared.host("shop", [SHOP]).open(`${SHOP}/`);
+    await shared.host("other", ["https://other.test"]).open("https://other.test/");
+
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+  });
+
+  it("connects over CDP when PONTIX_LOGIN_CDP_URL is set, and launches nothing", async () => {
+    const fake = fakePlaywright();
+    await pool(fake.pw, { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }).host("shop", [SHOP]).open(`${SHOP}/`);
+
+    expect(fake.connectOverCDP).toHaveBeenCalledWith("http://127.0.0.1:9223");
+    expect(fake.launch).not.toHaveBeenCalled();
+  });
+
+  it("says there is no browser when Playwright is missing", async () => {
+    const missing = new BrowserPool({}, async () => Promise.reject(new Error("install playwright")));
+
+    await expect(missing.available()).resolves.toBe(false);
+    await expect(missing.host("shop", [SHOP]).open(`${SHOP}/`)).rejects.toMatchObject({ code: "not_supported" });
+  });
+
+  it("closes the contexts and the browser on shutdown, and offers nothing afterwards", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    const host = shared.host("shop", [SHOP]);
+    await host.open(`${SHOP}/`);
+
+    await shared.close();
+
+    expect(fake.contexts[0]?.close).toHaveBeenCalled();
+    expect(fake.browser.close).toHaveBeenCalled();
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "not_supported" });
+    await expect(shared.available()).resolves.toBe(false);
+  });
+
+  it("closes a browser it started when its context cannot be opened, and starts a fresh one next time", async () => {
+    const fake = fakePlaywright();
+    fake.browser.newContext.mockRejectedValueOnce(new Error("context refused"));
+    const host = pool(fake.pw).host("shop", [SHOP]);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "not_supported" });
+    expect(fake.browser.close).toHaveBeenCalledTimes(1);
+
+    await host.open(`${SHOP}/`);
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the shared browser and the other adapters' contexts when one adapter's context cannot be opened", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    const shop = shared.host("shop", [SHOP]);
+    await shop.open(`${SHOP}/a`);
+    fake.browser.newContext.mockRejectedValueOnce(new Error("context refused"));
+
+    await expect(shared.host("other", ["https://other.test"]).open("https://other.test/")).rejects.toMatchObject({ code: "not_supported" });
+    await shop.open(`${SHOP}/b`);
+
+    expect(fake.browser.close).not.toHaveBeenCalled();
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+    expect(fake.contexts[0]?.pages).toHaveLength(2);
+  });
+
+  it("retries a browser start that failed under two concurrent cold opens", async () => {
+    const fake = fakePlaywright();
+    fake.launch.mockRejectedValueOnce(new Error("launch refused"));
+    const shared = pool(fake.pw);
+
+    const opens = await Promise.allSettled([
+      shared.host("shop", [SHOP]).open(`${SHOP}/`),
+      shared.host("other", ["https://other.test"]).open("https://other.test/"),
+    ]);
+    expect(opens.map((o) => o.status)).toEqual(["rejected", "rejected"]);
+
+    await shared.host("shop", [SHOP]).open(`${SHOP}/`);
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("maps a page that cannot be opened to upstream_unavailable, and starts a fresh context next time", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    const dead = { close: vi.fn(async () => undefined), newPage: async () => Promise.reject(new Error("Target closed\nlog")) };
+    fake.browser.newContext.mockImplementationOnce((async () => dead) as never);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable", message: expect.stringContaining("Target closed") });
+    expect(dead.close).toHaveBeenCalled();
+    await host.open(`${SHOP}/`);
+
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    expect(fake.launch).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a fresh browser after a page fails on one that is no longer connected", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    fake.browser.newContext.mockImplementationOnce((async () => ({ close: async () => undefined, newPage: async () => Promise.reject(new Error("gone")) })) as never);
+    fake.browser.isConnected.mockReturnValueOnce(false);
+
+    await expect(host.open(`${SHOP}/`)).rejects.toMatchObject({ code: "upstream_unavailable" });
+    await host.open(`${SHOP}/`);
+
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("relaunches after the browser disconnects, with fresh contexts", async () => {
+    const fake = fakePlaywright();
+    const host = pool(fake.pw).host("shop", [SHOP]);
+    await host.open(`${SHOP}/`);
+
+    for (const handler of fake.disconnected) handler();
+    await host.open(`${SHOP}/`);
+
+    expect(fake.launch).toHaveBeenCalledTimes(2);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a malformed declaration when the host is built", () => {
+    expect(() => pool(fakePlaywright().pw).host("shop", ["https://www.shop.test/path"])).toThrow(/origin only/);
+  });
+});
+
+describe("an adapter's context.browser in a runtime", () => {
+  function adapterWith(origins: readonly string[] | undefined, seen: AdapterContext[]): Adapter<AdapterSession> {
+    return defineAdapter<AdapterSession>({
+      id: "shop",
+      displayName: "Shop",
+      homepage: SHOP,
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      ...(origins === undefined ? {} : { browserOrigins: origins }),
+      tools: [],
+      async createSession(context) {
+        seen.push(context);
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+  }
+  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as ReturnType<typeof createLogger>;
+  const open = (adapter: Adapter<AdapterSession>, browsers?: BrowserPool) =>
+    ModuleRuntime.open(adapter, {}, undefined, new RateLimiter(600), logger, browsers === undefined ? {} : { browsers });
+
+  it("hands the browser only to a connector that declared origins, when one is available", async () => {
+    const seen: AdapterContext[] = [];
+    const fake = fakePlaywright();
+    const declared = await open(adapterWith([SHOP], seen), pool(fake.pw));
+    const undeclared = await open(adapterWith(undefined, seen), pool(fake.pw));
+
+    expect(seen[0]?.browser).toBeDefined();
+    expect(seen[1]?.browser).toBeUndefined();
+    await declared.close();
+    await undeclared.close();
+  });
+
+  it("leaves it out when no browser is available", async () => {
+    const seen: AdapterContext[] = [];
+    const none = new BrowserPool({}, async () => Promise.reject(new Error("no playwright")));
+    const runtime = await open(adapterWith([SHOP], seen), none);
+
+    expect(seen[0]?.browser).toBeUndefined();
+    await runtime.close();
+  });
+
+  it("refuses a malformed browserOrigins before any session opens", async () => {
+    const seen: AdapterContext[] = [];
+
+    await expect(open(adapterWith([], seen))).rejects.toThrow(/browserOrigins is empty/);
+    expect(seen).toEqual([]);
+  });
+
+  it("closes the browser it owns when the runtime closes, and leaves a shared one alone", async () => {
+    const fake = fakePlaywright();
+    const seen: AdapterContext[] = [];
+    const shared = pool(fake.pw);
+    const runtime = await open(adapterWith([SHOP], seen), shared);
+    await seen[0]?.browser?.open(`${SHOP}/`);
+    await runtime.close();
+    expect(fake.browser.close).not.toHaveBeenCalled();
+    await shared.close();
+    expect(fake.browser.close).toHaveBeenCalled();
+  });
+  describe("the pool a runtime creates for itself", () => {
+    it("reads the host environment, not the scoped credential env it was opened with", async () => {
+      vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+      const seen: AdapterContext[] = [];
+      try {
+        // `open` hands the runtime an empty scoped env, as a module's credentials are.
+        const runtime = await open(adapterWith([SHOP], seen));
+        expect(seen[0]?.browser).toBeDefined();
+        await runtime.close();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    // The runtime builds this pool with the real Playwright loader, so the
+    // proof is on `close`: it must be called for an owned pool, never a shared one.
+    const closed = () => vi.spyOn(BrowserPool.prototype, "close").mockResolvedValue(undefined);
+
+    it("is closed when the runtime closes", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith([SHOP], []));
+        expect(close).not.toHaveBeenCalled();
+        await runtime.close();
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("is closed when the runtime is retired with no call running", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith([SHOP], []));
+        await runtime.retire();
+        expect(close).toHaveBeenCalledTimes(1);
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("is not created for a connector that declared no origins", async () => {
+      const close = closed();
+      try {
+        const runtime = await open(adapterWith(undefined, []));
+        await runtime.close();
+        expect(close).not.toHaveBeenCalled();
+      } finally {
+        close.mockRestore();
+      }
+    });
+
+    it("leaves a shared pool open on retire", async () => {
+      const fake = fakePlaywright();
+      const shared = pool(fake.pw);
+      const seen: AdapterContext[] = [];
+      const runtime = await open(adapterWith([SHOP], seen), shared);
+      await seen[0]?.browser?.open(`${SHOP}/`);
+      await runtime.retire();
+      expect(fake.browser.close).not.toHaveBeenCalled();
+      await shared.close();
+    });
+  });
+});
+
+describe("the server's browser", () => {
+  const adapterFor = (id: string, origins: readonly string[] | undefined, seen: AdapterContext[]): Adapter<AdapterSession> =>
+    defineAdapter<AdapterSession>({
+      id,
+      displayName: id,
+      homepage: SHOP,
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      ...(origins === undefined ? {} : { browserOrigins: origins }),
+      tools: [],
+      async createSession(context) {
+        seen.push(context);
+        return { async healthcheck() {}, async close() {} };
+      },
+    });
+
+  it("is one pool from the host environment, shared by every module with browserOrigins", async () => {
+    const hosted = vi.spyOn(BrowserPool.prototype, "host");
+    const closed = vi.spyOn(BrowserPool.prototype, "close");
+    const seen: AdapterContext[] = [];
+    // The CDP address is in the host env only: no module declares it, so a
+    // module's scoped env never holds it.
+    const started = await startModules(
+      [adapterFor("one", [SHOP], seen), adapterFor("two", [SHOP], seen), adapterFor("three", undefined, seen)],
+      { env: { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, enabled: ["one", "two", "three"] },
+    );
+    try {
+      expect(seen.filter((context) => context.browser !== undefined)).toHaveLength(2);
+      expect(seen).toHaveLength(3);
+      expect(hosted).toHaveBeenCalledTimes(2);
+      expect(hosted.mock.contexts[0]).toBe(hosted.mock.contexts[1]);
+    } finally {
+      await started.close();
+      expect(closed.mock.contexts).toEqual([hosted.mock.contexts[0]]);
+      hosted.mockRestore();
+      closed.mockRestore();
+    }
+  });
+});

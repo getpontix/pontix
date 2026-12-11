@@ -17,6 +17,7 @@ import {
   type createLogger,
 } from "@pontix/core";
 import type { AccountStatus, FileStoreHost, HeldSessionLock, ServeOptions, SessionLocks } from "./options.js";
+import type { BrowserPool } from "./browser.js";
 import type { CredentialWriter, Persistence } from "./persist.js";
 import { ModuleRuntime, isTransient } from "./runtime.js";
 import { MAX_RETRY_MS, POLL_MS } from "./timing.js";
@@ -71,6 +72,8 @@ export interface ModuleAccountsOptions {
   readonly drainMs?: number;
   /** Where each account's `files` stores; absent means it refuses. */
   readonly files?: FileStoreHost;
+  /** The server's one browser, handed to every runtime; absent, each runtime keeps its own. */
+  readonly browsers?: BrowserPool;
   /** Told when a background ask changed what an account reports, so published status follows. */
   readonly changed?: () => void;
 }
@@ -124,6 +127,7 @@ export class ModuleAccounts {
   readonly #lockPollMs: number;
   readonly #drainMs: number | undefined;
   readonly #files: FileStoreHost | undefined;
+  readonly #browsers: BrowserPool | undefined;
   readonly #changed: () => void;
   #store: CredentialSource | undefined;
   #primary: string = DEFAULT_ACCOUNT;
@@ -149,6 +153,7 @@ export class ModuleAccounts {
     this.#drainMs = options.drainMs;
     this.#writer = options.writer;
     this.#files = options.files;
+    this.#browsers = options.browsers;
     this.#adapter = adapter;
     this.#env = env;
     this.#limiter = limiter;
@@ -290,6 +295,7 @@ export class ModuleAccounts {
         ...(lock?.acquired === true ? { lock } : {}),
         ...(this.#drainMs === undefined ? {} : { drainMs: this.#drainMs }),
         ...(files === undefined ? {} : { files }),
+        ...(this.#browsers === undefined ? {} : { browsers: this.#browsers }),
       });
       // Switched off while it was logging in: `retire` has already taken
       // its snapshot of the running accounts, so this one is nobody's to

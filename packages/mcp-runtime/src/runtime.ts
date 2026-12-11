@@ -5,12 +5,14 @@ import {
   createLogger,
   redact,
   resolveCredentials,
+  validateBrowserOrigins,
   type Adapter,
   type AdapterContext,
   type AdapterSession,
   type CredentialSource,
   type FileStore,
 } from "@pontix/core";
+import { BrowserPool } from "./browser.js";
 import { refusingFileStore } from "./files.js";
 import { persistFor, type Persistence } from "./persist.js";
 import type { HeldSessionLock } from "./options.js";
@@ -33,6 +35,13 @@ export interface ModuleRuntimeOptions {
   readonly drainMs?: number;
   /** What `AdapterContext.files` stores into; without it the call refuses. */
   readonly files?: FileStore;
+  /**
+   * The browser a connector with `browserOrigins` runs its calls in. The server
+   * shares one across every module. Absent, the runtime keeps its own, built from
+   * the host process environment (never the scoped credential env), and closes it
+   * with itself; tests inject a fake one.
+   */
+  readonly browsers?: BrowserPool;
 }
 
 /** A live session, its context, and the write-backs that session has made. */
@@ -84,6 +93,10 @@ export class ModuleRuntime {
   readonly #persistence: Persistence | undefined;
   /** Handed to every session this runtime connects, replacements included. */
   readonly #files: FileStore;
+  /** The real browser of a connector that declared `browserOrigins`, kept for the runtime's life. */
+  readonly #browsers: BrowserPool | undefined;
+  /** Whether `#browsers` is this runtime's own, and so closed with it. */
+  readonly #ownsBrowsers: boolean;
   /**
    * The cross-process lock of an exclusive connector, held from before the first
    * session opened until the last one closed. A reload keeps it: the account is
@@ -130,8 +143,12 @@ export class ModuleRuntime {
     lock: HeldSessionLock | undefined,
     drainMs: number,
     files: FileStore,
+    browsers: BrowserPool | undefined,
+    ownsBrowsers: boolean,
   ) {
     this.#files = files;
+    this.#browsers = browsers;
+    this.#ownsBrowsers = ownsBrowsers;
     this.#drainMs = drainMs;
     this.#open.add(live.session);
     this.#lock = lock;
@@ -160,8 +177,22 @@ export class ModuleRuntime {
     options: ModuleRuntimeOptions = {},
   ): Promise<ModuleRuntime> {
     const { account, persistence, lock, drainMs = DRAIN_MS, files = refusingFileStore } = options;
-    const live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files);
-    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs, files);
+    // Only a connector that declared origins gets a browser, and a pool of its
+    // own unless the caller shares one. Declaring them wrongly fails here, before
+    // any session opens.
+    let browsers: BrowserPool | undefined;
+    if (adapter.browserOrigins !== undefined) {
+      validateBrowserOrigins(adapter.browserOrigins);
+      browsers = options.browsers ?? new BrowserPool(process.env);
+    }
+    let live: Connection;
+    try {
+      live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);
+    } catch (error) {
+      if (options.browsers === undefined) await browsers?.close();
+      throw error;
+    }
+    return new ModuleRuntime(adapter, logger, limiter, env, live, account, persistence, lock, drainMs, files, browsers, options.browsers === undefined);
   }
 
   static async #connect(
@@ -173,6 +204,7 @@ export class ModuleRuntime {
     account: string | undefined,
     persistence: Persistence | undefined,
     files: FileStore,
+    browsers: BrowserPool | undefined,
   ): Promise<Connection> {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     // Which fields resolved, at --log-level debug, without printing a secret to
@@ -180,7 +212,19 @@ export class ModuleRuntime {
     logger.debug("credentials resolved", redact(adapter.credentials, credentials));
 
     const { persist, own } = persistFor(adapter, account, credentials, env, store, logger, persistence);
-    const context: AdapterContext = { credentials, logger, limiter, persistCredential: persist, files };
+    const origins = adapter.browserOrigins;
+    const browser =
+      browsers !== undefined && origins !== undefined && (await browsers.available())
+        ? browsers.host(adapter.id, origins)
+        : undefined;
+    const context: AdapterContext = {
+      credentials,
+      logger,
+      limiter,
+      persistCredential: persist,
+      files,
+      ...(browser === undefined ? {} : { browser }),
+    };
     const session = await adapter.createSession(context);
     try {
       await session.healthcheck();
@@ -228,12 +272,21 @@ export class ModuleRuntime {
           if (this.#borrowed === 0) this.#wakeDrainWaiters();
           // The last call of a runtime that was let go: nothing can borrow
           // from it any more, so this is when the session is released.
-          if (this.#dismissed && this.#borrowed === 0) void this.#shut(taken).then(() => this.#releaseLockIfAllClosed());
+          if (this.#dismissed && this.#borrowed === 0) {
+            void this.#shut(taken)
+              .then(() => this.#closeBrowsers())
+              .then(() => this.#releaseLockIfAllClosed());
+          }
           return;
         }
         this.#releaseRetired(taken);
       },
     };
+  }
+
+  /** Lets go of the browser this runtime opened for its connector, if it did. */
+  async #closeBrowsers(): Promise<void> {
+    if (this.#ownsBrowsers) await this.#browsers?.close().catch(() => undefined);
   }
 
   /** Whether there is a session to serve from. False only after an exclusive reconnect failed. */
@@ -331,7 +384,7 @@ export class ModuleRuntime {
     }
     let next: Connection;
     try {
-      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files);
+      next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files, this.#browsers);
     } catch (error) {
       const problem = error instanceof Error ? error.message : String(error);
       this.#logger.warn("kept the working session; the new credentials did not check out", {
@@ -407,7 +460,7 @@ export class ModuleRuntime {
 
       if (this.#dismissed) return { swapped: false };
       try {
-        next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files);
+        next = await ModuleRuntime.#connect(this.#adapter, this.#env, store, this.#limiter, this.#logger, this.#account, this.#persistence, this.#files, this.#browsers);
       } catch (error) {
         const problem = error instanceof Error ? error.message : String(error);
         this.#down = problem;
@@ -475,7 +528,10 @@ export class ModuleRuntime {
     this.#dismissed = true;
     // Only the live session: one a reload already swapped out closes on its
     // own leases, and is not this call's to cut short.
-    if (this.#borrowed === 0) await this.#shut(this.#live.session);
+    if (this.#borrowed === 0) {
+      await this.#shut(this.#live.session);
+      await this.#closeBrowsers();
+    }
     // The lock waits for every session, including those still parked.
     await this.#releaseLockIfAllClosed();
   }
@@ -486,6 +542,7 @@ export class ModuleRuntime {
     const open = [this.#live.session, ...this.#retiring.keys()];
     this.#retiring.clear();
     await Promise.allSettled(open.map((session) => this.#shut(session)));
+    await this.#closeBrowsers();
     this.#wakeDrainWaiters();
     // Not unconditionally: a reload that is connecting right now gives the lock
     // back itself once it has closed the session it opens.

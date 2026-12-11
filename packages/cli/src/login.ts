@@ -1,5 +1,3 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import {
   accountEnvName,
   assertPersistable,
@@ -15,6 +13,16 @@ import {
   type OAuthSpec,
   type SecretStore,
 } from "@pontix/core";
+import {
+  CDP_URL,
+  connectRemoteBrowser,
+  launchBrowser,
+  loadPlaywright,
+  resolveCdpEndpoint,
+  type PwBrowser,
+  type PwModule,
+  type PwPage,
+} from "@pontix/mcp-runtime";
 import { createJsonLogin, createTerminalLogin, type JsonLogin } from "./login-io.js";
 import { openInBrowser, startLoopbackListener } from "./login-loopback.js";
 import { loadAdapter as realLoadAdapter } from "./registry.js";
@@ -64,16 +72,8 @@ export interface RunLoginDeps {
   readonly sigtermGraceMs?: number;
 }
 
-const INSTALL_HINT =
-  "The browser login needs Playwright, which pontix does not install. Install it where pontix can find it " +
-  "(for example: npm install -g playwright-core) and have Google Chrome available, or set PONTIX_LOGIN_BROWSER " +
-  "to the path of a Chromium or Chrome executable.";
+export { resolveCdpEndpoint };
 
-/**
- * Where a browser that is already running can be driven from, for installs with
- * no display of their own (the Docker sidecar). Unset, a Chrome is launched here.
- */
-const CDP_URL = "PONTIX_LOGIN_CDP_URL";
 /** Where the person watches that browser; only used to say so. */
 const VIEW_URL = "PONTIX_LOGIN_VIEW_URL";
 
@@ -578,36 +578,6 @@ function browserSignIn(
   };
 }
 
-/** Minimal shapes of what is used from Playwright, so no type package is needed. */
-interface PwRequest {
-  url(): string;
-  method(): string;
-}
-interface PwResponse {
-  headers(): Record<string, string>;
-  url(): string;
-  status(): number;
-  request(): PwRequest;
-  text(): Promise<string>;
-}
-interface PwPage {
-  on(event: "response", handler: (response: PwResponse) => void): void;
-  on(event: "requestfailed" | "request", handler: (request: PwRequest) => void): void;
-  on(event: "close", handler: () => void): void;
-  goto(url: string): Promise<unknown>;
-}
-interface PwContext {
-  newPage(): Promise<PwPage>;
-  close(): Promise<void>;
-}
-interface PwBrowser {
-  newPage(): Promise<PwPage>;
-  newContext(options?: { viewport?: null }): Promise<PwContext>;
-  /** A connected browser's own contexts; the first is its default window. */
-  contexts?(): Array<{ pages(): PwPage[] }>;
-  close(): Promise<void>;
-}
-
 /**
  * What the remote browser's own window shows once a sign-in is over. Its tab
  * cannot be closed (it is the browser the viewer shows), and a blank one left
@@ -620,13 +590,6 @@ const SIGN_IN_OVER_PAGE =
       "<h1>The sign-in window is closed</h1>" +
       "<p>Go back to the Pontix panel to see whether it worked. You can leave this tab open.</p></body>",
   );
-interface PwModule {
-  chromium: {
-    launch(options: Record<string, unknown>): Promise<PwBrowser>;
-    connectOverCDP(endpoint: string): Promise<PwBrowser>;
-  };
-}
-
 /** A page to sign in on, and how to put away exactly what was opened for it. */
 interface LoginPage {
   readonly page: PwPage;
@@ -645,14 +608,6 @@ function remoteBrowserNotice(env: NodeJS.ProcessEnv, es: boolean): string | unde
   return view === ""
     ? "The sign-in opens in the sign-in browser. Complete it there; the window closes by itself when you are done."
     : `The sign-in opens in the sign-in browser: open it at ${view} and complete it there. The window closes by itself when you are done.`;
-}
-
-/** Loads Playwright if it is there. Non-literal specifier: nothing resolves or installs it. */
-async function loadPlaywright(): Promise<PwModule> {
-  const specifier = "playwright-core";
-  const mod = (await import(specifier).catch(() => undefined)) as PwModule | undefined;
-  if (mod === undefined || mod.chromium === undefined) throw new Error(INSTALL_HINT);
-  return mod;
 }
 
 /** Real capture: a headed browser, built lazily so tests and `serve` never load it. */
@@ -699,57 +654,6 @@ export function matchesRedirect(url: string, redirectUri: string): boolean {
   return rest === "" || rest[0] === "?" || rest[0] === "#" || rest[0] === "/";
 }
 
-/** Starts the person's visible browser; the window is theirs to sign in with. */
-async function launchBrowser(pw: PwModule): Promise<PwBrowser> {
-  const executable = process.env["PONTIX_LOGIN_BROWSER"];
-  return await pw.chromium
-    .launch(
-      executable === undefined || executable === ""
-        ? { headless: false, channel: "chrome" }
-        : { headless: false, executablePath: executable },
-    )
-    .catch((error: unknown) => {
-      // Playwright is installed (we loaded it); the browser itself would not
-      // start. That is a different problem from a missing library, so the real
-      // cause is kept rather than replaced with the install hint.
-      const cause = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `Could not start a browser. Install Google Chrome, or set PONTIX_LOGIN_BROWSER to a Chromium or ` +
-          `Chrome executable. (${cause})`,
-      );
-    });
-}
-
-/**
- * The address to hand to Playwright for a remote browser.
- *
- * Chromium answers DevTools HTTP requests only when the Host header is an IP
- * address or `localhost`, so a compose service name such as `browser` is
- * refused. Resolving the name here makes the Host header an IP and keeps the
- * configured value a readable service name. Only the host is replaced: scheme,
- * port and path are the operator's.
- */
-export async function resolveCdpEndpoint(
-  raw: string,
-  resolve: (host: string) => Promise<{ address: string; family: number }> = (host) => lookup(host),
-): Promise<string> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
-  }
-  if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) {
-    throw new Error(`${CDP_URL} must start with http://, https://, ws:// or wss://.`);
-  }
-  // `hostname` keeps the brackets of an IPv6 literal.
-  const bare = url.hostname.replace(/^\[|\]$/g, "");
-  if (isIP(bare) !== 0 || bare === "localhost") return raw;
-  const found = await resolve(bare);
-  url.hostname = found.family === 6 ? `[${found.address}]` : found.address;
-  return url.toString().replace(/\/$/, "");
-}
-
 /**
  * Opens a page to sign in on: in a browser started here, or, when
  * `PONTIX_LOGIN_CDP_URL` is set, in one that is already running.
@@ -771,22 +675,7 @@ async function openLoginPage(pw: PwModule, env: NodeJS.ProcessEnv = process.env)
     }
   }
 
-  let origin: string;
-  try {
-    origin = new URL(configured).origin;
-  } catch {
-    // Reported without the value: it may carry credentials.
-    throw new Error(`${CDP_URL} is not a valid URL. Expected something like http://browser:9223.`);
-  }
-  let browser: PwBrowser;
-  try {
-    browser = await pw.chromium.connectOverCDP(await resolveCdpEndpoint(configured));
-  } catch (error) {
-    const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-    throw new Error(
-      `Could not reach the sign-in browser at ${origin}. Is the browser service running and on the same network? (${cause})`,
-    );
-  }
+  const browser = await connectRemoteBrowser(pw, configured);
   try {
     // `viewport: null` so the page takes the window's real size. Playwright
     // otherwise pins every page at 1280x720, and in a viewer window smaller
