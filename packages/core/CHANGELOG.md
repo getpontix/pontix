@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.7.0...@pontix/core@0.8.0) (2026-12-11)
+
+
+### Features
+
+* **core:** let an adapter declare origins for a real browser ([#145](https://github.com/getpontix/pontix/issues/145)) ([eb75b70](https://github.com/getpontix/pontix/commit/eb75b70bac74568daa50ba17993c69e52490c7f9))
+* **datadis:** electricity supplies, contract, consumption and max power from Datadis ([#143](https://github.com/getpontix/pontix/issues/143)) ([140ed67](https://github.com/getpontix/pontix/commit/140ed678f5904c79d24a8bddcc0df87ca1b2c6ae))
+* **panel:** fetch a connector's icon through the real browser ([#149](https://github.com/getpontix/pontix/issues/149)) ([2802851](https://github.com/getpontix/pontix/commit/2802851d681d3c7d697d03f895d6ba7cf2a561ba))
+
 ## [0.7.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.6.1...@pontix/core@0.7.0) (2026-12-10)
 
 

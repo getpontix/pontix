@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-alsa",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for ALSA, the Spanish coach company: station search, bus journeys with fares for a date, and the fare packages of a journey. Anonymous and read-only; it runs inside a real browser, which must be configured.",
   "keywords": [
     "pontix",

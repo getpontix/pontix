@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-alsa@0.1.0...@pontix/adapter-alsa@0.2.0) (2026-12-11)
+
+
+### Features
+
+* **alsa:** bus journeys, fares and fare packages from ALSA ([#148](https://github.com/getpontix/pontix/issues/148)) ([d6c1caf](https://github.com/getpontix/pontix/commit/d6c1caf49a9dd6e3b0beb66221624c512cdb18f6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.8.0
+  * peerDependencies
+    * @pontix/core bumped to 0.8.0

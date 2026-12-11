@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-renfe",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Pontix connector for Renfe: station search, train timetables, one-way fares and real-time train status, from Renfe's open data (CC BY 4.0) and its public sales site. Anonymous and read-only.",
   "keywords": [
     "pontix",

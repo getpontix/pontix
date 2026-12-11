@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.12.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.11.0...@pontix/mcp-runtime@0.12.0) (2026-12-11)
+
+
+### Features
+
+* **mcp-runtime:** run an adapter's calls in a real browser page ([#146](https://github.com/getpontix/pontix/issues/146)) ([92b55cf](https://github.com/getpontix/pontix/commit/92b55cf4fa2d44a6bb0f161f3d23d0b3b7af8134))
+* **panel:** fetch a connector's icon through the real browser ([#149](https://github.com/getpontix/pontix/issues/149)) ([2802851](https://github.com/getpontix/pontix/commit/2802851d681d3c7d697d03f895d6ba7cf2a561ba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.8.0
+
 ## [0.11.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.10.0...@pontix/mcp-runtime@0.11.0) (2026-12-10)
 
 

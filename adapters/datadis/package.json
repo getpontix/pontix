@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-datadis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for Datadis, the platform of the Spanish electricity distributors: signs in with your own Datadis account and reads your supply points, contract, hourly consumption and maximum power. Read-only.",
   "keywords": [
     "pontix",
