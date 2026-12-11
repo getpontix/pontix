@@ -42,6 +42,13 @@
       "category": "utility",
       "status": "installable",
       "package": "@pontix/adapter-datadis"
+    },
+    {
+      "id": "alsa",
+      "name": "ALSA",
+      "category": "transport",
+      "status": "installable",
+      "package": "@pontix/adapter-alsa"
     }
   ]
 }

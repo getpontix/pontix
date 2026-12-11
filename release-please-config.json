@@ -60,6 +60,9 @@
     },
     "adapters/datadis": {
       "component": "@pontix/adapter-datadis"
+    },
+    "adapters/alsa": {
+      "component": "@pontix/adapter-alsa"
     }
   }
 }
