@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.0](https://github.com/getpontix/pontix/compare/pontix@0.21.1...pontix@0.22.0) (2026-12-11)
+
+
+### Features
+
+* **fuel:** Spanish fuel prices from the Ministry's open data ([#126](https://github.com/getpontix/pontix/issues/126)) ([9f73952](https://github.com/getpontix/pontix/commit/9f73952ee9012e958d6bb8610c5b95cfed3da7ba))
+
+
+### Bug Fixes
+
+* **panel:** bound one connector install with an overall deadline ([#132](https://github.com/getpontix/pontix/issues/132)) ([12801a2](https://github.com/getpontix/pontix/commit/12801a2d092cefc0a3ef1e4ce0429ad3d91394b5))
+* **release:** a 409 from npm trust means already trusted, not a failure ([#116](https://github.com/getpontix/pontix/issues/116)) ([c239c3b](https://github.com/getpontix/pontix/commit/c239c3b0cc89191c1400ac906e7f7313cf4497b9))
+
 ## [0.21.1](https://github.com/getpontix/pontix/compare/pontix@0.21.0...pontix@0.21.1) (2026-12-10)
 
 
