@@ -1,6 +1,6 @@
 import { defineTool, PontixError, z } from "@pontix/core/adapter";
 import { ADAPTER_ID } from "../mappers.js";
-import { distanceKm } from "../parse.js";
+import { greatCircleKm, toTenthKm } from "../parse.js";
 import { inMunicipality, resolveProvinces } from "../places.js";
 import { resolveProduct, unitOf } from "../products.js";
 import { ATTRIBUTION, type Product, type Station, type StationHit } from "../shapes.js";
@@ -80,8 +80,11 @@ export function rank(
     if (point !== undefined) {
       // A station with no coordinates cannot be placed on a radius.
       if (station.latitude === null || station.longitude === null) continue;
-      distance = distanceKm(point.latitude, point.longitude, station.latitude, station.longitude);
-      if (distance > input.radiusKm) continue;
+      // Compared unrounded, so a station just outside the radius is not let in
+      // by the 100 m rounding the result shows.
+      const km = greatCircleKm(point.latitude, point.longitude, station.latitude, station.longitude);
+      if (km > input.radiusKm) continue;
+      distance = toTenthKm(km);
     }
     hits.push(toHit(station, station.price ?? 0, unit, distance));
   }

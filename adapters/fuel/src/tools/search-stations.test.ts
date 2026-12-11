@@ -55,6 +55,14 @@ describe("search by point", () => {
     expect(out.stations.every((station) => (station.distanceKm as number) <= 3)).toBe(true);
   });
 
+  it("compares the radius with the unrounded distance, so the shown rounding lets no station in", async () => {
+    // Station 14940 is 4.627 km from the point and shows as 4.6 km.
+    const tight = await run({ product: "GOA", ...SANTANDER_CENTRE, radiusKm: 4.61 });
+    const loose = await run({ product: "GOA", ...SANTANDER_CENTRE, radiusKm: 4.63 });
+    expect(tight.stations.map((station) => station.stationId)).not.toContain("14940");
+    expect(loose.stations.find((station) => station.stationId === "14940")?.distanceKm).toBe(4.6);
+  });
+
   it("reaches Torrelavega only with a wide enough radius", async () => {
     const near = await run({ product: "GOA", ...SANTANDER_CENTRE, radiusKm: 10 });
     const wide = await run({ product: "GOA", ...SANTANDER_CENTRE, radiusKm: 50 });
