@@ -19,7 +19,7 @@ describe("the manifest", () => {
   it("declares the one origin it opens in a browser, and needs no credential", () => {
     expect(adapter.browserOrigins).toEqual(["https://www.alsa.es"]);
     expect(adapter.credentials.fields).toEqual([]);
-    expect(adapter.sourceKind).toBe("browser_automation");
+    expect(adapter.sourceKind).toBe("private_api");
   });
 
   it("describes every tool in English and Spanish, read-only, with the source line", () => {

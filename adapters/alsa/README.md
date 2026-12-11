@@ -5,7 +5,7 @@ stations on a date with their fares, and the fare packages of a journey, as a
 visitor to alsa.es sees them.
 
 - Category: `transport`, country `ES`.
-- Source kind: `browser_automation`. The data comes from the site's own,
+- Source kind: `private_api`, reached through a real browser. The data comes from the site's own,
   undocumented portal calls, so it can break without warning.
 - Access: anonymous and read-only. No account, no sign-in, no credential.
 - Field names confirmed 2026-12-11 against the live site, from a real browser.

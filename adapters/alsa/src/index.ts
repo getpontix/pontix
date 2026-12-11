@@ -24,7 +24,7 @@ export default defineAdapter<AlsaSession>({
   displayName: "ALSA",
   homepage: SITE,
   // The site's own, undocumented portal calls, read through a browser: the least stable kind of source.
-  sourceKind: "browser_automation",
+  sourceKind: "private_api",
   category: "transport",
   country: "ES",
   verifiedAt: "2026-12-11",

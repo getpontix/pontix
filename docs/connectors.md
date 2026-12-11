@@ -250,7 +250,7 @@ maritime stations, routes. See [../adapters/fuel/README.md](../adapters/fuel/REA
 
 | | |
 | --- | --- |
-| Source | `browser_automation` — the portal calls of alsa.es, run as same-origin fetches inside a page of a real browser (`browserOrigins`); behind Imperva bot protection that a plain request never passes |
+| Source | `private_api` — the portal calls of alsa.es, run as same-origin fetches inside a page of a real browser (`browserOrigins`); behind Imperva bot protection that a plain request never passes |
 | Category | `transport` |
 | Country | `ES` |
 | **Field names confirmed** | **2026-12-11, from a real browser: the origin and destination lists, the journey list with fares, and the fare packages** |
