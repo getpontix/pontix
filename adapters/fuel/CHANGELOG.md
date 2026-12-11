@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-fuel@0.2.0...@pontix/adapter-fuel@0.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **fuel:** refuse a place fragment that fits several, and compare the radius unrounded ([#141](https://github.com/getpontix/pontix/issues/141)) ([0dc084d](https://github.com/getpontix/pontix/commit/0dc084d5b636a4f7d650738781cf27228e16a358))
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-fuel@0.1.0...@pontix/adapter-fuel@0.2.0) (2026-12-11)
 
 

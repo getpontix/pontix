@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-fuel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Pontix connector for fuel prices in Spain: the cheapest petrol, diesel and other fuels at the stations near a point or in a town, from the Ministry's open data. Anonymous and read-only.",
   "keywords": [
     "pontix",

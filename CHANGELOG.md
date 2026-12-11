@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/getpontix/pontix/compare/pontix@0.22.0...pontix@0.22.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** name npm's error code, retry a Sigstore or registry hiccup once ([#137](https://github.com/getpontix/pontix/issues/137)) ([5e1e5ee](https://github.com/getpontix/pontix/commit/5e1e5eeb5845a9131dc50b97fcadb02ab73652ea))
+
 ## [0.22.0](https://github.com/getpontix/pontix/compare/pontix@0.21.1...pontix@0.22.0) (2026-12-11)
 
 

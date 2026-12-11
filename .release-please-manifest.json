@@ -1,5 +1,5 @@
 {
-  ".": "0.22.0",
+  ".": "0.22.1",
   "packages/core": "0.7.0",
   "packages/mcp-runtime": "0.11.0",
   "packages/cli": "0.21.0",
@@ -12,5 +12,5 @@
   "adapters/infojobs": "0.6.0",
   "adapters/renfe": "0.4.0",
   "adapters/lupa": "0.3.0",
-  "adapters/fuel": "0.2.0"
+  "adapters/fuel": "0.2.1"
 }
