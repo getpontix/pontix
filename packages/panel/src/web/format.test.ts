@@ -3,6 +3,7 @@ import { STRINGS } from "./i18n.js";
 import {
   ago,
   categoryLabel,
+  sourceKindLabel,
   checkVerdict,
   describes,
   esc,
@@ -215,5 +216,17 @@ describe("layerRefusalText", () => {
     expect(layerRefusalText(STRINGS.en, "weird", "server said")).toBe("server said");
     expect(layerRefusalText(STRINGS.en, "weird")).toBe(STRINGS.en.layerRefusals["other"]);
     expect(layerRefusalText(STRINGS.en, "constructor")).toBe(STRINGS.en.layerRefusals["other"]);
+  });
+});
+
+describe("naming a source kind", () => {
+  it("translates the ones pontix declares", () => {
+    expect(sourceKindLabel(STRINGS.en, "browser_automation")).toBe("Browser automation");
+    expect(sourceKindLabel(STRINGS.es, "authorized_export")).toBe("Exportación autorizada");
+    expect(sourceKindLabel(STRINGS.es, "private_api")).toBe("API privada");
+  });
+
+  it("falls back to the raw value for an unknown one", () => {
+    expect(sourceKindLabel(STRINGS.es, "carrier_pigeon")).toBe("carrier_pigeon");
   });
 });

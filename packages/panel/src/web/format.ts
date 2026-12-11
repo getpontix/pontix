@@ -156,6 +156,11 @@ export function categoryLabel(t: Strings, key: string): string {
   return (t.categories as Readonly<Record<string, string>>)[key] ?? key;
 }
 
+/** A source kind's name in the panel's language, or the raw value when unknown. */
+export function sourceKindLabel(t: Strings, kind: string): string {
+  return (t.sourceKinds as Readonly<Record<string, string>>)[kind] ?? kind;
+}
+
 /** What a connection test answered, as the page receives it. */
 export interface Verdict {
   readonly code?: string;

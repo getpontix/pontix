@@ -1,5 +1,5 @@
 import type { ModuleUpdate, PanelAccount, PanelModule } from "../contract.js";
-import { describes, esc, layerRefusalText, mark, statusOf, summarise } from "../format.js";
+import { describes, esc, layerRefusalText, mark, sourceKindLabel, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
 
@@ -87,10 +87,10 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
     `<article class="row${module.enabled ? "" : " off"}" data-id="${esc(module.id)}">` +
     `<div class="head">` +
     mark(module.id, module.displayName, brandOf(state, module.id), state.icons) +
-    `<span><span class="id">${esc(module.id)}</span>` +
+    `<span><span class="id">${esc(module.displayName)}</span>` +
     (module.version === undefined ? "" : `<span class="ver">v${esc(module.version)}</span>`) +
     ` ` +
-    `<span class="name">${esc(module.displayName)} · ${esc(module.sourceKind)}</span></span>` +
+    `<span class="name">${esc(sourceKindLabel(t, module.sourceKind))}</span></span>` +
     `<span class="state">` +
     (update === undefined
       ? ""
@@ -99,7 +99,7 @@ function row(module: PanelModule, state: AppState, t: Strings): string {
       ? `<span class="unconfirmed" title="${esc(fieldNames(module, t).text)}">${esc(t.unverified)}</span> `
       : "") +
     `<span class="lamp ${status.cls}"></span>${esc(status.text)}</span>` +
-    `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: module.id }))}">` +
+    `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: module.displayName }))}">` +
     `<input type="checkbox"${module.enabled ? " checked" : ""}>` +
     `<span class="track"></span><span class="knob"></span></label>` +
     `</div>` +

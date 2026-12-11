@@ -220,7 +220,7 @@ function entry(row: Row, group: Group, state: AppState, t: Strings): string {
 
   return (
     `<article class="ctile" data-id="${esc(row.id)}"><div class="ctile-top">${art}` +
-    `<span class="ctile-names"><span class="id">${esc(row.id)}</span> <span class="name">${esc(row.name)}</span></span>` +
+    `<span class="ctile-names"><span class="id">${esc(row.name)}</span></span>` +
     (group === "added" ? `<span class="pill live">${esc(t.catalogActive)}</span>` : "") +
     `</div>` +
     (row.description === undefined ? "" : `<p class="ctile-desc">${esc(row.description)}</p>`) +
