@@ -23,7 +23,7 @@ export function stationsPath(originId?: string): string {
   const resource = originId === undefined ? "GetOriginsResourceCommand" : "GetDestinationsResourceCommand";
   return (
     `/home?p_p_id=${JOURNEY_PORTLET}&p_p_lifecycle=2&p_p_state=normal&p_p_mode=view&p_p_resource_id=${resource}` +
-    `&p_p_cacheability=cacheLevelPage&usualStations=true` +
+    `&p_p_cacheability=cacheLevelPage&usualStations=false` +
     (originId === undefined ? "" : `&originStationId=${encodeURIComponent(originId)}`)
   );
 }
@@ -143,7 +143,8 @@ export async function createSession(context: AdapterContext): Promise<AlsaSessio
         parseStations(await page.json(stationsPath(originId), originId === undefined ? "listing origins" : "listing destinations")),
       )
         .then((stations) => {
-          lists.set(key, stations);
+          // An empty list is not a list: caching it would hide every station for a day.
+          if (stations.length > 0) lists.set(key, stations);
           return stations;
         })
         .finally(() => loading.delete(key));

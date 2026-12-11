@@ -18,7 +18,7 @@ const ROUTES = {
 
 describe("the paths", () => {
   it("lists origins, and destinations with the origin's id", () => {
-    expect(stationsPath()).toContain("p_p_resource_id=GetOriginsResourceCommand&p_p_cacheability=cacheLevelPage&usualStations=true");
+    expect(stationsPath()).toContain("p_p_resource_id=GetOriginsResourceCommand&p_p_cacheability=cacheLevelPage&usualStations=false");
     expect(stationsPath()).not.toContain("originStationId");
     expect(stationsPath("425")).toContain("GetDestinationsResourceCommand");
     expect(stationsPath("425")).toMatch(/&originStationId=425$/);
@@ -165,6 +165,17 @@ describe("the session", () => {
     fail = false;
     await expect(retry.stations()).resolves.toHaveLength(3);
     expect(flaky.pages).toHaveLength(2);
+  });
+
+  it("does not keep an empty list, so the next call asks again", async () => {
+    let empty = true;
+    const browser = fakeBrowser({ ...ROUTES, GetOriginsResourceCommand: () => (empty ? json([]) : json(ORIGINS_FIXTURE)) });
+    const session = await createSession(contextWith(browser));
+    await expect(session.stations()).resolves.toHaveLength(0);
+    empty = false;
+    await expect(session.stations()).resolves.toHaveLength(3);
+    await session.stations();
+    expect(browser.pages).toHaveLength(2);
   });
 
   it("has nothing to check at start and nothing to release", async () => {

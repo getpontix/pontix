@@ -47,7 +47,7 @@ None. The connector declares no credential field.
 
 | Tool | Read-only | What it does |
 | --- | --- | --- |
-| `alsa_search_stations` | yes | `query` (every word must match, any case, accents ignored) and optional `originId`. Without `originId` it searches every origin; with it, only the destinations reachable from that origin. Returns id, name, province and, for a city with several stops, its `stops`. Station lists are kept 24 hours |
+| `alsa_search_stations` | yes | `query` (every word must match, any case, accents ignored) and optional `originId`. Without `originId` it searches every origin; with it, only the destinations reachable from that origin. Returns id, name, province and, for a city with several stops, its `stops`. Station lists are the full ones (not only the usual stations of a visitor with history), and are kept 24 hours when not empty |
 | `alsa_search_journeys` | yes | `originId`, `destinationId`, `date` (`YYYY-MM-DD`) and `adults` (default 1). One way. Returns each journey with its `index`, departure and arrival date and time, line, service types, transfers, duration, night bus, wifi, whether it can be booked, and every fare (name, what it allows, price in euros), plus the cheapest price. Cached 5 minutes |
 | `alsa_get_fare_packages` | yes | The same search fields plus `journeyIndex` from the journey list. Returns the packages (extras such as free changes, seat choice, luggage): id, name, price, usual price, recommended, enabled, what it includes and its conditions as plain text. Cached 5 minutes |
 
