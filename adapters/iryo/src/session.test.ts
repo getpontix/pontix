@@ -156,6 +156,13 @@ describe("errors", () => {
     await expect(noToken.journeys(search)).rejects.toMatchObject({ code: "upstream_changed" });
   });
 
+  it("reports an HTML outage page as unavailable, and an HTML 403 as the human check", async () => {
+    const outage = await createSession(contextWith(fakeBrowser({ ...ROUTES, "/b2c/support/stations": html("<html>502</html>", 502) })));
+    await expect(outage.stations()).rejects.toMatchObject({ code: "upstream_unavailable", upstreamStatus: 502 });
+    const check = await createSession(contextWith(fakeBrowser({ ...ROUTES, "/b2c/support/stations": html("<html>Just a moment</html>", 403) })));
+    await expect(check.stations()).rejects.toMatchObject({ code: "human_check_required" });
+  });
+
   it("never carries the key in any error, whatever fails", async () => {
     const failures = [
       { ...ROUTES, "/b2c/support/stations": html("", 503) },

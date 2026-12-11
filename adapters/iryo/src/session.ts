@@ -60,8 +60,9 @@ class IryoPage {
     try {
       parsed = JSON.parse(result.text);
     } catch {
-      // HTML where JSON belongs is the site's human check again.
-      if (looksLikeHtml(result.text, result.contentType)) throw humanCheck();
+      // HTML where JSON belongs is the site's human check again, which Cloudflare
+      // serves with 403 (or 200 once the page swaps in). An HTML 5xx is an outage page.
+      if (looksLikeHtml(result.text, result.contentType) && result.status < 500) throw humanCheck();
       throw unavailable(`iryo did not answer JSON while ${what}.`, result.status);
     }
     if (result.status < 200 || result.status >= 300) throw unavailable(`iryo answered HTTP ${result.status} while ${what}.`, result.status);
