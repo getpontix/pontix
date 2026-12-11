@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FAILURE_TTL_MS, IconFetcher, isFetchableIconUrl, sniff } from "./icon-fetch.js";
+import { FAILURE_TTL_MS, IconFetcher, isFetchableIconUrl, sniff, type IconBrowser } from "./icon-fetch.js";
 import { MAX_ICON_BYTES } from "./icons.js";
 
 /**
@@ -295,5 +295,114 @@ describe("sniff and the URL gate", () => {
     expect(isFetchableIconUrl("https://tienda.example.test/favicon.ico?v=2")).toBe(true);
     expect(isFetchableIconUrl("https://example.test/icon.svg")).toBe(false);
     expect(isFetchableIconUrl("https://example.test/icon")).toBe(false);
+  });
+});
+
+describe("the browser fallback", () => {
+  const ORIGIN = "https://www.shop.test";
+  const URL_ICO = `${ORIGIN}/favicon.ico`;
+  const html = (): Response => new Response("<html>challenge</html>", { status: 200, headers: { "content-type": "text/html" } });
+  const answer = (over: Partial<{ status: number; contentType: string | null; bytes: Uint8Array; tooLarge: boolean }> = {}) => ({
+    status: 200,
+    contentType: "image/vnd.microsoft.icon",
+    bytes: ICO,
+    tooLarge: false,
+    ...over,
+  });
+
+  function withBrowser(browser: IconBrowser, plain: () => Response | Promise<Response> = html) {
+    const fetchFn = vi.fn(async () => plain());
+    const instance = new IconFetcher({ dir: icons, fetch: fetchFn as never, browser, log, browserTimeoutMs: 200 });
+    return { instance, fetchFn };
+  }
+
+  async function go(instance: IconFetcher, origins: unknown, url = URL_ICO): Promise<void> {
+    instance.ensure("shop", url, origins);
+    await instance.settled(2_000);
+  }
+
+  it("fetches through the browser when the plain request gets HTML, asking for the page of the icon's origin", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance, fetchFn } = withBrowser(browser);
+    await go(instance, [ORIGIN]);
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(browser).toHaveBeenCalledWith("shop", [ORIGIN], `${ORIGIN}/`, "/favicon.ico", MAX_ICON_BYTES, expect.any(AbortSignal));
+    expect(readFileSync(join(icons, "shop.ico"))).toEqual(Buffer.from(ICO));
+  });
+
+  it("uses the browser when the plain request fails outright", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance } = withBrowser(browser, () => Promise.reject(new Error("socket hang up")));
+    await go(instance, [ORIGIN]);
+    expect(existsSync(join(icons, "shop.ico"))).toBe(true);
+  });
+
+  it("does not ask the browser when the plain request works", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance } = withBrowser(browser, () => image(PNG));
+    await go(instance, [ORIGIN]);
+    expect(browser).not.toHaveBeenCalled();
+    expect(existsSync(join(icons, "shop.png"))).toBe(true);
+  });
+
+  it.each([
+    ["no declaration", undefined],
+    ["an empty declaration", []],
+    ["an invalid declaration", ["http://www.shop.test"]],
+    ["another origin", ["https://other.test"]],
+    ["a look-alike origin", ["https://www.shop.test.evil.test"]],
+  ])("does not ask the browser with %s", async (_name, origins) => {
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance } = withBrowser(browser);
+    await go(instance, origins);
+    expect(browser).not.toHaveBeenCalled();
+    expect(existsSync(icons)).toBe(false);
+  });
+
+  it("rejects a browser answer that is not an allowed raster type, and logs it", async () => {
+    const { instance } = withBrowser(async () => answer({ contentType: "image/svg+xml", bytes: new TextEncoder().encode("<svg/>") }));
+    await go(instance, [ORIGIN]);
+    expect(existsSync(icons)).toBe(false);
+    expect(String(log.mock.calls[0]?.[0])).toContain("through the browser");
+    expect(String(log.mock.calls[0]?.[0])).toContain("content type image/svg+xml");
+  });
+
+  it.each([
+    ["bytes that are not the type claimed", answer({ bytes: new TextEncoder().encode("<html>") })],
+    ["a failing status", answer({ status: 403 })],
+    ["a body over the limit", answer({ tooLarge: true })],
+    ["an empty body", answer({ bytes: new Uint8Array(0) })],
+  ])("rejects %s", async (_name, result) => {
+    const { instance } = withBrowser(async () => result);
+    await go(instance, [ORIGIN]);
+    expect(existsSync(icons)).toBe(false);
+  });
+
+  it("gives up after the browser timeout, leaving the generic icon", async () => {
+    const { instance } = withBrowser(() => new Promise(() => undefined));
+    await go(instance, [ORIGIN]);
+    expect(existsSync(icons)).toBe(false);
+    expect(String(log.mock.calls[0]?.[0])).toContain("timed out");
+  });
+
+  it("aborts the signal it handed the browser when the timeout fires", async () => {
+    let signal: AbortSignal | undefined;
+    const { instance } = withBrowser((_id, _o, _p, _path, _max, given) => {
+      signal = given;
+      return new Promise(() => undefined);
+    });
+    await go(instance, [ORIGIN]);
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("never replaces an operator's file, and remembers the failure like a plain one", async () => {
+    mkdirSync(icons, { recursive: true });
+    writeFileSync(join(icons, "shop.png"), "theirs");
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance } = withBrowser(browser);
+    await go(instance, [ORIGIN]);
+    expect(browser).not.toHaveBeenCalled();
+    expect(readFileSync(join(icons, "shop.png"), "utf8")).toBe("theirs");
   });
 });

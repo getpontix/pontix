@@ -6,10 +6,14 @@ import { startModules } from "./server.js";
 
 const SHOP = "https://www.shop.test";
 
+// What `loadPlaywright` imports for a pool a runtime creates for itself.
+const mocked = vi.hoisted(() => ({ connectOverCDP: vi.fn(), launch: vi.fn() }));
+vi.mock("playwright-core", () => ({ chromium: mocked }));
+
 /** A Playwright that opens nothing: it records what the host asked of it. */
 function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetched?: unknown } = {}) {
   const evaluated: Array<{ fn: (arg: never) => unknown; arg: unknown }> = [];
-  const contexts: Array<{ close: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
+  const contexts: Array<{ close: ReturnType<typeof vi.fn>; newPage: ReturnType<typeof vi.fn>; pages: Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> }> = [];
   const disconnected: Array<() => void> = [];
   const browser = {
     newPage: vi.fn(),
@@ -21,7 +25,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
       const context = {
         close: vi.fn(async () => undefined),
         pages: [] as Array<{ goto: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
-        newPage: async () => {
+        newPage: vi.fn(async () => {
           let visited = "";
           const page = {
             on: vi.fn(),
@@ -37,7 +41,7 @@ function fakePlaywright(options: { pageUrl?: (visited: string) => string; fetche
           };
           context.pages.push(page);
           return page;
-        },
+        }),
       };
       contexts.push(context);
       return context;
@@ -143,6 +147,40 @@ describe("a browser host", () => {
     expect(seen[0]?.[1]).toMatchObject({ method: "POST", credentials: "same-origin", body: "q=1" });
   });
 
+  it("reads the bytes of a same-origin path with one fixed function, and closes the page", async () => {
+    const fake = fakePlaywright({ fetched: { status: 200, contentType: "image/png", base64: Buffer.from([1, 2, 3]).toString("base64"), tooLarge: false } });
+    const result = await pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "/favicon.ico", 1000);
+
+    expect(result).toEqual({ status: 200, contentType: "image/png", bytes: Uint8Array.from([1, 2, 3]), tooLarge: false });
+    expect(fake.evaluated[0]?.arg).toEqual({ path: "/favicon.ico", maxBytes: 1000, timeoutMs: 15_000 });
+    expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
+
+    const call = fake.evaluated[0];
+    vi.stubGlobal("fetch", async () => ({
+      status: 200,
+      headers: { get: () => "image/png" },
+      arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer,
+    }));
+    try {
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg)).resolves.toEqual({
+        status: 200,
+        contentType: "image/png",
+        base64: "AQID",
+        tooLarge: false,
+      });
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)({ path: "/x", maxBytes: 2, timeoutMs: 1000 })).resolves.toMatchObject({ tooLarge: true, base64: "" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses bytes from an origin the caller did not declare, or a cross-origin path", async () => {
+    const fake = fakePlaywright();
+    await expect(pool(fake.pw).fetchBytes("shop", [SHOP], "https://evil.test/", "/favicon.ico", 10)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "//evil.test/x", 10)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(fake.contexts[0]?.pages[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps one context for an adapter across two opens, and starts the browser once", async () => {
     const fake = fakePlaywright();
     const host = pool(fake.pw).host("shop", [SHOP]);
@@ -166,6 +204,43 @@ describe("a browser host", () => {
 
     expect(fake.launch).toHaveBeenCalledTimes(1);
     expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the in-page fetch its own deadline, which aborts a response that never comes", async () => {
+    const fake = fakePlaywright({ fetched: { status: 200, contentType: null, base64: "", tooLarge: false } });
+    await pool(fake.pw).fetchBytes("shop", [SHOP], `${SHOP}/`, "/favicon.ico", 1000, 20);
+    const call = fake.evaluated[0];
+    expect((call?.arg as { timeoutMs: number }).timeoutMs).toBe(20);
+
+    vi.stubGlobal("fetch", (_path: string, init: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+    );
+    try {
+      await expect((call?.fn as (arg: unknown) => Promise<unknown>)(call?.arg)).rejects.toThrow("aborted");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the contexts of two accounts of one adapter apart, and evicting one leaves the other", async () => {
+    const fake = fakePlaywright();
+    const shared = pool(fake.pw);
+    const first = shared.host("shop", [SHOP], "first");
+    const second = shared.host("shop", [SHOP], "second");
+    await first.open(`${SHOP}/a`);
+    await second.open(`${SHOP}/a`);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+
+    fake.contexts[0]?.newPage.mockRejectedValueOnce(new Error("context closed"));
+    await expect(first.open(`${SHOP}/b`)).rejects.toMatchObject({ code: "upstream_unavailable" });
+    await second.open(`${SHOP}/b`);
+
+    expect(fake.contexts[1]?.close).not.toHaveBeenCalled();
+    expect(fake.contexts[1]?.pages).toHaveLength(2);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    // The primary account has a context of its own too.
+    await shared.host("shop", [SHOP]).open(`${SHOP}/`);
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(3);
   });
 
   it("connects over CDP when PONTIX_LOGIN_CDP_URL is set, and launches nothing", async () => {
@@ -331,6 +406,23 @@ describe("an adapter's context.browser in a runtime", () => {
     expect(seen).toEqual([]);
   });
 
+  it("gives two named accounts of one connector, sharing one pool, separate browser contexts", async () => {
+    const fake = fakePlaywright();
+    const seen: AdapterContext[] = [];
+    const shared = pool(fake.pw);
+    const first = await ModuleRuntime.open(adapterWith([SHOP], seen), {}, undefined, new RateLimiter(600), logger, { browsers: shared, account: "first" });
+    const second = await ModuleRuntime.open(adapterWith([SHOP], seen), {}, undefined, new RateLimiter(600), logger, { browsers: shared, account: "second" });
+    await seen[0]?.browser?.open(`${SHOP}/`);
+    await seen[1]?.browser?.open(`${SHOP}/`);
+
+    expect(fake.browser.newContext).toHaveBeenCalledTimes(2);
+    expect(fake.contexts[0]?.pages).toHaveLength(1);
+    expect(fake.contexts[1]?.pages).toHaveLength(1);
+    await first.close();
+    await second.close();
+    await shared.close();
+  });
+
   it("closes the browser it owns when the runtime closes, and leaves a shared one alone", async () => {
     const fake = fakePlaywright();
     const seen: AdapterContext[] = [];
@@ -345,14 +437,20 @@ describe("an adapter's context.browser in a runtime", () => {
   describe("the pool a runtime creates for itself", () => {
     it("reads the host environment, not the scoped credential env it was opened with", async () => {
       vi.stubEnv("PONTIX_LOGIN_CDP_URL", "http://127.0.0.1:9223");
+      const fake = fakePlaywright();
+      mocked.connectOverCDP.mockImplementation(fake.connectOverCDP);
       const seen: AdapterContext[] = [];
       try {
         // `open` hands the runtime an empty scoped env, as a module's credentials are.
         const runtime = await open(adapterWith([SHOP], seen));
-        expect(seen[0]?.browser).toBeDefined();
+        await seen[0]?.browser?.open(`${SHOP}/`);
+        // Only the host env carries the CDP endpoint; the scoped one would have launched.
+        expect(mocked.connectOverCDP).toHaveBeenCalledWith("http://127.0.0.1:9223");
+        expect(mocked.launch).not.toHaveBeenCalled();
         await runtime.close();
       } finally {
         vi.unstubAllEnvs();
+        mocked.connectOverCDP.mockReset();
       }
     });
 

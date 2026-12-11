@@ -215,7 +215,7 @@ export class ModuleRuntime {
     const origins = adapter.browserOrigins;
     const browser =
       browsers !== undefined && origins !== undefined && (await browsers.available())
-        ? browsers.host(adapter.id, origins)
+        ? browsers.host(adapter.id, origins, account)
         : undefined;
     const context: AdapterContext = {
       credentials,

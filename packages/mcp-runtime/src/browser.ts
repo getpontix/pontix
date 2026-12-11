@@ -169,8 +169,53 @@ const pageFetch = async (args: PageFetchArgs): Promise<BrowserFetchResult> => {
   return { status: response.status, contentType: response.headers.get("content-type"), text: await response.text() };
 };
 
+/** What `BrowserPool.fetchBytes` hands back: the body as bytes, or `tooLarge` when it passed the limit. */
+export interface BrowserBytesResult {
+  readonly status: number;
+  readonly contentType: string | null;
+  readonly bytes: Uint8Array;
+  readonly tooLarge: boolean;
+}
+
 /**
- * One real browser for a runtime, and a context of it per adapter.
+ * What a context is kept under: the adapter, and for a named account also the
+ * account, so two accounts of one connector never share cookies or a session.
+ * NUL cannot occur in an adapter id or an account name.
+ */
+function contextKey(adapterId: string, account: string | undefined): string {
+  return account === undefined ? adapterId : `${adapterId}\u0000${account}`;
+}
+
+/** The fixed function `fetchBytes` runs inside the page: a same-origin GET, returned as base64. No caller script. */
+const pageFetchBytes = async (args: {
+  readonly path: string;
+  readonly maxBytes: number;
+  readonly timeoutMs: number;
+}): Promise<{ status: number; contentType: string | null; base64: string; tooLarge: boolean }> => {
+  // The page's own deadline: a challenge that never answers must not hold the page open.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), args.timeoutMs);
+  try {
+    const response = await fetch(args.path, { credentials: "same-origin", signal: controller.signal });
+    const contentType = response.headers.get("content-type");
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > args.maxBytes) return { status: response.status, contentType, base64: "", tooLarge: true };
+    const view = new Uint8Array(buffer);
+    // `String.fromCharCode(...view)` overflows the argument limit on a large array, so it goes in slices of this many bytes.
+    const SLICE = 0x8000;
+    let binary = "";
+    for (let at = 0; at < view.length; at += SLICE) binary += String.fromCharCode(...view.subarray(at, at + SLICE));
+    return { status: response.status, contentType, base64: btoa(binary), tooLarge: false };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/** How long the in-page fetch of `fetchBytes` may take before it is aborted. */
+const FETCH_BYTES_TIMEOUT_MS = 15_000;
+
+/**
+ * One real browser for a runtime, and a context of it per adapter account.
  *
  * Nothing starts until an adapter opens a page: the browser is connected or
  * launched on the first `open` and kept, and each adapter's pages live in one
@@ -209,34 +254,58 @@ export class BrowserPool {
   }
 
   /** The browser an adapter declared `origins` for, as the adapter sees it. */
-  host(adapterId: string, origins: readonly string[]): BrowserHost {
+  host(adapterId: string, origins: readonly string[], account?: string): BrowserHost {
     validateBrowserOrigins(origins);
-    return {
-      open: async (url) => {
-        if (!isAllowedBrowserOrigin(origins, url)) {
-          throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
-        }
-        const context = await this.#context(adapterId);
-        let page: PwPage;
-        try {
-          page = await context.newPage();
-        } catch (error) {
-          // A context of a browser that is gone cannot open a page: forget it so
-          // the next call starts fresh, and say so in the documented way.
-          await this.#evict(adapterId, context);
-          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-          throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
-        }
-        try {
-          await page.goto(url, { waitUntil: "load" });
-        } catch (error) {
-          await page.close?.().catch(() => undefined);
-          const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
-          throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
-        }
-        return new RealBrowserPage(page, origins);
-      },
-    };
+    return { open: (url) => this.#openReal(adapterId, origins, url, contextKey(adapterId, account)) };
+  }
+
+  /**
+   * For the host's own use, never an adapter's: the bytes of one same-origin
+   * path, read by a fixed function inside a page of `pageUrl` (so the site's
+   * own cookies and scripts have run). `BrowserPage.fetch` stays text-only;
+   * this is how the panel gets a binary file, such as an icon, from a site that
+   * refuses a plain request. The page is closed before this returns.
+   */
+  async fetchBytes(
+    adapterId: string,
+    origins: readonly string[],
+    pageUrl: string,
+    path: string,
+    maxBytes: number,
+    timeoutMs: number = FETCH_BYTES_TIMEOUT_MS,
+  ): Promise<BrowserBytesResult> {
+    validateBrowserOrigins(origins);
+    const page = await this.#openReal(adapterId, origins, pageUrl);
+    try {
+      return await page.fetchBytes(path, maxBytes, timeoutMs);
+    } finally {
+      await page.close();
+    }
+  }
+
+  async #openReal(adapterId: string, origins: readonly string[], url: string, key: string = adapterId): Promise<RealBrowserPage> {
+    if (!isAllowedBrowserOrigin(origins, url)) {
+      throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
+    }
+    const context = await this.#context(key);
+    let page: PwPage;
+    try {
+      page = await context.newPage();
+    } catch (error) {
+      // A context of a browser that is gone cannot open a page: forget it so
+      // the next call starts fresh, and say so in the documented way.
+      await this.#evict(key, context);
+      const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      throw new PontixError("upstream_unavailable", `The browser could not open a page for ${safeOrigin(url)}. (${cause})`);
+    }
+    try {
+      await page.goto(url, { waitUntil: "load" });
+    } catch (error) {
+      await page.close?.().catch(() => undefined);
+      const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
+    }
+    return new RealBrowserPage(page, origins);
   }
 
   /** Disconnects, or closes a browser started here. Idempotent; the pool offers nothing afterwards. */
@@ -256,23 +325,23 @@ export class BrowserPool {
     return this.#module;
   }
 
-  #context(adapterId: string): Promise<PwContext> {
+  #context(key: string): Promise<PwContext> {
     if (this.#closed) return Promise.reject(new PontixError("not_supported", "The browser is shut down."));
-    let context = this.#contexts.get(adapterId);
+    let context = this.#contexts.get(key);
     if (context === undefined) {
-      context = this.#openContext(adapterId);
-      this.#contexts.set(adapterId, context);
+      context = this.#openContext(key);
+      this.#contexts.set(key, context);
       // A failed context open is not kept: the next call tries again (a failed
       // Playwright load is, see `#playwright`).
-      context.catch(() => this.#contexts.delete(adapterId));
+      context.catch(() => this.#contexts.delete(key));
     }
     return context;
   }
 
-  /** Drops an adapter's context, and the browser too when it is no longer connected. */
-  async #evict(adapterId: string, context: PwContext): Promise<void> {
-    const cached = this.#contexts.get(adapterId);
-    if (cached !== undefined && (await cached.catch(() => undefined)) === context) this.#contexts.delete(adapterId);
+  /** Drops one context (an adapter's, or one of its accounts'), and the browser too when it is no longer connected. */
+  async #evict(key: string, context: PwContext): Promise<void> {
+    const cached = this.#contexts.get(key);
+    if (cached !== undefined && (await cached.catch(() => undefined)) === context) this.#contexts.delete(key);
     await context.close().catch(() => undefined);
     const live = this.#live;
     if (live !== undefined && live.isConnected?.() === false) this.#drop(live);
@@ -286,7 +355,7 @@ export class BrowserPool {
     this.#contexts.clear();
   }
 
-  async #openContext(adapterId: string): Promise<PwContext> {
+  async #openContext(key: string): Promise<PwContext> {
     let started: PwBrowser | undefined;
     try {
       const pending = (this.#browser ??= this.#start());
@@ -305,7 +374,7 @@ export class BrowserPool {
       // closed, or it would be left running with nothing holding it. Not while
       // another adapter's context lives on it: one adapter's failure must not
       // take the others down, so then only the error is passed on.
-      const shared = [...this.#contexts.keys()].some((id) => id !== adapterId);
+      const shared = [...this.#contexts.keys()].some((id) => id !== key);
       if (!shared) {
         if (started === undefined || this.#live === started) this.#browser = undefined;
         if (started !== undefined) this.#drop(started);
@@ -358,6 +427,25 @@ class RealBrowserPage implements BrowserPage {
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
     return await this.#page.evaluate(pageFetch, { path, method, headers: { ...headers }, body: init.body });
+  }
+
+  /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
+  async fetchBytes(path: string, maxBytes: number, timeoutMs: number): Promise<BrowserBytesResult> {
+    if (!isSameOriginPath(path)) {
+      throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
+    }
+    const current = this.#page.url?.() ?? "";
+    if (!isAllowedBrowserOrigin(this.#origins, current)) {
+      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+    }
+    if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
+    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
+    return {
+      status: result.status,
+      contentType: result.contentType,
+      bytes: new Uint8Array(Buffer.from(result.base64, "base64")),
+      tooLarge: result.tooLarge,
+    };
   }
 
   async close(): Promise<void> {

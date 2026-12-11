@@ -70,6 +70,12 @@ re-checks before writing a byte:
   `<link rel="icon">` tags of the service's own site. Open the URL and check the
   response is `200` with an image type; an `.ico` that is really a PNG is
   refused by the panel, so pick the file whose type matches.
+- A site behind bot protection may answer a plain request with an HTML challenge
+  instead of the image. For a connector that declares `browserOrigins` (see the
+  real browser section) and whose `icon` is on one of those origins, the panel
+  tries the plain request first and, if it fails or does not return an image,
+  fetches the same path through the real browser from a page of that origin. The
+  same rules apply to what comes back. Any other connector is unchanged.
 
 ## 2. Scaffold
 
