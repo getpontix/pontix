@@ -125,7 +125,25 @@ every `adapters/*` that is not `private` and not a `_` folder ships, so a new
 adapter needs no workflow edit. An adapter that fails to publish (typically one
 never trusted) does not hold back the others or the cli, which depends only on
 core and the runtime; the run still fails at the end and names every package
-that did not publish. A failure in core or the runtime stops the run at once.
+that did not publish, each with npm's error code. A failure in core or the
+runtime stops the run at once.
+
+A registry 5xx, a network reset or `TLOG_CREATE_ENTRY_ERROR` (Sigstore's
+transparency log failing to record the provenance) is retried once after 30
+seconds; it is the service's hiccup, not a problem with the package. Only
+`E404`, `E403` and `ENEEDAUTH` point at `pnpm release:trust`, since that is
+what a package with no trusted publisher gets on its first publish.
+
+**Rerunning after a failed publish.** `dry_run` is on by default, so a rerun
+from the Actions tab or `gh workflow run` only rehearses unless it is turned
+off. Rerun with:
+
+```sh
+gh workflow run release.yml --ref main -f dry_run=false
+```
+
+Everything already on npm is skipped, so only what failed is tried again. The
+run waits for the `npm-release` approval like any other.
 
 ### The pinned dependency closure inside an adapter tarball
 
