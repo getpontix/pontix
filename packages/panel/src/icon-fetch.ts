@@ -30,7 +30,10 @@ import { MAX_ICON_BYTES, hasIconFile } from "./icons.js";
  *   apply to what comes back: https, an allowed raster type that matches the
  *   bytes, the size limit, never SVG, never replacing a file.
  * - It never delays a page: callers fire `ensure` and carry on. A failure is
- *   remembered for an hour so a dead URL is not retried on every page load.
+ *   remembered for an hour so a dead URL is not retried on every page load,
+ *   unless it happened with no browser fallback available and a later call
+ *   brings `browserOrigins` that cover the icon (a catalog entry first listed
+ *   without them, then installed): that call tries again, through the browser.
  */
 
 export const FETCH_TIMEOUT_MS = 3_000;
@@ -154,7 +157,8 @@ export class IconFetcher {
   readonly #browser: IconBrowser;
   readonly #browserTimeoutMs: number;
   readonly #inFlight = new Map<string, Promise<void>>();
-  readonly #failedUntil = new Map<string, number>();
+  /** `browser`: whether the failed attempt could fall back to the browser. */
+  readonly #failed = new Map<string, { until: number; browser: boolean }>();
   #warnedAboutDir = false;
 
   constructor(options: IconFetcherOptions) {
@@ -171,7 +175,8 @@ export class IconFetcher {
    * Makes sure the icon for `id` is on its way, and returns at once.
    *
    * Does nothing when the id or URL is malformed, when any file already stands
-   * for the id, when this id failed within the last hour, or when a download
+   * for the id, when this id failed within the last hour (unless the failure had no browser
+   * fallback and this call has one), or when a download
    * for it is already running. Never throws and never rejects.
    *
    * `browserOrigins` is the connector's declaration, when it has one (read from
@@ -181,11 +186,14 @@ export class IconFetcher {
   ensure(id: string, url: unknown, browserOrigins?: unknown): void {
     if (!ID.test(id) || !isFetchableIconUrl(url)) return;
     if (this.#inFlight.has(id)) return;
-    if ((this.#failedUntil.get(id) ?? 0) > this.#now()) return;
+    const origins = readBrowserOrigins(browserOrigins);
+    const canBrowse = origins !== undefined && isAllowedBrowserOrigin(origins, url);
+    const failed = this.#failed.get(id);
+    if (failed !== undefined && failed.until > this.#now() && (failed.browser || !canBrowse)) return;
     if (hasIconFile(this.#dir, id)) return;
 
-    const run = this.#download(id, url, readBrowserOrigins(browserOrigins))
-      .catch((error: unknown) => this.#fail(id, error))
+    const run = this.#download(id, url, origins)
+      .catch((error: unknown) => this.#fail(id, error, canBrowse))
       .finally(() => this.#inFlight.delete(id));
     this.#inFlight.set(id, run);
   }
@@ -208,8 +216,8 @@ export class IconFetcher {
     }
   }
 
-  #fail(id: string, error: unknown): void {
-    this.#failedUntil.set(id, this.#now() + FAILURE_TTL_MS);
+  #fail(id: string, error: unknown, browser: boolean): void {
+    this.#failed.set(id, { until: this.#now() + FAILURE_TTL_MS, browser });
     if (error instanceof BrowserFailure) {
       this.#log(`could not fetch the ${id} icon through the browser (${error.message}); showing lettering instead`);
     } else if (error instanceof DirectoryError) {

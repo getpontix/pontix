@@ -405,4 +405,27 @@ describe("the browser fallback", () => {
     expect(browser).not.toHaveBeenCalled();
     expect(readFileSync(join(icons, "shop.png"), "utf8")).toBe("theirs");
   });
+
+  it("retries through the browser when a failure had no browser fallback and origins now cover the icon", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer());
+    const { instance, fetchFn } = withBrowser(browser);
+    await go(instance, undefined);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(browser).not.toHaveBeenCalled();
+
+    await go(instance, undefined);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    await go(instance, [ORIGIN]);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(existsSync(join(icons, "shop.ico"))).toBe(true);
+  });
+
+  it("keeps waiting the hour after a failure that already tried the browser", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer({ status: 403 }));
+    const { instance } = withBrowser(browser);
+    await go(instance, [ORIGIN]);
+    await go(instance, [ORIGIN]);
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
 });

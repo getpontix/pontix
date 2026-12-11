@@ -601,7 +601,7 @@ async function handle(
     // An installed connector's own manifest speaks first, then the registry's
     // `latest` for the ones that are only listed. Never awaited.
     for (const module of inspected?.modules ?? []) registry.icons?.ensure(module.id, module.icon, module.browserOrigins);
-    for (const connector of live ?? []) registry.icons?.ensure(connector.id, connector.icon);
+    for (const connector of live ?? []) registry.icons?.ensure(connector.id, connector.icon, connector.browserOrigins);
     const merged = mergeCatalog(readCatalog(options.catalogPath), live, installedIds);
     const offered = (item: CatalogItem) => !item.installed && item.status === "installable" && item.package !== undefined;
     // One decision about the install root for the whole page, not one per entry.
