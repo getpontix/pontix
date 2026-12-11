@@ -1,0 +1,58 @@
+{
+  "name": "@pontix/adapter-alsa",
+  "version": "0.1.0",
+  "description": "Pontix connector for ALSA, the Spanish coach company: station search, bus journeys with fares for a date, and the fare packages of a journey. Anonymous and read-only; it runs inside a real browser, which must be configured.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "alsa",
+    "bus",
+    "coach",
+    "fares",
+    "transport"
+  ],
+  "pontix": {
+    "displayName": "ALSA",
+    "category": "transport",
+    "icon": "https://www.alsa.es/favicon.ico",
+    "descriptions": {
+      "en": "Finds ALSA bus journeys between two stations on a date, with their fares and fare packages.",
+      "es": "Busca autobuses de ALSA entre dos estaciones en una fecha, con sus tarifas y paquetes de tarifa."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/alsa"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

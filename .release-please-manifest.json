@@ -13,5 +13,6 @@
   "adapters/renfe": "0.4.0",
   "adapters/lupa": "0.3.0",
   "adapters/fuel": "0.2.1",
-  "adapters/datadis": "0.1.0"
+  "adapters/datadis": "0.1.0",
+  "adapters/alsa": "0.1.0"
 }

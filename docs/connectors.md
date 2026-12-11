@@ -246,6 +246,27 @@ the national list for each fuel (4 MB) and the full list (12 MB) in memory for 3
 minutes. Every result carries the source credit. Not offered: price history,
 maritime stations, routes. See [../adapters/fuel/README.md](../adapters/fuel/README.md).
 
+### `alsa` — ALSA coach journeys and fares (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the portal calls of alsa.es, run as same-origin fetches inside a page of a real browser (`browserOrigins`); behind Imperva bot protection that a plain request never passes |
+| Category | `transport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-11, from a real browser: the origin and destination lists, the journey list with fares, and the fare packages** |
+| Base | `https://www.alsa.es` (`/home` station resources, `/checkout` search, journey list and package resources) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_stations` | stations and cities by name, with their stops; with an origin id, only its destinations | none |
+| `search_journeys` | the one-way journeys between two stations on a date: times, line, transfers, duration, night bus, wifi, bookable, every fare and the cheapest price | none |
+| `get_fare_packages` | the fare packages of one journey (extras and conditions) | none |
+
+No credential and no sign-in, but it needs a configured browser (`PONTIX_LOGIN_CDP_URL`
+or a local Chrome); without one the tools answer `not_supported`. Personal, low-volume
+use: see [legal.md](legal.md). Not offered: sign-in, your tickets, return journeys and
+buying. See [../adapters/alsa/README.md](../adapters/alsa/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |

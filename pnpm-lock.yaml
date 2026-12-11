@@ -33,6 +33,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/alsa:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/datadis:
     devDependencies:
       '@pontix/core':
