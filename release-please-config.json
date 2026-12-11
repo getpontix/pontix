@@ -54,6 +54,9 @@
     },
     "adapters/lupa": {
       "component": "@pontix/adapter-lupa"
+    },
+    "adapters/fuel": {
+      "component": "@pontix/adapter-fuel"
     }
   }
 }

@@ -28,6 +28,13 @@
       "category": "supermarket",
       "status": "installable",
       "package": "@pontix/adapter-lupa"
+    },
+    {
+      "id": "fuel",
+      "name": "Gasolineras",
+      "category": "transport",
+      "status": "installable",
+      "package": "@pontix/adapter-fuel"
     }
   ]
 }

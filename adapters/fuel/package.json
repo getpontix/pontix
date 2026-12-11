@@ -1,0 +1,59 @@
+{
+  "name": "@pontix/adapter-fuel",
+  "version": "0.1.0",
+  "description": "Pontix connector for fuel prices in Spain: the cheapest petrol, diesel and other fuels at the stations near a point or in a town, from the Ministry's open data. Anonymous and read-only.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "fuel",
+    "petrol",
+    "diesel",
+    "gas-stations",
+    "open-data"
+  ],
+  "pontix": {
+    "displayName": "Gasolineras",
+    "category": "transport",
+    "icon": "https://geoportalgasolineras.es/geoportal-instalaciones/favicon.ico",
+    "descriptions": {
+      "en": "Finds the cheapest fuel at the stations near a point or in a town, and the prices of one station.",
+      "es": "Encuentra el combustible más barato cerca de un punto o en una localidad, y los precios de una gasolinera."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/fuel"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "mappers.json",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}
