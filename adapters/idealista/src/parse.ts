@@ -220,7 +220,8 @@ export function parseListingDetail(html: string, id: string): ListingDetail {
     featureGroups: groups,
     description: description === "" ? null : description,
     // A private advertiser is called `Particular` and their name is never read; only a business is named.
-    ...(business === "" || /^Particular$/i.test(business) ? {} : { agency: business }),
+    // `Profesional` is the site's label for a business whose name it shows elsewhere, not a name.
+    ...(business === "" || /^(Particular|Profesional)$/i.test(business) ? {} : { agency: business }),
     ...(updated === undefined || updated === "" ? {} : { updatedAt: updated }),
   };
 }

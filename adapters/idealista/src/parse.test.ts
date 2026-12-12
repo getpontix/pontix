@@ -117,6 +117,14 @@ describe("a results page that is not one", () => {
 });
 
 describe("the listing page", () => {
+  it("never takes the site's advertiser labels for a business name", () => {
+    for (const label of ["Particular", "Profesional"]) {
+      const html = DETAIL_HTML.replace(/(<div class="professional-name">\s*<div class="name">)[\s\S]*?(<\/div>)/, `$1${label}$2`);
+      expect(html).toContain(`<div class="name">${label}</div>`);
+      expect(parseListingDetail(html, "113294207")).not.toHaveProperty("agency");
+    }
+  });
+
   const detail = parseListingDetail(DETAIL_HTML, "113294207");
 
   it("reads title, operation, type, approximate zone and price", () => {
