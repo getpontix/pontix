@@ -1500,6 +1500,10 @@ describe("uninstall", () => {
     expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(true);
     expect(existsSync(join(layerDir, "adapter-renfe@0.3.0"))).toBe(true);
     await expect(layer({ fetch: registryFor(renfe).fetch }).rollback("renfe")).rejects.toMatchObject({ code: "not_installed" });
+    await layer({ fetch: registryFor(renfe).fetch }).cleanup();
+    expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(false);
+    expect(existsSync(join(layerDir, "adapter-renfe@0.3.0"))).toBe(false);
+    expect(existsSync(join(layerDir, "adapter-lupa@0.1.0"))).toBe(true);
   });
 
   it("refuses a connector the layer does not hold, and writes nothing", async () => {
