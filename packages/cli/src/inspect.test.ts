@@ -168,6 +168,38 @@ describe("pontix inspect", () => {
     expect(wallapop?.country).toBe("ES");
   });
 
+  it("reports a declared human check, and nothing for a connector without one", async () => {
+    const fixture = plantInstalledFixture(
+      "inspect-human-check",
+      `export default {
+  id: "human-check-probe",
+  displayName: "Human check probe",
+  homepage: "https://www.example.test",
+  sourceKind: "private_api",
+  category: "other",
+  browserOrigins: ["https://www.example.test"],
+  humanCheck: { url: "https://www.example.test/challenge", cookie: "cf_clearance" },
+  credentials: { fields: [] },
+  tools: [],
+  createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }),
+};
+`,
+    );
+    try {
+      const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+      const modules = (JSON.parse(stdout) as { modules: { id: string; humanCheck?: unknown }[] }).modules;
+      const byId = new Map(modules.map((m) => [m.id, m]));
+
+      expect(byId.get("human-check-probe")?.humanCheck).toEqual({
+        url: "https://www.example.test/challenge",
+        cookie: "cf_clearance",
+      });
+      expect(byId.get("mercadona")).not.toHaveProperty("humanCheck");
+    } finally {
+      fixture.remove();
+    }
+  });
+
   it("says where the CLI itself is installed, for installing connectors beside it", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const cli = (JSON.parse(stdout) as { cli: { install: string; installRoot: string | null } }).cli;

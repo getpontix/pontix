@@ -4,6 +4,7 @@ import {
   PontixError,
   isAllowedBrowserOrigin,
   isSameOriginPath,
+  resolveBrowserFetchTarget,
   validateBrowserOrigins,
   type BrowserFetchInit,
   type BrowserFetchResult,
@@ -49,6 +50,7 @@ export interface PwPage {
   goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
   url?(): string;
   evaluate?<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  waitForLoadState?(state: "load", options?: { timeout?: number }): Promise<unknown>;
   close?(): Promise<void>;
 }
 export interface PwContext {
@@ -59,7 +61,7 @@ export interface PwBrowser {
   newPage(): Promise<PwPage>;
   newContext(options?: { viewport?: null }): Promise<PwContext>;
   /** A connected browser's own contexts; the first is its default window. */
-  contexts?(): Array<{ pages(): PwPage[] }>;
+  contexts?(): Array<{ pages(): PwPage[]; newPage?(): Promise<PwPage> }>;
   /** Tells when the browser goes away (a remote restart, the person closing Chrome). */
   on?(event: "disconnected", handler: () => void): void;
   isConnected?(): boolean;
@@ -154,17 +156,23 @@ export async function connectRemoteBrowser(pw: PwModule, configured: string): Pr
 
 /** The fixed function every `page.fetch` runs inside the page. Host-owned: an adapter never supplies script. */
 interface PageFetchArgs {
-  readonly path: string;
+  /** A same-origin path, or an absolute URL on another declared origin (see `cors`). */
+  readonly target: string;
+  /** Whether `target` is an absolute URL on another origin: a CORS request sent without credentials. */
+  readonly cors: boolean;
   readonly method: string;
   readonly headers: Record<string, string>;
   readonly body: string | undefined;
 }
 const pageFetch = async (args: PageFetchArgs): Promise<BrowserFetchResult> => {
-  const response = await fetch(args.path, {
+  const response = await fetch(args.target, {
     method: args.method,
     headers: args.headers,
     ...(args.body === undefined ? {} : { body: args.body }),
-    credentials: "same-origin",
+    // A same-origin path carries the page's cookies. Another declared origin is
+    // asked with `cors` and no credentials: its API does not need the cookies,
+    // and not sending them is the conservative choice.
+    ...(args.cors ? { mode: "cors" as const, credentials: "omit" as const } : { credentials: "same-origin" as const }),
   });
   return { status: response.status, contentType: response.headers.get("content-type"), text: await response.text() };
 };
@@ -178,9 +186,32 @@ export interface BrowserBytesResult {
 }
 
 /**
+ * What the browser's default context is kept under. NUL cannot occur in an
+ * adapter id, so it never collides with a connector's own key; every connector
+ * with a `humanCheck` shares this one window, which is the point.
+ */
+const DEFAULT_CONTEXT_KEY = "\u0000default";
+
+/** What `BrowserPool.host` may be asked for beyond the origins. */
+export interface BrowserHostOptions {
+  /**
+   * Open this connector's pages in the browser's default context, the one the
+   * desktop viewer shows and every CDP connection sees, instead of a context of
+   * its own. For a connector with a `humanCheck`: the owner passes the check in
+   * that window, and the cookie it sets must be there for the connector's pages.
+   * Needs a browser reached over CDP; a Chrome started locally is refused.
+   */
+  readonly sharedContext?: boolean;
+}
+
+/**
  * What a context is kept under: the adapter, and for a named account also the
  * account, so two accounts of one connector never share cookies or a session.
  * NUL cannot occur in an adapter id or an account name.
+ *
+ * Not the whole story: a connector with a `humanCheck` shares the default
+ * context whatever the account (see `host`), which is safe only because such a
+ * connector has no credentials, so it has no accounts to keep apart.
  */
 function contextKey(adapterId: string, account: string | undefined): string {
   return account === undefined ? adapterId : `${adapterId}\u0000${account}`;
@@ -220,7 +251,7 @@ const FETCH_BYTES_TIMEOUT_MS = 15_000;
  * Nothing starts until an adapter opens a page: the browser is connected or
  * launched on the first `open` and kept, and each adapter's pages live in one
  * context that is kept as long as the pool is, so the cookies a site sets in
- * one call are there in the next. One adapter never sees another's context.
+ * one call are there in the next. One adapter never sees another's context, except that connectors with a `humanCheck` (no credentials, no accounts) share the browser's default context.
  * The remote browser is somebody else's process, so `close` only ends this
  * connection and discards the contexts opened here.
  */
@@ -254,9 +285,15 @@ export class BrowserPool {
   }
 
   /** The browser an adapter declared `origins` for, as the adapter sees it. */
-  host(adapterId: string, origins: readonly string[], account?: string): BrowserHost {
+  host(adapterId: string, origins: readonly string[], account?: string, options: BrowserHostOptions = {}): BrowserHost {
     validateBrowserOrigins(origins);
-    return { open: (url) => this.#openReal(adapterId, origins, url, contextKey(adapterId, account)) };
+    const shared = options.sharedContext === true;
+    // `account` is ignored for a shared context on purpose. Only a connector
+    // with a `humanCheck` is shared, and `validateHumanCheck` refuses one that
+    // has credentials or a `browserLogin`, so it never has two accounts to keep
+    // apart: its one default context is the owner's own window.
+    const key = shared ? DEFAULT_CONTEXT_KEY : contextKey(adapterId, account);
+    return { open: (url) => this.#openReal(adapterId, origins, url, key, shared) };
   }
 
   /**
@@ -283,11 +320,17 @@ export class BrowserPool {
     }
   }
 
-  async #openReal(adapterId: string, origins: readonly string[], url: string, key: string = adapterId): Promise<RealBrowserPage> {
+  async #openReal(
+    adapterId: string,
+    origins: readonly string[],
+    url: string,
+    key: string = adapterId,
+    shared = false,
+  ): Promise<RealBrowserPage> {
     if (!isAllowedBrowserOrigin(origins, url)) {
       throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
     }
-    const context = await this.#context(key);
+    const context = await this.#context(key, shared);
     let page: PwPage;
     try {
       page = await context.newPage();
@@ -325,11 +368,21 @@ export class BrowserPool {
     return this.#module;
   }
 
-  #context(key: string): Promise<PwContext> {
+  #context(key: string, shared = false): Promise<PwContext> {
     if (this.#closed) return Promise.reject(new PontixError("not_supported", "The browser is shut down."));
+    // Refused before anything starts: a local Chrome would open its own window,
+    // not the one the owner passes the check in.
+    if (shared && (this.#env[CDP_URL] ?? "").trim() === "") {
+      return Promise.reject(
+        new PontixError(
+          "not_supported",
+          `This connector needs a human check passed in the Pontix browser, which takes the browser service (${CDP_URL}); a locally started Chrome cannot do it.`,
+        ),
+      );
+    }
     let context = this.#contexts.get(key);
     if (context === undefined) {
-      context = this.#openContext(key);
+      context = this.#openContext(key, shared);
       this.#contexts.set(key, context);
       // A failed context open is not kept: the next call tries again (a failed
       // Playwright load is, see `#playwright`).
@@ -355,7 +408,7 @@ export class BrowserPool {
     this.#contexts.clear();
   }
 
-  async #openContext(key: string): Promise<PwContext> {
+  async #openContext(key: string, shared = false): Promise<PwContext> {
     let started: PwBrowser | undefined;
     try {
       const pending = (this.#browser ??= this.#start());
@@ -367,6 +420,7 @@ export class BrowserPool {
         if (this.#browser === pending) this.#browser = undefined;
         throw error;
       }
+      if (shared) return defaultContextOf(started);
       // `viewport: null` so a viewer window of any size shows the real page.
       return await started.newContext({ viewport: null });
     } catch (error) {
@@ -395,6 +449,29 @@ export class BrowserPool {
   }
 }
 
+/**
+ * The browser's own default context as a pool context: pages open in it, and
+ * `close` does nothing, because the context is the owner's window and the
+ * browser's, not the pool's. Only the pages the pool opened are ever closed.
+ */
+function defaultContextOf(browser: PwBrowser): PwContext {
+  const first = browser.contexts?.()[0];
+  if (first?.newPage === undefined) {
+    throw new PontixError("not_supported", "The browser has no default context to open the human-check pages in.");
+  }
+  const open = first.newPage.bind(first);
+  return { newPage: open, close: async () => undefined };
+}
+
+/** How long to wait for a page that navigated under a fetch to finish loading. */
+const NAVIGATION_SETTLE_MS = 10_000;
+
+/** Playwright's error when a navigation destroys the context an evaluate ran in. */
+function isNavigationError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Execution context was destroyed");
+}
+
 class RealBrowserPage implements BrowserPage {
   readonly #page: PwPage;
   readonly #origins: readonly string[];
@@ -404,9 +481,18 @@ class RealBrowserPage implements BrowserPage {
     this.#origins = origins;
   }
 
-  async fetch(path: string, init: BrowserFetchInit = {}): Promise<BrowserFetchResult> {
-    if (!isSameOriginPath(path)) {
-      throw new PontixError("invalid_input", "A page fetch path must start with a single / (same origin only).");
+  /** The page's URL after it loaded, redirects followed. */
+  get url(): string {
+    return this.#page.url?.() ?? "";
+  }
+
+  async fetch(target: string, init: BrowserFetchInit = {}): Promise<BrowserFetchResult> {
+    const kind = resolveBrowserFetchTarget(this.#origins, target);
+    if (kind === undefined) {
+      throw new PontixError(
+        "invalid_input",
+        "A page fetch target must be a path starting with a single /, or an absolute https URL on a declared origin.",
+      );
     }
     const method = init.method ?? "GET";
     if (method !== "GET" && method !== "POST") {
@@ -426,7 +512,40 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    return await this.#page.evaluate(pageFetch, { path, method, headers: { ...headers }, body: init.body });
+    // Only a GET is retried: a POST may already have reached the site when the
+    // page navigated, and sending it twice is not this host's call to make.
+    return await this.#evaluate(
+      pageFetch,
+      { target, cors: kind === "absolute", method, headers: { ...headers }, body: init.body },
+      method === "GET",
+    );
+  }
+
+  /**
+   * Runs `fn` in the page. A single-page app may navigate right after load,
+   * destroying the execution context under the call: for that error only, wait
+   * for the page to settle, check it is still on a declared origin, and try
+   * once more, when `retry` allows it. Any other error, or a second failure, is not retried.
+   */
+  async #evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg: A, retry = true): Promise<R> {
+    const page = this.#page;
+    if (page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (error) {
+      if (!retry || !isNavigationError(error)) throw error;
+    }
+    await this.#page.waitForLoadState?.("load", { timeout: NAVIGATION_SETTLE_MS }).catch(() => undefined);
+    const current = this.#page.url?.() ?? "";
+    if (!isAllowedBrowserOrigin(this.#origins, current)) {
+      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+    }
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (error) {
+      if (!isNavigationError(error)) throw error;
+      throw new PontixError("upstream_unavailable", "The page kept navigating, so the request could not run.");
+    }
   }
 
   /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
@@ -439,7 +558,7 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
+    const result = await this.#evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
     return {
       status: result.status,
       contentType: result.contentType,

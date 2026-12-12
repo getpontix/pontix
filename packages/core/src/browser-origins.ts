@@ -1,3 +1,6 @@
+import type { HumanCheckSpec } from "./adapter.js";
+import type { CredentialSpec } from "./credentials.js";
+
 /** A connector's `browserOrigins` declaration is unusable or unsafe to act on. */
 export class BrowserOriginsDeclarationError extends Error {
   constructor(message: string) {
@@ -66,6 +69,17 @@ export function isAllowedBrowserOrigin(origins: readonly string[], url: string):
 }
 
 /**
+ * What a `BrowserPage.fetch` target is: `"path"` for a same-origin path,
+ * `"absolute"` for an absolute https URL on a declared origin, and nothing when
+ * it is neither (so the caller refuses it). Nothing undeclared resolves.
+ */
+export function resolveBrowserFetchTarget(origins: readonly string[], target: string): "path" | "absolute" | undefined {
+  if (isSameOriginPath(target)) return "path";
+  if (/[\u0000-\u001f\\]/.test(target)) return undefined;
+  return isAllowedBrowserOrigin(origins, target) ? "absolute" : undefined;
+}
+
+/**
  * Whether `path` is a same-origin path: one `/` first, so it cannot be an
  * absolute URL, a protocol-relative `//host`, or a backslash variant a browser
  * would read as one.
@@ -87,4 +101,75 @@ export function readBrowserOrigins(value: unknown): readonly string[] | undefine
     return undefined;
   }
   return value as string[];
+}
+
+/** A connector's `humanCheck` declaration is unusable or unsafe to act on. */
+export class HumanCheckDeclarationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HumanCheckDeclarationError";
+  }
+}
+
+/**
+ * Whether a `humanCheck` declaration is safe to act on: `url` is an https URL
+ * without credentials, on one of the connector's declared `browserOrigins` (so
+ * a connector cannot send the owner to a site it never declared), and `cookie`
+ * is a plain cookie-name token.
+ *
+ * When `declared` is given (the adapter's own `credentials` and `browserLogin`),
+ * a connector that also has credentials or a browser sign-in is refused: a
+ * connector with a `humanCheck` runs in the browser's one shared default
+ * context, so two accounts of it could not keep their cookies apart. A check
+ * belongs to a connector that is the same for everyone.
+ */
+export function validateHumanCheck(
+  spec: HumanCheckSpec,
+  browserOrigins: readonly string[] | undefined,
+  declared?: { readonly credentials?: CredentialSpec; readonly browserLogin?: unknown },
+): void {
+  if ((declared?.credentials?.fields.length ?? 0) > 0 || declared?.browserLogin !== undefined) {
+    throw new HumanCheckDeclarationError(
+      "A connector with a humanCheck cannot also declare credentials or a browserLogin: it runs in the browser's shared default context, which cannot keep one account's cookies apart from another's.",
+    );
+  }
+  if (browserOrigins === undefined) {
+    throw new HumanCheckDeclarationError("humanCheck needs browserOrigins: the check is passed in the Pontix browser, on a declared origin.");
+  }
+  let url: URL;
+  try {
+    url = new URL(spec.url);
+  } catch {
+    throw new HumanCheckDeclarationError(`The humanCheck url "${spec.url}" is not a URL; it must be https.`);
+  }
+  if (url.protocol !== "https:" || url.hostname === "") {
+    throw new HumanCheckDeclarationError("The humanCheck url must be https.");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new HumanCheckDeclarationError("The humanCheck url must not carry credentials.");
+  }
+  if (!isAllowedBrowserOrigin(browserOrigins, spec.url)) {
+    throw new HumanCheckDeclarationError(`The origin of the humanCheck url (${url.origin}) is not one of the declared browserOrigins.`);
+  }
+  if (typeof spec.cookie !== "string" || !/^[A-Za-z0-9_\-.]+$/.test(spec.cookie)) {
+    throw new HumanCheckDeclarationError("The humanCheck cookie must be a cookie name: letters, digits and _ - . only.");
+  }
+}
+
+/**
+ * The `humanCheck` declaration from a value that crossed a process boundary, or
+ * nothing when it is absent or not valid for `browserOrigins`: another
+ * process's output is not trusted, so a bad one is dropped rather than thrown.
+ */
+export function readHumanCheck(value: unknown, browserOrigins: readonly string[] | undefined): HumanCheckSpec | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { url, cookie } = value as { url?: unknown; cookie?: unknown };
+  if (typeof url !== "string" || typeof cookie !== "string") return undefined;
+  const spec: HumanCheckSpec = { url, cookie };
+  try {
+    validateHumanCheck(spec, browserOrigins);
+  } catch {
+    return undefined;
+  }
+  return spec;
 }

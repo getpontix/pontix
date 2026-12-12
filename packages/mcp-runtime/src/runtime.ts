@@ -6,6 +6,7 @@ import {
   redact,
   resolveCredentials,
   validateBrowserOrigins,
+  validateHumanCheck,
   type Adapter,
   type AdapterContext,
   type AdapterSession,
@@ -185,6 +186,9 @@ export class ModuleRuntime {
       validateBrowserOrigins(adapter.browserOrigins);
       browsers = options.browsers ?? new BrowserPool(process.env);
     }
+    // After the origins, because the check's url must be on one of them; a
+    // `humanCheck` without `browserOrigins` fails here too.
+    if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins, adapter);
     let live: Connection;
     try {
       live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);
@@ -215,7 +219,7 @@ export class ModuleRuntime {
     const origins = adapter.browserOrigins;
     const browser =
       browsers !== undefined && origins !== undefined && (await browsers.available())
-        ? browsers.host(adapter.id, origins, account)
+        ? browsers.host(adapter.id, origins, account, { sharedContext: adapter.humanCheck !== undefined })
         : undefined;
     const context: AdapterContext = {
       credentials,

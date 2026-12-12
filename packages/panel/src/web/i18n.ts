@@ -146,6 +146,8 @@ export interface Strings {
     readonly auth_required: string;
     readonly upstream_unavailable: string;
     readonly upstream_changed: string;
+    /** The site wants the owner to pass a human check in the Pontix browser. */
+    readonly human_check_required: string;
     readonly other: string;
   };
   readonly saving: string;
@@ -534,6 +536,7 @@ export const STRINGS: Record<Locale, Strings> = {
       auth_required: "a required field is still empty",
       upstream_unavailable: "the service did not answer — try again in a moment",
       upstream_changed: "the login worked but its response changed shape; the connector needs an update",
+      human_check_required: "the site wants you to confirm you are human in the Pontix browser",
       other: "the connector could not start",
     },
     saving: "Saving…",
@@ -926,6 +929,7 @@ export const STRINGS: Record<Locale, Strings> = {
       auth_required: "falta un campo obligatorio",
       upstream_unavailable: "el servicio no respondió — probá de nuevo en un momento",
       upstream_changed: "el login funcionó pero su respuesta cambió de forma; el conector necesita una actualización",
+      human_check_required: "el sitio quiere que confirmés que sos una persona, en el navegador de Pontix",
       other: "el conector no pudo arrancar",
     },
     saving: "Guardando…",

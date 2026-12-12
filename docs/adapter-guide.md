@@ -504,10 +504,40 @@ request run inside the page with the page's own cookies, answering `status`,
 share one browser context while the server runs, so cookies persist between
 calls.
 
+Two more things a page offers. `page.url` is the page's URL once it loaded
+(redirects followed), so you can tell it landed on a challenge page instead of
+the one you asked for. And `fetch` also takes an absolute https URL whose origin
+is **another declared origin** (`https://api.example.test/search` from a page on
+`https://www.example.test`): the page makes a CORS request itself, **without
+cookies**. Anything not declared throws `invalid_input`.
+
 The rule is real-browser navigation plus same-origin fetch, and nothing more.
 **Never** forge a token, copy cookies the browser minted into `session.http`,
 spoof the browser's fingerprint or solve a CAPTCHA, and do not look for a way to
 evaluate script in the page: there is none on purpose.
+
+### When the site shows a human check
+
+Some sites show a CAPTCHA-style check (Cloudflare Turnstile, say) to the Pontix
+browser because it is automated. Pontix does not solve it, click it or hide
+that it is automated. What it allows is the **owner** passing it once, by hand,
+in the Pontix browser. Declare it as data, next to `browserOrigins`:
+
+```ts
+browserOrigins: ["https://www.example.test", "https://api.example.test"],
+humanCheck: { url: "https://www.example.test/challenge", cookie: "cf_clearance" },
+```
+
+`url` is where the owner is sent; it must be https and on one of the declared
+`browserOrigins`, so `humanCheck` requires them. `cookie` is the name of the
+cookie whose presence on that origin proves the check was passed. A connector
+that declares `humanCheck` runs its pages in the browser's **default context**,
+the window the owner sees, so the cookie they earn is the one your pages use. That
+needs the compose `browser` service: with a locally started Chrome the connector
+gets `not_supported`. When a call lands on the check (compare `page.url` with
+what you asked for), close the page and throw `human_check_required`: it is not
+transient, and retrying does not help until the owner has passed the check.
+`validateHumanCheck` refuses a bad declaration before a session opens.
 
 ### When the service allows one connection per account
 

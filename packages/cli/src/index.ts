@@ -529,6 +529,10 @@ async function describeModule(id: string) {
     // The panel reads it to decide whether it may fetch the connector's icon
     // through the browser when the site blocks a plain request.
     ...(adapter.browserOrigins === undefined ? {} : { browserOrigins: adapter.browserOrigins }),
+    // The human check the owner passes by hand in the Pontix browser, as
+    // declared. The panel offers the "confirm you are human" action from it and
+    // never solves the check itself.
+    ...(adapter.humanCheck === undefined ? {} : { humanCheck: adapter.humanCheck }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the
