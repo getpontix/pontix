@@ -145,6 +145,10 @@ export const STYLES = `
   .primary.narrow:disabled{opacity:.5;cursor:default}
   .quiet.narrow{margin-left:.5rem;font-size:.82rem;padding:.4rem .9rem}
   .quiet.narrow:disabled{opacity:.5;cursor:default}
+  .rollback-offer{margin:.5rem 0 0;font-size:.78rem}
+  .textlink{color:var(--ink-faint);text-decoration:underline;cursor:pointer}
+  .textlink:hover{color:var(--accent-bright)}
+  .textlink[aria-disabled="true"]{opacity:.5;pointer-events:none}
   .account{border-top:1px solid var(--hairline);margin-top:1.2rem}
   .caption.acct{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
   .caption.acct .quiet.narrow{margin:0 0 0 auto;padding:.15rem .6rem}

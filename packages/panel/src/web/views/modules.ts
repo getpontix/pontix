@@ -220,16 +220,17 @@ function humanCheckNotice(module: PanelModule, t: Strings): string {
 
 /**
  * A connector running from the module layer says which version, offers the way
- * back to the one earlier version the layer keeps (when there is one), and, for
+ * back to the one earlier version the layer keeps (a discreet link, offered
+ * only while the server lists one: it withdraws it a week after the update), and, for
  * a connector the layer alone holds, the way to remove it.
  */
 function layerNotice(module: PanelModule, state: AppState, t: Strings): string {
   if (module.install !== "layer" || module.version === undefined) return "";
   const back =
     state.moduleUpdates && module.previousVersion !== undefined
-      ? `<span data-rollback-action="${esc(module.id)}">` +
-        `<button class="quiet narrow" data-rollback-run="${esc(module.id)}">${esc(fmt(t.rollbackButton, { a: module.previousVersion }))}</button>` +
-        `<span class="verdict" data-rollback-note="${esc(module.id)}"></span></span>`
+      ? `<p class="rollback-offer" data-rollback-action="${esc(module.id)}">` +
+        `<a href="#" class="textlink" data-rollback-run="${esc(module.id)}">${esc(fmt(t.rollbackLink, { a: module.version, b: module.previousVersion }))}</a>` +
+        `<span class="verdict" data-rollback-note="${esc(module.id)}"></span></p>`
       : "";
   const remove =
     state.moduleUpdates && module.layerOnly === true

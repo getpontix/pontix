@@ -436,10 +436,14 @@ the registry's `latest`, read by the panel; the request carries only the
 connector id.
 
 **Going back.** An update keeps the version it replaced: its directory stays in
-the layer and `previous.json` (`{ "<id>": "<version>" }`) records it. While one
-is kept, the connector's row shows **Back to vX**
-(`POST /api/modules/<id>/rollback`, the same session and CSRF rules as the other
-routes). It needs no network: it checks the kept directory again against the
+the layer and `previous.json` (`{ "<id>": { "version", "keptAt" } }`) records it
+and when. For a week (`ROLLBACK_OFFER_DAYS`) after that, the connector's row shows
+a small link under "Running vX.", **Trouble with vX? Go back to vY**; then only
+the offer is withdrawn, the kept files stay until the next update and the route
+still works (`POST /api/modules/<id>/rollback`, the same session and CSRF rules
+as the other routes). A plain `"<version>"` entry, as an earlier build wrote, counts as
+kept when the file was last written. Going back stamps the version it leaves, so
+the link to undo it shows again for a week. It needs no network: it checks the kept directory again against the
 image's core, swaps `active.json` and `previous.json`, and the running server
 swaps live exactly as for an update, so going back again undoes it. Only one
 earlier version is ever kept: the next update replaces it and deletes its files.
@@ -594,7 +598,7 @@ other id, and the version it replaced becomes the one `previous.json` keeps (the
 one kept before it is deleted). **Uninstall** removes the id from `active.json`
 and drops the kept version; the active version directory stays, because the running
 server may still be using it until it lets go. **Back to the previous version**
-swaps the two files. **Cleanup**, at the next start, deletes version directories
+swaps the two files and stamps the version it leaves. **Cleanup**, at the next start, deletes version directories
 neither file references, and interrupted temp directories.
 Installing a version whose directory already exists does not skip the checks: its manifest is
 checked again against the current image (peer range, pinned libraries) and its

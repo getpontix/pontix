@@ -264,8 +264,9 @@ function renderView(): void {
       void remove(button.getAttribute("data-remove") ?? "", accountOf(button));
     });
   }
-  for (const button of view.querySelectorAll<HTMLButtonElement>("[data-rollback-run]")) {
-    button.addEventListener("click", () => {
+  for (const button of view.querySelectorAll<HTMLAnchorElement>("[data-rollback-run]")) {
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
       void rollback(button.getAttribute("data-rollback-run") ?? "", button);
     });
   }
@@ -944,15 +945,17 @@ async function settleModules(): Promise<void> {
 }
 
 /** Returns a layer connector to the one earlier version it keeps, after the operator confirms. */
-async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
+async function rollback(id: string, link: HTMLAnchorElement): Promise<void> {
+  // An anchor has no `disabled`: Enter still activates it while a rollback runs, so the guard is here.
+  if (link.getAttribute("aria-disabled") === "true") return;
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
   if (module === undefined) return;
   if (module.previousVersion === undefined) return;
   if (!window.confirm(fmt(t.rollbackConfirm, { a: module.displayName, b: module.previousVersion }))) return;
   const note = document.querySelector<HTMLElement>(`[data-rollback-note="${id}"]`);
-  button.disabled = true;
-  button.textContent = t.rollbackRunning;
+  link.setAttribute("aria-disabled", "true");
+  link.textContent = t.rollbackRunning;
   let result;
   try {
     result = await rollbackModule(id, state.token);
@@ -960,8 +963,8 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
     result = { ok: false as const, message: t.rollbackFailed };
   }
   if (!result.ok) {
-    button.disabled = false;
-    button.textContent = fmt(t.rollbackButton, { a: module.previousVersion });
+    link.removeAttribute("aria-disabled");
+    link.textContent = fmt(t.rollbackLink, { a: module.version ?? "", b: module.previousVersion });
     if (note !== null) {
       note.className = "verdict bad";
       note.textContent = `${t.rollbackFailed} ${layerRefusalText(t, "error" in result ? result.error : undefined, result.message)}`;

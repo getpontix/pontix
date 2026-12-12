@@ -7,8 +7,11 @@
  *
  * - `<layer>/active.json`, `{ "<id>": "<version>" }`;
  * - `<layer>/adapter-<id>@<version>/`, a real directory holding the package;
- * - `<layer>/previous.json`, `{ "<id>": "<version>" }`: the one earlier version
- *   an update replaced, whose directory is kept so the panel can go back to it.
+ * - `<layer>/previous.json`, `{ "<id>": { "version", "keptAt" } }`: the one earlier
+ *   version an update replaced and when it was kept (ISO time), whose directory
+ *   is kept so the panel can go back to it. The panel offers that for a week
+ *   after `keptAt`; an older build's plain `"<version>"` entry still reads, as
+ *   kept when the file was last written.
  *
  * What this module guarantees before a byte is activated, in order:
  *
@@ -43,7 +46,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -495,6 +498,12 @@ function readManifestSync(directory: string): { name?: unknown; version?: unknow
   }
 }
 
+/** One `previous.json` entry: the earlier version the layer keeps and when it was kept, as an ISO time. */
+interface KeptVersion {
+  readonly version: string;
+  readonly keptAt: string;
+}
+
 export interface ModuleLayerOptions {
   /** The layer directory: `active.json` and the version directories live here. */
   readonly layerDir: string;
@@ -513,6 +522,8 @@ export interface ModuleLayerOptions {
   /** What `os`, `cpu` and `libc` restrictions of a library are matched against. Defaults to this process; tests inject one. */
   readonly platform?: Platform;
   readonly maxTarballBytes?: number;
+  /** The clock, in epoch milliseconds, that stamps when a previous version was kept. Defaults to `Date.now`; tests inject one. */
+  readonly now?: () => number;
 }
 
 export interface InstallRequest {
@@ -787,6 +798,7 @@ export class ModuleLayer {
   #deadline: AbortSignal | undefined;
   readonly #platform: Platform;
   readonly #maxTarball: number;
+  readonly #now: () => number;
   /** Installs, rollbacks and cleanups run one at a time: they all rewrite `active.json`. */
   #tail: Promise<unknown> = Promise.resolve();
   /** True from the moment an install is accepted until it settles, queued or running. */
@@ -803,6 +815,7 @@ export class ModuleLayer {
     this.#deadlineMs = options.installDeadlineMs ?? INSTALL_DEADLINE_MS;
     this.#platform = options.platform ?? currentPlatform();
     this.#maxTarball = options.maxTarballBytes ?? MAX_TARBALL_BYTES;
+    this.#now = options.now ?? Date.now;
   }
 
   /** Installs `id@version` into the layer and makes it the active one. */
@@ -860,7 +873,7 @@ export class ModuleLayer {
       const from = active[id];
       if (from === undefined) throw new LayerRefusal("not_installed", "This connector is not installed in the module layer.");
       const kept = await this.#readPrevious();
-      const to = kept[id];
+      const to = kept[id]?.version;
       if (to === undefined || to === from) throw new LayerRefusal("no_previous", "There is no earlier version of this connector to go back to.");
 
       const name = `${SCOPE}${id}`;
@@ -880,7 +893,7 @@ export class ModuleLayer {
       // active.json first: it is what the running server follows. A stop between the two
       // writes leaves previous.json naming the active version, which reads as "none".
       await this.#writeActive({ ...active, [id]: to });
-      await this.#writePrevious({ ...kept, [id]: from });
+      await this.#writePrevious({ ...kept, [id]: this.#keptNow(from) });
       return { id, from, to };
     });
   }
@@ -928,7 +941,7 @@ export class ModuleLayer {
       const kept = await this.#readPrevious();
       const removed: string[] = [];
       const wanted = new Set(
-        [...Object.entries(active), ...Object.entries(kept)].map(([id, version]) => `${ADAPTER_PREFIX}${id}@${version}`),
+        [...Object.entries(active), ...Object.entries(kept).map(([id, entry]) => [id, entry.version] as const)].map(([id, version]) => `${ADAPTER_PREFIX}${id}@${version}`),
       );
       for (const entry of await this.#entries()) {
         if (wanted.has(entry.name)) continue;
@@ -1401,25 +1414,39 @@ export class ModuleLayer {
   }
 
   /**
-   * `previous.json`, `{ "<id>": "<version>" }`: the one earlier version kept per
+   * `previous.json`, `{ "<id>": { "version", "keptAt" } }`: the one earlier version kept per
    * connector. The files stay where the installer put them, in their own
    * `adapter-<id>@<version>` directory; this only says which one counts.
    */
-  async #readPrevious(): Promise<Record<string, string>> {
+  async #readPrevious(): Promise<Record<string, KeptVersion>> {
     try {
-      const parsed = JSON.parse(await readFile(join(this.#layer, "previous.json"), "utf8")) as unknown;
+      const file = join(this.#layer, "previous.json");
+      const parsed = JSON.parse(await readFile(file, "utf8")) as unknown;
       if (!isRecord(parsed)) return {};
-      return Object.fromEntries(
-        Object.entries(parsed).filter(
-          (entry): entry is [string, string] => ID.test(entry[0]) && typeof entry[1] === "string" && RELEASE.test(entry[1]),
-        ),
-      );
+      // A plain string is an older build's entry: kept when the file was last written.
+      const written = (await stat(file)).mtime.toISOString();
+      const kept: Record<string, KeptVersion> = {};
+      for (const [id, entry] of Object.entries(parsed)) {
+        if (!ID.test(id)) continue;
+        if (typeof entry === "string" && RELEASE.test(entry)) {
+          kept[id] = { version: entry, keptAt: written };
+        } else if (isRecord(entry) && typeof entry.version === "string" && RELEASE.test(entry.version)) {
+          const at = typeof entry.keptAt === "string" && !Number.isNaN(Date.parse(entry.keptAt)) ? entry.keptAt : written;
+          kept[id] = { version: entry.version, keptAt: at };
+        }
+      }
+      return kept;
     } catch {
       return {};
     }
   }
 
-  async #writePrevious(previous: Readonly<Record<string, string>>): Promise<void> {
+  /** `version`, kept as of now. */
+  #keptNow(version: string): KeptVersion {
+    return { version, keptAt: new Date(this.#now()).toISOString() };
+  }
+
+  async #writePrevious(previous: Readonly<Record<string, KeptVersion>>): Promise<void> {
     await mkdir(this.#layer, { recursive: true });
     const temp = join(this.#layer, `.tmp-previous-${randomBytes(8).toString("hex")}.json`);
     try {
@@ -1442,7 +1469,7 @@ export class ModuleLayer {
   async #keepPrevious(id: string, version: string, replaced: string | null): Promise<void> {
     if (replaced === null || replaced === version) return;
     const kept = await this.#readPrevious();
-    await this.#writePrevious({ ...kept, [id]: replaced });
+    await this.#writePrevious({ ...kept, [id]: this.#keptNow(replaced) });
   }
 
   /** The layer's own entries: version directories (with their id) and leftover temp files. */
