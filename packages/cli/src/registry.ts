@@ -158,7 +158,8 @@ export function layerPrevious(id: string, layerDir: string, active: string, now:
       return undefined;
     }
     if (typeof version !== "string" || !RELEASE.test(version) || version === active) return undefined;
-    if (now - keptAt > ROLLBACK_OFFER_DAYS * 86_400_000) return undefined;
+    // A stamp more than a day ahead (a hand edit, a clock that jumped) would keep the offer up for ever: drop it.
+    if (keptAt - now > 86_400_000 || now - keptAt > ROLLBACK_OFFER_DAYS * 86_400_000) return undefined;
     const manifest = JSON.parse(readFileSync(join(layerDir, `${ADAPTER_PREFIX}${id}@${version}`, "package.json"), "utf8")) as {
       name?: unknown;
       version?: unknown;

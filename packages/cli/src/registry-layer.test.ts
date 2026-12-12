@@ -285,6 +285,9 @@ describe("resolveAdapterEntry with a module layer", () => {
       expect(describeInstall(only, root, env, kept + 6 * day)).toMatchObject({ previousVersion: "0.1.0" });
       expect(describeInstall(only, root, env, kept + 7 * day)).toMatchObject({ previousVersion: "0.1.0" });
       expect(describeInstall(only, root, env, kept + 7 * day + 1)).not.toHaveProperty("previousVersion");
+      // A stamp from the future would keep the offer up for ever; within a day it is clock skew.
+      expect(describeInstall(only, root, env, kept - day / 2)).toMatchObject({ previousVersion: "0.1.0" });
+      expect(describeInstall(only, root, env, kept - 2 * day)).not.toHaveProperty("previousVersion");
     });
 
     it("reads a plain version as kept when previous.json was last written", () => {

@@ -946,6 +946,8 @@ async function settleModules(): Promise<void> {
 
 /** Returns a layer connector to the one earlier version it keeps, after the operator confirms. */
 async function rollback(id: string, link: HTMLAnchorElement): Promise<void> {
+  // An anchor has no `disabled`: Enter still activates it while a rollback runs, so the guard is here.
+  if (link.getAttribute("aria-disabled") === "true") return;
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
   if (module === undefined) return;
