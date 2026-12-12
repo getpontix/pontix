@@ -127,11 +127,19 @@ function totalOf(html: string): number | null {
  */
 export function parseListingPage(html: string, page: number): ListingPage {
   const listings: Listing[] = [];
+  let unreadable: unknown;
   for (const match of html.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/g)) {
     const id = attr(`<article${match[1] as string}>`, "data-element-id");
     if (id === undefined || !/^\d+$/.test(id)) continue;
-    listings.push(parseCard(id, match[2] as string));
+    // One card the connector cannot read (a price on request, say) must not cost the rest of the page.
+    try {
+      listings.push(parseCard(id, match[2] as string));
+    } catch (error) {
+      unreadable ??= error;
+    }
   }
+  // Only when no card at all could be read is the markup what changed.
+  if (listings.length === 0 && unreadable !== undefined) throw unreadable;
   const total = totalOf(html);
   if (listings.length === 0 && total !== 0) {
     throw changed("An idealista results page has no listing cards and does not say that nothing matched; its markup has probably changed.");

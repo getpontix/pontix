@@ -76,6 +76,13 @@ describe("the human check", () => {
     expect(await code(async () => (await createSession(contextWith(browser))).search(query))).toBe("human_check_required");
   });
 
+  it("is not taken from a full page that loads a protection script", async () => {
+    // A real detail page weighs well over 100 KB, and may carry the DataDome tag like any protected site.
+    const padded = DETAIL_HTML.replace("</body>", `<script src="https://js.datadome.co/tags.js"></script>${"<!-- -->".repeat(6000)}</body>`);
+    const browser = fakeBrowser({ "/inmueble/": html(padded) });
+    await expect((await createSession(contextWith(browser))).listing("113294207")).resolves.toMatchObject({ id: "113294207" });
+  });
+
   it("is not guessed from a 403 that does not look like a block", async () => {
     const browser = fakeBrowser({ "/": html("<html><body>Forbidden</body></html>", 403) });
     const err = await (async () => (await createSession(contextWith(browser))).search(query))().catch((error: unknown) => error as { code: string; upstreamStatus?: number });

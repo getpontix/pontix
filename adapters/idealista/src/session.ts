@@ -42,6 +42,9 @@ function onCheck(url: string): boolean {
 /** What a DataDome or Cloudflare block page carries, and idealista's own pages do not (none of the captured pages mention any of it). */
 const BLOCK_PAGE = /captcha-delivery\.com|datadome|cf-chl|cdn-cgi\/challenge-platform|Just a moment\.\.\.|Attention Required! \| Cloudflare|Checking your browser/i;
 
+/** Larger than any DataDome or Cloudflare block page, smaller than any idealista page. */
+const BLOCK_PAGE_MAX_BYTES = 40_000;
+
 const looksLikeHtml = (text: string, contentType: string | null): boolean => (contentType ?? "").includes("html") || text.trimStart().startsWith("<");
 
 /** One page of the real browser on idealista.com. */
@@ -62,7 +65,10 @@ class IdealistaPage {
     if (result.status >= 500) throw unavailable(`idealista answered HTTP ${result.status} while ${what}.`, result.status);
     const html = looksLikeHtml(result.text, result.contentType);
     // A block is the site's human check again. A 403 that is not recognisably one is the site refusing, not asking.
-    if (html && BLOCK_PAGE.test(result.text) && !/<article\b[^>]*data-element-id/.test(result.text)) throw new HumanCheck();
+    // A real page may load a protection script too, so a 200 counts as a block only when it is small like a block page
+    // (idealista's own pages weigh well over 100 KB).
+    const blockSized = result.status !== 200 || result.text.length < BLOCK_PAGE_MAX_BYTES;
+    if (html && blockSized && BLOCK_PAGE.test(result.text) && !/<article\b[^>]*data-element-id/.test(result.text)) throw new HumanCheck();
     if (result.status === 404 || result.status === 410) {
       throw new PontixError("invalid_input", `idealista has no page for that (while ${what}): the location slug or the listing id does not exist, or the listing is no longer online.`, {
         adapterId: ADAPTER_ID,

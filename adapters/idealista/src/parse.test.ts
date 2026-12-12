@@ -95,11 +95,17 @@ describe("a results page that is not one", () => {
     expect(page).toEqual({ total: 0, page: 1, hasNextPage: false, listings: [] });
   });
 
-  it("is upstream_changed when a card loses its link or its price", () => {
+  it("skips one card it cannot read and keeps the rest of the page", () => {
+    const all = parseListingPage(RENT_PAGE_HTML, 1).listings.length;
     const noLink = RENT_PAGE_HTML.replace(/class="item-link /, 'class="x ');
-    expect(code(() => parseListingPage(noLink, 1))).toBe("upstream_changed");
+    expect(parseListingPage(noLink, 1).listings).toHaveLength(all - 1);
     const noPrice = RENT_PAGE_HTML.replace(/data-price="1\.200 €\/mes"/, "").replace(/<span class="item-price[^>]*>1\.200<span class="txt-big">€\/mes<\/span><\/span>/, "");
-    expect(code(() => parseListingPage(noPrice, 1))).toBe("upstream_changed");
+    expect(parseListingPage(noPrice, 1).listings).toHaveLength(all - 1);
+  });
+
+  it("is upstream_changed when no card at all can be read", () => {
+    const noLinks = RENT_PAGE_HTML.replace(/class="item-link /g, 'class="x ');
+    expect(code(() => parseListingPage(noLinks, 1))).toBe("upstream_changed");
   });
 
   it("reports no next page on the last page", () => {
