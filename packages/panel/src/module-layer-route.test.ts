@@ -40,7 +40,7 @@ function fakeLayer() {
       previous: null,
       path: "/data/modules/x",
     })),
-    rollback: vi.fn(async (_id: string) => ({ removed: "0.5.0" as string | null })),
+    rollback: vi.fn(async (id: string) => ({ id, from: "0.6.1", to: "0.6.0" })),
     uninstall: vi.fn(async (_id: string) => ({ removed: "0.5.0" })),
   };
 }
@@ -100,7 +100,7 @@ afterEach(async () => {
 
 describe("GET /api/updates with the module layer on", () => {
   it("marks an available update installable in place, and says the panel updates in place", async () => {
-    const panel = await start([module("alpha", "0.4.0", "npm"), module("beta", "0.6.0", "layer", { imageVersion: "0.4.0" })]);
+    const panel = await start([module("alpha", "0.4.0", "npm"), module("beta", "0.6.0", "layer", { previousVersion: "0.4.0" })]);
     const answer = await panel.updates();
 
     expect(answer["container"]).toBe(true);
@@ -113,7 +113,7 @@ describe("GET /api/updates with the module layer on", () => {
   });
 
   it("compares the layer's running version, so a layer behind latest is installable", async () => {
-    const panel = await start([module("beta", "0.5.0", "layer", { imageVersion: "0.4.0" })]);
+    const panel = await start([module("beta", "0.5.0", "layer", { previousVersion: "0.4.0" })]);
     expect((await panel.updates())["updates"]["beta"]).toMatchObject({ updateAvailable: true, layer: true });
   });
 
@@ -186,7 +186,8 @@ describe("POST /api/modules/:id/update in a container with the module layer", ()
     ["core_incompatible", 422],
     ["dependency_changed", 422],
     ["verifier_unavailable", 422],
-    ["not_newer", 409],
+    ["no_previous", 409],
+    ["busy", 409],
     ["network", 502],
     ["install_timeout", 504],
     ["io", 500],
@@ -242,21 +243,12 @@ describe("POST /api/modules/:id/rollback", () => {
     expect(panel.layer?.rollback).not.toHaveBeenCalled();
   });
 
-  it("answers 409 for a module that runs the image's own version", async () => {
+  it("answers 409 for a module that was not installed from the panel", async () => {
     const panel = await start([module("alpha", "0.5.0", "npm")]);
     const response = await panel.post("/api/modules/alpha/rollback");
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: "not_layer" });
-    expect(panel.layer?.rollback).not.toHaveBeenCalled();
-  });
-
-  it("answers 409 for a connector the image has no copy of, which is uninstalled instead", async () => {
-    const panel = await start([module("alpha", "0.5.0", "layer", { layerOnly: true })]);
-    const response = await panel.post("/api/modules/alpha/rollback");
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "layer_only" });
     expect(panel.layer?.rollback).not.toHaveBeenCalled();
   });
 
@@ -268,13 +260,26 @@ describe("POST /api/modules/:id/rollback", () => {
     expect(await response.json()).toMatchObject({ error: "module_updates_off" });
   });
 
-  it("rolls the layer module back and answers live with the refreshed modules", async () => {
-    const panel = await start([module("alpha", "0.5.0", "layer", { imageVersion: "0.4.0" })]);
+  it("goes back to the kept version and answers live with the refreshed modules", async () => {
+    const panel = await start([module("alpha", "0.6.1", "layer", { layerOnly: true, previousVersion: "0.6.0" })]);
     const response = await panel.post("/api/modules/alpha/rollback");
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, live: true, modules: [{ id: "alpha" }] });
+    expect(await response.json()).toMatchObject({ ok: true, id: "alpha", from: "0.6.1", to: "0.6.0", version: "0.6.0", live: true, modules: [{ id: "alpha" }] });
     expect(panel.layer?.rollback).toHaveBeenCalledExactlyOnceWith("alpha");
+  });
+
+  it.each([
+    ["no_previous", 409],
+    ["busy", 409],
+  ] as [RefusalCode, number][])("refuses with %s when the layer says so, answering %i", async (code, status) => {
+    const layer = fakeLayer();
+    layer.rollback.mockRejectedValue(new LayerRefusal(code, `because ${code}`));
+    const panel = await start([module("alpha", "0.5.0", "layer", { layerOnly: true })], { layer });
+    const response = await panel.post("/api/modules/alpha/rollback");
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ ok: false, error: code, message: `because ${code}` });
   });
 
   it("maps a layer refusal like the update does", async () => {
@@ -313,8 +318,8 @@ describe("POST /api/modules/:id/uninstall", () => {
     expect(await response.json()).toMatchObject({ error: "module_updates_off" });
   });
 
-  it("refuses anything the image carries, whether it runs the image's copy or a newer layer over it", async () => {
-    const panel = await start([module("alpha", "0.5.0", "npm"), module("beta", "0.5.0", "layer", { imageVersion: "0.4.0" }), module("gamma", "0.5.0", "checkout")]);
+  it("refuses a connector that is not layer-only: an npm or checkout install, or a layer copy over a checkout", async () => {
+    const panel = await start([module("alpha", "0.5.0", "npm"), module("beta", "0.5.0", "layer", { previousVersion: "0.4.0" }), module("gamma", "0.5.0", "checkout")]);
 
     for (const id of ["alpha", "beta", "gamma"]) {
       const response = await panel.post(`/api/modules/${id}/uninstall`);
@@ -375,8 +380,7 @@ describe("POST /api/modules/:id/uninstall", () => {
   });
 
   it.each([
-    ["has_image_copy", 422],
-    ["not_installed", 422],
+        ["not_installed", 422],
     ["io", 500],
   ] as [RefusalCode, number][])("maps the refusal %s to %i with its code, and keeps the connector enabled", async (code, status) => {
     writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["alpha"] }));

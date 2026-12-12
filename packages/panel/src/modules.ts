@@ -98,15 +98,11 @@ export interface PanelModule {
    */
   readonly install?: "npm" | "checkout" | "layer";
   /**
-   * For `layer` only: the version of the copy baked into the image, which the
-   * layer replaces and a rollback returns to. Absent when `inspect` cannot read it.
+   * For `layer` only: the one earlier version the module layer still keeps, which
+   * the panel can go back to. Absent when none is kept or `inspect` cannot read it.
    */
-  readonly imageVersion?: string;
-  /**
-   * For `layer` only: the image has no copy of this connector at all, so it was
-   * installed from the panel. It can be uninstalled, and there is no image
-   * version to go back to.
-   */
+  readonly previousVersion?: string;
+  /** For `layer` only: the layer holds the only copy of this connector, so it was installed from the panel and can be uninstalled. */
   readonly layerOnly?: true;
   /**
    * The directory whose `node_modules` holds this package, for an npm install.
@@ -211,7 +207,7 @@ interface InspectOutput {
     descriptions?: unknown;
     version?: unknown;
     install?: unknown;
-    imageVersion?: unknown;
+    previousVersion?: unknown;
     layerOnly?: unknown;
     installRoot?: unknown;
     country?: string;
@@ -458,8 +454,8 @@ function moduleList(
         ...(module.install === "npm" || module.install === "checkout" || module.install === "layer"
           ? { install: module.install }
           : {}),
-        ...(module.install === "layer" && typeof module.imageVersion === "string" && VERSION.test(module.imageVersion)
-          ? { imageVersion: module.imageVersion }
+        ...(module.install === "layer" && typeof module.previousVersion === "string" && VERSION.test(module.previousVersion)
+          ? { previousVersion: module.previousVersion }
           : {}),
         ...(module.install === "layer" && module.layerOnly === true ? { layerOnly: true as const } : {}),
         ...(typeof module.installRoot === "string" && isAbsolute(module.installRoot) && !module.installRoot.includes("\0")

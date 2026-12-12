@@ -62,4 +62,32 @@ describe("the string tables", () => {
       }
     }
   });
+
+  it("never talks about an image's version of a connector: none ships in the image", () => {
+    // The module layer's texts and the refusals of an install, update or going back.
+    const about = (path: string) => path.startsWith("layer") || path.startsWith("rollback") || path.startsWith("uninstall");
+    const image = /\bimage\b|\bimagen\b/i;
+    // Core is the one thing the image still carries, so its refusals may name it.
+    const core = new Set(["core_incompatible", "dependency_changed", "deps_manifest_missing", "dependency_native"]);
+
+    for (const locale of LOCALES) {
+      for (const path of paths(STRINGS[locale])) {
+        const refusal = path.startsWith("layerRefusals.") && !core.has(path.slice("layerRefusals.".length));
+        if (about(path) && !path.startsWith("layerRefusals.")) {
+          expect(read(STRINGS[locale], path), `${locale}.${path}`).not.toMatch(image);
+        } else if (refusal) {
+          expect(read(STRINGS[locale], path), `${locale}.${path}`).not.toMatch(image);
+        }
+      }
+    }
+  });
+
+  it("has no refusal for an image copy, and has the ones going back can raise", () => {
+    for (const locale of LOCALES) {
+      const refusals = STRINGS[locale].layerRefusals;
+      expect(refusals, locale).not.toHaveProperty("has_image_copy");
+      expect(refusals, locale).toHaveProperty("no_previous");
+      expect(refusals, locale).toHaveProperty("busy");
+    }
+  });
 });

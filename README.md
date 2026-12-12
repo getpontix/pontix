@@ -159,7 +159,9 @@ catalogue offers every official connector with an Install button, and an
 installed one with a newer release has an Update button. Either puts that
 official `@pontix/adapter-*` version into `/data/modules` (only after its npm
 provenance verifies against this repository's release workflow) and the running
-server picks it up, and an Uninstall removes it. A connector's third-party libraries come inside its
+server picks it up, and an Uninstall removes it. An update keeps the version it
+replaced, so a **Back to vX** button returns to it live with no download (and
+goes forward again the same way); only that one earlier version is kept. A connector's third-party libraries come inside its
 signed release, each pinned by version and integrity hash and checked on install;
 a library with native code is refused. At start, the panel also installs, the same
 verified way, any connector enabled in its config that the layer does not hold, so

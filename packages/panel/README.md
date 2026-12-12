@@ -435,13 +435,25 @@ then the running server swaps it in within a couple of seconds: the row says
 the registry's `latest`, read by the panel; the request carries only the
 connector id.
 
+**Going back.** An update keeps the version it replaced: its directory stays in
+the layer and `previous.json` (`{ "<id>": "<version>" }`) records it. While one
+is kept, the connector's row shows **Back to vX**
+(`POST /api/modules/<id>/rollback`, the same session and CSRF rules as the other
+routes). It needs no network: it checks the kept directory again against the
+image's core, swaps `active.json` and `previous.json`, and the running server
+swaps live exactly as for an update, so going back again undoes it. Only one
+earlier version is ever kept: the next update replaces it and deletes its files.
+Refusals: `no_previous` (409, none is kept, or its files or fit are gone),
+`busy` (409, an install is running) and `core_incompatible` (the kept version no
+longer fits the image's core). Uninstall drops the kept version with the
+connector.
+
 **Installing a connector.** The image carries none, so every connector is
 installed here. The catalogue shows **Install** on an official connector that is
 published (`POST /api/catalog/<id>/install`; the descriptor is `kind: "layer"`).
 It goes through the same checks as an update, the running server loads it
 without a restart, and it appears in the list switched off, with its settings and
-credentials like any other. It is shown as "Running vX, installed from the panel
-into the module layer." with an **Uninstall** button
+credentials like any other. It is shown as "Running vX." with an **Uninstall** button
 (`POST /api/modules/<id>/uninstall`). Uninstall removes it from the layer,
 switches it off and takes it out of the running server, live; credentials you
 saved for it stay. Its files are deleted at the next start.
@@ -526,9 +538,10 @@ In a container every connector lives in the module layer
 (`<data dir>/modules`, or `PONTIX_MODULES_DIR`): the image holds none, so a new
 connector or a new connector version never needs a new image. The panel installs
 an **official** connector, or a newer version of one, into the layer and the
-running server swaps it in or adds it live; **uninstall** removes it. Directories
-the layer no longer references are deleted at the next start, never while a server
-may still be running from them. The installer
+running server swaps it in or adds it live; **uninstall** removes it. An update
+keeps the one version it replaced (`previous.json`) so the panel can go back to
+it. Directories neither file references are deleted at the next start, never
+while a server may still be running from them. The installer
 lives in `src/module-layer.ts`. Before anything is activated it checks, in order,
 and refuses (writing nothing) at the first failure:
 
@@ -577,15 +590,12 @@ and refuses (writing nothing) at the first failure:
    image's own.
 
 `active.json` is then rewritten atomically (temp file and rename), keeping every
-other id. **Uninstall** (and **rollback**, which exists only where a copy outside the layer
-does, so never in the Docker image, where it answers 409 `layer_only`: the layer
-keeps no previous version, so uninstall and install again to leave a bad one)
-only remove the id from `active.json`: the version
-directory stays, because the running server may still be using it until it swaps
-back or lets go. **Cleanup**,
-at the next start, deletes version directories `active.json` does not reference,
-interrupted temp directories. (An entry is dropped for being no newer than a
-copy outside the layer only where one exists, which the image never has.)
+other id, and the version it replaced becomes the one `previous.json` keeps (the
+one kept before it is deleted). **Uninstall** removes the id from `active.json`
+and drops the kept version; the active version directory stays, because the running
+server may still be using it until it lets go. **Back to the previous version**
+swaps the two files. **Cleanup**, at the next start, deletes version directories
+neither file references, and interrupted temp directories.
 Installing a version whose directory already exists does not skip the checks: its manifest is
 checked again against the current image (peer range, pinned libraries) and its
 core link is re-pointed at the image's; a directory whose libraries are missing is

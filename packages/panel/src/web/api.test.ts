@@ -641,8 +641,8 @@ describe("uninstallModule", () => {
   });
 
   it("maps a refusal to its code and message, and survives a body that is not JSON", async () => {
-    reply(409, { error: "not_layer_only", message: "part of the image" });
-    await expect(uninstallModule("x", "tok")).resolves.toEqual({ ok: false, error: "not_layer_only", message: "part of the image" });
+    reply(409, { error: "not_layer_only", message: "part of this checkout" });
+    await expect(uninstallModule("x", "tok")).resolves.toEqual({ ok: false, error: "not_layer_only", message: "part of this checkout" });
 
     vi.stubGlobal("fetch", () =>
       Promise.resolve({ ok: false, status: 500, json: () => Promise.reject(new Error("not json")) }),

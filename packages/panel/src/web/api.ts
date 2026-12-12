@@ -456,7 +456,7 @@ export type RollbackResult =
   | { readonly ok: true; readonly modules?: readonly PanelModule[] }
   | { readonly ok: false; readonly message: string; readonly error?: string };
 
-/** Asks the panel to return a connector to the copy baked into the image. Only the id travels. */
+/** Asks the panel to go back to the one earlier version it keeps for a connector. Only the id travels. */
 export async function rollbackModule(id: string, token: string | null): Promise<RollbackResult> {
   const response = await fetch(`/api/modules/${encodeURIComponent(id)}/rollback`, {
     method: "POST",

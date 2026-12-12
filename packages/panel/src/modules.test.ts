@@ -236,30 +236,30 @@ describe("listModules: the module layer", () => {
   const read = (modules: unknown[]) =>
     listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify({ modules })}\nEOF`));
 
-  it("carries install layer with the running and the image's version", async () => {
-    const [module] = await read([{ ...base, id: "a", version: "0.5.0", install: "layer", imageVersion: "0.4.0" }]);
-    expect(module).toMatchObject({ install: "layer", version: "0.5.0", imageVersion: "0.4.0" });
+  it("carries install layer with the running version and the one kept to go back to", async () => {
+    const [module] = await read([{ ...base, id: "a", version: "0.5.0", install: "layer", previousVersion: "0.4.0" }]);
+    expect(module).toMatchObject({ install: "layer", version: "0.5.0", previousVersion: "0.4.0" });
   });
 
-  it("drops an unreadable image version, and never carries one for another install kind", async () => {
+  it("drops an unreadable previous version, and never carries one for another install kind", async () => {
     const [layer, npm] = await read([
-      { ...base, id: "a", version: "0.5.0", install: "layer", imageVersion: "not a version" },
-      { ...base, id: "b", version: "0.5.0", install: "npm", imageVersion: "0.4.0" },
+      { ...base, id: "a", version: "0.5.0", install: "layer", previousVersion: "not a version" },
+      { ...base, id: "b", version: "0.5.0", install: "npm", previousVersion: "0.4.0" },
     ]);
     expect(layer).toMatchObject({ install: "layer" });
-    expect(layer).not.toHaveProperty("imageVersion");
-    expect(npm).not.toHaveProperty("imageVersion");
+    expect(layer).not.toHaveProperty("previousVersion");
+    expect(npm).not.toHaveProperty("previousVersion");
   });
 
-  it("carries layerOnly for a layer connector the image has no copy of, and for nothing else", async () => {
+  it("carries layerOnly for a layer connector nothing else provides, and for nothing else", async () => {
     const [only, baked, npm, loose] = await read([
       { ...base, id: "a", version: "0.5.0", install: "layer", layerOnly: true },
-      { ...base, id: "b", version: "0.5.0", install: "layer", imageVersion: "0.4.0" },
+      { ...base, id: "b", version: "0.5.0", install: "layer", previousVersion: "0.4.0" },
       { ...base, id: "c", version: "0.5.0", install: "npm", layerOnly: true },
       { ...base, id: "d", version: "0.5.0", install: "layer", layerOnly: "yes" },
     ]);
     expect(only).toMatchObject({ install: "layer", layerOnly: true });
-    expect(only).not.toHaveProperty("imageVersion");
+    expect(only).not.toHaveProperty("previousVersion");
     expect(baked).not.toHaveProperty("layerOnly");
     expect(npm).not.toHaveProperty("layerOnly");
     expect(loose).not.toHaveProperty("layerOnly");

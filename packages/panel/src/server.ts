@@ -129,7 +129,7 @@ export interface PanelOptions {
   /** Whether this panel runs in a container. Detected from the filesystem when absent. */
   readonly container?: boolean;
   /**
-   * Installs connectors and their updates into the module layer, rolls an update back and uninstalls a connector the image does not have, in a
+   * Installs connectors and their updates into the module layer, goes back to the version an update replaced and uninstalls a connector, in a
    * container. Absent or `null`: updates in place are off. `index.ts` builds
    * one (and runs its cleanup once) when the switch allows; a test hands in a fake.
    */
@@ -1364,16 +1364,13 @@ async function handle(
       return;
     }
     if (module.install !== "layer") {
-      send(response, 409, { error: "not_layer", message: "This connector runs the image's own version." });
+      send(response, 409, { error: "not_layer", message: "This connector was not installed from the panel, so there is no earlier version kept." });
       return;
     }
-    if (module.layerOnly === true) {
-      send(response, 409, { error: "layer_only", message: "The image has no copy of this connector to go back to. Uninstall it instead." });
-      return;
-    }
+    let swap: { readonly from: string; readonly to: string };
     try {
-      const { removed } = await registry.layer.rollback(id);
-      console.error(`pontix-panel: rollback ${id}${removed === null ? "" : ` from ${removed}`}: ok`);
+      swap = await registry.layer.rollback(id);
+      console.error(`pontix-panel: rollback ${id} ${swap.from} -> ${swap.to}: ok (module layer)`);
     } catch (error) {
       refuseLayer(response, id, "rollback", error);
       return;
@@ -1381,6 +1378,9 @@ async function handle(
     send(response, 200, {
       ok: true,
       id,
+      from: swap.from,
+      to: swap.to,
+      version: swap.to,
       // The running server swaps within a couple of seconds; the page asks again.
       live: true,
       modules: await listModules(readConfig(options.configPath), options.sources, options.secrets),
@@ -1406,10 +1406,10 @@ async function handle(
       send(response, 409, { error: "module_updates_off", message: "In-place connector updates are off on this panel." });
       return;
     }
-    // Only what the layer alone provides: anything the image carries has no
-    // "uninstalled" state, only a version to go back to.
+    // Only what the layer alone provides: a copy that also lives in a source
+    // checkout has no "uninstalled" state.
     if (module.install !== "layer" || module.layerOnly !== true) {
-      send(response, 409, { error: "not_layer_only", message: "This connector is part of the image and cannot be uninstalled." });
+      send(response, 409, { error: "not_layer_only", message: "This connector is part of this checkout and cannot be uninstalled." });
       return;
     }
     await uninstallFromLayer(response, options, registry.layer, module);
@@ -1657,9 +1657,8 @@ function askedAccount(body: Record<string, unknown> | undefined): string | undef
  */
 /**
  * Whether the module layer may update this module in place. The layer only
- * exists in a container, where the baked adapters are a workspace checkout
- * under /app/adapters: so `checkout` counts too, and the official package name
- * is the gate, not how the image laid the adapter out.
+ * exists in a container, so the install kind does not matter: the official
+ * package name is the gate.
  */
 function layerInstallable(module: PanelModule): boolean {
   return (
@@ -1793,7 +1792,7 @@ function refuseLayer(response: ServerResponse, id: string, what: string, error: 
     throw error;
   }
   console.error(`pontix-panel: ${what} ${id}: refused (${error.code})`);
-  const status = error.code === "network" ? 502 : error.code === "install_timeout" ? 504 : error.code === "io" ? 500 : error.code === "not_newer" ? 409 : 422;
+  const status = error.code === "network" ? 502 : error.code === "install_timeout" ? 504 : error.code === "io" ? 500 : error.code === "no_previous" || error.code === "busy" ? 409 : 422;
   send(response, status, { ok: false, error: error.code, message: error.message });
 }
 

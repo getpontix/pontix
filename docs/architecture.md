@@ -226,8 +226,10 @@ defect in it (bad JSON, a version that is not a plain release, a package whose
 name or version disagrees with its directory, an entrypoint outside the version
 directory, a missing file) is ignored, and the copy beneath it loads, or the
 connector is simply not installed. `pontix inspect` reports such a module as
-`install: "layer"`, with `imageVersion` for the copy it replaces, or
-`layerOnly: true` when there is none.
+`install: "layer"`, with `previousVersion` when the layer still keeps the one
+earlier version an update replaced (`previous.json`, `{ "<id>": "<version>" }`,
+read only while that version's directory is intact), and `layerOnly: true` when
+the layer holds the only copy.
 
 A running `pontix serve` follows `active.json` (polled every two seconds, and
 free when no layer is configured). It compares what each module resolves to with
@@ -337,19 +339,28 @@ published manifest pins"), fetched from the registry's origin, refused on any
 integrity mismatch, floating range, install script or native code. No lifecycle
 script runs and `npm` is never invoked.
 
+**The previous version and going back.** An install over an active version keeps
+the replaced one: its directory stays in the layer and `previous.json` records it
+(written after `active.json`, both atomically, so an interrupted pair reads as
+"none kept" rather than as a wrong version). Only one is kept per connector: the
+next update replaces it and deletes its directory at once, since no server runs
+from it. `POST /api/modules/<id>/rollback` ("Back to vX" in the panel) swaps the
+two records after checking the kept directory again as a reused install is
+checked (complete, its `@pontix/core` peer range accepted by the image, its
+libraries intact, its core link refreshed); nothing is downloaded and the running
+server follows `active.json` as for an update, so going back again undoes it. It
+refuses `no_previous` (409) when none is kept or it is no longer intact, `busy`
+(409) while an install is queued or running, and `core_incompatible` when the
+image's core moved on.
+
 **Uninstall and cleanup.** Uninstall removes the id from `active.json`, so the
-server removes the connector (and the panel switches it off). The version
+server removes the connector (and the panel switches it off), and drops its kept
+previous version, whose directory is deleted at once. The active version
 directory stays, because a running server may import files from it lazily.
-(Rollback returns a connector to a copy that exists outside the layer, so it
-applies only to a checkout, never to the Docker image: there the route answers
-409 `layer_only` ("Uninstall it instead"). The layer keeps no previous version to
-go back to; to leave a bad version, uninstall the connector and install again,
-which takes the newest version that fits the image.) Cleanup runs once, when
-the panel starts (before anything is served): it deletes directories
-`active.json` does not reference and interrupted temp directories. Since the
-image has no connector, no entry can be dropped for being older than one. The
-panel's start-up log reports it
-(`module layer ready: N stale directories removed, M entries dropped`).
+Cleanup runs once, when the panel starts (before anything is served): it deletes
+directories neither `active.json` nor `previous.json` references and interrupted
+temp directories. The panel's start-up log reports it
+(`module layer ready: N stale directories removed.`).
 
 **Offline.** A fresh or lost volume has an empty layer, so its first start needs
 the network: the start-up install and the Install button contact

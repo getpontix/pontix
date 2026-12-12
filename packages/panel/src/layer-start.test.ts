@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { startModuleLayer, type StartedLayer } from "./layer-start.js";
 
-function fake(cleanup: StartedLayer["cleanup"] = async () => ({ removed: ["adapter-a@0.1.0"], dropped: [] })): StartedLayer {
+function fake(cleanup: StartedLayer["cleanup"] = async () => ({ removed: ["adapter-a@0.1.0"] })): StartedLayer {
   return { install: vi.fn(), rollback: vi.fn(), cleanup: vi.fn(cleanup) } as unknown as StartedLayer;
 }
 

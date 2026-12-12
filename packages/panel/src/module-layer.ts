@@ -1,13 +1,14 @@
 /**
  * The installer for the module layer: puts a verified official connector into
- * the data volume so a container can run it without a new image. It is either a
- * newer version of a connector the image bakes in, or a connector the image does
- * not have at all (an install of a new one); both go through the same checks.
+ * the data volume so a container can run it without a new image. The image
+ * carries no connector: every one is installed, and updated, through here.
  *
  * What the CLI reads (see `packages/cli/src/registry.ts`):
  *
  * - `<layer>/active.json`, `{ "<id>": "<version>" }`;
- * - `<layer>/adapter-<id>@<version>/`, a real directory holding the package.
+ * - `<layer>/adapter-<id>@<version>/`, a real directory holding the package;
+ * - `<layer>/previous.json`, `{ "<id>": "<version>" }`: the one earlier version
+ *   an update replaced, whose directory is kept so the panel can go back to it.
  *
  * What this module guarantees before a byte is activated, in order:
  *
@@ -23,10 +24,7 @@
  *    attested `integrity`, and extracted from those same bytes by a reader that
  *    refuses links, devices, absolute paths and traversal.
  * 5. The package fits the image: its `@pontix/core` peer range accepts the
- *    image's core. A connector the image bakes in brings no dependency the
- *    image does not already carry at the exact same version (#72): the image
- *    vouches for the library and the layer links that copy.
- * 6. A connector the image does not bake in has no copy to vouch for a
+ *    image's core. The image has no copy of any connector to vouch for a
  *    library, so its libraries come from `pontix-deps.json`, a manifest of the
  *    exact dependency closure (name, version, sha512 integrity) that the
  *    release workflow embeds in the tarball. It is read only after 1-4 held,
@@ -35,7 +33,7 @@
  *    refused if it has a lifecycle script or native code to build, and laid
  *    out pnpm-style under `node_modules/.pontix-deps`. A connector with
  *    libraries but no manifest (published before it existed) is refused.
- * 7. No script of any package is ever run, and no second copy of core exists:
+ * 6. No script of any package is ever run, and no second copy of core exists:
  *    the version directory links the image's own.
  *
  * Every refusal is a `LayerRefusal` with a code and a message for the operator,
@@ -57,7 +55,6 @@ import { OFFICIAL_PACKAGE, REGISTRY, compareVersions } from "./updates.js";
 export type RefusalCode =
   | "not_official"
   | "bad_version"
-  | "not_newer"
   | "no_provenance"
   | "provenance_invalid"
   | "verifier_unavailable"
@@ -73,8 +70,9 @@ export type RefusalCode =
   | "dependency_script"
   | "dependency_native"
   | "too_large"
-  | "has_image_copy"
   | "not_installed"
+  | "no_previous"
+  | "busy"
   | "network"
   | "install_timeout"
   | "io";
@@ -127,15 +125,6 @@ const LIFECYCLE_SCRIPTS = ["preinstall", "install", "postinstall"] as const;
 const TIMEOUT_MS = 30_000;
 /** One install, tarball to last library, gets this long: installs are serialized, so a slow registry would hold every layer operation. */
 const INSTALL_DEADLINE_MS = 180_000;
-
-/**
- * The libraries a named adapter may bring, as `packages/cli/src/adapter-contract.ts`
- * allows. The panel does not depend on the CLI, so the rule is repeated here;
- * the contract's reasons for each entry live there.
- */
-const ADAPTER_DEPENDENCY_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
-  telegram: ["@fuman/net", "@fuman/node", "@mtcute/core", "@mtcute/wasm"],
-};
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
@@ -518,8 +507,6 @@ export interface ModuleLayerOptions {
   readonly verifier?: ProvenanceVerifier;
   /** The image's `@pontix/core` package directory. Defaults to the one this panel resolves. */
   readonly imageCoreDir?: string;
-  /** The image's baked directory for an adapter, or undefined when it has none. */
-  readonly bakedAdapterDir?: (id: string) => string | undefined;
   readonly timeoutMs?: number;
   /** The whole of one install (connector, attestations, every library), in milliseconds. Defaults to 3 minutes. */
   readonly installDeadlineMs?: number;
@@ -538,7 +525,7 @@ export interface InstallRequest {
 export interface InstallResult {
   readonly id: string;
   readonly version: string;
-  /** The version `active.json` held for this id before, if any. */
+  /** The version `active.json` held for this id before, if any: it is now the one kept to go back to. */
   readonly previous: string | null;
   readonly path: string;
 }
@@ -546,8 +533,14 @@ export interface InstallResult {
 export interface CleanupResult {
   /** Version directories and temp directories deleted. */
   readonly removed: readonly string[];
-  /** `active.json` entries dropped because the image is at least as new. */
-  readonly dropped: readonly string[];
+}
+
+export interface RollbackResult {
+  readonly id: string;
+  /** The version that was active and is now the one kept, so going back again undoes this. */
+  readonly from: string;
+  /** The version that is active now. */
+  readonly to: string;
 }
 
 interface Statement {
@@ -788,7 +781,6 @@ export class ModuleLayer {
   readonly #registry: string;
   readonly #verifier: ProvenanceVerifier;
   readonly #imageCoreDir: string | undefined;
-  readonly #bakedDir: (id: string) => string | undefined;
   readonly #timeout: number;
   readonly #deadlineMs: number;
   /** Aborts when the install that holds the lock runs out of time. Set only while one runs. */
@@ -797,6 +789,8 @@ export class ModuleLayer {
   readonly #maxTarball: number;
   /** Installs, rollbacks and cleanups run one at a time: they all rewrite `active.json`. */
   #tail: Promise<unknown> = Promise.resolve();
+  /** True from the moment an install is accepted until it settles, queued or running. */
+  #installs = 0;
 
   constructor(options: ModuleLayerOptions) {
     this.#layer = resolve(options.layerDir);
@@ -805,7 +799,6 @@ export class ModuleLayer {
     this.#registry = (options.registry ?? REGISTRY).replace(/\/+$/, "");
     this.#verifier = options.verifier ?? sigstoreVerifier(this.#tuf);
     this.#imageCoreDir = options.imageCoreDir;
-    this.#bakedDir = options.bakedAdapterDir ?? defaultBakedAdapterDir;
     this.#timeout = options.timeoutMs ?? TIMEOUT_MS;
     this.#deadlineMs = options.installDeadlineMs ?? INSTALL_DEADLINE_MS;
     this.#platform = options.platform ?? currentPlatform();
@@ -814,6 +807,7 @@ export class ModuleLayer {
 
   /** Installs `id@version` into the layer and makes it the active one. */
   install(request: InstallRequest): Promise<InstallResult> {
+    this.#installs += 1;
     return this.#exclusive(async () => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.#deadlineMs);
@@ -823,6 +817,7 @@ export class ModuleLayer {
       } finally {
         clearTimeout(timer);
         this.#deadline = undefined;
+        this.#installs -= 1;
       }
     });
   }
@@ -844,55 +839,84 @@ export class ModuleLayer {
   }
 
   /**
-   * Returns `id` to the image's own copy by dropping its `active.json` entry.
+   * Goes back to the one earlier version the layer keeps for `id`, and keeps the
+   * version it leaves, so going back again undoes it. Nothing is downloaded: the
+   * kept directory is checked again as an install would check a reused one (it
+   * must still fit this image's core) and its links are refreshed.
    *
-   * The version directory stays: the running server swaps back within seconds,
-   * but until then (or for as long as a swap is refused) it still runs from
-   * there, and an adapter may import files from it lazily. `cleanup()` removes
-   * it at the next start.
+   * Refuses `no_previous` when none is kept and `busy` while an install is
+   * queued or running, so a swap never races the download it would be
+   * overwritten by. The directory left behind stays in place: the running
+   * server swaps within seconds, and until then, or for as long as a swap is
+   * refused, it still runs from there.
    */
-  rollback(id: string): Promise<{ readonly removed: string | null }> {
+  rollback(id: string): Promise<RollbackResult> {
+    if (this.#installs > 0) {
+      return Promise.reject(new LayerRefusal("busy", "Another install is running. Try again when it has finished."));
+    }
     return this.#exclusive(async () => {
-      if (!ID.test(id)) throw new LayerRefusal("not_official", `"${id}" is not a connector id.`);
+      if (typeof id !== "string" || !ID.test(id)) throw new LayerRefusal("not_official", `"${id}" is not a connector id.`);
       const active = await this.#readActive();
-      const removed = active[id] ?? null;
-      if (removed !== null) {
-        const { [id]: _gone, ...rest } = active;
-        await this.#writeActive(rest);
+      const from = active[id];
+      if (from === undefined) throw new LayerRefusal("not_installed", "This connector is not installed in the module layer.");
+      const kept = await this.#readPrevious();
+      const to = kept[id];
+      if (to === undefined || to === from) throw new LayerRefusal("no_previous", "There is no earlier version of this connector to go back to.");
+
+      const name = `${SCOPE}${id}`;
+      const directory = join(this.#layer, `${ADAPTER_PREFIX}${id}@${to}`);
+      if (!(await this.#complete(directory, name, to))) {
+        throw new LayerRefusal("no_previous", "The earlier version's files are no longer in the module layer.");
       }
-      return { removed };
+      const plan = await this.#check(directory, name, to);
+      if (plan !== undefined && !this.#closureIntact(directory, plan)) {
+        throw new LayerRefusal("no_previous", "The earlier version's libraries are no longer complete in the module layer.");
+      }
+      try {
+        await this.#link(directory);
+      } catch (error) {
+        throw error instanceof LayerRefusal ? error : new LayerRefusal("io", "The package's links could not be refreshed in the module layer.");
+      }
+      // active.json first: it is what the running server follows. A stop between the two
+      // writes leaves previous.json naming the active version, which reads as "none".
+      await this.#writeActive({ ...active, [id]: to });
+      await this.#writePrevious({ ...kept, [id]: from });
+      return { id, from, to };
     });
   }
 
   /**
-   * Removes a connector that only the layer has, by dropping its `active.json`
-   * entry: the running server takes it out within seconds, and nothing is left
-   * to fall back to, which is what tells it apart from `rollback`.
+   * Removes a connector from the layer by dropping its `active.json` entry: the
+   * running server takes it out within seconds. The kept previous version goes
+   * with it, since there is nothing left to go back from.
    *
-   * Refuses an id the image bakes in (`has_image_copy`: that is a rollback) and
-   * one the layer does not hold (`not_installed`). As with `rollback`, the
-   * version directory stays, because the running server may still import files
-   * from it until it has let go; `cleanup()` deletes it at the next start.
+   * Refuses an id the layer does not hold (`not_installed`). The active version
+   * directory stays, because the running server may still import files from it
+   * until it has let go; `cleanup()` deletes it at the next start.
    */
   uninstall(id: string): Promise<{ readonly removed: string }> {
     return this.#exclusive(async () => {
       if (typeof id !== "string" || !ID.test(id)) throw new LayerRefusal("not_official", `"${id}" is not a connector id.`);
-      if (this.#bakedDir(id) !== undefined) {
-        throw new LayerRefusal("has_image_copy", "The image carries this connector, so there is nothing to uninstall: go back to the image's version instead.");
-      }
       const active = await this.#readActive();
       const removed = active[id];
       if (removed === undefined) throw new LayerRefusal("not_installed", "This connector is not installed in the module layer.");
       const { [id]: _gone, ...rest } = active;
       await this.#writeActive(rest);
+      const kept = await this.#readPrevious();
+      const dropped = kept[id];
+      if (dropped !== undefined) {
+        const { [id]: _previous, ...others } = kept;
+        await this.#writePrevious(others);
+        // Its directory stays until the next start's cleanup: after a rollback
+        // the running server may still be loading from it.
+      }
       return { removed };
     });
   }
 
   /**
-   * Deletes what the layer no longer needs: version directories `active.json`
-   * does not reference, leftover temp directories, and entries whose version is
-   * not newer than the image's (the image won; the layer entry is dead weight).
+   * Deletes what the layer no longer needs: version directories neither
+   * `active.json` nor `previous.json` references, and leftover temp directories.
    *
    * Call it only when no server can be running from the layer, that is at
    * start, before or as the server reads `active.json`: a directory that is
@@ -900,25 +924,18 @@ export class ModuleLayer {
    */
   cleanup(): Promise<CleanupResult> {
     return this.#exclusive(async () => {
-      const dropped: string[] = [];
       const active = await this.#readActive();
-      const kept: Record<string, string> = {};
-      for (const [id, version] of Object.entries(active)) {
-        const baked = this.#bakedVersion(id);
-        // A baked version that cannot be compared keeps the entry, as install treats the layer as newer.
-        if (baked !== null && (compareVersions(version, baked) ?? 1) <= 0) dropped.push(`${id}@${version}`);
-        else kept[id] = version;
-      }
-      if (dropped.length > 0) await this.#writeActive(kept);
-
+      const kept = await this.#readPrevious();
       const removed: string[] = [];
-      const wanted = new Set(Object.entries(kept).map(([id, version]) => `${ADAPTER_PREFIX}${id}@${version}`));
+      const wanted = new Set(
+        [...Object.entries(active), ...Object.entries(kept)].map(([id, version]) => `${ADAPTER_PREFIX}${id}@${version}`),
+      );
       for (const entry of await this.#entries()) {
         if (wanted.has(entry.name)) continue;
         await rm(join(this.#layer, entry.name), { recursive: true, force: true });
         removed.push(entry.name);
       }
-      return { removed, dropped };
+      return { removed };
     });
   }
 
@@ -938,11 +955,6 @@ export class ModuleLayer {
     if (typeof version !== "string" || !RELEASE.test(version)) {
       throw new LayerRefusal("bad_version", "Only a plain release version can be installed.");
     }
-    const baked = this.#bakedVersion(id);
-    if (baked !== null && (compareVersions(version, baked) ?? 1) <= 0) {
-      throw new LayerRefusal("not_newer", `The image already carries ${baked}, which is not older than ${version}.`);
-    }
-
     const name = `${SCOPE}${id}`;
     const encoded = name.replace("/", "%2f");
     const integrity = await this.#manifest(encoded, name, version);
@@ -955,14 +967,14 @@ export class ModuleLayer {
     let reuse = await this.#complete(finalDir, name, version);
     if (reuse) {
       // Complete is not the same as still fitting this image: an image upgrade can move
-      // core or a library, so the reused directory gets every check and fresh links.
+      // core, so the reused directory gets every check and fresh links.
       // It is reused only if its whole pinned closure is there; otherwise it is built again.
-      const plan = await this.#check(finalDir, id, name, version);
+      const plan = await this.#check(finalDir, name, version);
       reuse = plan === undefined || this.#closureIntact(finalDir, plan);
     }
     if (reuse) {
       try {
-        await this.#link(finalDir, id, await this.#manifestOf(finalDir));
+        await this.#link(finalDir);
       } catch (error) {
         throw error instanceof LayerRefusal ? error : new LayerRefusal("io", "The package's links could not be refreshed in the module layer.");
       }
@@ -972,8 +984,8 @@ export class ModuleLayer {
       const temp = join(this.#layer, `.tmp-${randomBytes(8).toString("hex")}`);
       try {
         await this.#unpack(temp, files);
-        const plan = await this.#check(temp, id, name, version);
-        await this.#link(temp, id, await this.#manifestOf(temp));
+        const plan = await this.#check(temp, name, version);
+        await this.#link(temp);
         if (plan !== undefined) {
           const used = files.reduce((sum, file) => sum + file.data.length, 0);
           await this.#installDependencies(temp, plan, used);
@@ -989,6 +1001,7 @@ export class ModuleLayer {
     const active = await this.#readActive();
     const previous = active[id] ?? null;
     await this.#writeActive({ ...active, [id]: version });
+    await this.#keepPrevious(id, version, previous);
     return { id, version, previous, path: finalDir };
   }
 
@@ -1193,7 +1206,7 @@ export class ModuleLayer {
     return Object.entries(plan.direct).every(([name, wanted]) => present(join(directory, "node_modules", ...name.split("/")), name, wanted));
   }
 
-  async #check(directory: string, id: string, name: string, version: string): Promise<DependencyPlan | undefined> {
+  async #check(directory: string, name: string, version: string): Promise<DependencyPlan | undefined> {
     let manifest: Record<string, unknown>;
     try {
       manifest = await this.#manifestOf(directory);
@@ -1233,32 +1246,13 @@ export class ModuleLayer {
       throw new LayerRefusal("dependency_changed", "This version bundles its own dependencies: it needs a new image.");
     }
 
-    // A connector the image bakes in keeps #72's rule, "unchanged from the image's
-    // copy": the image vouches for the exact version and the layer links that copy.
-    // One the image does not bake in has no copy, so its libraries come from the
+    // The image carries no connector, so no copy can vouch for a library: they come from the
     // pinned closure our signed tarball carries.
-    if (this.#bakedDir(id) === undefined) return this.#layerOnlyDependencies(directory, name, version, manifest);
-    const allowed = ADAPTER_DEPENDENCY_EXCEPTIONS[id] ?? [];
-    for (const field of ["dependencies", "optionalDependencies"] as const) {
-      const declared = isRecord(manifest[field]) ? manifest[field] : {};
-      for (const [dependency, wanted] of Object.entries(declared)) {
-        if (!allowed.includes(dependency)) {
-          throw new LayerRefusal("dependency_changed", `This version depends on ${dependency}, which the image does not carry: it needs a new image.`);
-        }
-        const baked = this.#imageDependency(id, dependency);
-        if (field !== "dependencies" || typeof wanted !== "string" || !EXACT_VERSION.test(wanted) || baked?.version !== wanted) {
-          throw new LayerRefusal(
-            "dependency_changed",
-            `This version needs ${dependency}@${String(wanted)} and the image carries ${baked?.version ?? "no copy"}: it needs a new image.`,
-          );
-        }
-      }
-    }
-    return undefined;
+    return this.#layerOnlyDependencies(directory, name, version, manifest);
   }
 
   /**
-   * The plan for a connector the image does not bake in: its `pontix-deps.json`,
+   * The plan for a connector's libraries: its `pontix-deps.json`,
    * read from the package our signature and checksum already vouched for.
    * Undefined when the connector has no library, which needs no manifest.
    */
@@ -1362,45 +1356,20 @@ export class ModuleLayer {
     }
   }
 
-  async #link(directory: string, id: string, manifest: Record<string, unknown>): Promise<void> {
-    const links: [string, string][] = [["@pontix/core", this.#coreDir()]];
-    // A connector the image does not bake in has its libraries laid out from its manifest instead.
-    const declared = this.#bakedDir(id) === undefined ? [] : declaredDependencies(manifest).map(([dependency]) => dependency);
-    for (const dependency of declared) {
-      const baked = this.#imageDependency(id, dependency);
-      if (baked === undefined) throw new LayerRefusal("dependency_changed", `The image has no copy of ${dependency}: it needs a new image.`);
-      links.push([dependency, baked.dir]);
-    }
-    for (const [dependency, target] of links) {
-      const at = join(directory, "node_modules", ...dependency.split("/"));
-      await mkdir(dirname(at), { recursive: true });
-      // A reused directory has links from an earlier image; removing a symlink never touches its target.
-      await rm(at, { recursive: true, force: true });
-      await symlink(target, at, "dir");
-    }
+  async #link(directory: string): Promise<void> {
+    const at = join(directory, "node_modules", "@pontix", "core");
+    await mkdir(dirname(at), { recursive: true });
+    // A reused directory has a link from an earlier image; removing a symlink never touches its target.
+    await rm(at, { recursive: true, force: true });
+    await symlink(this.#coreDir(), at, "dir");
   }
 
-  // -- the image ------------------------------------------------------------
+  // -- the image's core -----------------------------------------------------
 
   #coreDir(): string {
     const found = this.#imageCoreDir ?? findPackageDir(dirname(fileURLToPath(import.meta.url)), "@pontix/core");
     if (found === undefined) throw new LayerRefusal("core_incompatible", "The image's @pontix/core could not be found.");
     return found;
-  }
-
-  #bakedVersion(id: string): string | null {
-    const directory = this.#bakedDir(id);
-    if (directory === undefined) return null;
-    const version = readManifestSync(directory)?.version;
-    return typeof version === "string" ? version : null;
-  }
-
-  #imageDependency(id: string, name: string): { dir: string; version: string } | undefined {
-    const baked = this.#bakedDir(id);
-    if (baked === undefined) return undefined;
-    const dir = findPackageDir(baked, name);
-    const version = dir === undefined ? undefined : readManifestSync(dir)?.version;
-    return dir !== undefined && typeof version === "string" ? { dir, version } : undefined;
   }
 
   // -- active.json ----------------------------------------------------------
@@ -1431,6 +1400,51 @@ export class ModuleLayer {
     }
   }
 
+  /**
+   * `previous.json`, `{ "<id>": "<version>" }`: the one earlier version kept per
+   * connector. The files stay where the installer put them, in their own
+   * `adapter-<id>@<version>` directory; this only says which one counts.
+   */
+  async #readPrevious(): Promise<Record<string, string>> {
+    try {
+      const parsed = JSON.parse(await readFile(join(this.#layer, "previous.json"), "utf8")) as unknown;
+      if (!isRecord(parsed)) return {};
+      return Object.fromEntries(
+        Object.entries(parsed).filter(
+          (entry): entry is [string, string] => ID.test(entry[0]) && typeof entry[1] === "string" && RELEASE.test(entry[1]),
+        ),
+      );
+    } catch {
+      return {};
+    }
+  }
+
+  async #writePrevious(previous: Readonly<Record<string, string>>): Promise<void> {
+    await mkdir(this.#layer, { recursive: true });
+    const temp = join(this.#layer, `.tmp-previous-${randomBytes(8).toString("hex")}.json`);
+    try {
+      await writeFile(temp, `${JSON.stringify(previous, null, 2)}\n`);
+      await rename(temp, join(this.#layer, "previous.json"));
+    } catch {
+      await rm(temp, { force: true });
+      throw new LayerRefusal("io", "The module layer's previous.json could not be written.");
+    }
+  }
+
+  /**
+   * After an install made `version` active over `replaced`: the replaced version
+   * becomes the one kept, and the one kept before it is deleted, so only one
+   * earlier version is ever held. Installing the active version again changes
+   * nothing. The dropped directory is left for the next start's cleanup, like
+   * every unreferenced one: after a rollback the running server may still be
+   * loading from it.
+   */
+  async #keepPrevious(id: string, version: string, replaced: string | null): Promise<void> {
+    if (replaced === null || replaced === version) return;
+    const kept = await this.#readPrevious();
+    await this.#writePrevious({ ...kept, [id]: replaced });
+  }
+
   /** The layer's own entries: version directories (with their id) and leftover temp files. */
   async #entries(): Promise<{ name: string; id?: string }[]> {
     let names: string[];
@@ -1449,36 +1463,5 @@ export class ModuleLayer {
       if (match !== null) found.push({ name, id: match[1] as string });
     }
     return found;
-  }
-}
-
-/**
- * Where the image keeps an adapter, in the order the CLI resolves them: an
- * install under the panel's or the CLI's `node_modules`, then the workspace
- * checkout `adapters/<id>` (the image only links `mercadona` into the CLI; the
- * rest are found there).
- */
-export function defaultBakedAdapterDir(id: string, from = dirname(fileURLToPath(import.meta.url))): string | undefined {
-  const name = `${SCOPE}${id}`;
-  const direct = findPackageDir(from, name);
-  if (direct !== undefined) return direct;
-  const cli = findPackageDir(from, "@pontix/cli");
-  const viaCli = cli === undefined ? undefined : findPackageDir(cli, name);
-  if (viaCli !== undefined) return viaCli;
-  let dir: string;
-  try {
-    dir = realpathSync(from);
-  } catch {
-    return undefined;
-  }
-  for (;;) {
-    const candidate = join(dir, "adapters", id);
-    // Only the adapter itself: an unrelated `adapters/<id>` higher up must not
-    // become the baseline every comparison, cleanup and rollback trusts.
-    const manifest = readManifestSync(candidate);
-    if (manifest?.name === name && manifest.version !== undefined) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
   }
 }

@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CERTIFICATE_IDENTITY,
   currentPlatform,
-  defaultBakedAdapterDir,
   LayerRefusal,
   ModuleLayer,
   moduleLayerDir,
@@ -206,18 +205,6 @@ function writeJson(path: string, body: unknown): void {
   writeFileSync(path, JSON.stringify(body));
 }
 
-/** A baked adapter in the image: its own directory, optionally with a library beside it. */
-function bake(id: string, version: string, libraries: Record<string, string> = {}): string {
-  const directory = join(root, "image", "adapters", `adapter-${id}`);
-  writeJson(join(directory, "package.json"), { name: `@pontix/adapter-${id}`, version });
-  for (const [name, libVersion] of Object.entries(libraries)) {
-    writeJson(join(directory, "node_modules", ...name.split("/"), "package.json"), { name, version: libVersion });
-  }
-  return directory;
-}
-
-const baked = new Map<string, string>();
-
 function layer(overrides: Partial<ModuleLayerOptions> & { fetch: typeof fetch }): ModuleLayer {
   return new ModuleLayer({
     layerDir,
@@ -225,7 +212,6 @@ function layer(overrides: Partial<ModuleLayerOptions> & { fetch: typeof fetch })
     registry: REGISTRY,
     verifier: accepting,
     imageCoreDir: imageCore,
-    bakedAdapterDir: (id) => baked.get(id),
     ...overrides,
   });
 }
@@ -259,7 +245,6 @@ beforeEach(() => {
   layerDir = join(root, "data", "modules");
   imageCore = join(root, "image", "core");
   writeJson(join(imageCore, "package.json"), { name: "@pontix/core", version: "0.5.2" });
-  baked.clear();
 });
 
 afterEach(() => {
@@ -271,7 +256,6 @@ afterEach(() => {
 describe("install", () => {
   it("writes the version directory, links core, and activates it", async () => {
     const pkg = { id: "wallapop", version: "0.6.0" };
-    baked.set("wallapop", bake("wallapop", "0.5.0"));
     const fake = registryFor(pkg);
 
     const result = await layer({ fetch: fake.fetch }).install(pkg);
@@ -327,24 +311,17 @@ describe("install", () => {
     expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
   });
 
-  it("installs when the image's baked version cannot be compared, treating the layer as newer", async () => {
-    baked.set("wallapop", bake("wallapop", "not-a-version"));
-    const pkg = { id: "wallapop", version: "0.6.0" };
-
-    await expect(layer({ fetch: registryFor(pkg).fetch }).install(pkg)).resolves.toMatchObject({ version: "0.6.0" });
-  });
-
   describe("a reused version directory", () => {
     const wallapop = { id: "wallapop", version: "0.6.0" };
 
-    async function installThenRollback(pkg: Package): Promise<void> {
+    async function installThenUninstall(pkg: Package): Promise<void> {
       const target = layer({ fetch: registryFor(pkg).fetch });
       await target.install(pkg);
-      await target.rollback(pkg.id);
+      await target.uninstall(pkg.id);
     }
 
     it("is refused when the image's core no longer satisfies its peer range, and is not activated", async () => {
-      await installThenRollback(wallapop);
+      await installThenUninstall(wallapop);
       writeJson(join(imageCore, "package.json"), { name: "@pontix/core", version: "0.6.0" });
 
       const again = registryFor(wallapop);
@@ -354,35 +331,17 @@ describe("install", () => {
       expect(existsSync(join(layerDir, "active.json")) ? activeJson() : {}).toEqual({});
     });
 
-    it("is refused when the image's copy of a pinned library moved to another version", async () => {
-      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
-      await installThenRollback(telegram);
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.21.0" }));
+    it("re-points its core link at the current image's copy", async () => {
+      await installThenUninstall(wallapop);
 
-      await expect(layer({ fetch: registryFor(telegram).fetch }).install(telegram)).rejects.toMatchObject({ code: "dependency_changed" });
-      expect(existsSync(join(layerDir, "active.json")) ? activeJson() : {}).toEqual({});
-    });
-
-    it("re-points its links at the current image's copies", async () => {
-      const telegram = { id: "telegram", version: "0.5.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
-      await installThenRollback(telegram);
-
-      // The image moved: same versions, other paths.
+      // The image moved: same version, another path.
       const movedCore = join(root, "image2", "core");
       writeJson(join(movedCore, "package.json"), { name: "@pontix/core", version: "0.5.2" });
-      const movedAdapter = join(root, "image2", "adapter-telegram");
-      writeJson(join(movedAdapter, "package.json"), { name: "@pontix/adapter-telegram", version: "0.4.0" });
-      writeJson(join(movedAdapter, "node_modules", "@mtcute", "core", "package.json"), { name: "@mtcute/core", version: "0.20.0" });
-      baked.set("telegram", movedAdapter);
 
-      await layer({ fetch: registryFor(telegram).fetch, imageCoreDir: movedCore }).install(telegram);
+      await layer({ fetch: registryFor(wallapop).fetch, imageCoreDir: movedCore }).install(wallapop);
 
-      const modules = join(layerDir, "adapter-telegram@0.5.0", "node_modules");
-      expect(readlinkSync(join(modules, "@pontix", "core"))).toBe(movedCore);
-      expect(realpathSync(join(modules, "@mtcute", "core"))).toBe(realpathSync(join(movedAdapter, "node_modules", "@mtcute", "core")));
-      expect(activeJson()).toEqual({ telegram: "0.5.0" });
+      expect(readlinkSync(join(layerDir, "adapter-wallapop@0.6.0", "node_modules", "@pontix", "core"))).toBe(movedCore);
+      expect(activeJson()).toEqual({ wallapop: "0.6.0" });
     });
   });
 
@@ -405,7 +364,6 @@ describe("install", () => {
       tufCachePath: join(root, "tuf"),
       verifier: accepting,
       imageCoreDir: imageCore,
-      bakedAdapterDir: () => undefined,
       fetch: fetchFixture,
     }).install({ id: "wallapop", version: "0.5.0" });
 
@@ -431,12 +389,6 @@ describe("what is asked for", () => {
       await expectRefused("bad_version", layer({ fetch: never }).install({ id: "wallapop", version }));
     },
   );
-
-  it("refuses a version the image already has or beats", async () => {
-    baked.set("wallapop", bake("wallapop", "0.6.0"));
-    await expectRefused("not_newer", layer({ fetch: never }).install({ id: "wallapop", version: "0.6.0" }));
-    await expectRefused("not_newer", layer({ fetch: never }).install({ id: "wallapop", version: "0.5.9" }));
-  });
 });
 
 describe("registry answers", () => {
@@ -571,8 +523,7 @@ describe("integrity", () => {
         tufCachePath: join(root, "tuf"),
         verifier: accepting,
         imageCoreDir: imageCore,
-        bakedAdapterDir: () => undefined,
-        fetch: fetchFixture,
+          fetch: fetchFixture,
       }).install({ id: "wallapop", version: "0.5.0" }),
     );
   });
@@ -688,51 +639,6 @@ describe("package checks", () => {
 
     expect(existsSync(marker)).toBe(false);
   });
-
-  describe("telegram and @mtcute/core", () => {
-    const telegram = (mtcute: string) => ({
-      id: "telegram",
-      version: "0.5.0",
-      manifest: { dependencies: { "@mtcute/core": mtcute } },
-    });
-
-    it("accepts the pin the image carries, and links the image's copy", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
-      const pkg = telegram("0.20.0");
-
-      await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
-
-      const link = join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@mtcute", "core");
-      expect(lstatSync(link).isSymbolicLink()).toBe(true);
-      expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "core")));
-      expect(readlinkSync(join(layerDir, "adapter-telegram@0.5.0", "node_modules", "@pontix", "core"))).toBe(imageCore);
-    });
-
-    it("refuses a different pin: it needs a new image", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
-      const pkg = telegram("0.21.0");
-      const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).install(pkg));
-      expect(refused.code).toBe("dependency_changed");
-      expect(refused.message).toContain("needs a new image");
-      expect(snapshot()).toEqual([]);
-    });
-
-    it("refuses a range even when it would admit the image's version", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0", { "@mtcute/core": "0.20.0" }));
-      await expectRefused("dependency_changed", layer({ fetch: registryFor(telegram("^0.20.0")).fetch }).install(telegram("^0.20.0")));
-    });
-
-    it("refuses when the image carries no copy at all", async () => {
-      baked.set("telegram", bake("telegram", "0.4.0"));
-      await expectRefused("dependency_changed", layer({ fetch: registryFor(telegram("0.20.0")).fetch }).install(telegram("0.20.0")));
-    });
-
-    it("does not extend the exception to another adapter", async () => {
-      const pkg = { id: "wallapop", version: "0.6.0", manifest: { dependencies: { "@mtcute/core": "0.20.0" } } };
-      baked.set("wallapop", bake("wallapop", "0.5.0", { "@mtcute/core": "0.20.0" }));
-      await expectRefused("dependency_changed", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
-    });
-  });
 });
 
 describe("concurrency", () => {
@@ -791,38 +697,193 @@ describe("concurrency", () => {
   });
 });
 
-describe("rollback", () => {
-  it("drops the id from active.json and keeps its directory until cleanup, which a running server may still use", async () => {
-    const wallapop = { id: "wallapop", version: "0.6.0" };
-    const telegram = { id: "telegram", version: "0.5.0" };
-    await layer({ fetch: registryFor(wallapop).fetch }).install(wallapop);
-    await layer({ fetch: registryFor(telegram).fetch }).install(telegram);
+/** Installs `id` at each version in turn, as the panel's Update button does. */
+async function installEach(id: string, versions: readonly string[]): Promise<void> {
+  for (const version of versions) {
+    const pkg = { id, version };
+    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+  }
+}
 
-    const result = await layer({ fetch: registryFor(wallapop).fetch }).rollback("wallapop");
+function previousJson(): unknown {
+  return JSON.parse(readFileSync(join(layerDir, "previous.json"), "utf8"));
+}
 
-    expect(result).toEqual({ removed: "0.6.0" });
-    expect(activeJson()).toEqual({ telegram: "0.5.0" });
-    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0", "adapter-wallapop@0.6.0"]);
+describe("keeping the previous version", () => {
+  it("keeps nothing for a first install", async () => {
+    await installEach("wallapop", ["0.5.0"]);
 
-    await layer({ fetch: registryFor(wallapop).fetch }).cleanup();
-    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0"]);
+    expect(existsSync(join(layerDir, "previous.json"))).toBe(false);
   });
 
-  it("is a no-op for an id the layer does not hold", async () => {
-    const result = await layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("wallapop");
-    expect(result).toEqual({ removed: null });
+  it("keeps the version an update replaced, files and record, next to the new one", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.5.0", "adapter-wallapop@0.6.0", "previous.json"]);
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0", "dist", "index.js"))).toBe(true);
+  });
+
+  it("holds only one: a second update replaces the kept version, and the next start's cleanup deletes its files", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0", "0.7.0"]);
+
+    expect(activeJson()).toEqual({ wallapop: "0.7.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.6.0" });
+    // A running server may still load from a dropped directory, so it waits for the start.
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0"))).toBe(true);
+    await layer({ fetch: registryFor({ id: "wallapop", version: "0.7.0" }).fetch }).cleanup();
+    expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.6.0", "adapter-wallapop@0.7.0", "previous.json"]);
+  });
+
+  it("keeps one version per connector, independently", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    await installEach("telegram", ["0.1.0"]);
+    await installEach("telegram", ["0.2.0"]);
+
+    expect(previousJson()).toEqual({ wallapop: "0.5.0", telegram: "0.1.0" });
+  });
+
+  it("changes nothing when the active version is installed again", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0", "0.6.0"]);
+
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.5.0", "adapter-wallapop@0.6.0", "previous.json"]);
+  });
+
+  it("leaves what was kept alone when an update is refused", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    const bad = { id: "wallapop", version: "0.7.0" };
+
+    await refusal(layer({ fetch: registryFor(bad, { noAttestations: true }).fetch }).install(bad));
+
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+  });
+});
+
+describe("rollback", () => {
+  const fetcher = registryFor({ id: "x", version: "1.0.0" }).fetch;
+  /** A refusal here leaves the layer as it was, so unlike `expectRefused` it does not expect an empty one. */
+  const refuses = async (code: RefusalCode, promise: Promise<unknown>): Promise<void> => {
+    expect((await refusal(promise)).code).toBe(code);
+  };
+
+  it("swaps the active and the kept version, without a request", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    const never = (() => Promise.reject(new Error("no request expected"))) as unknown as typeof fetch;
+
+    const result = await layer({ fetch: never }).rollback("wallapop");
+
+    expect(result).toEqual({ id: "wallapop", from: "0.6.0", to: "0.5.0" });
+    expect(activeJson()).toEqual({ wallapop: "0.5.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.6.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.5.0", "adapter-wallapop@0.6.0", "previous.json"]);
+  });
+
+  it("can be undone by going back again, and a cleanup in between deletes neither version", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    await layer({ fetch: fetcher }).rollback("wallapop");
+    await layer({ fetch: fetcher }).cleanup();
+
+    const result = await layer({ fetch: fetcher }).rollback("wallapop");
+
+    expect(result).toEqual({ id: "wallapop", from: "0.5.0", to: "0.6.0" });
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+  });
+
+  it("keeps the other connectors as they were", async () => {
+    await installEach("telegram", ["0.1.0"]);
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+
+    await layer({ fetch: fetcher }).rollback("wallapop");
+
+    expect(activeJson()).toEqual({ telegram: "0.1.0", wallapop: "0.5.0" });
+  });
+
+  it("makes an update after a rollback keep the version the rollback left", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    await layer({ fetch: fetcher }).rollback("wallapop");
+
+    await installEach("wallapop", ["0.7.0"]);
+
+    expect(activeJson()).toEqual({ wallapop: "0.7.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+    // 0.6.0 may still be what the running server loaded, so only the start's cleanup removes it.
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.6.0"))).toBe(true);
+    await layer({ fetch: fetcher }).cleanup();
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.6.0"))).toBe(false);
+  });
+
+  it("refuses no_previous when none is kept, and writes nothing", async () => {
+    await installEach("wallapop", ["0.5.0"]);
+    const before = snapshot();
+
+    await refuses("no_previous", layer({ fetch: fetcher }).rollback("wallapop"));
+
+    expect(snapshot()).toEqual(before);
+    expect(activeJson()).toEqual({ wallapop: "0.5.0" });
+  });
+
+  it("refuses no_previous when the record names the active version, as a stop between its two writes leaves it", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    writeFileSync(join(layerDir, "previous.json"), JSON.stringify({ wallapop: "0.6.0" }));
+
+    await refuses("no_previous", layer({ fetch: fetcher }).rollback("wallapop"));
+  });
+
+  it("refuses no_previous when the kept files are gone", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    rmSync(join(layerDir, "adapter-wallapop@0.5.0"), { recursive: true, force: true });
+
+    await refuses("no_previous", layer({ fetch: fetcher }).rollback("wallapop"));
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+  });
+
+  it("refuses core_incompatible when the kept version no longer fits the image's core, and stays where it is", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    writeJson(join(imageCore, "package.json"), { name: "@pontix/core", version: "0.6.0" });
+
+    await refuses("core_incompatible", layer({ fetch: fetcher }).rollback("wallapop"));
+
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+  });
+
+  it("refuses not_installed for a connector the layer does not hold", async () => {
+    await refuses("not_installed", layer({ fetch: fetcher }).rollback("wallapop"));
   });
 
   it("refuses an id that is not a connector id", async () => {
-    await expectRefused("not_official", layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("../x"));
+    await refuses("not_official", layer({ fetch: fetcher }).rollback("../x"));
+  });
+
+  it("refuses busy while an install is running, and goes back once it has finished", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    const next = { id: "wallapop", version: "0.7.0" };
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const slow: ProvenanceVerifier = { verify: () => gate };
+    const target = layer({ fetch: registryFor(next).fetch, verifier: slow });
+
+    const installing = target.install(next);
+    await expect(target.rollback("wallapop")).rejects.toMatchObject({ code: "busy" });
+    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+
+    release();
+    await installing;
+    await expect(target.rollback("wallapop")).resolves.toEqual({ id: "wallapop", from: "0.7.0", to: "0.6.0" });
   });
 });
 
 /**
- * A connector the image does not bake in (`baked` has no entry for it): the layer
- * is the only copy there will be. The same checks apply, and a library is out.
+ * The image carries no connector, so the layer is the only copy there is: every
+ * install gets the same checks, and a library comes only from the pinned manifest.
  */
-describe("a connector the image does not bake in", () => {
+describe("a connector installed into the layer", () => {
   const renfe = { id: "renfe", version: "0.2.0" };
 
   it("installs under the same checks, linking only the image's core", async () => {
@@ -894,7 +955,7 @@ describe("a connector the image does not bake in", () => {
     await expectRefused("deps_manifest_missing", layer({ fetch: registryFor(pkg).fetch }).install(pkg));
   });
 
-  it("is installed again as an update without being asked for a newer version than the image's", async () => {
+  it("is installed again as an update, reporting the version it replaced", async () => {
     await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
     const next = { id: "renfe", version: "0.3.0" };
 
@@ -903,20 +964,10 @@ describe("a connector the image does not bake in", () => {
     expect(result.previous).toBe("0.2.0");
     expect(activeJson()).toEqual({ renfe: "0.3.0" });
   });
-
-  it("is dropped at the next start once the image bakes it at that version or newer", async () => {
-    await layer({ fetch: registryFor(renfe).fetch }).install(renfe);
-    baked.set("renfe", bake("renfe", "0.2.0"));
-
-    const result = await layer({ fetch: registryFor(renfe).fetch }).cleanup();
-
-    expect(result.dropped).toEqual(["renfe@0.2.0"]);
-    expect(activeJson()).toEqual({});
-  });
 });
 
 /**
- * A connector the image does not bake in that brings libraries: they come from the
+ * A connector that brings libraries: they come from the
  * `pontix-deps.json` inside the signed tarball, each pinned by integrity, fetched
  * from the registry's own origin and laid out pnpm-style.
  */
@@ -1355,7 +1406,7 @@ describe("a connector with pinned libraries", () => {
     expect(readdirSync(join(directory, "node_modules")).sort()).toEqual([".pontix-deps", "@pontix", "top"]);
     expect(readdirSync(join(directory, "node_modules", ".pontix-deps"))).toEqual(["top@1.0.0"]);
 
-    await target.rollback("telegram");
+    await target.uninstall("telegram");
     const again = registryFor(pkg);
     await layer({ fetch: again.fetch }).install(pkg);
     expect(again.requests.filter((url) => url.endsWith(".tgz"))).toEqual([]);
@@ -1370,7 +1421,7 @@ describe("a connector with pinned libraries", () => {
     const pkg = standard();
     const target = layer({ fetch: registryFor(pkg).fetch });
     await target.install(pkg);
-    await target.rollback("telegram");
+    await target.uninstall("telegram");
 
     const again = registryFor(pkg);
     await layer({ fetch: again.fetch }).install(pkg);
@@ -1378,7 +1429,7 @@ describe("a connector with pinned libraries", () => {
     expect(activeJson()).toEqual({ telegram: "0.6.0" });
 
     rmSync(join(layerDir, "adapter-telegram@0.6.0", "node_modules", "top"), { force: true });
-    await layer({ fetch: again.fetch }).rollback("telegram");
+    await layer({ fetch: again.fetch }).uninstall("telegram");
     const repaired = registryFor(pkg);
     await layer({ fetch: repaired.fetch }).install(pkg);
     expect(repaired.requests.filter((url) => url.endsWith(".tgz")).length).toBe(6);
@@ -1390,7 +1441,7 @@ describe("a connector with pinned libraries", () => {
     const pkg = standard();
     const target = layer({ fetch: registryFor(pkg).fetch });
     await target.install(pkg);
-    await target.rollback("telegram");
+    await target.uninstall("telegram");
 
     const directory = join(layerDir, "adapter-telegram@0.6.0");
     // Top-level links and the connector's own files are intact; only a deep package is gone.
@@ -1405,24 +1456,6 @@ describe("a connector with pinned libraries", () => {
     expect(activeJson()).toEqual({ telegram: "0.6.0" });
   });
 
-  it("keeps #72 for a connector the image bakes in: the image's copy is linked and the manifest is not used", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
-    const pkg = pinned([{ name: "@mtcute/core", version: "0.20.0" }], { "@mtcute/core": "0.20.0" });
-    const fake = registryFor(pkg);
-
-    await layer({ fetch: fake.fetch }).install(pkg);
-
-    const link = join(layerDir, "adapter-telegram@0.6.0", "node_modules", "@mtcute", "core");
-    expect(realpathSync(link)).toBe(realpathSync(join(root, "image", "adapters", "adapter-telegram", "node_modules", "@mtcute", "core")));
-    expect(fake.requests.some((url) => url.includes("mtcute"))).toBe(false);
-
-  });
-
-  it("still asks for a new image when a baked connector pins a library the image does not carry", async () => {
-    baked.set("telegram", bake("telegram", "0.5.0", { "@mtcute/core": "0.20.0" }));
-    const other = pinned([{ name: "@mtcute/core", version: "0.21.0" }], { "@mtcute/core": "0.21.0" });
-    await expectRefused("dependency_changed", install(other));
-  });
 });
 
 describe("uninstall", () => {
@@ -1455,15 +1488,22 @@ describe("uninstall", () => {
     expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
   });
 
-  it("refuses a connector the image bakes in: that is a rollback", async () => {
-    baked.set("wallapop", bake("wallapop", "0.5.0"));
-    const pkg = { id: "wallapop", version: "0.6.0" };
-    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
+  it("clears the kept previous version with it: the record at once, the files at the next start", async () => {
+    await installEach("renfe", ["0.2.0", "0.3.0"]);
+    await installEach("lupa", ["0.1.0", "0.2.0"]);
+    expect(previousJson()).toEqual({ renfe: "0.2.0", lupa: "0.1.0" });
 
-    const refused = await refusal(layer({ fetch: registryFor(pkg).fetch }).uninstall("wallapop"));
+    await layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe");
 
-    expect(refused.code).toBe("has_image_copy");
-    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
+    expect(previousJson()).toEqual({ lupa: "0.1.0" });
+    // Both directories stay for a server that may still be loading from them; the start's cleanup removes them.
+    expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(true);
+    expect(existsSync(join(layerDir, "adapter-renfe@0.3.0"))).toBe(true);
+    await expect(layer({ fetch: registryFor(renfe).fetch }).rollback("renfe")).rejects.toMatchObject({ code: "not_installed" });
+    await layer({ fetch: registryFor(renfe).fetch }).cleanup();
+    expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(false);
+    expect(existsSync(join(layerDir, "adapter-renfe@0.3.0"))).toBe(false);
+    expect(existsSync(join(layerDir, "adapter-lupa@0.1.0"))).toBe(true);
   });
 
   it("refuses a connector the layer does not hold, and writes nothing", async () => {
@@ -1490,51 +1530,42 @@ describe("uninstall", () => {
 });
 
 describe("cleanup", () => {
-  it("drops entries at or below the image's version and deletes what is unreferenced", async () => {
-    const wallapop = { id: "wallapop", version: "0.6.0" };
-    const telegram = { id: "telegram", version: "0.5.0" };
-    await layer({ fetch: registryFor(wallapop).fetch }).install(wallapop);
-    await layer({ fetch: registryFor(telegram).fetch }).install(telegram);
-    // A newer image arrived: wallapop 0.6.0 is now its own baked version; telegram is still ahead.
-    baked.set("wallapop", bake("wallapop", "0.6.0"));
-    baked.set("telegram", bake("telegram", "0.4.0"));
+  it("deletes what neither active.json nor previous.json references, and what is not ours stays", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    await installEach("telegram", ["0.5.0"]);
     // Leftovers: an old version directory and an interrupted install.
     mkdirSync(join(layerDir, "adapter-telegram@0.4.5"));
     mkdirSync(join(layerDir, ".tmp-deadbeef"));
     writeFileSync(join(layerDir, "notes.txt"), "not ours");
 
-    const result = await layer({ fetch: registryFor(wallapop).fetch }).cleanup();
+    const result = await layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup();
 
-    expect(result.dropped).toEqual(["wallapop@0.6.0"]);
-    expect([...result.removed].sort()).toEqual([".tmp-deadbeef", "adapter-telegram@0.4.5", "adapter-wallapop@0.6.0"]);
-    expect(activeJson()).toEqual({ telegram: "0.5.0" });
-    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0", "notes.txt"]);
+    expect([...result.removed].sort()).toEqual([".tmp-deadbeef", "adapter-telegram@0.4.5"]);
+    expect(activeJson()).toEqual({ telegram: "0.5.0", wallapop: "0.6.0" });
+    expect(snapshot()).toEqual(["active.json", "adapter-telegram@0.5.0", "adapter-wallapop@0.5.0", "adapter-wallapop@0.6.0", "notes.txt", "previous.json"]);
   });
 
-  it("keeps a layer entry when the image has no copy, and leaves active.json untouched", async () => {
+  it("keeps the kept previous version's files, so going back works after a restart", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+
+    await layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup();
+
+    await expect(layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).rollback("wallapop")).resolves.toMatchObject({ to: "0.5.0" });
+  });
+
+  it("leaves active.json untouched", async () => {
     const pkg = { id: "wallapop", version: "0.6.0" };
     await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
     const before = readFileSync(join(layerDir, "active.json"), "utf8");
 
     const result = await layer({ fetch: registryFor(pkg).fetch }).cleanup();
 
-    expect(result).toEqual({ removed: [], dropped: [] });
+    expect(result).toEqual({ removed: [] });
     expect(readFileSync(join(layerDir, "active.json"), "utf8")).toBe(before);
   });
 
-  it("keeps a layer entry when the image's version cannot be compared, as install treats the layer as newer", async () => {
-    const pkg = { id: "wallapop", version: "0.6.0" };
-    await layer({ fetch: registryFor(pkg).fetch }).install(pkg);
-    baked.set("wallapop", bake("wallapop", "not-a-version"));
-
-    const result = await layer({ fetch: registryFor(pkg).fetch }).cleanup();
-
-    expect(result).toEqual({ removed: [], dropped: [] });
-    expect(activeJson()).toEqual({ wallapop: "0.6.0" });
-  });
-
   it("is harmless on a layer that does not exist", async () => {
-    await expect(layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup()).resolves.toEqual({ removed: [], dropped: [] });
+    await expect(layer({ fetch: registryFor({ id: "x", version: "1.0.0" }).fetch }).cleanup()).resolves.toEqual({ removed: [] });
   });
 });
 
@@ -1579,27 +1610,6 @@ describe("switches and paths", () => {
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data" })).toBe("/data/modules");
     expect(moduleLayerDir({ PONTIX_DATA_DIR: "/data", PONTIX_MODULES_DIR: "/m" })).toBe("/m");
     expect(moduleLayerDir({})).toBeUndefined();
-  });
-
-  it("finds a baked adapter in the workspace's adapters/ directory (the image's layout)", () => {
-    const app = mkdtempSync(join(tmpdir(), "layout-"));
-    try {
-      const adapter = join(app, "adapters", "wallapop");
-      mkdirSync(adapter, { recursive: true });
-      writeFileSync(join(adapter, "package.json"), JSON.stringify({ name: "@pontix/adapter-wallapop", version: "0.5.0" }));
-      const from = join(app, "packages", "panel", "dist");
-      mkdirSync(from, { recursive: true });
-      expect(defaultBakedAdapterDir("wallapop", from)).toBe(realpathSync(adapter));
-      expect(defaultBakedAdapterDir("nope", from)).toBeUndefined();
-
-      // A directory of the same shape that is not the adapter is not the baseline.
-      const other = join(app, "adapters", "telegram");
-      mkdirSync(other, { recursive: true });
-      writeFileSync(join(other, "package.json"), JSON.stringify({ name: "something-else", version: "9.9.9" }));
-      expect(defaultBakedAdapterDir("telegram", from)).toBeUndefined();
-    } finally {
-      rmSync(app, { recursive: true, force: true });
-    }
   });
 });
 

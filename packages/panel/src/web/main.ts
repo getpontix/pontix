@@ -943,12 +943,13 @@ async function settleModules(): Promise<void> {
   void refreshUpdates();
 }
 
-/** Returns a layer connector to the copy baked into the image, after the operator confirms. */
+/** Returns a layer connector to the one earlier version it keeps, after the operator confirms. */
 async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
   const t = stringsFor(state);
   const module = state.modules.find((candidate) => candidate.id === id);
   if (module === undefined) return;
-  if (!window.confirm(fmt(t.rollbackConfirm, { a: module.displayName }))) return;
+  if (module.previousVersion === undefined) return;
+  if (!window.confirm(fmt(t.rollbackConfirm, { a: module.displayName, b: module.previousVersion }))) return;
   const note = document.querySelector<HTMLElement>(`[data-rollback-note="${id}"]`);
   button.disabled = true;
   button.textContent = t.rollbackRunning;
@@ -960,7 +961,7 @@ async function rollback(id: string, button: HTMLButtonElement): Promise<void> {
   }
   if (!result.ok) {
     button.disabled = false;
-    button.textContent = t.rollbackButton;
+    button.textContent = fmt(t.rollbackButton, { a: module.previousVersion });
     if (note !== null) {
       note.className = "verdict bad";
       note.textContent = `${t.rollbackFailed} ${layerRefusalText(t, "error" in result ? result.error : undefined, result.message)}`;
