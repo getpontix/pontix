@@ -97,7 +97,7 @@ describe("trainline_search_journeys", () => {
   it("goes end to end through a session on a fake browser: an HTML answer is the human check", async () => {
     const { fakeBrowser, html } = await import("../__fixtures__/fake-browser.js");
     const { createSession } = await import("../session.js");
-    const browser = fakeBrowser({ "/api/journey-search/": html("<html>Blocked</html>", 403) });
+    const browser = fakeBrowser({ "/book/results": html(`<script>window.__VERSION__="4.48.33188"</script>`), "/api/journey-search/": html("<html>Blocked</html>", 403) });
     const session = await createSession({ browser: browser.host } as never);
     await expect(searchJourneysTool.execute(session, searchJourneysInput.parse(base), ctx)).rejects.toMatchObject({ code: "human_check_required" });
   });

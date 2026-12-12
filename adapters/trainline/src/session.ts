@@ -118,6 +118,11 @@ function isInterstitial(status: number, parsed: unknown): boolean {
   return typeof url === "string" && url.includes("captcha-delivery");
 }
 
+/** The booking app's version as its HTML sets it: `window.__VERSION__="4.48.33188"`. */
+export function appVersionIn(html: string): string | undefined {
+  return /__VERSION__\s*=\s*"(\d+(?:\.\d+){1,3})"/.exec(html)?.[1];
+}
+
 /** One page of the real browser on thetrainline.com. */
 class TrainlinePage {
   constructor(private readonly page: BrowserPage) {}
@@ -150,9 +155,38 @@ class TrainlinePage {
     return this.answer(locationsUrl(query), "searching stations", { method: "GET", headers: LOCATION_HEADERS });
   }
 
-  /** One POST of the search. Never retried here: the runtime does not retry a POST either. */
-  search(search: Search): Promise<unknown> {
-    return this.answer(SEARCH_PATH, "listing journeys", { method: "POST", headers: SEARCH_HEADERS, body: JSON.stringify(searchBody(search)) });
+  /**
+   * The booking app's version, which its search API requires as `x-version` (without it, 401). The results page
+   * names it in its HTML (`window.__VERSION__`); the home page belongs to another app with another version.
+   */
+  private async appVersion(): Promise<string> {
+    const result = await this.page.fetch(RESULTS_PATH, { method: "GET", headers: { accept: "text/html" } });
+    if (result.status === 429) {
+      throw new PontixError("rate_limited", "Trainline is limiting requests (while reading its app version). Try again in a few minutes.", {
+        adapterId: ADAPTER_ID,
+        upstreamStatus: 429,
+      });
+    }
+    const version = appVersionIn(result.text);
+    if (version === undefined) {
+      // DataDome can refuse the page itself, as it refuses a first search: same way out.
+      if (result.status === 403) throw new Interstitial();
+      if (result.status >= 500) throw unavailable(`Trainline answered HTTP ${result.status} while reading its app version.`, result.status);
+      throw new PontixError("upstream_changed", "Trainline's results page no longer names its app version, which its search needs.", {
+        adapterId: ADAPTER_ID,
+      });
+    }
+    return version;
+  }
+
+  /** One POST of the search, after reading the app version. Never retried here: the runtime does not retry a POST either. */
+  async search(search: Search): Promise<unknown> {
+    const version = await this.appVersion();
+    return this.answer(SEARCH_PATH, "listing journeys", {
+      method: "POST",
+      headers: { ...SEARCH_HEADERS, "x-version": version },
+      body: JSON.stringify(searchBody(search)),
+    });
   }
 
   close(): Promise<void> {

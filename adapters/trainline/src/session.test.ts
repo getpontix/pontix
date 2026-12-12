@@ -2,13 +2,14 @@ import type { AdapterContext } from "@pontix/core/adapter";
 import { describe, expect, it } from "vitest";
 import { fakeBrowser, html, json } from "./__fixtures__/fake-browser.js";
 import { LOCATIONS_FIXTURE, SEARCH_FIXTURE } from "./__fixtures__/trainline.js";
-import { LOCATION_CONNECTIONS, SEARCH_HEADERS, adultBirthDate, createSession, locationsUrl, resultsUrl, searchBody } from "./session.js";
+import { LOCATION_CONNECTIONS, SEARCH_HEADERS, adultBirthDate, appVersionIn, createSession, locationsUrl, resultsUrl, searchBody } from "./session.js";
 
 const search = { originId: "urn:trainline:generic:loc:6663", destinationId: "urn:trainline:generic:loc:6617", date: "2026-12-29", time: "07:30", adults: 2 };
 const contextWith = (browser?: ReturnType<typeof fakeBrowser>): AdapterContext => ({ browser: browser?.host }) as unknown as AdapterContext;
 
 const INTERSTITIAL = { url: "https://geo.captcha-delivery.com/interstitial/?initialCid=fake&cid=fake&t=fe&s=1" };
-const ROUTES = { "/api/locations-search/": json(LOCATIONS_FIXTURE), "/api/journey-search/": json(SEARCH_FIXTURE) };
+export const RESULTS_HTML = html(`<html><script>window.__VERSION__="4.48.33188";</script></html>`);
+const ROUTES = { "/api/locations-search/": json(LOCATIONS_FIXTURE), "/api/journey-search/": json(SEARCH_FIXTURE), "/book/results": RESULTS_HTML };
 
 const posts = (browser: ReturnType<typeof fakeBrowser>) => browser.pages.flatMap((page) => page.requests).filter((request) => request.init?.method === "POST");
 
@@ -81,8 +82,31 @@ describe("the session", () => {
     const sent = posts(browser);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.target).toBe("/api/journey-search/");
-    expect(sent[0]?.init?.headers).toEqual(SEARCH_HEADERS);
+    expect(sent[0]?.init?.headers).toEqual({ ...SEARCH_HEADERS, "x-version": "4.48.33188" });
+    // The version comes from the results page, read once before the search.
+    expect(browser.pages[0]?.requests[0]).toMatchObject({ target: "/book/results", init: { method: "GET" } });
     expect(JSON.parse(sent[0]?.init?.body ?? "")).toEqual(searchBody(search));
+  });
+});
+
+describe("the app version", () => {
+  it("reads it from the results page's HTML", () => {
+    expect(appVersionIn(`<script>window.__VERSION__="4.48.33188";</script>`)).toBe("4.48.33188");
+    expect(appVersionIn(`window.__VERSION__ = "be3a8cff8f373a318ed6a32fa4f61d36771c1efe"`)).toBeUndefined();
+    expect(appVersionIn("<html></html>")).toBeUndefined();
+  });
+
+  it("is upstream_changed when the results page no longer names it, without a search", async () => {
+    const browser = fakeBrowser({ ...ROUTES, "/book/results": html("<html></html>") });
+    await expect((await createSession(contextWith(browser))).journeys(search)).rejects.toMatchObject({ code: "upstream_changed" });
+    expect(posts(browser)).toHaveLength(0);
+  });
+
+  it("takes a 403 on the results page for DataDome: one more try from the site's results page, then the human check", async () => {
+    const browser = fakeBrowser({ ...ROUTES, "/book/results": html("<html>Blocked</html>", 403) });
+    await expect((await createSession(contextWith(browser))).journeys(search)).rejects.toMatchObject({ code: "human_check_required" });
+    expect(browser.pages).toHaveLength(2);
+    expect(posts(browser)).toHaveLength(0);
   });
 });
 
@@ -111,7 +135,7 @@ describe("the human check", () => {
     expect(browser.pages[1]?.url).toBe(resultsUrl(search));
     expect(browser.pages.every((page) => page.closed)).toBe(true);
     expect(posts(browser)).toHaveLength(2);
-    expect(browser.pages[1]?.requests.map((request) => request.target)).toEqual(["/api/journey-search/"]);
+    expect(browser.pages[1]?.requests.map((request) => request.target)).toEqual(["/book/results", "/api/journey-search/"]);
   });
 
   it("is human_check_required after exactly two POSTs when both get the interstitial, and never sends a third", async () => {
