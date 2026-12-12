@@ -318,6 +318,34 @@ fee at checkout. The site's terms may forbid automated access; read them, and ke
 and low-volume ([legal.md](legal.md)). Not offered: sign-in, your trips, railcards, return
 journeys, other passenger types and buying. See [../adapters/trainline/README.md](../adapters/trainline/README.md).
 
+### `idealista` — idealista homes for rent and sale (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — idealista.com's own server-rendered pages, fetched from inside a page of a real browser (`browserOrigins`) and read from their HTML; the site is protected by DataDome, which may show that browser an interstitial or a human check |
+| Category | `marketplace` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-12, from a real browser: a rental search (Madrid), a sale search (Valencia) and one listing, all without an account** |
+| Base | `https://www.idealista.com` (page), `/alquiler-viviendas/<place>/`, `/venta-viviendas/<place>/` and `/inmueble/<id>/` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_listings` | one page of 30 homes for rent or sale in a place, with the match total, price, size, rooms, floor, card features, short description, publication time and the agency when a business advertises; filters: min and max price, min size, bedrooms | `ad text written by advertisers` |
+| `get_listing` | one listing: type, approximate zone, price and price per m², sizes, rooms, bathrooms, floor, the site's feature lists, the whole description and the agency when a business advertises | `ad text written by advertisers` |
+
+No credential and no sign-in, but it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`), because the check is passed in the browser's default window;
+without it the tools answer `not_supported`. A call that meets the check fails with
+`human_check_required` and the panel asks you to pass it yourself: see
+[Sites that show a human check](#sites-that-show-a-human-check). The place is idealista's URL
+slug (`madrid-madrid`, `valencia/benimaclet`), copied from the path of a search on the site: its
+place autocomplete is under `/ajax/`, which its `robots.txt` disallows, so there is none. Phone
+numbers and emails in descriptions are replaced by `[redacted]`, and a private advertiser's name
+is never returned. One page is read per call. The site's terms may forbid automated access; read
+them, and keep it personal and low-volume ([legal.md](legal.md)). Not offered: sign-in,
+favourites, contacting an advertiser, photos and place search. See
+[../adapters/idealista/README.md](../adapters/idealista/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |
