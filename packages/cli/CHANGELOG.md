@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.23.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.22.0...@pontix/cli@0.23.0) (2026-12-12)
+
+
+### Features
+
+* **iryo:** train journeys and fares from iryo through the real browser ([#155](https://github.com/getpontix/pontix/issues/155)) ([efd12e5](https://github.com/getpontix/pontix/commit/efd12e5b399f259ae8ca8b2b37821f74c4d15a63))
+* **mcp-runtime:** let the owner pass a site's human check, in the browser's default context ([#152](https://github.com/getpontix/pontix/issues/152)) ([20d3d2f](https://github.com/getpontix/pontix/commit/20d3d2fa6b9ae3913e1c6e7cc1859bb93f6de8d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.9.0
+    * @pontix/mcp-runtime bumped to 0.13.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.2
+
 ## [0.22.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.21.0...@pontix/cli@0.22.0) (2026-12-11)
 
 

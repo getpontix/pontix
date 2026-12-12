@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/getpontix/pontix/compare/pontix@0.23.1...pontix@0.24.0) (2026-12-12)
+
+
+### Features
+
+* **iryo:** train journeys and fares from iryo through the real browser ([#155](https://github.com/getpontix/pontix/issues/155)) ([efd12e5](https://github.com/getpontix/pontix/commit/efd12e5b399f259ae8ca8b2b37821f74c4d15a63))
+* **mcp-runtime:** let the owner pass a site's human check, in the browser's default context ([#152](https://github.com/getpontix/pontix/issues/152)) ([20d3d2f](https://github.com/getpontix/pontix/commit/20d3d2fa6b9ae3913e1c6e7cc1859bb93f6de8d1))
+* **panel:** ask the owner to pass a connector's human check ([#153](https://github.com/getpontix/pontix/issues/153)) ([a7dd3ca](https://github.com/getpontix/pontix/commit/a7dd3cae964f778b347dc2c1917783fcae61e877))
+
 ## [0.23.1](https://github.com/getpontix/pontix/compare/pontix@0.23.0...pontix@0.23.1) (2026-12-11)
 
 

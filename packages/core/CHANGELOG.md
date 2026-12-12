@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.8.0...@pontix/core@0.9.0) (2026-12-12)
+
+
+### Features
+
+* **mcp-runtime:** let the owner pass a site's human check, in the browser's default context ([#152](https://github.com/getpontix/pontix/issues/152)) ([20d3d2f](https://github.com/getpontix/pontix/commit/20d3d2fa6b9ae3913e1c6e7cc1859bb93f6de8d1))
+* **panel:** ask the owner to pass a connector's human check ([#153](https://github.com/getpontix/pontix/issues/153)) ([a7dd3ca](https://github.com/getpontix/pontix/commit/a7dd3cae964f778b347dc2c1917783fcae61e877))
+
 ## [0.8.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.7.0...@pontix/core@0.8.0) (2026-12-11)
 
 

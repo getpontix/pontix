@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-iryo@0.1.0...@pontix/adapter-iryo@0.2.0) (2026-12-12)
+
+
+### Features
+
+* **iryo:** train journeys and fares from iryo through the real browser ([#155](https://github.com/getpontix/pontix/issues/155)) ([efd12e5](https://github.com/getpontix/pontix/commit/efd12e5b399f259ae8ca8b2b37821f74c4d15a63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.9.0
+  * peerDependencies
+    * @pontix/core bumped to 0.9.0
