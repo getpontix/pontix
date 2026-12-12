@@ -66,6 +66,9 @@
     },
     "adapters/iryo": {
       "component": "@pontix/adapter-iryo"
+    },
+    "adapters/trainline": {
+      "component": "@pontix/adapter-trainline"
     }
   }
 }
