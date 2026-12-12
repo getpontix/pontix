@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.24.0...@pontix/cli@0.25.0) (2026-12-12)
+
+
+### Features
+
+* **panel:** offer going back to a connector's previous version as a discreet link for a week ([#160](https://github.com/getpontix/pontix/issues/160)) ([76a2c82](https://github.com/getpontix/pontix/commit/76a2c82f505e9c26afc05589e57ab43fad8b1069))
+* **trainline:** compare Renfe, iryo and Ouigo journeys and fares through Trainline ([#159](https://github.com/getpontix/pontix/issues/159)) ([680f3e4](https://github.com/getpontix/pontix/commit/680f3e462967acbaef18e98935d8cc7534f9136f))
+
 ## [0.24.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.23.0...@pontix/cli@0.24.0) (2026-12-12)
 
 

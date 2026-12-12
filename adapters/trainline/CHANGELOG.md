@@ -1,0 +1,8 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-trainline@0.1.0...@pontix/adapter-trainline@0.2.0) (2026-12-12)
+
+
+### Features
+
+* **trainline:** compare Renfe, iryo and Ouigo journeys and fares through Trainline ([#159](https://github.com/getpontix/pontix/issues/159)) ([680f3e4](https://github.com/getpontix/pontix/commit/680f3e462967acbaef18e98935d8cc7534f9136f))
