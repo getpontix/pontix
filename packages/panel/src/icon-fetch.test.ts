@@ -113,12 +113,14 @@ describe("icon downloads", () => {
     expect(existsSync(icons) ? readdirSync(icons) : []).toEqual([]);
   });
 
-  it("refuses bytes that are not the type the headers claim", async () => {
-    // PNG bytes under an ICO content type: a mismatch is refused, not guessed.
-    const { instance } = fetcher(() => image(PNG, "image/x-icon"));
-    await run(instance, "svc");
-    expect(existsSync(icons) ? readdirSync(icons) : []).toEqual([]);
+  it("trusts the bytes over the type the server claims, storing the sniffed kind", async () => {
+    // PNG bytes under an ICO content type and an .ico URL: stored as a png.
+    const { instance } = fetcher(() => image(PNG, "image/vnd.microsoft.icon"));
+    await run(instance, "svc", "https://assets.example.test/favicon.ico");
+    expect(readdirSync(icons)).toEqual(["svc.png"]);
+    expect(readFileSync(join(icons, "svc.png"))).toEqual(Buffer.from(PNG));
 
+    // Bytes that are no raster image are still refused.
     const wrongMagic = fetcher(() => image(Uint8Array.from([1, 2, 3, 4, 5]), "image/png"));
     await run(wrongMagic.instance, "svc2");
     expect(existsSync(join(icons, "svc2.png"))).toBe(false);
@@ -329,6 +331,13 @@ describe("the browser fallback", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(browser).toHaveBeenCalledWith("shop", [ORIGIN], `${ORIGIN}/`, "/favicon.ico", MAX_ICON_BYTES, expect.any(AbortSignal));
     expect(readFileSync(join(icons, "shop.ico"))).toEqual(Buffer.from(ICO));
+  });
+
+  it("stores PNG bytes the browser got under an ICO content type as a png", async () => {
+    const browser = vi.fn<IconBrowser>(async () => answer({ bytes: PNG }));
+    const { instance } = withBrowser(browser);
+    await go(instance, [ORIGIN]);
+    expect(readdirSync(icons)).toEqual(["shop.png"]);
   });
 
   it("uses the browser when the plain request fails outright", async () => {
