@@ -219,36 +219,25 @@ function humanCheckNotice(module: PanelModule, t: Strings): string {
 }
 
 /**
- * A connector running from the module layer says so, and with updates on
- * offers the way back to the copy baked into the image.
+ * A connector running from the module layer says which version, offers the way
+ * back to the one earlier version the layer keeps (when there is one), and, for
+ * a connector the layer alone holds, the way to remove it.
  */
 function layerNotice(module: PanelModule, state: AppState, t: Strings): string {
   if (module.install !== "layer" || module.version === undefined) return "";
-  // Nothing in the image to go back to: the way out is to remove it.
-  if (module.layerOnly === true) {
-    return (
-      `<div class="update" data-layer="${esc(module.id)}"><p>${esc(fmt(t.layerOnlyRunning, { a: module.version }))}</p>` +
-      (state.moduleUpdates
-        ? `<span data-uninstall-action="${esc(module.id)}">` +
-          `<button class="quiet narrow" data-uninstall-run="${esc(module.id)}">${esc(t.uninstallButton)}</button>` +
-          `<span class="verdict" data-uninstall-note="${esc(module.id)}"></span></span>`
-        : "") +
-      `</div>`
-    );
-  }
-  const running =
-    module.imageVersion === undefined
-      ? fmt(t.layerRunningNoImage, { a: module.version })
-      : fmt(t.layerRunning, { a: module.version, b: module.imageVersion });
-  return (
-    `<div class="update" data-layer="${esc(module.id)}"><p>${esc(running)}</p>` +
-    (state.moduleUpdates
+  const back =
+    state.moduleUpdates && module.previousVersion !== undefined
       ? `<span data-rollback-action="${esc(module.id)}">` +
-        `<button class="quiet narrow" data-rollback-run="${esc(module.id)}">${esc(t.rollbackButton)}</button>` +
+        `<button class="quiet narrow" data-rollback-run="${esc(module.id)}">${esc(fmt(t.rollbackButton, { a: module.previousVersion }))}</button>` +
         `<span class="verdict" data-rollback-note="${esc(module.id)}"></span></span>`
-      : "") +
-    `</div>`
-  );
+      : "";
+  const remove =
+    state.moduleUpdates && module.layerOnly === true
+      ? `<span data-uninstall-action="${esc(module.id)}">` +
+        `<button class="quiet narrow" data-uninstall-run="${esc(module.id)}">${esc(t.uninstallButton)}</button>` +
+        `<span class="verdict" data-uninstall-note="${esc(module.id)}"></span></span>`
+      : "";
+  return `<div class="update" data-layer="${esc(module.id)}"><p>${esc(fmt(t.layerRunning, { a: module.version }))}</p>${back}${remove}</div>`;
 }
 
 /**

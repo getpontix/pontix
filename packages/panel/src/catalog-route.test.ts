@@ -55,7 +55,7 @@ function fakeLayer() {
       previous: null,
       path: "/data/modules/x",
     })),
-    rollback: vi.fn(async (_id: string) => ({ removed: null as string | null })),
+    rollback: vi.fn(async (id: string) => ({ id, from: "0.2.0", to: "0.1.0" })),
     uninstall: vi.fn(async (_id: string) => ({ removed: "1.2.3" })),
   };
 }

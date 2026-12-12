@@ -210,14 +210,11 @@ export interface Strings {
   readonly updateLayerConfirm: string;
   readonly updateLayerDone: string;
   readonly layerRunning: string;
-  readonly layerRunningNoImage: string;
   readonly rollbackButton: string;
   readonly rollbackConfirm: string;
   readonly rollbackRunning: string;
   readonly rollbackDone: string;
   readonly rollbackFailed: string;
-  /** A connector the image does not carry, installed from the panel into the module layer. */
-  readonly layerOnlyRunning: string;
   readonly uninstallButton: string;
   readonly uninstallConfirm: string;
   readonly uninstallRunning: string;
@@ -613,14 +610,12 @@ export const STRINGS: Record<Locale, Strings> = {
     updateLayerConfirm:
       "Update {a} from v{b} to v{c}? Pontix downloads the official package, verifies it was built by the Pontix release workflow, and applies it live. No restart needed.",
     updateLayerDone: "Updated to v{a}; applied live, no restart needed.",
-    layerRunning: "Running v{a} from the module layer (image has v{b}).",
-    layerRunningNoImage: "Running v{a} from the module layer.",
-    rollbackButton: "Back to the image's version",
-    rollbackConfirm: "Return {a} to the version baked into the image? It applies live, no restart needed.",
-    rollbackRunning: "Rolling back…",
-    rollbackDone: "Back to the image's version; applied live, no restart needed.",
-    rollbackFailed: "The rollback failed:",
-    layerOnlyRunning: "Running v{a}, installed from the panel into the module layer. It is not part of the image.",
+    layerRunning: "Running v{a}.",
+    rollbackButton: "Back to v{a}",
+    rollbackConfirm: "Take {a} back to v{b}? It applies live, no restart needed. You can come back to the current version the same way.",
+    rollbackRunning: "Going back…",
+    rollbackDone: "Back to the previous version; applied live, no restart needed.",
+    rollbackFailed: "Going back failed:",
     uninstallButton: "Uninstall",
     uninstallConfirm:
       "Uninstall {a}? Pontix removes it and switches it off, live, no restart needed. Its saved credentials stay.",
@@ -648,7 +643,8 @@ export const STRINGS: Record<Locale, Strings> = {
       registry: "The registry did not give a release of this connector. It may be unreachable.",
       unexpected: "The install failed unexpectedly. See the panel log.",
       io: "Could not write to the data volume. Check that it is writable.",
-      has_image_copy: "The image carries this connector, so there is nothing to uninstall.",
+      no_previous: "There is no earlier version of this connector to go back to.",
+      busy: "Another install is running. Try again when it has finished.",
       not_installed: "This connector is not installed in the module layer.",
       other: "The package was refused.",
     },
@@ -1019,14 +1015,12 @@ export const STRINGS: Record<Locale, Strings> = {
     updateLayerConfirm:
       "¿Actualizar {a} de v{b} a v{c}? Pontix descarga el paquete oficial, verifica que lo construyó el flujo de publicación de Pontix y lo aplica en vivo. No hace falta reiniciar.",
     updateLayerDone: "Actualizado a v{a}; aplicado en vivo, sin reiniciar.",
-    layerRunning: "Ejecutando v{a} desde la capa de módulos (la imagen trae v{b}).",
-    layerRunningNoImage: "Ejecutando v{a} desde la capa de módulos.",
-    rollbackButton: "Volver a la versión de la imagen",
-    rollbackConfirm: "¿Devolver {a} a la versión incluida en la imagen? Se aplica en vivo, sin reiniciar.",
+    layerRunning: "Ejecutando v{a}.",
+    rollbackButton: "Volver a v{a}",
+    rollbackConfirm: "¿Volver {a} a la v{b}? Se aplica en vivo, sin reiniciar. Se puede regresar a la versión actual de la misma manera.",
     rollbackRunning: "Volviendo…",
-    rollbackDone: "De vuelta a la versión de la imagen; aplicado en vivo, sin reiniciar.",
+    rollbackDone: "De vuelta a la versión anterior; aplicado en vivo, sin reiniciar.",
     rollbackFailed: "No se pudo volver atrás:",
-    layerOnlyRunning: "Ejecutando v{a}, instalado desde el panel en la capa de módulos. No forma parte de la imagen.",
     uninstallButton: "Desinstalar",
     uninstallConfirm:
       "¿Desinstalar {a}? Pontix lo elimina y lo apaga, en vivo, sin reiniciar. Las credenciales guardadas se conservan.",
@@ -1054,7 +1048,8 @@ export const STRINGS: Record<Locale, Strings> = {
       registry: "El registro no dio ninguna versión de este conector. Puede que no esté accesible.",
       unexpected: "La instalación falló de forma inesperada. Consulta el registro del panel.",
       io: "No se pudo escribir en el volumen de datos. Comprueba que sea escribible.",
-      has_image_copy: "La imagen incluye este conector, así que no hay nada que desinstalar.",
+      no_previous: "No hay una versión anterior de este conector a la que volver.",
+      busy: "Hay otra instalación en curso. Inténtalo de nuevo cuando termine.",
       not_installed: "Este conector no está instalado en la capa de módulos.",
       other: "Se rechazó el paquete.",
     },

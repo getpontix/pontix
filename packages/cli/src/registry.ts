@@ -122,6 +122,30 @@ function layerEntry(id: string, layerDir: string): { path: string; version: stri
 }
 
 /**
+ * The one earlier version the layer keeps for `id` (`previous.json`), or nothing.
+ *
+ * It counts only when the version is a plain release other than the active one
+ * and its directory still holds a package of that name and version: the panel
+ * offers "back to it" on the strength of this, so a stale record must read as
+ * "none" rather than as a button that would be refused.
+ */
+export function layerPrevious(id: string, layerDir: string, active: string): string | undefined {
+  try {
+    const kept = JSON.parse(readFileSync(join(layerDir, "previous.json"), "utf8")) as unknown;
+    if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return undefined;
+    const version = (kept as Record<string, unknown>)[id];
+    if (typeof version !== "string" || !RELEASE.test(version) || version === active) return undefined;
+    const manifest = JSON.parse(readFileSync(join(layerDir, `${ADAPTER_PREFIX}${id}@${version}`, "package.json"), "utf8")) as {
+      name?: unknown;
+      version?: unknown;
+    };
+    return manifest.name === `${PACKAGE_PREFIX}${id}` && manifest.version === version ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The ids `active.json` names, whether or not they resolve; `undefined` when the
  * file cannot be read right now (corrupt or mid-write), which a caller must not
  * mistake for "nothing is installed". A missing file is an empty layer.
@@ -303,9 +327,12 @@ export interface AdapterInstall {
    * does not have the shape of a package manager's layout.
    */
   readonly installRoot: string | null;
-  /** For `layer` only: the version of the copy the layer replaces, when readable. */
-  readonly imageVersion?: string | null;
-  /** For `layer` only: the image has no copy of this connector, so it can be uninstalled but not rolled back. */
+  /**
+   * For `layer` only: the one earlier version the layer still keeps, which the
+   * panel can go back to. Absent when none is kept or its files are not intact.
+   */
+  readonly previousVersion?: string;
+  /** For `layer` only: the layer holds the only copy of this connector, so it can be uninstalled from the panel. */
   readonly layerOnly?: true;
   /**
    * `pontix.icon` from the package's own manifest: where the service's official
@@ -430,15 +457,15 @@ export function describeInstall(
     /* An unreadable manifest costs the version, not the module. */
   }
 
-  // What only a layer entry has to say. A layer-only connector has no baked copy,
-  // so `resolveBakedEntry` must not be called for it: it would throw "not
-  // installed" for a connector that is installed, in the layer.
-  let layerFields: { imageVersion?: string | null; layerOnly?: true } = {};
+  // What only a layer entry has to say: whether the layer is the only copy, and the version kept to go back to.
+  let layerFields: { previousVersion?: string; layerOnly?: true } = {};
   if (entry.source === "layer") {
-    layerFields =
-      entry.layerOnly === true
-        ? { layerOnly: true }
-        : { imageVersion: entryVersion(resolveBakedEntry(id, from).path) };
+    const layerDir = moduleLayerDir(env);
+    const previous = layerDir === undefined || entry.version === undefined ? undefined : layerPrevious(id, layerDir, entry.version);
+    layerFields = {
+      ...(entry.layerOnly === true ? { layerOnly: true as const } : {}),
+      ...(previous === undefined ? {} : { previousVersion: previous }),
+    };
   }
 
   const underNodeModules = root.split(sep).includes("node_modules");

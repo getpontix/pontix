@@ -252,12 +252,27 @@ describe("resolveAdapterEntry with a module layer", () => {
       expect(((await loadAdapter(only, root, env)) as unknown as { tag: string }).tag).toBe("layer-0.1.0");
     });
 
-    it("reports itself as layer-only, with no image version", () => {
+    it("reports itself as layer-only, with no previous version when none is kept", () => {
       bake("1.0.0");
       addOnly("0.2.0");
       const install = describeInstall(only, root, env);
       expect(install).toMatchObject({ install: "layer", version: "0.2.0", layerOnly: true });
-      expect(install).not.toHaveProperty("imageVersion");
+      expect(install).not.toHaveProperty("previousVersion");
+    });
+
+    it("reports the previous version the layer keeps, and only while it is intact", () => {
+      bake("1.0.0");
+      addOnly("0.1.0", { activate: false });
+      addOnly("0.2.0");
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.1.0" }));
+      expect(describeInstall(only, root, env)).toMatchObject({ previousVersion: "0.1.0" });
+      // A record of the active version itself, a missing directory and junk all read as none.
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.2.0" }));
+      expect(describeInstall(only, root, env)).not.toHaveProperty("previousVersion");
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.0.9" }));
+      expect(describeInstall(only, root, env)).not.toHaveProperty("previousVersion");
+      writeFileSync(join(layer, "previous.json"), "{ half");
+      expect(describeInstall(only, root, env)).not.toHaveProperty("previousVersion");
     });
 
     it("keeps mappers.json next to the layer copy", () => {
@@ -316,7 +331,7 @@ describe("resolveAdapterEntry with a module layer", () => {
     expect(adapterMappersPath(ID, root, env)).toBe(join(realpathSync(dir), "mappers.json"));
   });
 
-  it("reports a layer entry in describeInstall, with the baked version", () => {
+  it("reports a layer entry in describeInstall", () => {
     bake("1.0.0");
     layered("1.1.0");
     const install = describeInstall(ID, root, env);
@@ -325,7 +340,7 @@ describe("resolveAdapterEntry with a module layer", () => {
       version: "1.1.0",
       install: "layer",
       installRoot: null,
-      imageVersion: "1.0.0",
     });
+    expect(install).not.toHaveProperty("imageVersion");
   });
 });

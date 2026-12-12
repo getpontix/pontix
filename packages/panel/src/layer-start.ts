@@ -33,8 +33,8 @@ export async function startModuleLayer(options: StartModuleLayerOptions): Promis
   const tufCachePath = join(data !== undefined && data !== "" ? data : dirname(layerDir), "tuf");
   const layer = (options.create ?? ((paths) => new ModuleLayer(paths)))({ layerDir, tufCachePath });
   try {
-    const { removed, dropped } = await layer.cleanup();
-    log(`pontix-panel: module layer ready: ${removed.length} stale directories removed, ${dropped.length} entries dropped.`);
+    const { removed } = await layer.cleanup();
+    log(`pontix-panel: module layer ready: ${removed.length} stale directories removed.`);
   } catch (error) {
     log(`pontix-panel: module layer cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
   }

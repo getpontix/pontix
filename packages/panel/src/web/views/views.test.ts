@@ -1514,7 +1514,7 @@ describe("the module layer in a container", () => {
     package: "@pontix/adapter-mercadona",
     version: "0.5.0",
     install: "layer",
-    imageVersion: "0.4.0",
+    previousVersion: "0.4.0",
     enabled: true,
     ...over,
   });
@@ -1529,33 +1529,50 @@ describe("the module layer in a container", () => {
     expect(html).not.toContain("restarts the pontix server");
   });
 
-  it("says what runs and offers the way back to the image", () => {
+  it("says what runs, with no mention of an image, and offers no way back while none is kept", () => {
+    const { previousVersion: _kept, ...none } = running();
+    const html = modulesView(state({ modules: [none], container: true, moduleUpdates: true }));
+    expect(html).toContain("Running v0.5.0.");
+    expect(html).not.toContain("data-rollback-run");
+    expect(html).not.toMatch(/image/i);
+  });
+
+  it("offers Back to the kept version, naming it", () => {
     const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: true }));
-    expect(html).toContain("Running v0.5.0 from the module layer (image has v0.4.0).");
+    expect(html).toContain("Running v0.5.0.");
     expect(html).toContain('data-rollback-run="mercadona"');
-    expect(html).toContain("Back to the image&#39;s version");
+    expect(html).toContain(">Back to v0.4.0</button>");
+    expect(html).toContain('data-rollback-note="mercadona"');
+    expect(html).not.toMatch(/image/i);
   });
 
   describe("a connector only the layer has", () => {
     const layerOnly = (over: Partial<PanelModule> = {}): PanelModule => {
-      const { imageVersion: _image, ...rest } = running();
+      const { previousVersion: _kept, ...rest } = running();
       return { ...rest, layerOnly: true, ...over };
     };
 
-    it("offers Uninstall, not the way back to an image it does not have", () => {
+    it("offers Uninstall, and no way back while no earlier version is kept", () => {
       const html = modulesView(state({ modules: [layerOnly()], container: true, moduleUpdates: true }));
-      expect(html).toContain("Running v0.5.0, installed from the panel into the module layer. It is not part of the image.");
+      expect(html).toContain("Running v0.5.0.");
       expect(html).toContain('data-uninstall-run="mercadona"');
       expect(html).toContain(">Uninstall</button>");
       expect(html).toContain('data-uninstall-note="mercadona"');
       expect(html).not.toContain("data-rollback-run");
-      expect(html).not.toContain("image has v");
+      expect(html).not.toMatch(/image/i);
+    });
+
+    it("offers both Back and Uninstall when an earlier version is kept", () => {
+      const html = modulesView(state({ modules: [layerOnly({ previousVersion: "0.4.0" })], container: true, moduleUpdates: true }));
+      expect(html).toContain(">Back to v0.4.0</button>");
+      expect(html).toContain('data-uninstall-run="mercadona"');
     });
 
     it("says what runs without a button when updates are off", () => {
-      const html = modulesView(state({ modules: [layerOnly()], container: true, moduleUpdates: false }));
-      expect(html).toContain("installed from the panel into the module layer");
+      const html = modulesView(state({ modules: [layerOnly({ previousVersion: "0.4.0" })], container: true, moduleUpdates: false }));
+      expect(html).toContain("Running v0.5.0.");
       expect(html).not.toContain("data-uninstall-run");
+      expect(html).not.toContain("data-rollback-run");
     });
 
     it("still offers the in-place Update for a newer version", () => {
@@ -1564,22 +1581,24 @@ describe("the module layer in a container", () => {
       expect(html).toContain('data-uninstall-run="mercadona"');
     });
 
-    it("never offers Uninstall for a connector the image carries", () => {
+    it("never offers Uninstall for a layer copy that is not layer-only", () => {
       const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: true }));
       expect(html).not.toContain("data-uninstall-run");
       expect(html).toContain("data-rollback-run");
     });
 
     it("speaks Spanish too", () => {
-      const html = modulesView(state({ locale: "es", modules: [layerOnly()], container: true, moduleUpdates: true }));
-      expect(html).toContain("Ejecutando v0.5.0, instalado desde el panel en la capa de módulos. No forma parte de la imagen.");
+      const html = modulesView(state({ locale: "es", modules: [layerOnly({ previousVersion: "0.4.0" })], container: true, moduleUpdates: true }));
+      expect(html).toContain("Ejecutando v0.5.0.");
+      expect(html).toContain(">Volver a v0.4.0</button>");
       expect(html).toContain(">Desinstalar</button>");
+      expect(html).not.toMatch(/imagen/i);
     });
   });
 
   it("still says what runs, without the button, when updates are off", () => {
     const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: false }));
-    expect(html).toContain("from the module layer");
+    expect(html).toContain("Running v0.5.0.");
     expect(html).not.toContain("data-rollback-run");
   });
 
@@ -1596,8 +1615,8 @@ describe("the module layer in a container", () => {
     const html = modulesView(
       state({ locale: "es", modules: [running()], updates: installable, container: true, moduleUpdates: true }),
     );
-    expect(html).toContain("Ejecutando v0.5.0 desde la capa de módulos (la imagen trae v0.4.0).");
-    expect(html).toContain("Volver a la versión de la imagen");
+    expect(html).toContain("Ejecutando v0.5.0.");
+    expect(html).toContain("Volver a v0.4.0");
     expect(html).toContain("lo aplicará en vivo");
   });
 });
