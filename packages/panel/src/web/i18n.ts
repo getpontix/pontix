@@ -125,6 +125,18 @@ export interface Strings {
   readonly connectAnswerFailed: string;
   /** Docker: the sign-in browser runs beside the panel, so the page says where to look. */
   readonly loginViewHint: string;
+  /** The notice on a connector whose site wants the owner to pass a human check. `{a}` is its name. */
+  readonly humanCheckNotice: string;
+  readonly humanCheckButton: string;
+  readonly humanCheckWaiting: string;
+  /** `{a}` is the connector's name. */
+  readonly humanCheckDone: string;
+  readonly humanCheckTimeout: string;
+  readonly humanCheckCancelled: string;
+  readonly humanCheckFailed: string;
+  readonly humanCheckBusy: string;
+  readonly humanCheckUnsupported: string;
+  readonly humanCheckLost: string;
   readonly loginViewOpen: string;
   readonly setByConnect: string;
   readonly setBySignIn: string;
@@ -506,6 +518,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectLost: "The connection is no longer running.",
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     loginViewHint: "The sign-in opens in its own browser. Complete it there:",
+    humanCheckNotice:
+      "{a}'s site is asking the Pontix browser to confirm a person is there. You tick the box yourself, once, and Pontix closes the window when it is done.",
+    humanCheckButton: "Confirm you're human",
+    humanCheckWaiting: "Waiting for you to tick the box in the Pontix browser…",
+    humanCheckDone: "Done. {a} can run again.",
+    // 5 minutes = CHECK_TIMEOUT_MS in ../human-check.ts; keep the two in step.
+    humanCheckTimeout: "The check was not passed within 5 minutes. Try again when you can.",
+    humanCheckCancelled: "The check window was closed before it was passed.",
+    humanCheckFailed: "The check did not complete.",
+    humanCheckBusy: "A check for this connector is already running.",
+    humanCheckUnsupported: "This needs the Pontix browser service, which is not set up here.",
+    humanCheckLost: "The check is no longer running. Reload the page.",
     loginViewOpen: "Open the sign-in browser",
     setByConnect: "Set by Connect",
     setBySignIn: "Set by signing in with {a}",
@@ -899,6 +923,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectLost: "La conexión ya no está en curso.",
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     loginViewHint: "El inicio de sesión se abre en su propio navegador. Complétalo allí:",
+    humanCheckNotice:
+      "El sitio de {a} le pide al navegador de Pontix que confirme que hay una persona. Marcá la casilla vos, una sola vez, y Pontix cierra la ventana cuando termina.",
+    humanCheckButton: "Confirmá que sos una persona",
+    humanCheckWaiting: "Esperando que marqués la casilla en el navegador de Pontix…",
+    humanCheckDone: "Listo. {a} ya puede volver a funcionar.",
+    // 5 minutos = CHECK_TIMEOUT_MS en ../human-check.ts; mantenelos juntos.
+    humanCheckTimeout: "No se superó la comprobación en 5 minutos. Probá de nuevo cuando puedas.",
+    humanCheckCancelled: "Se cerró la ventana de la comprobación antes de superarla.",
+    humanCheckFailed: "La comprobación no se completó.",
+    humanCheckBusy: "Ya hay una comprobación en curso para este conector.",
+    humanCheckUnsupported: "Esto necesita el servicio de navegador de Pontix, que no está configurado acá.",
+    humanCheckLost: "La comprobación ya no está en curso. Recargá la página.",
     loginViewOpen: "Abrir el navegador de inicio de sesión",
     setByConnect: "Se establece con Conectar",
     setBySignIn: "Se establece al iniciar sesión con {a}",

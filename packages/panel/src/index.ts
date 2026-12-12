@@ -70,6 +70,8 @@ async function main(): Promise<void> {
   // panel before it opens a socket.
   const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
+  // Read once: the browser a connector's human check is passed in.
+  const cdpUrl = (process.env["PONTIX_LOGIN_CDP_URL"] ?? "").trim();
   const loginViewUrl = readViewUrl(process.env["PONTIX_LOGIN_VIEW_URL"]);
   // Plain HTTP to another machine cannot work: the viewer refuses it. Said once, at start.
   warnInsecureViewUrl(loginViewUrl);
@@ -155,6 +157,8 @@ async function main(): Promise<void> {
     // `off` skips every registry request. Anything else leaves the check on.
     ...(updateCheckOff ? { updates: null } : {}),
     ...(loginViewUrl === undefined ? {} : { loginViewUrl }),
+    // The browser a connector's human check is passed in; the panel never starts one for it.
+    ...(cdpUrl === "" ? {} : { cdpUrl }),
     ...(loginViewOpenUrl === undefined ? {} : { loginViewOpenUrl }),
     ...(mcpUrl === undefined && mcpTokenFile === undefined
       ? {}

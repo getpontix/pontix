@@ -19,8 +19,8 @@ import { MAX_ICON_BYTES, hasIconFile } from "./icons.js";
  * - The URL only ever comes from a manifest (an installed package's, or an
  *   official connector's `latest` manifest on npm). Nothing in a request picks it.
  * - `https:` only, one redirect at most and only to `https:`, three seconds in
- *   total, status 200, and the bytes must be the raster type the response
- *   claims. No SVG: it is served from the panel's own origin, where it could
+ *   total, status 200, and the bytes must be a raster image (stored as
+ *   the type they are, whatever the response claims). No SVG: it is served from the panel's own origin, where it could
  *   carry script.
  * - A file already standing for the id, of any type, is never replaced.
  * - A site behind bot protection may refuse a plain request (an HTML challenge
@@ -278,9 +278,11 @@ export class IconFetcher {
   }
 
   #checked(found: { body: Uint8Array; kind: Kind }): { body: Uint8Array; kind: Kind } {
+    // The bytes decide: a server may label a PNG as an ICO (browsers accept it),
+    // so the file is stored under the type the bytes are, not the one claimed.
     const kind = sniff(found.body);
-    if (kind === undefined || kind !== found.kind) throw new Error("not the image type it claims to be");
-    return found;
+    if (kind === undefined) throw new Error("not a recognised raster image");
+    return { body: found.body, kind };
   }
 
   async #viaBrowser(id: string, url: string, origins: readonly string[]): Promise<{ body: Uint8Array; kind: Kind }> {

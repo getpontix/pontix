@@ -25,10 +25,11 @@ import { LayerRefusal, type ModuleLayer } from "./module-layer.js";
 import type { StartupInstallStatus } from "./startup-install.js";
 import { ReleaseChecker, checkPontixUpdate, defaultManifestPath, readInstalledVersions } from "./pontix-updates.js";
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
-import { drift, readActivity } from "./status.js";
+import { drift, humanCheckNeeded, readActivity, type CallEvent } from "./status.js";
+import { HumanChecks, type CheckRunner } from "./human-check.js";
 import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
@@ -174,6 +175,14 @@ export interface PanelOptions {
    * the address the panel bound.
    */
   readonly publicUrl?: string;
+  /**
+   * `PONTIX_LOGIN_CDP_URL`: the browser a human check is passed in. Absent: the
+   * panel answers `not_supported` to a check, because a Chrome started here
+   * would be a window nobody is watching.
+   */
+  readonly cdpUrl?: string;
+  /** Runs one human check. A test hands in a fake; absent, the real browser over `cdpUrl`. */
+  readonly humanCheckRunner?: CheckRunner;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -208,6 +217,11 @@ export function createPanel(options: PanelOptions): {
   const loginsInFlight = new Set<string>();
   const confirming = new BackgroundConfirmations();
   const loginSessions = new LoginSessions(options.loginSessions);
+  const humanChecks = new HumanChecks({
+    cdpUrl: options.cdpUrl,
+    passedFile: join(dirname(options.configPath), "human-checks.json"),
+    ...(options.humanCheckRunner === undefined ? {} : { run: options.humanCheckRunner }),
+  });
   const updates =
     options.updates === null ? null : (options.updates ?? new UpdateChecker());
   const releases =
@@ -228,7 +242,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming }).catch((error: unknown) => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks }).catch((error: unknown) => {
       // panel.json turned unreadable between a route's check and its write:
       // writeConfig refused, so the answer is the same refusal, not a 500.
       if (error instanceof ConfigUnreadableError && !response.headersSent) {
@@ -241,7 +255,10 @@ export function createPanel(options: PanelOptions): {
   });
 
   // A login must not outlive the panel that started it.
-  server.on("close", () => loginSessions.closeAll());
+  server.on("close", () => {
+    loginSessions.closeAll();
+    humanChecks.closeAll();
+  });
 
   return {
     server,
@@ -303,8 +320,19 @@ async function confirmationFor(
 }
 
 /** The modules list as the page sees it: which connectors have a confirmation running. */
-function marked(modules: PanelModule[], confirming: BackgroundConfirmations): PanelModule[] {
-  return modules.map((module) => (confirming.isRunning(module.id) ? { ...module, confirming: true as const } : module));
+function marked(
+  modules: PanelModule[],
+  confirming: BackgroundConfirmations,
+  humanChecks: HumanChecks,
+  events: readonly CallEvent[],
+): PanelModule[] {
+  return modules.map((module) => {
+    const withConfirming = confirming.isRunning(module.id) ? { ...module, confirming: true as const } : module;
+    // Only a connector that declares a check can be asked to pass one.
+    return module.humanCheck !== undefined && humanCheckNeeded(events, module.id, humanChecks.passedAt(module.id))
+      ? { ...withConfirming, humanCheckNeeded: true as const }
+      : withConfirming;
+  });
 }
 
 async function handle(
@@ -323,6 +351,7 @@ async function handle(
     readonly updater: Updater;
     readonly loginSessions: LoginSessions;
     readonly confirming: BackgroundConfirmations;
+    readonly humanChecks: HumanChecks;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -511,7 +540,7 @@ async function handle(
     for (const module of listed) registry.icons?.ensure(module.id, module.icon, module.browserOrigins);
     const pendingInstalls = options.startupInstalls?.status() ?? [];
     send(response, 200, {
-      modules: marked(listed, registry.confirming),
+      modules: marked(listed, registry.confirming, registry.humanChecks, readActivity(options.sources.statusFile).events),
       // The file name only, never its contents: the page tells the operator what
       // to fix, and changes made while it is unreadable are refused.
       ...(inspectConfig(options.configPath).state === "unreadable"
@@ -819,6 +848,8 @@ async function handle(
       modules: marked(
         await listModules(readConfig(options.configPath), options.sources, options.secrets),
         registry.confirming,
+        registry.humanChecks,
+        readActivity(options.sources.statusFile).events,
       ),
       canStore: true,
     });
@@ -938,6 +969,8 @@ async function handle(
       modules: marked(
         await listModules(readConfig(options.configPath), options.sources, options.secrets),
         registry.confirming,
+        registry.humanChecks,
+        readActivity(options.sources.statusFile).events,
       ),
       canStore: true,
     });
@@ -1167,6 +1200,46 @@ async function handle(
       return;
     }
     send(response, 200, started);
+    return;
+  }
+
+  // The owner passes a connector's human check in the Pontix browser; this only
+  // opens the page there and watches for the proof, and never touches the page.
+  const humanCheck = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/human-check$/.exec(url.pathname);
+  if (request.method === "POST" && humanCheck !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = humanCheck[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (module.humanCheck === undefined) {
+      send(response, 400, { error: "no_human_check" });
+      return;
+    }
+    const started = registry.humanChecks.start(id, module.humanCheck, owner);
+    if ("error" in started) {
+      send(response, started.error === "not_supported" ? 501 : 409, started);
+      return;
+    }
+    send(response, 200, started);
+    return;
+  }
+
+  const checkStatus = /^\/api\/human-checks\/([0-9a-f]{32})$/.exec(url.pathname);
+  if (request.method === "GET" && checkStatus !== null) {
+    const found = registry.humanChecks.status(checkStatus[1] as string, owner);
+    if (found === undefined) {
+      send(response, 404, { error: "unknown_session" });
+      return;
+    }
+    send(response, 200, found);
     return;
   }
 

@@ -117,8 +117,9 @@ export class HumanCheckDeclarationError extends Error {
  * a connector cannot send the owner to a site it never declared), and `cookie`
  * is a plain cookie-name token.
  *
- * When `declared` is given (the adapter's own `credentials` and `browserLogin`),
- * a connector that also has credentials or a browser sign-in is refused: a
+ * `declared` (the adapter's own `credentials` and `browserLogin`) is required, so
+ * the rule can never be skipped by leaving it out: a connector that also has
+ * credentials or a browser sign-in is refused. A
  * connector with a `humanCheck` runs in the browser's one shared default
  * context, so two accounts of it could not keep their cookies apart. A check
  * belongs to a connector that is the same for everyone.
@@ -126,9 +127,9 @@ export class HumanCheckDeclarationError extends Error {
 export function validateHumanCheck(
   spec: HumanCheckSpec,
   browserOrigins: readonly string[] | undefined,
-  declared?: { readonly credentials?: CredentialSpec; readonly browserLogin?: unknown },
+  declared: { readonly credentials?: { readonly fields: readonly unknown[] }; readonly browserLogin?: unknown },
 ): void {
-  if ((declared?.credentials?.fields.length ?? 0) > 0 || declared?.browserLogin !== undefined) {
+  if ((declared.credentials?.fields.length ?? 0) > 0 || declared.browserLogin !== undefined) {
     throw new HumanCheckDeclarationError(
       "A connector with a humanCheck cannot also declare credentials or a browserLogin: it runs in the browser's shared default context, which cannot keep one account's cookies apart from another's.",
     );
@@ -161,13 +162,17 @@ export function validateHumanCheck(
  * nothing when it is absent or not valid for `browserOrigins`: another
  * process's output is not trusted, so a bad one is dropped rather than thrown.
  */
-export function readHumanCheck(value: unknown, browserOrigins: readonly string[] | undefined): HumanCheckSpec | undefined {
+export function readHumanCheck(
+  value: unknown,
+  browserOrigins: readonly string[] | undefined,
+  declared: { readonly credentials?: { readonly fields: readonly unknown[] }; readonly browserLogin?: unknown },
+): HumanCheckSpec | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { url, cookie } = value as { url?: unknown; cookie?: unknown };
   if (typeof url !== "string" || typeof cookie !== "string") return undefined;
   const spec: HumanCheckSpec = { url, cookie };
   try {
-    validateHumanCheck(spec, browserOrigins);
+    validateHumanCheck(spec, browserOrigins, declared);
   } catch {
     return undefined;
   }
