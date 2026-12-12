@@ -36,7 +36,7 @@ describe("idealista_search_listings", () => {
   });
 
   it("has no cheapest listing on an empty page", async () => {
-    const empty = { total: 0, page: 1, hasNextPage: false, listings: [] };
+    const empty = { total: 0, page: 1, hasNextPage: false, listings: [], skipped: 0 };
     const out = (await searchListingsTool.execute({ search: async () => empty } as unknown as IdealistaSession, searchListingsInput.parse(base), ctx)) as { cheapest: unknown; count: number };
     expect(out).toMatchObject({ cheapest: null, count: 0 });
   });

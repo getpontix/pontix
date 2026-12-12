@@ -94,6 +94,8 @@ export const searchListingsTool = defineTool<IdealistaSession, typeof searchList
       page: result.page,
       hasNextPage: result.hasNextPage,
       count: result.listings.length,
+      // Cards on the page that could not be read and are left out; a steady non-zero count means the site changed.
+      skipped: result.skipped,
       cheapest: cheapest === null ? null : { id: cheapest.id, url: cheapest.url, priceEur: cheapest.priceEur, pricePeriod: cheapest.pricePeriod },
       listings: result.listings,
     };

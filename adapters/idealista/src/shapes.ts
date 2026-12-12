@@ -45,6 +45,8 @@ export interface ListingPage {
   page: number;
   hasNextPage: boolean;
   listings: Listing[];
+  /** Cards on the page the connector could not read (a price on request, or markup it does not know), left out of `listings`. */
+  skipped: number;
 }
 
 export interface FeatureGroup {

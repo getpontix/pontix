@@ -92,13 +92,16 @@ describe("a results page that is not one", () => {
 
   it("is an empty search when the heading counts zero", () => {
     const page = parseListingPage('<h1 id="h1-container"><span id="h1-container__text">0 casas y pisos en alquiler en Madrid</span></h1>', 1);
-    expect(page).toEqual({ total: 0, page: 1, hasNextPage: false, listings: [] });
+    expect(page).toEqual({ total: 0, page: 1, hasNextPage: false, listings: [], skipped: 0 });
   });
 
   it("skips one card it cannot read and keeps the rest of the page", () => {
     const all = parseListingPage(RENT_PAGE_HTML, 1).listings.length;
     const noLink = RENT_PAGE_HTML.replace(/class="item-link /, 'class="x ');
-    expect(parseListingPage(noLink, 1).listings).toHaveLength(all - 1);
+    const kept = parseListingPage(noLink, 1);
+    expect(kept.listings).toHaveLength(all - 1);
+    expect(kept.skipped).toBe(1);
+    expect(kept.listings.map((listing) => listing.id)).toEqual(parseListingPage(RENT_PAGE_HTML, 1).listings.slice(1).map((listing) => listing.id));
     const noPrice = RENT_PAGE_HTML.replace(/data-price="1\.200 €\/mes"/, "").replace(/<span class="item-price[^>]*>1\.200<span class="txt-big">€\/mes<\/span><\/span>/, "");
     expect(parseListingPage(noPrice, 1).listings).toHaveLength(all - 1);
   });

@@ -127,7 +127,8 @@ function totalOf(html: string): number | null {
  */
 export function parseListingPage(html: string, page: number): ListingPage {
   const listings: Listing[] = [];
-  let unreadable: unknown;
+  let unreadable: PontixError | undefined;
+  let skipped = 0;
   for (const match of html.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/g)) {
     const id = attr(`<article${match[1] as string}>`, "data-element-id");
     if (id === undefined || !/^\d+$/.test(id)) continue;
@@ -135,7 +136,10 @@ export function parseListingPage(html: string, page: number): ListingPage {
     try {
       listings.push(parseCard(id, match[2] as string));
     } catch (error) {
+      // Only a card the connector cannot read is skipped; anything else is a bug and must surface.
+      if (!(error instanceof PontixError) || error.code !== "upstream_changed") throw error;
       unreadable ??= error;
+      skipped += 1;
     }
   }
   // Only when no card at all could be read is the markup what changed.
@@ -144,7 +148,7 @@ export function parseListingPage(html: string, page: number): ListingPage {
   if (listings.length === 0 && total !== 0) {
     throw changed("An idealista results page has no listing cards and does not say that nothing matched; its markup has probably changed.");
   }
-  return { total, page, hasNextPage: /<li class="next"/.test(html), listings };
+  return { total, page, hasNextPage: /<li class="next"/.test(html), listings, skipped };
 }
 
 /** The groups of the site's feature lists (`Características básicas`, `Edificio`...), without the energy label rows that hold only an icon. */
