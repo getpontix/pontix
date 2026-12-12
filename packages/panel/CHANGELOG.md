@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.18.0...@pontix/panel@0.19.0) (2026-12-12)
+
+
+### Features
+
+* **panel:** go back to a connector's previous version ([#157](https://github.com/getpontix/pontix/issues/157)) ([fdadc68](https://github.com/getpontix/pontix/commit/fdadc6830264bfc9f648e8b1b5dfa44f450a0490))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/cli bumped to 0.24.0
+
 ## [0.18.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.17.1...@pontix/panel@0.18.0) (2026-12-12)
 
 
