@@ -82,6 +82,15 @@ describe("the string tables", () => {
     }
   });
 
+  it("words the way back as a link naming both versions, in every language", () => {
+    for (const locale of LOCALES) {
+      expect(STRINGS[locale].rollbackLink, locale).toMatch(/\{a\}/);
+      expect(STRINGS[locale].rollbackLink, locale).toMatch(/\{b\}/);
+    }
+    expect(STRINGS.en.rollbackLink).toBe("Trouble with v{a}? Go back to v{b}");
+    expect(STRINGS.es.rollbackLink).toBe("¿Problemas con la v{a}? Volver a la v{b}");
+  });
+
   it("has no refusal for an image copy, and has the ones going back can raise", () => {
     for (const locale of LOCALES) {
       const refusals = STRINGS[locale].layerRefusals;

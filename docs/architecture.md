@@ -227,8 +227,8 @@ name or version disagrees with its directory, an entrypoint outside the version
 directory, a missing file) is ignored, and the copy beneath it loads, or the
 connector is simply not installed. `pontix inspect` reports such a module as
 `install: "layer"`, with `previousVersion` when the layer still keeps the one
-earlier version an update replaced (`previous.json`, `{ "<id>": "<version>" }`,
-read only while that version's directory is intact), and `layerOnly: true` when
+earlier version an update replaced (`previous.json`, `{ "<id>": { "version", "keptAt" } }`,
+read only while that version's directory is intact and it was kept within the last 7 days), and `layerOnly: true` when
 the layer holds the only copy.
 
 A running `pontix serve` follows `active.json` (polled every two seconds, and
@@ -344,7 +344,7 @@ the replaced one: its directory stays in the layer and `previous.json` records i
 (written after `active.json`, both atomically, so an interrupted pair reads as
 "none kept" rather than as a wrong version). Only one is kept per connector: the
 next update replaces it and deletes its directory at once, since no server runs
-from it. `POST /api/modules/<id>/rollback` ("Back to vX" in the panel) swaps the
+from it. `POST /api/modules/<id>/rollback` (the panel offers it as a discreet "Trouble with vX? Go back to vY" link for 7 days after the update, by the `keptAt` time `previous.json` records with each version; only the offer lapses, the kept files and the route stay) swaps the
 two records after checking the kept directory again as a reused install is
 checked (complete, its `@pontix/core` peer range accepted by the image, its
 libraries intact, its core link refreshed); nothing is downloaded and the running

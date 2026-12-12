@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -121,20 +121,44 @@ function layerEntry(id: string, layerDir: string): { path: string; version: stri
   }
 }
 
+/** How long after an update the panel keeps offering the way back to the version it replaced. */
+export const ROLLBACK_OFFER_DAYS = 7;
+
 /**
  * The one earlier version the layer keeps for `id` (`previous.json`), or nothing.
  *
  * It counts only when the version is a plain release other than the active one
  * and its directory still holds a package of that name and version: the panel
  * offers "back to it" on the strength of this, so a stale record must read as
- * "none" rather than as a button that would be refused.
+ * "none" rather than as a link that would be refused. It also reads as none
+ * once `ROLLBACK_OFFER_DAYS` have passed since it was kept: the files stay and
+ * the API still goes back, only the offer is withdrawn.
+ *
+ * An entry is `{ "version", "keptAt" }`. The plain string an earlier build
+ * wrote counts as kept when the file was last written, so a fresh one is shown.
+ * `now` is the clock, in epoch milliseconds, injected by tests.
  */
-export function layerPrevious(id: string, layerDir: string, active: string): string | undefined {
+export function layerPrevious(id: string, layerDir: string, active: string, now: number = Date.now()): string | undefined {
   try {
-    const kept = JSON.parse(readFileSync(join(layerDir, "previous.json"), "utf8")) as unknown;
+    const file = join(layerDir, "previous.json");
+    const kept = JSON.parse(readFileSync(file, "utf8")) as unknown;
     if (typeof kept !== "object" || kept === null || Array.isArray(kept)) return undefined;
-    const version = (kept as Record<string, unknown>)[id];
+    const entry = (kept as Record<string, unknown>)[id];
+    let version: unknown;
+    let keptAt: number;
+    if (typeof entry === "string") {
+      version = entry;
+      keptAt = statSync(file).mtimeMs;
+    } else if (typeof entry === "object" && entry !== null) {
+      version = (entry as Record<string, unknown>).version;
+      const at = (entry as Record<string, unknown>).keptAt;
+      keptAt = typeof at === "string" ? Date.parse(at) : Number.NaN;
+      if (Number.isNaN(keptAt)) keptAt = statSync(file).mtimeMs;
+    } else {
+      return undefined;
+    }
     if (typeof version !== "string" || !RELEASE.test(version) || version === active) return undefined;
+    if (now - keptAt > ROLLBACK_OFFER_DAYS * 86_400_000) return undefined;
     const manifest = JSON.parse(readFileSync(join(layerDir, `${ADAPTER_PREFIX}${id}@${version}`, "package.json"), "utf8")) as {
       name?: unknown;
       version?: unknown;
@@ -427,6 +451,7 @@ export function describeInstall(
   id: string,
   from = dirname(fileURLToPath(import.meta.url)),
   env: Env = process.env,
+  now: number = Date.now(),
 ): AdapterInstall {
   const entry = resolveAdapterEntry(id, from, env);
   const real = realpathSync(entry.path);
@@ -461,7 +486,7 @@ export function describeInstall(
   let layerFields: { previousVersion?: string; layerOnly?: true } = {};
   if (entry.source === "layer") {
     const layerDir = moduleLayerDir(env);
-    const previous = layerDir === undefined || entry.version === undefined ? undefined : layerPrevious(id, layerDir, entry.version);
+    const previous = layerDir === undefined || entry.version === undefined ? undefined : layerPrevious(id, layerDir, entry.version, now);
     layerFields = {
       ...(entry.layerOnly === true ? { layerOnly: true as const } : {}),
       ...(previous === undefined ? {} : { previousVersion: previous }),

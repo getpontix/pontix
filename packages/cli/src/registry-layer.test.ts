@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -264,7 +264,7 @@ describe("resolveAdapterEntry with a module layer", () => {
       bake("1.0.0");
       addOnly("0.1.0", { activate: false });
       addOnly("0.2.0");
-      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.1.0" }));
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: { version: "0.1.0", keptAt: new Date().toISOString() } }));
       expect(describeInstall(only, root, env)).toMatchObject({ previousVersion: "0.1.0" });
       // A record of the active version itself, a missing directory and junk all read as none.
       writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.2.0" }));
@@ -273,6 +273,28 @@ describe("resolveAdapterEntry with a module layer", () => {
       expect(describeInstall(only, root, env)).not.toHaveProperty("previousVersion");
       writeFileSync(join(layer, "previous.json"), "{ half");
       expect(describeInstall(only, root, env)).not.toHaveProperty("previousVersion");
+    });
+
+    it("offers the previous version for a week after it was kept, and not after", () => {
+      bake("1.0.0");
+      addOnly("0.1.0", { activate: false });
+      addOnly("0.2.0");
+      const kept = Date.parse("2026-12-01T10:00:00.000Z");
+      const day = 86_400_000;
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: { version: "0.1.0", keptAt: new Date(kept).toISOString() } }));
+      expect(describeInstall(only, root, env, kept + 6 * day)).toMatchObject({ previousVersion: "0.1.0" });
+      expect(describeInstall(only, root, env, kept + 7 * day)).toMatchObject({ previousVersion: "0.1.0" });
+      expect(describeInstall(only, root, env, kept + 7 * day + 1)).not.toHaveProperty("previousVersion");
+    });
+
+    it("reads a plain version as kept when previous.json was last written", () => {
+      bake("1.0.0");
+      addOnly("0.1.0", { activate: false });
+      addOnly("0.2.0");
+      writeFileSync(join(layer, "previous.json"), JSON.stringify({ [only]: "0.1.0" }));
+      const written = statSync(join(layer, "previous.json")).mtimeMs;
+      expect(describeInstall(only, root, env, written + 86_400_000)).toMatchObject({ previousVersion: "0.1.0" });
+      expect(describeInstall(only, root, env, written + 8 * 86_400_000)).not.toHaveProperty("previousVersion");
     });
 
     it("keeps mappers.json next to the layer copy", () => {

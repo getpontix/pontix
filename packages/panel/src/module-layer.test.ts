@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -705,8 +705,13 @@ async function installEach(id: string, versions: readonly string[]): Promise<voi
   }
 }
 
-function previousJson(): unknown {
+function previousEntries(): Record<string, { version: string; keptAt: string }> {
   return JSON.parse(readFileSync(join(layerDir, "previous.json"), "utf8"));
+}
+
+/** What `previous.json` keeps, by connector: the version only. */
+function previousJson(): unknown {
+  return Object.fromEntries(Object.entries(previousEntries()).map(([id, entry]) => [id, entry.version]));
 }
 
 describe("keeping the previous version", () => {
@@ -714,6 +719,35 @@ describe("keeping the previous version", () => {
     await installEach("wallapop", ["0.5.0"]);
 
     expect(existsSync(join(layerDir, "previous.json"))).toBe(false);
+  });
+
+  it("stamps when the version was kept, by the injected clock, and refreshes it when going back", async () => {
+    const first = Date.parse("2026-12-01T10:00:00.000Z");
+    const later = Date.parse("2026-12-05T09:30:00.000Z");
+    const pkg5 = { id: "wallapop", version: "0.5.0" };
+    const pkg6 = { id: "wallapop", version: "0.6.0" };
+    await layer({ fetch: registryFor(pkg5).fetch, now: () => first }).install(pkg5);
+    await layer({ fetch: registryFor(pkg6).fetch, now: () => first }).install(pkg6);
+    expect(previousEntries()).toEqual({ wallapop: { version: "0.5.0", keptAt: "2026-12-01T10:00:00.000Z" } });
+
+    await layer({ fetch: registryFor(pkg5).fetch, now: () => later }).rollback("wallapop");
+
+    // The version it left is kept now, so the way back to it is offered again.
+    expect(previousEntries()).toEqual({ wallapop: { version: "0.6.0", keptAt: "2026-12-05T09:30:00.000Z" } });
+  });
+
+  it("reads an older build's plain version as kept when the file was last written, and migrates it on the next write", async () => {
+    await installEach("wallapop", ["0.5.0", "0.6.0"]);
+    const written = new Date("2026-11-20T08:00:00.000Z");
+    writeFileSync(join(layerDir, "previous.json"), JSON.stringify({ wallapop: "0.5.0", telegram: "0.1.0" }));
+    utimesSync(join(layerDir, "previous.json"), written, written);
+
+    await layer({ fetch: registryFor({ id: "wallapop", version: "0.5.0" }).fetch, now: () => Date.parse("2026-12-05T09:30:00.000Z") }).rollback("wallapop");
+
+    expect(previousEntries()).toEqual({
+      wallapop: { version: "0.6.0", keptAt: "2026-12-05T09:30:00.000Z" },
+      telegram: { version: "0.1.0", keptAt: written.toISOString() },
+    });
   });
 
   it("keeps the version an update replaced, files and record, next to the new one", async () => {

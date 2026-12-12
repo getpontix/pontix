@@ -210,7 +210,8 @@ export interface Strings {
   readonly updateLayerConfirm: string;
   readonly updateLayerDone: string;
   readonly layerRunning: string;
-  readonly rollbackButton: string;
+  /** The discreet link under the running version; `{a}` is the running version, `{b}` the kept one. */
+  readonly rollbackLink: string;
   readonly rollbackConfirm: string;
   readonly rollbackRunning: string;
   readonly rollbackDone: string;
@@ -611,7 +612,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "Update {a} from v{b} to v{c}? Pontix downloads the official package, verifies it was built by the Pontix release workflow, and applies it live. No restart needed.",
     updateLayerDone: "Updated to v{a}; applied live, no restart needed.",
     layerRunning: "Running v{a}.",
-    rollbackButton: "Back to v{a}",
+    rollbackLink: "Trouble with v{a}? Go back to v{b}",
     rollbackConfirm: "Take {a} back to v{b}? It applies live, no restart needed. You can come back to the current version the same way.",
     rollbackRunning: "Going back…",
     rollbackDone: "Back to the previous version; applied live, no restart needed.",
@@ -1016,7 +1017,7 @@ export const STRINGS: Record<Locale, Strings> = {
       "¿Actualizar {a} de v{b} a v{c}? Pontix descarga el paquete oficial, verifica que lo construyó el flujo de publicación de Pontix y lo aplica en vivo. No hace falta reiniciar.",
     updateLayerDone: "Actualizado a v{a}; aplicado en vivo, sin reiniciar.",
     layerRunning: "Ejecutando v{a}.",
-    rollbackButton: "Volver a v{a}",
+    rollbackLink: "¿Problemas con la v{a}? Volver a la v{b}",
     rollbackConfirm: "¿Volver {a} a la v{b}? Se aplica en vivo, sin reiniciar. Se puede regresar a la versión actual de la misma manera.",
     rollbackRunning: "Volviendo…",
     rollbackDone: "De vuelta a la versión anterior; aplicado en vivo, sin reiniciar.",

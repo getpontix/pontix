@@ -1537,11 +1537,12 @@ describe("the module layer in a container", () => {
     expect(html).not.toMatch(/image/i);
   });
 
-  it("offers Back to the kept version, naming it", () => {
+  it("offers going back to the kept version as a discreet link naming both versions, not a button", () => {
     const html = modulesView(state({ modules: [running()], container: true, moduleUpdates: true }));
     expect(html).toContain("Running v0.5.0.");
     expect(html).toContain('data-rollback-run="mercadona"');
-    expect(html).toContain(">Back to v0.4.0</button>");
+    expect(html).toMatch(/<a [^>]*data-rollback-run="mercadona"[^>]*>Trouble with v0\.5\.0\? Go back to v0\.4\.0<\/a>/);
+    expect(html).not.toMatch(/<button[^>]*data-rollback-run/);
     expect(html).toContain('data-rollback-note="mercadona"');
     expect(html).not.toMatch(/image/i);
   });
@@ -1564,7 +1565,7 @@ describe("the module layer in a container", () => {
 
     it("offers both Back and Uninstall when an earlier version is kept", () => {
       const html = modulesView(state({ modules: [layerOnly({ previousVersion: "0.4.0" })], container: true, moduleUpdates: true }));
-      expect(html).toContain(">Back to v0.4.0</button>");
+      expect(html).toContain(">Trouble with v0.5.0? Go back to v0.4.0</a>");
       expect(html).toContain('data-uninstall-run="mercadona"');
     });
 
@@ -1590,7 +1591,7 @@ describe("the module layer in a container", () => {
     it("speaks Spanish too", () => {
       const html = modulesView(state({ locale: "es", modules: [layerOnly({ previousVersion: "0.4.0" })], container: true, moduleUpdates: true }));
       expect(html).toContain("Ejecutando v0.5.0.");
-      expect(html).toContain(">Volver a v0.4.0</button>");
+      expect(html).toContain(">¿Problemas con la v0.5.0? Volver a la v0.4.0</a>");
       expect(html).toContain(">Desinstalar</button>");
       expect(html).not.toMatch(/imagen/i);
     });
@@ -1616,7 +1617,7 @@ describe("the module layer in a container", () => {
       state({ locale: "es", modules: [running()], updates: installable, container: true, moduleUpdates: true }),
     );
     expect(html).toContain("Ejecutando v0.5.0.");
-    expect(html).toContain("Volver a v0.4.0");
+    expect(html).toContain("Volver a la v0.4.0");
     expect(html).toContain("lo aplicará en vivo");
   });
 });
