@@ -50,6 +50,7 @@ export interface PwPage {
   goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
   url?(): string;
   evaluate?<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
+  waitForLoadState?(state: "load", options?: { timeout?: number }): Promise<unknown>;
   close?(): Promise<void>;
 }
 export interface PwContext {
@@ -462,6 +463,15 @@ function defaultContextOf(browser: PwBrowser): PwContext {
   return { newPage: open, close: async () => undefined };
 }
 
+/** How long to wait for a page that navigated under a fetch to finish loading. */
+const NAVIGATION_SETTLE_MS = 10_000;
+
+/** Playwright's error when a navigation destroys the context an evaluate ran in. */
+function isNavigationError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Execution context was destroyed") || message.includes("navigation");
+}
+
 class RealBrowserPage implements BrowserPage {
   readonly #page: PwPage;
   readonly #origins: readonly string[];
@@ -502,13 +512,40 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    return await this.#page.evaluate(pageFetch, {
+    return await this.#evaluate(pageFetch, {
       target,
       cors: kind === "absolute",
       method,
       headers: { ...headers },
       body: init.body,
     });
+  }
+
+  /**
+   * Runs `fn` in the page. A single-page app may navigate right after load,
+   * destroying the execution context under the call: for that error only, wait
+   * for the page to settle, check it is still on a declared origin, and try
+   * once more. Any other error, or a second failure, is not retried.
+   */
+  async #evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R> {
+    const page = this.#page;
+    if (page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (error) {
+      if (!isNavigationError(error)) throw error;
+    }
+    await this.#page.waitForLoadState?.("load", { timeout: NAVIGATION_SETTLE_MS }).catch(() => undefined);
+    const current = this.#page.url?.() ?? "";
+    if (!isAllowedBrowserOrigin(this.#origins, current)) {
+      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+    }
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (error) {
+      if (!isNavigationError(error)) throw error;
+      throw new PontixError("upstream_unavailable", "The page kept navigating, so the request could not run.");
+    }
   }
 
   /** Host-internal, not on `BrowserPage`: the bytes of a same-origin GET. */
@@ -521,7 +558,7 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    const result = await this.#page.evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
+    const result = await this.#evaluate(pageFetchBytes, { path, maxBytes, timeoutMs });
     return {
       status: result.status,
       contentType: result.contentType,
