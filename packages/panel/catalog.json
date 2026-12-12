@@ -56,6 +56,13 @@
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-iryo"
+    },
+    {
+      "id": "trainline",
+      "name": "Trainline",
+      "category": "transport",
+      "status": "installable",
+      "package": "@pontix/adapter-trainline"
     }
   ]
 }

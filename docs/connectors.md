@@ -291,6 +291,33 @@ site's terms may forbid automated access; read them, and keep it personal and lo
 ([legal.md](legal.md)). Not offered: sign-in, your trips, return journeys, other
 passenger types and buying (refs #36). See [../adapters/iryo/README.md](../adapters/iryo/README.md).
 
+### `trainline` — Trainline trains and fares (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the calls thetrainline.com's own pages make to its own `/api/` paths, run as fetches inside a page of a real browser (`browserOrigins`); the site is protected by DataDome, which may show that browser an interstitial or a human check |
+| Category | `transport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-12, from a real browser: a journey search (Renfe, iryo and Ouigo, with fares). The station search's `connections` list mirrors the site's request and is still to be checked live** |
+| Base | `https://www.thetrainline.com/es` (page), `/api/locations-search/v2/search` and `/api/journey-search/` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_stations` | places (a city standing for all its stations, or one station) by name, with Trainline's location id | none |
+| `search_journeys` | the one-way journeys between two places on a date, from a time: times, carriers (Renfe, iryo, Ouigo and others), train numbers, changes, duration, every fare with its price, the cheapest price and what each fare includes | none |
+
+No credential and no sign-in, but it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`), because the check is passed in the browser's default window;
+without it the tools answer `not_supported`. A call that meets the check fails with
+`human_check_required` and the panel asks you to pass it yourself: see
+[Sites that show a human check](#sites-that-show-a-human-check). A search never sends more
+than two POSTs: if DataDome answers the first with its interstitial, the connector opens the
+site's own results page and posts once more from there, and a second interstitial is the check.
+Prices are Trainline's and can differ from the carrier's own site; Trainline may add a booking
+fee at checkout. The site's terms may forbid automated access; read them, and keep it personal
+and low-volume ([legal.md](legal.md)). Not offered: sign-in, your trips, railcards, return
+journeys, other passenger types and buying. See [../adapters/trainline/README.md](../adapters/trainline/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |
