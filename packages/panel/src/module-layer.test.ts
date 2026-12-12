@@ -725,11 +725,14 @@ describe("keeping the previous version", () => {
     expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0", "dist", "index.js"))).toBe(true);
   });
 
-  it("holds only one: a second update replaces the kept version and deletes its files", async () => {
+  it("holds only one: a second update replaces the kept version, and the next start's cleanup deletes its files", async () => {
     await installEach("wallapop", ["0.5.0", "0.6.0", "0.7.0"]);
 
     expect(activeJson()).toEqual({ wallapop: "0.7.0" });
     expect(previousJson()).toEqual({ wallapop: "0.6.0" });
+    // A running server may still load from a dropped directory, so it waits for the start.
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.5.0"))).toBe(true);
+    await layer({ fetch: registryFor({ id: "wallapop", version: "0.7.0" }).fetch }).cleanup();
     expect(snapshot()).toEqual(["active.json", "adapter-wallapop@0.6.0", "adapter-wallapop@0.7.0", "previous.json"]);
   });
 
@@ -807,6 +810,9 @@ describe("rollback", () => {
 
     expect(activeJson()).toEqual({ wallapop: "0.7.0" });
     expect(previousJson()).toEqual({ wallapop: "0.5.0" });
+    // 0.6.0 may still be what the running server loaded, so only the start's cleanup removes it.
+    expect(existsSync(join(layerDir, "adapter-wallapop@0.6.0"))).toBe(true);
+    await layer({ fetch: fetcher }).cleanup();
     expect(existsSync(join(layerDir, "adapter-wallapop@0.6.0"))).toBe(false);
   });
 
@@ -1482,7 +1488,7 @@ describe("uninstall", () => {
     expect(again.requests.some((url) => url.endsWith(".tgz"))).toBe(false);
   });
 
-  it("clears the kept previous version with it: the record at once, the files at once", async () => {
+  it("clears the kept previous version with it: the record at once, the files at the next start", async () => {
     await installEach("renfe", ["0.2.0", "0.3.0"]);
     await installEach("lupa", ["0.1.0", "0.2.0"]);
     expect(previousJson()).toEqual({ renfe: "0.2.0", lupa: "0.1.0" });
@@ -1490,8 +1496,8 @@ describe("uninstall", () => {
     await layer({ fetch: registryFor(renfe).fetch }).uninstall("renfe");
 
     expect(previousJson()).toEqual({ lupa: "0.1.0" });
-    // The active directory stays for a running server; the kept one is not running, so it goes now.
-    expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(false);
+    // Both directories stay for a server that may still be loading from them; the start's cleanup removes them.
+    expect(existsSync(join(layerDir, "adapter-renfe@0.2.0"))).toBe(true);
     expect(existsSync(join(layerDir, "adapter-renfe@0.3.0"))).toBe(true);
     await expect(layer({ fetch: registryFor(renfe).fetch }).rollback("renfe")).rejects.toMatchObject({ code: "not_installed" });
   });

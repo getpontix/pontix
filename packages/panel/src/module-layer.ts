@@ -907,8 +907,8 @@ export class ModuleLayer {
       if (dropped !== undefined) {
         const { [id]: _previous, ...others } = kept;
         await this.#writePrevious(others);
-        // Nothing runs from the previous directory, so it can go now.
-        if (dropped !== removed) await rm(join(this.#layer, `${ADAPTER_PREFIX}${id}@${dropped}`), { recursive: true, force: true });
+        // Its directory stays until the next start's cleanup: after a rollback
+        // the running server may still be loading from it.
       }
       return { removed };
     });
@@ -1435,17 +1435,14 @@ export class ModuleLayer {
    * After an install made `version` active over `replaced`: the replaced version
    * becomes the one kept, and the one kept before it is deleted, so only one
    * earlier version is ever held. Installing the active version again changes
-   * nothing. The deleted directory is not the one a server runs from (that is
-   * `replaced`, now kept), so it can go at once.
+   * nothing. The dropped directory is left for the next start's cleanup, like
+   * every unreferenced one: after a rollback the running server may still be
+   * loading from it.
    */
   async #keepPrevious(id: string, version: string, replaced: string | null): Promise<void> {
     if (replaced === null || replaced === version) return;
     const kept = await this.#readPrevious();
-    const older = kept[id];
     await this.#writePrevious({ ...kept, [id]: replaced });
-    if (older !== undefined && older !== replaced && older !== version) {
-      await rm(join(this.#layer, `${ADAPTER_PREFIX}${id}@${older}`), { recursive: true, force: true });
-    }
   }
 
   /** The layer's own entries: version directories (with their id) and leftover temp files. */
