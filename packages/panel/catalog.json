@@ -49,6 +49,13 @@
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-alsa"
+    },
+    {
+      "id": "iryo",
+      "name": "iryo",
+      "category": "transport",
+      "status": "installable",
+      "package": "@pontix/adapter-iryo"
     }
   ]
 }

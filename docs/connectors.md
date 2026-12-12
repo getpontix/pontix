@@ -267,6 +267,30 @@ or a local Chrome); without one the tools answer `not_supported`. Personal, low-
 use: see [legal.md](legal.md). Not offered: sign-in, your tickets, return journeys and
 buying. See [../adapters/alsa/README.md](../adapters/alsa/README.md).
 
+### `iryo` — iryo trains and fares (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the calls iryo.eu's own pages make to `api.iryo.eu`, run as fetches inside a page of a real browser (`browserOrigins`); the site shows that browser a Cloudflare "Verify you are human" check |
+| Category | `transport` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-11, from a real browser after the owner passed the check: the station list, and a journey search with its fares** |
+| Base | `https://iryo.eu/es/home` (page and its public config), `https://api.iryo.eu/b2c` (`support/stations`, `config/sales-channel`, `availability/search`) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_stations` | stations by name or city, with the stations an "all stations" group (Madrid) covers | none |
+| `search_journeys` | the one-way journeys between two stations on a date: times, trains, transfers, duration, every fare with its price, the cheapest price and what each fare includes | none |
+
+No credential and no sign-in, but it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`), because the check is passed in the browser's default window;
+without it the tools answer `not_supported`. The first call (and any later one, when the
+check comes back) fails with `human_check_required`, and the panel asks you to tick the
+box yourself: see [Sites that show a human check](#sites-that-show-a-human-check). The
+site's terms may forbid automated access; read them, and keep it personal and low-volume
+([legal.md](legal.md)). Not offered: sign-in, your trips, return journeys, other
+passenger types and buying (refs #36). See [../adapters/iryo/README.md](../adapters/iryo/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |

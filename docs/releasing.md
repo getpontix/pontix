@@ -18,6 +18,7 @@ Pontix publishes thirteen packages to the `@pontix` npm scope:
 | `@pontix/adapter-fuel` | `adapters/fuel` |
 | `@pontix/adapter-datadis` | `adapters/datadis` |
 | `@pontix/adapter-alsa` | `adapters/alsa` |
+| `@pontix/adapter-iryo` | `adapters/iryo` |
 
 `@pontix/panel`, `adapters/_template` and `adapters/_parked` stay `private`
 and are never published.
