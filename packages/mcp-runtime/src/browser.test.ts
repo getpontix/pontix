@@ -154,6 +154,20 @@ describe("a browser host", () => {
       expect(fake.evaluated).toHaveLength(2);
     });
 
+    it("never sends a POST twice", async () => {
+      const fake = fakePlaywright({ failures: [destroyed()] });
+      const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+      await expect(page.fetch("/api", { method: "POST", body: "{}" })).rejects.toThrow("Execution context was destroyed");
+      expect(fake.evaluated).toHaveLength(1);
+    });
+
+    it("does not retry an error that only mentions a navigation", async () => {
+      const fake = fakePlaywright({ failures: [new Error("page.evaluate: navigation timeout in page script")] });
+      const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);
+      await expect(page.fetch("/api")).rejects.toThrow("navigation timeout");
+      expect(fake.evaluated).toHaveLength(1);
+    });
+
     it("does not retry another error", async () => {
       const fake = fakePlaywright({ failures: [new Error("boom")] });
       const page = await pool(fake.pw).host("shop", [SHOP]).open(`${SHOP}/`);

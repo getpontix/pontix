@@ -469,7 +469,7 @@ const NAVIGATION_SETTLE_MS = 10_000;
 /** Playwright's error when a navigation destroys the context an evaluate ran in. */
 function isNavigationError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes("Execution context was destroyed") || message.includes("navigation");
+  return message.includes("Execution context was destroyed");
 }
 
 class RealBrowserPage implements BrowserPage {
@@ -512,28 +512,28 @@ class RealBrowserPage implements BrowserPage {
       throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
     }
     if (this.#page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
-    return await this.#evaluate(pageFetch, {
-      target,
-      cors: kind === "absolute",
-      method,
-      headers: { ...headers },
-      body: init.body,
-    });
+    // Only a GET is retried: a POST may already have reached the site when the
+    // page navigated, and sending it twice is not this host's call to make.
+    return await this.#evaluate(
+      pageFetch,
+      { target, cors: kind === "absolute", method, headers: { ...headers }, body: init.body },
+      method === "GET",
+    );
   }
 
   /**
    * Runs `fn` in the page. A single-page app may navigate right after load,
    * destroying the execution context under the call: for that error only, wait
    * for the page to settle, check it is still on a declared origin, and try
-   * once more. Any other error, or a second failure, is not retried.
+   * once more, when `retry` allows it. Any other error, or a second failure, is not retried.
    */
-  async #evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R> {
+  async #evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg: A, retry = true): Promise<R> {
     const page = this.#page;
     if (page.evaluate === undefined) throw new PontixError("not_supported", "This browser cannot run a page fetch.");
     try {
       return await page.evaluate(fn, arg);
     } catch (error) {
-      if (!isNavigationError(error)) throw error;
+      if (!retry || !isNavigationError(error)) throw error;
     }
     await this.#page.waitForLoadState?.("load", { timeout: NAVIGATION_SETTLE_MS }).catch(() => undefined);
     const current = this.#page.url?.() ?? "";
