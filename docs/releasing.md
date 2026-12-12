@@ -20,6 +20,7 @@ Pontix publishes thirteen packages to the `@pontix` npm scope:
 | `@pontix/adapter-alsa` | `adapters/alsa` |
 | `@pontix/adapter-iryo` | `adapters/iryo` |
 | `@pontix/adapter-trainline` | `adapters/trainline` |
+| `@pontix/adapter-idealista` | `adapters/idealista` |
 
 `@pontix/panel`, `adapters/_template` and `adapters/_parked` stay `private`
 and are never published.

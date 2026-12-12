@@ -1,0 +1,61 @@
+{
+  "name": "@pontix/adapter-idealista",
+  "version": "0.1.0",
+  "description": "Pontix connector for idealista: search homes for rent or for sale in a place, with price, size and bedroom filters, and read one listing. Anonymous and read-only; it runs inside a real browser, which must be configured, and may ask the owner to confirm they are human.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "idealista",
+    "housing",
+    "rent",
+    "real-estate",
+    "spain"
+  ],
+  "pontix": {
+    "displayName": "idealista",
+    "category": "marketplace",
+    "icon": "https://www.idealista.com/favicon.ico",
+    "browserOrigins": [
+      "https://www.idealista.com"
+    ],
+    "descriptions": {
+      "en": "Searches homes for rent or sale in a place on idealista, with filters, and reads one listing, as a visitor sees them.",
+      "es": "Busca viviendas en alquiler o en venta en un lugar de idealista, con filtros, y lee un anuncio, como lo ve un visitante."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/idealista"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

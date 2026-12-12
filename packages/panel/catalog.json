@@ -63,6 +63,13 @@
       "category": "transport",
       "status": "installable",
       "package": "@pontix/adapter-trainline"
+    },
+    {
+      "id": "idealista",
+      "name": "idealista",
+      "category": "marketplace",
+      "status": "installable",
+      "package": "@pontix/adapter-idealista"
     }
   ]
 }
