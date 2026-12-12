@@ -102,6 +102,15 @@ describe("the app version", () => {
     expect(posts(browser)).toHaveLength(0);
   });
 
+  it("maps a 429 on the results page to rate_limited and a 5xx to upstream_unavailable, without a search", async () => {
+    const limited = fakeBrowser({ ...ROUTES, "/book/results": html("slow down", 429) });
+    await expect((await createSession(contextWith(limited))).journeys(search)).rejects.toMatchObject({ code: "rate_limited", upstreamStatus: 429 });
+    const down = fakeBrowser({ ...ROUTES, "/book/results": html("<html>502</html>", 502) });
+    await expect((await createSession(contextWith(down))).journeys(search)).rejects.toMatchObject({ code: "upstream_unavailable", upstreamStatus: 502 });
+    expect(posts(limited)).toHaveLength(0);
+    expect(posts(down)).toHaveLength(0);
+  });
+
   it("takes a 403 on the results page for DataDome: one more try from the site's results page, then the human check", async () => {
     const browser = fakeBrowser({ ...ROUTES, "/book/results": html("<html>Blocked</html>", 403) });
     await expect((await createSession(contextWith(browser))).journeys(search)).rejects.toMatchObject({ code: "human_check_required" });
