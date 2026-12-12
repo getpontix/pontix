@@ -15,5 +15,6 @@
   "adapters/fuel": "0.2.3",
   "adapters/datadis": "0.2.1",
   "adapters/alsa": "0.3.0",
-  "adapters/iryo": "0.2.0"
+  "adapters/iryo": "0.2.0",
+  "adapters/trainline": "0.1.0"
 }

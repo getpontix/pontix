@@ -112,6 +112,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/trainline:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/wallapop:
     devDependencies:
       '@pontix/core':
