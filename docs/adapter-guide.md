@@ -539,6 +539,14 @@ what you asked for), close the page and throw `human_check_required`: it is not
 transient, and retrying does not help until the owner has passed the check.
 `validateHumanCheck` refuses a bad declaration before a session opens.
 
+The panel takes it from there: the module's card shows a notice, and the owner's
+**Confirm you're human** opens `humanCheck.url` in that browser, waits for a new
+`cookie` value, closes the page and clears the notice. The adapter does nothing
+for it, and the check may come back at any call: a page that lands on it, or an API
+answer that is an HTML challenge instead of the JSON you expect, both mean
+`human_check_required`. Known limit: the browser profile is memory-only, so a browser
+container restart asks the owner again.
+
 A connector with a `humanCheck` must have **no credentials and no
 `browserLogin`**: the default context is one window shared by every such
 connector, so it cannot keep two accounts' cookies apart, and the declaration is

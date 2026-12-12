@@ -41,6 +41,17 @@ low-volume use. That is a browser doing what a browser does, not a way around a
 protection. The account and IP risk is yours, and the site's terms may forbid
 automated access even so; read them before you connect.
 
+Some sites also show that browser a human check (Cloudflare's "Verify you are
+human", say). **You** may pass it yourself, once, in the Pontix browser, the same
+way you would sign in: the panel opens the site's check page in that browser and
+you tick the box. Pontix never clicks it, solves it, hides that the browser is
+automated, spoofs a fingerprint or replays a token elsewhere. The connector's
+data calls then run in that same browser, with the cookie your pass earned, and
+nowhere else. When the check comes back, the connector stops with
+`human_check_required` and the panel asks you again; it never tries to get past
+it. The same risk applies: the site's terms may forbid automated access, and the
+account and IP risk is yours.
+
 ## Personal use is the line, and it is a legal line
 
 "One user, one machine" is not a style preference. Under the GDPR, processing

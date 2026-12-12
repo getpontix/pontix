@@ -345,6 +345,24 @@ not the gym's inventory. It is one account at one gym; `search_activities` filte
 values beyond the four the tool accepts have not been exercised. See
 [../adapters/duin/README.md](../adapters/duin/README.md).
 
+## Sites that show a human check
+
+Some sites show the Pontix browser a CAPTCHA-style check (Cloudflare's "Verify you
+are human"). A connector that works behind one declares it as data (`humanCheck`).
+Pontix never solves it: **you** pass it yourself, once, in the Pontix browser, like
+a sign-in. When a call finds the check, the connector stops with
+`human_check_required`, the panel shows a notice on its card, and **Confirm you're
+human** opens the check page in the browser you can watch. You tick the box, the
+page closes by itself, and the notice goes away. Pontix never clicks, solves, hides
+the automation, spoofs a fingerprint or replays a token. The connector's data calls
+run in that same browser, so they carry the cookie you earned.
+
+This needs the compose `browser` service (`PONTIX_LOGIN_CDP_URL`) and is offered only
+to connectors without credentials, because the browser's default window is shared.
+Known limit: the browser profile lives in memory, so restarting the browser
+container asks you again. See [legal.md](legal.md) and
+[adapter-guide.md](adapter-guide.md#when-the-site-shows-a-human-check).
+
 ## Known, not installed
 
 Playtomic is parked under `adapters/_parked`: its API now requires device
