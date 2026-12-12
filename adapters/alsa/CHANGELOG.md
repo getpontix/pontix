@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-alsa@0.2.1...@pontix/adapter-alsa@0.3.0) (2026-12-12)
+
+
+### Features
+
+* **mcp-runtime:** let the owner pass a site's human check, in the browser's default context ([#152](https://github.com/getpontix/pontix/issues/152)) ([20d3d2f](https://github.com/getpontix/pontix/commit/20d3d2fa6b9ae3913e1c6e7cc1859bb93f6de8d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.9.0
+  * peerDependencies
+    * @pontix/core bumped to 0.9.0
+
 ## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-alsa@0.2.0...@pontix/adapter-alsa@0.2.1) (2026-12-11)
 
 
