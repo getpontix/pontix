@@ -17,5 +17,6 @@
   "adapters/alsa": "0.3.0",
   "adapters/iryo": "0.2.0",
   "adapters/trainline": "0.2.0",
-  "adapters/idealista": "0.1.0"
+  "adapters/idealista": "0.1.0",
+  "adapters/fotocasa": "0.1.0"
 }
