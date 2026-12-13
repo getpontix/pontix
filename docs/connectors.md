@@ -346,6 +346,32 @@ them, and keep it personal and low-volume ([legal.md](legal.md)). Not offered: s
 favourites, contacting an advertiser, photos and place search. See
 [../adapters/idealista/README.md](../adapters/idealista/README.md).
 
+### `fotocasa` — Fotocasa homes for rent and sale (public site, plain HTTP)
+
+| | |
+| --- | --- |
+| Source | `private_api` — fotocasa.es's own pages, fetched over plain HTTP; each page embeds the JSON it renders from (`__initial_props__`), and that JSON is what is read. No browser, no challenge page |
+| Category | `marketplace` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-13, from live pages: a rental search (Madrid, with filters, a district and page 2), a sale search (Valencia) and two listings, all without an account** |
+| Base | `https://www.fotocasa.es`, `/es/alquiler/viviendas/<place>/<zone>/l[/<page>]`, `/es/comprar/viviendas/<place>/<zone>/l` and `/es/<alquiler\|comprar>/vivienda/<place>/<slug>/<id>/d` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_listings` | one page of 30 homes for rent or sale in a place, with the match total, price, size, rooms, bathrooms, zone, approximate coordinates, card amenities, short description, publication date and the agency when a business advertises; filters: min and max price, min size, minimum rooms | `ad text written by advertisers` |
+| `get_listing` | one listing: type, approximate place, price, size, rooms, bathrooms, floor, age, conservation, orientation, lift, furnished, amenities, the whole description, publication date and the agency when a business advertises | `ad text written by advertisers` |
+
+No credential, no sign-in and no browser. The place and zone are the slugs of the site's search
+URLs (`madrid-capital` and `chamberi`, or `todas-las-zonas` for the whole place), copied from the
+path of a search on the site: its place autocomplete is an internal gateway, outside the `/es/`
+pages `robots.txt` allows, so there is none. `get_listing` takes the operation (`rent` or `sale`)
+because the site sends an id under the wrong one to a search page; left out, the connector tries
+rent and then sale. Phone numbers and emails in descriptions are replaced by `[redacted]`, and a
+private advertiser's name is never returned. One page is read per call. The site's terms may
+forbid automated access; read them, and keep it personal and low-volume ([legal.md](legal.md)).
+Not offered: sign-in, favourites, contacting an advertiser, photos and place search. See
+[../adapters/fotocasa/README.md](../adapters/fotocasa/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |

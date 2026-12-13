@@ -72,6 +72,9 @@
     },
     "adapters/idealista": {
       "component": "@pontix/adapter-idealista"
+    },
+    "adapters/fotocasa": {
+      "component": "@pontix/adapter-fotocasa"
     }
   }
 }

@@ -56,6 +56,7 @@ adapters/alsa          ALSA coach stations, journeys between two stations on a d
 adapters/iryo          iryo train stations and journeys between two stations on a date with every fare (public site read inside a real browser you configure, anonymous, read-only; the owner passes the site's human check once, by hand) — confirmed 2026-12-11
 adapters/trainline      Trainline stations and journeys between two stations on a date, comparing Renfe, iryo, Ouigo and other carriers with every fare (public site read inside a real browser you configure, anonymous, read-only; the owner passes the site's human check by hand when it appears) — confirmed 2026-12-12
 adapters/idealista      Homes for rent or for sale in a place, with price, size and bedroom filters, and one listing (public site read inside a real browser you configure, anonymous, read-only; the owner passes the site's human check by hand when it appears) — confirmed 2026-12-12
+adapters/fotocasa       Homes for rent or for sale in a place, with price, size and room filters, and one listing (public site read over plain HTTP, no browser, anonymous, read-only) — confirmed 2026-12-13
 adapters/datadis       Your own electricity data: supply points, contract, hourly consumption and maximum power (Datadis account, read-only) — field names from open-source clients, not yet confirmed live
 adapters/lupa          Club Lupa supermarkets: products, stores, fresh offers (approximate prices), and your tickets and coupons with your own token (loyalty app API, read-only) — anonymous tools confirmed 2026-12-10
 adapters/duin          Gym account (workouts, plans, exercise catalogue) — field names confirmed 2026-11-17
@@ -211,7 +212,7 @@ Use **npm** for a global install, not `pnpm add -g`: pnpm isolates every global
 package in a directory of its own, so the CLI could not find the connectors
 installed beside it. Add a connector later with `npm install -g
 @pontix/adapter-<service>`. The connectors are `@pontix/adapter-gcal`,
-`-alsa`, `-datadis`, `-duin`, `-fuel`, `-idealista`, `-infojobs`, `-iryo`, `-lupa`, `-mercadona`, `-renfe`, `-telegram`, `-trainline` and `-wallapop`.
+`-alsa`, `-datadis`, `-duin`, `-fotocasa`, `-fuel`, `-idealista`, `-infojobs`, `-iryo`, `-lupa`, `-mercadona`, `-renfe`, `-telegram`, `-trainline` and `-wallapop`.
 
 `npm install -g` as a normal user fails with a permissions error when npm's
 prefix is a system directory. Do not use `sudo`; give npm a prefix of your own:
@@ -261,7 +262,7 @@ wallapop` drive a real browser: install `playwright-core` (`npm install -g
 playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
 Chromium or Chrome executable. Pontix installs neither, on purpose.
 `pontix login telegram` runs in the terminal and needs no browser. `duin` takes
-an email and a password, `datadis` a NIF and a password, and `alsa`, `iryo`, `trainline` and `idealista` (which need a real browser instead), `infojobs`, `renfe` and `fuel` need no credential at all (`lupa`
+an email and a password, `datadis` a NIF and a password, and `alsa`, `iryo`, `trainline` and `idealista` (which need a real browser instead), `infojobs`, `renfe`, `fotocasa` (plain HTTP, no browser) and `fuel` need no credential at all (`lupa`
 needs none either, except a sign-in for its ticket and coupon tools: `pontix login lupa`). `pontix login
 gcal` needs no `playwright-core` either: it prints a Google address, you approve
 it in any browser, and Google sends you back to a one-shot listener on

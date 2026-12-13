@@ -1,0 +1,58 @@
+{
+  "name": "@pontix/adapter-fotocasa",
+  "version": "0.1.0",
+  "description": "Pontix connector for fotocasa: search homes for rent or for sale in a place, with price, size and room filters, and read one listing. Anonymous and read-only; plain HTTP, no browser.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "fotocasa",
+    "housing",
+    "rent",
+    "real-estate",
+    "spain"
+  ],
+  "pontix": {
+    "displayName": "Fotocasa",
+    "category": "marketplace",
+    "icon": "https://www.fotocasa.es/favicon.ico",
+    "descriptions": {
+      "en": "Searches homes for rent or sale in a place on Fotocasa, with filters, and reads one listing, as a visitor sees them.",
+      "es": "Busca viviendas en alquiler o en venta en un lugar de Fotocasa, con filtros, y lee un anuncio, como lo ve un visitante."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/fotocasa"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}

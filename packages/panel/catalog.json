@@ -70,6 +70,13 @@
       "category": "marketplace",
       "status": "installable",
       "package": "@pontix/adapter-idealista"
+    },
+    {
+      "id": "fotocasa",
+      "name": "Fotocasa",
+      "category": "marketplace",
+      "status": "installable",
+      "package": "@pontix/adapter-fotocasa"
     }
   ]
 }

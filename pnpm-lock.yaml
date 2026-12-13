@@ -51,6 +51,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/fotocasa:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/fuel:
     devDependencies:
       '@pontix/core':
