@@ -86,6 +86,11 @@ describe("parseListingPage", () => {
     expect(result.listings.map((listing) => listing.id)).toEqual(["188436459"]);
   });
 
+  it("is upstream_changed when it can read none of the page's cards", () => {
+    const cards = (clone(RENT_CARDS) as Record<string, unknown>[]).map((card) => ({ ...card, rawPrice: undefined }));
+    expect(() => parseListingPage(pageHtml(searchProps(cards, 170)), 1)).toThrow(expect.objectContaining({ code: "upstream_changed" }));
+  });
+
   it("answers an empty search as empty, and a page past the last one as empty", () => {
     expect(parseListingPage(pageHtml(searchProps([], 0)), 1)).toEqual({ total: 0, page: 1, hasNextPage: false, listings: [], skipped: 0 });
     expect(parseListingPage(pageHtml(searchProps([], 14)), 9)).toMatchObject({ total: 14, listings: [], hasNextPage: false });
@@ -111,6 +116,13 @@ describe("parseListingPage", () => {
 });
 
 describe("parseListingDetail", () => {
+  it("still links to the listing under its operation when the page gives no link of its own", () => {
+    const props = clone(RENT_DETAIL_PROPS) as { realEstateAdDetailEntityV2: { uris: unknown[] } };
+    props.realEstateAdDetailEntityV2.uris = [];
+    const outcome = parseListingDetail(pageHtml(props), "190570056");
+    expect(outcome).toMatchObject({ found: true, listing: { url: "https://www.fotocasa.es/es/alquiler/vivienda/espana/anuncio/190570056/d" } });
+  });
+
   it("reads a rental listing", () => {
     const outcome = parseListingDetail(RENT_DETAIL_HTML, "190570056");
     expect(outcome).toEqual({

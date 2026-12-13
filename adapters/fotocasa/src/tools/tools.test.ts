@@ -87,6 +87,8 @@ describe("fotocasa_get_listing", () => {
   it("leaves the operation open when it is not given", async () => {
     const listing = vi.fn(async () => null);
     await expect(getListingTool.execute({ listing } as unknown as FotocasaSession, getListingInput.parse({ id: "1" }), ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    // A zero-padded id is refused at the input, not blamed on the site later.
+    expect(getListingInput.safeParse({ id: "0190570056" }).success).toBe(false);
     expect(listing).toHaveBeenCalledWith("1", undefined);
   });
 

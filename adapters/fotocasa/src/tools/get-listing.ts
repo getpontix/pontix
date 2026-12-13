@@ -6,7 +6,7 @@ export const getListingInput = z.object({
   id: z
     .string()
     .trim()
-    .regex(/^\d{1,12}$/, "A listing id is digits only, as fotocasa_search_listings returns it")
+    .regex(/^[1-9]\d{0,11}$/, "A listing id is digits only, as fotocasa_search_listings returns it")
     .describe("The listing id, digits only, from fotocasa_search_listings (the number before /d in the listing's URL)"),
   operation: z
     .enum(["rent", "sale"])

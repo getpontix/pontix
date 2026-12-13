@@ -63,7 +63,8 @@ export interface ListingPage {
 
 export interface ListingDetail {
   id: string;
-  url: string;
+  /** The listing's page; null only when the page gives neither its own link nor whether it is a rent or a sale. */
+  url: string | null;
   title: string;
   operation: Operation | null;
   propertyType: string | null;

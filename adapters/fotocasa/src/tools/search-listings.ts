@@ -2,9 +2,8 @@ import { defineTool, PontixError, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, ATTRIBUTION } from "../ids.js";
 import type { FotocasaSession } from "../session.js";
 import type { SearchQuery } from "../shapes.js";
-import { ALL_ZONES, isPlaceSegment } from "../urls.js";
+import { ALL_ZONES, isPlaceSegment, MAX_PAGE } from "../urls.js";
 
-const MAX_PAGE = 60;
 const MAX_AMOUNT = 100_000_000;
 
 export const searchListingsInput = z.object({

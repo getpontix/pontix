@@ -53,5 +53,8 @@ describe("hasNextPage", () => {
     expect(hasNextPage(6, 170)).toBe(false);
     expect(hasNextPage(1, 30)).toBe(false);
     expect(hasNextPage(1, 0)).toBe(false);
+    // The tool never asks past its last page, so that page has no next one however many matches remain.
+    expect(hasNextPage(59, 5000)).toBe(true);
+    expect(hasNextPage(60, 5000)).toBe(false);
   });
 });

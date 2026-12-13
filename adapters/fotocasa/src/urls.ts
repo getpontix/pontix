@@ -46,7 +46,11 @@ export function listingPath(operation: SearchQuery["operation"], id: string): st
   return `/es/${OPERATION_SEGMENT[operation]}/vivienda/espana/anuncio/${id}/d`;
 }
 
+/** The deepest page the search tool will ask for. */
+export const MAX_PAGE = 60;
+
 /** Whether a page number is one that can hold a result for `total` matches; one past the last is an honest empty page. */
 export function hasNextPage(page: number, total: number): boolean {
-  return page * PAGE_SIZE < total;
+  // The tool asks for at most MAX_PAGE pages, so the last of them has no next page it could ask for.
+  return page < MAX_PAGE && page * PAGE_SIZE < total;
 }

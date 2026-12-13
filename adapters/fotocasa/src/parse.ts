@@ -2,7 +2,7 @@ import { PontixError } from "@pontix/core/adapter";
 import { ADAPTER_ID, SITE } from "./ids.js";
 import type { Listing, ListingDetail, ListingPage, Operation } from "./shapes.js";
 import { redactContacts } from "./text.js";
-import { hasNextPage } from "./urls.js";
+import { hasNextPage, listingPath } from "./urls.js";
 
 /**
  * Reads the JSON the site embeds in its own pages (`<script type="application/json" id="__initial_props__">`)
@@ -145,6 +145,8 @@ export function parseListingPage(html: string, page: number): ListingPage {
   // there is more to see, and only a page past the last one is honestly empty. `result` also carries similar
   // listings from other places (`adjacentRealEstates`); they are not the search's and are never read.
   if (cards.length === 0 && hasNextPage(page - 1, total)) throw changed("the listings its own match count promises");
+  // Every card unreadable is the cards' shape changing (a renamed price field, say), not a page of odd listings.
+  if (cards.length > 0 && listings.length === 0) throw changed("listing cards it can read");
   return { total, page, hasNextPage: hasNextPage(page, total), listings, skipped };
 }
 
@@ -212,13 +214,17 @@ export function parseListingDetail(html: string, id: string): DetailOutcome {
   const path = spanish === undefined ? null : str(spanish["value"]);
 
   const positiveOf = (value: unknown): number | null => positive(num(value));
+  const operation = OPERATION[num(entity["transactionTypeId"]) ?? 0] ?? null;
+  // Without the page's own link, build one that still says rent or sale: the site sends a listing asked for under
+  // the wrong operation to a search page. With the operation unknown too, there is no honest link to give.
+  const url = path !== null ? new URL(path, SITE).href : operation === null ? null : new URL(listingPath(operation, id), SITE).href;
   return {
     found: true,
     listing: {
       id,
-      url: path === null ? new URL(`/es/vivienda/anuncio/${id}/d`, SITE).href : new URL(path, SITE).href,
+      url,
       title,
-      operation: OPERATION[num(entity["transactionTypeId"]) ?? 0] ?? null,
+      operation,
       propertyType: str(legacy["buildingType"]),
       propertySubtype: str(legacy["buildingSubtype"]),
       street,
