@@ -1,0 +1,43 @@
+name: icons
+
+# Fetches every connector's icon the way the panel does, so a connector whose
+# tile would show no icon never ships. Runs when a connector's manifest (where
+# the icon URL lives) or the check itself changes, and on demand.
+on:
+  pull_request:
+    paths:
+      - "adapters/*/package.json"
+      - "scripts/check-icons.mjs"
+      - "packages/panel/src/icon-fetch.ts"
+      - "packages/panel/src/icons.ts"
+  push:
+    branches: [main]
+    paths:
+      - "adapters/*/package.json"
+      - "scripts/check-icons.mjs"
+      - "packages/panel/src/icon-fetch.ts"
+      - "packages/panel/src/icons.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @pontix/panel... build
+      - run: pnpm check:icons
