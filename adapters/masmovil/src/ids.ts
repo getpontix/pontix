@@ -16,8 +16,14 @@ export const HOME = `${SITE}/`;
 /** The line every result carries: where the data comes from and how it was read. */
 export const ATTRIBUTION = "Data: MásMóvil (yosoymas.masmovil.es), from the owner's own signed-in account";
 
-/** What the owner types: ids are digits. */
+/** What the owner types for an account: digits. */
 export const INPUT_ID = /^\d{1,20}$/;
+
+/** A subscription id: digits for mobile and landline lines, a UUID for TV lines. Whatever `list_lines` returns must be accepted back. */
+export const SUBSCRIPTION_ID = /^(\d{1,20}|[0-9a-f-]{36})$/;
+
+/** The only line types MásMóvil reports usage and add-ons for; the others (INTERNET, TV, AMAZON_PRIME...) answer HTTP 502. */
+export const USAGE_LINE_TYPES: readonly string[] = ["MOBILE", "LANDLINE"];
 
 /** What an id the API handed back may look like before it is put into a URL path. Stricter than "anything". */
 export const API_ID = /^[A-Za-z0-9_-]{1,64}$/;

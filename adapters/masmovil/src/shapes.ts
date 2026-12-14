@@ -20,16 +20,22 @@ export interface Account {
   readonly lines: readonly Line[];
 }
 
-/** One allowance (a data bucket, the calls, the SMS). Numbers are in `unit`; null means the API did not say. */
+/** One allowance (a data bucket, a call bundle, the SMS). Numbers are in `unit`; null means the API did not say. */
 export interface Meter {
+  /** What the allowance is called ("INTERNET 50GB"). */
+  readonly product: string | null;
+  /** The API's `type`: DATA, CALL, LANDLINE_TO_LANDLINE... */
+  readonly kind: string | null;
   readonly unit: "MB" | "seconds" | "sms";
   readonly consumed: number | null;
   readonly remaining: number | null;
   readonly included: number | null;
-  /** The API says there is no cap (a word, or a negative amount). Then `remaining` and `included` are not numbers to add up. */
+  /** The API says there is no cap. Then `remaining` and `included` are null and `consumed` is still what was used. */
   readonly unlimited: boolean;
   readonly expiresAt: string | null;
   readonly shared: boolean | null;
+  /** Data used by the lines sharing this allowance, in MB. Data only. */
+  readonly sharedConsumed: number | null;
 }
 
 export interface Usage {
@@ -37,9 +43,6 @@ export interface Usage {
   readonly calls: readonly Meter[];
   readonly sms: readonly Meter[];
 }
-
-/** A value copied from the API as it came, when it is a scalar or a small flat object of scalars. */
-export type Plain = string | number | boolean | null | { readonly [key: string]: Plain } | readonly Plain[];
 
 export interface Product {
   readonly id: string | null;
@@ -49,24 +52,46 @@ export interface Product {
   readonly activationDate: string | null;
   readonly expirationDate: string | null;
   readonly daysToReset: number | null;
-  readonly data: Plain;
-  readonly voiceAmount: Plain;
-  readonly shareData: Plain;
+  /** Data included, in MB; null when unlimited or not stated. */
+  readonly dataMB: number | null;
+  readonly dataUnlimited: boolean;
+  /** Voice included, in seconds; null when unlimited or not stated. */
+  readonly voiceSeconds: number | null;
+  readonly voiceUnlimited: boolean;
+  readonly sharesData: boolean | null;
+}
+
+/** A price as MásMóvil words it, renamed so nobody reads "gross" as the total: see `money` in parse.ts. */
+export interface Money {
+  readonly amountBeforeTax: number | null;
+  readonly taxRate: number | null;
+  readonly taxAmount: number | null;
+  readonly total: number | null;
+  readonly currency: string | null;
+  /** The total as the site prints it ("6,00 €"). */
+  readonly formattedTotal: string | null;
 }
 
 export interface Bonus {
   readonly id: string | null;
   readonly description: string | null;
   readonly bonusType: string | null;
-  readonly consumption: Plain;
-  readonly billingPrice: Plain;
   readonly status: string | null;
+  readonly unlimited: boolean;
+  readonly deactivatable: boolean | null;
+  /** The allowance in `unit`: MB for data add-ons, seconds for voice and fixed ones. */
+  readonly unit: "MB" | "seconds";
+  readonly included: number | null;
+  readonly consumed: number | null;
+  readonly remaining: number | null;
+  readonly price: Money | null;
 }
 
 export interface Plan {
   readonly products: readonly Product[];
   readonly bonuses: readonly Bonus[];
   readonly voiceBonuses: readonly Bonus[];
+  readonly fixedBonuses: readonly Bonus[];
 }
 
 export interface Invoice {
@@ -76,10 +101,10 @@ export interface Invoice {
   readonly payDate: string | null;
   readonly status: string | null;
   readonly currency: string | null;
-  readonly grossAmount: number | null;
+  readonly amountBeforeTax: number | null;
   readonly taxRate: number | null;
   readonly taxAmount: number | null;
-  readonly netAmount: number | null;
+  readonly total: number | null;
   /** The total as the site prints it ("42,10 €"). */
   readonly formattedTotal: string | null;
 }

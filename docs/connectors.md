@@ -385,9 +385,9 @@ Not offered: sign-in, favourites, contacting an advertiser, photos and place sea
 | Tool | Returns | Opt-in |
 | --- | --- | --- |
 | `list_lines` | your accounts (id, contract type, billing period, next billing date) with their lines (subscription id, phone number, type, status) | none |
-| `get_usage` | data (MB), calls (seconds) and SMS consumed, remaining and included this period, with expiry; one line, or every line | none |
-| `get_plan` | plan products and active add-ons of one line, or every line | none |
-| `list_invoices` | invoices with date, period, number, status and amounts, for one account or every account | none |
+| `get_usage` | data (MB), calls (seconds) and SMS consumed, remaining and included this period, by allowance, with expiry; one line, or every mobile and landline line (the only types MásMóvil reports usage for) | none |
+| `get_plan` | plan products (data and voice included) and add-ons with their allowance and price (amount before tax, tax, total) of one line, or every mobile and landline line | none |
+| `list_invoices` | invoices with date, period, number, status and amounts (before tax, tax, total; MásMóvil's own names for these are swapped, so they are renamed), for one account or every account | none |
 | `get_invoice_pdf` | saves one invoice's PDF in the file store and returns a link the owner opens in the panel | none |
 
 No credential is stored. You sign in once, by hand, at `https://yosoymas.masmovil.es` in the Pontix

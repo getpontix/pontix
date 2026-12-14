@@ -1,6 +1,6 @@
 import { PontixError } from "@pontix/core/adapter";
 import { ADAPTER_ID, API_ID } from "./ids.js";
-import type { Account, Bonus, InvoiceList, Line, Meter, Period, Plain, Plan, Product, Usage } from "./shapes.js";
+import type { Account, Bonus, InvoiceList, Line, Meter, Money, Period, Plan, Product, Usage } from "./shapes.js";
 
 function changed(what: string): PontixError {
   return new PontixError("upstream_changed", `MásMóvil's ${what} no longer has the shape this connector reads.`, { adapterId: ADAPTER_ID });
@@ -26,24 +26,6 @@ function apiId(value: unknown, what: string): string {
   const id = str(value);
   if (id === null || !API_ID.test(id)) throw changed(what);
   return id;
-}
-
-/**
- * Copies a value that is safe to hand on as it is: scalars, and flat lists or
- * objects of scalars, at most two levels deep. Anything deeper is dropped, so
- * an unverified field can never smuggle a whole nested payload into a result.
- */
-function plain(value: unknown, depth = 2): Plain {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value ?? null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (depth === 0) return null;
-  if (Array.isArray(value)) return value.slice(0, 20).map((item) => plain(item, depth - 1));
-  if (isObj(value)) {
-    const out: Record<string, Plain> = {};
-    for (const [key, item] of Object.entries(value).slice(0, 20)) out[key] = plain(item, depth - 1);
-    return out;
-  }
-  return null;
 }
 
 function period(raw: unknown): Period | null {
@@ -93,20 +75,31 @@ function amount(raw: unknown, unitKey: string): { value: number | null; unlimite
   return { value, unlimited: false };
 }
 
+/** `consumptionType`/`type` words that mean "no cap". */
+const isUnlimitedType = (value: unknown): boolean => typeof value === "string" && value.toUpperCase() === "UNLIMITED";
+
 function meters(raw: unknown, unit: Meter["unit"], unitKey: string): Meter[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(isObj).map((entry) => {
-    const consumed = amount(entry["consumed"], unitKey);
-    const remaining = amount(entry["remaining"], unitKey);
-    const included = amount(entry["included"], unitKey);
+    // The numbers sit one level down, in `summary`.
+    const summary = isObj(entry["summary"]) ? entry["summary"] : {};
+    const consumed = amount(summary["consumed"], unitKey);
+    const remaining = amount(summary["remaining"], unitKey);
+    const included = amount(summary["included"], unitKey);
+    const unlimited = isUnlimitedType(summary["consumptionType"]) || remaining.unlimited || included.unlimited;
+    const sharedConsumed = amount(summary["sharedDataConsumed"], "amountInMegaBytes");
     return {
+      product: str(entry["productName"]),
+      kind: str(entry["type"]),
       unit,
       consumed: consumed.value,
-      remaining: remaining.value,
-      included: included.value,
-      unlimited: remaining.unlimited || included.unlimited,
-      expiresAt: str(entry["expirationDate"]),
-      shared: typeof entry["isShared"] === "boolean" ? entry["isShared"] : null,
+      // An unlimited allowance has nothing left and no size: a number there would be made up.
+      remaining: unlimited ? null : remaining.value,
+      included: unlimited ? null : included.value,
+      unlimited,
+      expiresAt: str(summary["expirationDate"]),
+      shared: typeof summary["isShared"] === "boolean" ? summary["isShared"] : null,
+      sharedConsumed: unit === "MB" ? sharedConsumed.value : null,
     };
   });
 }
@@ -121,24 +114,64 @@ export function parseUsage(raw: unknown): Usage {
   };
 }
 
-function bonuses(raw: unknown): Bonus[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(isObj).map((entry) => ({
-    id: str(entry["id"]),
-    description: str(entry["description"]),
-    bonusType: str(entry["bonusType"]),
-    consumption: plain(entry["consumption"]),
-    billingPrice: plain(entry["billingPrice"]),
-    status: str(entry["status"]),
-  }));
+/**
+ * A price. MásMóvil's names mislead: its `grossAmount` is the amount BEFORE tax
+ * and its `netAmount` is the TOTAL (observed: 62.3 + 13.1 tax = 75.4, printed
+ * "75,40 €"). They are renamed here so a reader never takes the first for the
+ * total, and nothing outside this function uses the API's words.
+ */
+function money(raw: unknown): Money | null {
+  if (!isObj(raw)) return null;
+  return {
+    amountBeforeTax: num(raw["grossAmount"]),
+    taxRate: num(raw["taxRate"]),
+    taxAmount: num(raw["taxAmount"]),
+    total: num(raw["netAmount"]),
+    currency: str(raw["currencyCode"]),
+    formattedTotal: str(raw["formattedFinalPrice"]),
+  };
 }
 
-/** `/tariff-api/subscription/{id}/products`. */
+function bonuses(raw: unknown, unit: Bonus["unit"], unitKey: string): Bonus[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isObj).map((entry) => {
+    const consumption = isObj(entry["consumption"]) ? entry["consumption"] : {};
+    const included = amount(consumption["included"], unitKey);
+    const remaining = amount(consumption["remaining"], unitKey);
+    const unlimited = isUnlimitedType(entry["amountType"]) || included.unlimited || remaining.unlimited;
+    const billing = isObj(entry["billingPrice"]) ? entry["billingPrice"] : {};
+    return {
+      id: str(entry["id"]),
+      description: str(entry["description"]),
+      bonusType: str(entry["bonusType"]),
+      status: str(entry["status"]),
+      unlimited,
+      deactivatable: typeof entry["deactivatable"] === "boolean" ? entry["deactivatable"] : null,
+      unit,
+      included: unlimited ? null : included.value,
+      consumed: amount(consumption["consumed"], unitKey).value,
+      remaining: unlimited ? null : remaining.value,
+      // The prorated price is for the first partial period only; the regular one is what the add-on costs.
+      price: money(billing["amount"]),
+    };
+  });
+}
+
+/** An allowance in a product's specification: `{ included: {amountIn...}, type: "LIMITED"|"UNLIMITED" }`. */
+function specAllowance(raw: unknown, unitKey: string): { amount: number | null; unlimited: boolean } {
+  if (!isObj(raw)) return { amount: null, unlimited: false };
+  const unlimited = isUnlimitedType(raw["type"]);
+  return { amount: unlimited ? null : amount(raw["included"], unitKey).value, unlimited };
+}
+
+/** `/tariff-api/subscription/{id}/products`. `details` (it carries the phone number) is not read. */
 export function parseProducts(raw: unknown): Product[] {
   const list = isObj(raw) ? raw["products"] : undefined;
   if (!Array.isArray(list)) throw changed("plan answer");
   return list.filter(isObj).map((entry) => {
     const specification = isObj(entry["specification"]) ? entry["specification"] : {};
+    const data = specAllowance(specification["data"], "amountInMegaBytes");
+    const voice = specAllowance(specification["voiceAmount"], "amountInSeconds");
     return {
       id: str(entry["id"]),
       name: str(entry["name"]),
@@ -147,21 +180,27 @@ export function parseProducts(raw: unknown): Product[] {
       activationDate: str(entry["activationDate"]),
       expirationDate: str(entry["expirationDate"]),
       daysToReset: num(entry["daysToReset"]),
-      data: plain(specification["data"]),
-      voiceAmount: plain(specification["voiceAmount"]),
-      shareData: plain(specification["shareData"]),
+      dataMB: data.amount,
+      dataUnlimited: data.unlimited,
+      voiceSeconds: voice.amount,
+      voiceUnlimited: voice.unlimited,
+      sharesData: typeof specification["shareData"] === "boolean" ? specification["shareData"] : null,
     };
   });
 }
 
-/** `/sales-api/subscriptions/{id}/bonuses`. */
-export function parseBonuses(raw: unknown): { bonuses: Bonus[]; voiceBonuses: Bonus[] } {
-  if (!isObj(raw) || !(Array.isArray(raw["data"]) || Array.isArray(raw["voice"]))) throw changed("add-on answer");
-  return { bonuses: bonuses(raw["data"]), voiceBonuses: bonuses(raw["voice"]) };
+/** `/sales-api/subscriptions/{id}/bonuses`: `data[]`, `voice[]` and `fixed[]`. */
+export function parseBonuses(raw: unknown): { bonuses: Bonus[]; voiceBonuses: Bonus[]; fixedBonuses: Bonus[] } {
+  if (!isObj(raw) || !(Array.isArray(raw["data"]) || Array.isArray(raw["voice"]) || Array.isArray(raw["fixed"]))) throw changed("add-on answer");
+  return {
+    bonuses: bonuses(raw["data"], "MB", "amountInMegaBytes"),
+    voiceBonuses: bonuses(raw["voice"], "seconds", "amountInSeconds"),
+    fixedBonuses: bonuses(raw["fixed"], "seconds", "amountInSeconds"),
+  };
 }
 
-export function joinPlan(products: readonly Product[], extra: { bonuses: readonly Bonus[]; voiceBonuses: readonly Bonus[] }): Plan {
-  return { products, bonuses: extra.bonuses, voiceBonuses: extra.voiceBonuses };
+export function joinPlan(products: readonly Product[], extra: { bonuses: readonly Bonus[]; voiceBonuses: readonly Bonus[]; fixedBonuses: readonly Bonus[] }): Plan {
+  return { products, bonuses: extra.bonuses, voiceBonuses: extra.voiceBonuses, fixedBonuses: extra.fixedBonuses };
 }
 
 /** `/billing-api/accounts/{id}/invoices`. */
@@ -176,19 +215,20 @@ export function parseInvoices(raw: unknown): InvoiceList {
       skipped += 1;
       continue;
     }
-    const money = isObj(entry["invoiceBillingAmount"]) ? entry["invoiceBillingAmount"] : {};
+    // Same renaming as for a bonus price: see `money`.
+    const price = money(entry["invoiceBillingAmount"]);
     invoices.push({
       invoiceNumber: number,
       invoiceDate: str(entry["invoiceDate"]),
       period: period(entry["billingPeriod"]),
       payDate: str(entry["invoicePayDate"]),
       status: str(entry["invoiceStatus"]),
-      currency: str(money["currencyCode"]),
-      grossAmount: num(money["grossAmount"]),
-      taxRate: num(money["taxRate"]),
-      taxAmount: num(money["taxAmount"]),
-      netAmount: num(money["netAmount"]),
-      formattedTotal: str(money["formattedFinalPrice"]),
+      currency: price?.currency ?? null,
+      amountBeforeTax: price?.amountBeforeTax ?? null,
+      taxRate: price?.taxRate ?? null,
+      taxAmount: price?.taxAmount ?? null,
+      total: price?.total ?? null,
+      formattedTotal: price?.formattedTotal ?? null,
     });
   }
   return { invoices, skipped };

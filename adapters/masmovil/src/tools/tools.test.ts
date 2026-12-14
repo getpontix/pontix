@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@pontix/core/adapter";
 import { describe, expect, it, vi } from "vitest";
-import { ACCOUNTS_FIXTURE, INVOICES_FIXTURE, PDF_BYTES, USAGE_FIXTURE } from "../__fixtures__/masmovil.js";
+import { ACCOUNTS_FIXTURE, TV_ID, INVOICES_FIXTURE, PDF_BYTES, USAGE_FIXTURE } from "../__fixtures__/masmovil.js";
 import { parseAccounts, parseInvoices, parseUsage } from "../parse.js";
 import type { MasmovilSession } from "../session.js";
 import { getInvoicePdfInput, getInvoicePdfTool } from "./get-invoice-pdf.js";
@@ -16,7 +16,7 @@ describe("masmovil list_lines", () => {
   it("returns the accounts with the total and the source line", async () => {
     const out = (await listLinesTool.execute(asSession({ lines: async () => parseAccounts(ACCOUNTS_FIXTURE) }), {}, ctx)) as { total: number; attribution: string; accounts: { lines: unknown[] }[] };
     expect(out.total).toBe(2);
-    expect(out.accounts[0]?.lines).toHaveLength(2);
+    expect(out.accounts[0]?.lines).toHaveLength(4);
     expect(out.attribution).toContain("MásMóvil");
   });
 });
@@ -31,11 +31,14 @@ describe("masmovil get_usage", () => {
     expect(usage).toHaveBeenNthCalledWith(2, undefined);
   });
 
-  it("accepts digits only for the ids", () => {
+  it("accepts digits or a UUID for a subscription id, and nothing that could change a path", () => {
     for (const schema of [getUsageInput, getPlanInput]) {
       expect(() => schema.parse({ subscriptionId: "12 34" })).toThrow();
       expect(() => schema.parse({ subscriptionId: "../1" })).toThrow();
       expect(() => schema.parse({ subscriptionId: "" })).toThrow();
+      expect(() => schema.parse({ subscriptionId: "d0000000-1111-2222-3333-44444444444/" })).toThrow();
+      expect(schema.parse({ subscriptionId: TV_ID })).toEqual({ subscriptionId: TV_ID });
+      expect(schema.parse({ subscriptionId: "2001" })).toEqual({ subscriptionId: "2001" });
       expect(schema.parse({ subscriptionId: " 2001 " })).toEqual({ subscriptionId: "2001" });
     }
   });

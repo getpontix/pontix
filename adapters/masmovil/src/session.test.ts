@@ -1,7 +1,7 @@
 import type { AdapterContext, BrowserFetchResult } from "@pontix/core/adapter";
 import { describe, expect, it } from "vitest";
 import { binary, fakeBrowser, json } from "./__fixtures__/fake-browser.js";
-import { ACCOUNTS_FIXTURE, BONUSES_FIXTURE, INVOICES_FIXTURE, PDF_BYTES, PRODUCTS_FIXTURE, USAGE_FIXTURE } from "./__fixtures__/masmovil.js";
+import { ACCOUNTS_FIXTURE, TV_ID, BONUSES_FIXTURE, INVOICES_FIXTURE, PDF_BYTES, PRODUCTS_FIXTURE, USAGE_FIXTURE } from "./__fixtures__/masmovil.js";
 import { API_HEADERS, createSession } from "./session.js";
 
 const contextWith = (browser?: ReturnType<typeof fakeBrowser>): AdapterContext => ({ browser: browser?.host }) as unknown as AdapterContext;
@@ -89,8 +89,30 @@ describe("usage and plan", () => {
     const browser = fakeBrowser(ROUTES);
     const one = await (await createSession(contextWith(browser))).plan("2003");
     expect(one).toHaveLength(1);
-    expect(one[0]).toMatchObject({ subscriptionId: "2003", phoneNumber: "600000003", plan: { products: [{ name: "Tarifa 10 GB" }], voiceBonuses: [{ id: "V1" }] } });
+    expect(one[0]).toMatchObject({ subscriptionId: "2003", phoneNumber: "600000003", plan: { products: [{ name: "TARIFA MÁS 50GB" }], voiceBonuses: [{ id: "V1" }] } });
     expect(browser.pages).toHaveLength(1);
+  });
+
+  it("asks only mobile and landline lines by default, never the internet or TV ones that answer 502", async () => {
+    const browser = fakeBrowser(routesWith({ "/subscriptions/2004/": json({}, 502), [`/${TV_ID}/`]: json({}, 502) }));
+    const session = await createSession(contextWith(browser));
+    await session.usage();
+    await session.plan();
+    const asked = targets(browser).filter((target) => !target.includes("/customers-api/"));
+    expect(asked.some((target) => target.includes("2004") || target.includes(TV_ID))).toBe(false);
+    expect(asked.filter((target) => target.includes("/consumptions-api/"))).toHaveLength(3);
+  });
+
+  it("refuses a named internet or TV line, whatever its id looks like, without asking the API about it", async () => {
+    for (const id of ["2004", TV_ID]) {
+      const browser = fakeBrowser(ROUTES);
+      const session = await createSession(contextWith(browser));
+      for (const failure of [await session.usage(id).catch((error: unknown) => error), await session.plan(id).catch((error: unknown) => error)]) {
+        expect(code(failure)).toBe("invalid_input");
+        expect((failure as Error).message).toContain("only for mobile and landline lines");
+      }
+      expect(targets(browser).some((target) => target.includes(id) && !target.includes("/customers-api/"))).toBe(false);
+    }
   });
 
   it("refuses a line that is not the owner's without asking the API about it", async () => {

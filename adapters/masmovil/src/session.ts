@@ -1,5 +1,5 @@
 import { PontixError, type AdapterContext, type AdapterSession, type BrowserPage } from "@pontix/core/adapter";
-import { ADAPTER_ID, API, HOME } from "./ids.js";
+import { ADAPTER_ID, API, HOME, USAGE_LINE_TYPES } from "./ids.js";
 import { isPdf, joinPlan, parseAccounts, parseBonuses, parseInvoices, parseProducts, parseUsage } from "./parse.js";
 import type { Account, InvoiceList, Line, Plan, Usage } from "./shapes.js";
 
@@ -115,12 +115,20 @@ export async function createSession(context: AdapterContext): Promise<MasmovilSe
     }
   }
 
-  /** The lines to read: the one asked for (it must be the owner's), or all of them. */
+  /**
+   * The lines to read: the one asked for (it must be the owner's), or every line
+   * MásMóvil reports usage for. Internet, TV and Amazon Prime lines answer HTTP 502
+   * for consumptions, so they are never asked, and naming one is the owner's mistake.
+   */
   async function chooseLines(page: MasmovilPage, subscriptionId: string | undefined): Promise<{ lines: Line[]; explicit: boolean }> {
     const lines = allLines(await page.accounts());
-    if (subscriptionId === undefined) return { lines, explicit: false };
+    const supported = (line: Line): boolean => USAGE_LINE_TYPES.includes((line.type ?? "").toUpperCase());
+    if (subscriptionId === undefined) return { lines: lines.filter(supported), explicit: false };
     const line = lines.find((candidate) => candidate.subscriptionId === subscriptionId);
     if (line === undefined) throw error("invalid_input", `Line ${subscriptionId} is not one of this account's lines; list them with masmovil_list_lines.`);
+    if (!supported(line)) {
+      throw error("invalid_input", `MásMóvil reports usage and add-ons only for mobile and landline lines; line ${subscriptionId} is of type ${line.type ?? "unknown"}.`);
+    }
     return { lines: [line], explicit: true };
   }
 

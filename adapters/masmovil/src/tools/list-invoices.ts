@@ -10,13 +10,13 @@ export const listInvoicesTool = defineTool<MasmovilSession, typeof listInvoicesI
   name: "list_invoices",
   description:
     "List the invoices of one account, or of every account when no accountId is given: per invoice its invoiceNumber, invoice date, billing period, pay date, status, " +
-    "currency, gross, tax rate, tax and net amounts, and the total as the site prints it. Use an invoiceNumber with masmovil_get_invoice_pdf. " +
+    "currency, amountBeforeTax, taxRate, taxAmount, total and formattedTotal (the total as the site prints it). Use an invoiceNumber with masmovil_get_invoice_pdf. " +
     NEEDS_SESSION_EN +
     ATTRIBUTION,
   descriptions: {
     es:
       "Lista las facturas de una cuenta, o de todas si no se indica accountId: de cada una, su invoiceNumber, fecha de factura, periodo de facturación, fecha de pago, estado, " +
-      "moneda, importe bruto, tipo de IVA, IVA e importe neto, y el total tal como lo muestra la web. Usa un invoiceNumber con masmovil_get_invoice_pdf. " +
+      "moneda, amountBeforeTax, taxRate, taxAmount, total y formattedTotal (el total tal como lo muestra la web). Usa un invoiceNumber con masmovil_get_invoice_pdf. " +
       NEEDS_SESSION_ES +
       ATTRIBUTION_ES,
   },
