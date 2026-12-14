@@ -6,6 +6,7 @@ import {
   catalogForm,
   editBody,
   editForm,
+  groupKeyOf,
   newForm,
   newPicker,
   newRow,
@@ -116,6 +117,10 @@ export interface McpController {
   setQuery(id: string, query: string): void;
   setReadOnlyOnly(id: string, on: boolean): void;
   toggleTool(id: string, name: string, on: boolean): void;
+  setGroupOpen(id: string, key: string, open: boolean): void;
+  /** Turns on the read-only tools of a group. A tool that may write is never turned on from here. */
+  groupReadOnlyOn(id: string, key: string): void;
+  groupAllOff(id: string, key: string): void;
   askConsent(id: string, name: string): void;
   saveTools(id: string): Promise<void>;
 }
@@ -451,6 +456,36 @@ export function createMcpController(deps: McpDeps): McpController {
       deps.redraw();
     },
 
+    setGroupOpen(id, key, open) {
+      const picker = pane.pickers[id];
+      // While searching, groups with matches are drawn open whatever the owner chose: that is not their choice.
+      if (picker === undefined || picker.query.trim() !== "") return;
+      if (open) picker.openGroups.add(key);
+      else picker.openGroups.delete(key);
+    },
+
+    groupReadOnlyOn(id, key) {
+      const picker = pane.pickers[id];
+      if (picker === undefined) return;
+      picker.failure = null;
+      for (const tool of picker.tools) {
+        if (groupKeyOf(tool.name) === key && tool.access === "read-only") picker.selected[tool.name] = true;
+      }
+      deps.redraw();
+    },
+
+    groupAllOff(id, key) {
+      const picker = pane.pickers[id];
+      if (picker === undefined) return;
+      picker.failure = null;
+      for (const tool of picker.tools) {
+        if (groupKeyOf(tool.name) !== key) continue;
+        picker.selected[tool.name] = false;
+        delete picker.consents[tool.name];
+      }
+      deps.redraw();
+    },
+
     askConsent(id, name) {
       pane.dialog = { kind: "consent", id, tool: name };
       deps.redraw();
@@ -482,6 +517,7 @@ export function createMcpController(deps: McpDeps): McpController {
         ...newPicker(picker.tools.map((tool) => ({ ...tool, enabled: saved[tool.name] === true, consented: tool.access === "writes" && saved[tool.name] === true && (tool.consented || confirmed.has(tool.name)) }))),
         query: picker.query,
         readOnlyOnly: picker.readOnlyOnly,
+        openGroups: picker.openGroups,
       };
       deps.toast(t.mcp.pickerSaved);
       deps.redraw();

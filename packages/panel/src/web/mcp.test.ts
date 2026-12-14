@@ -10,8 +10,11 @@ import {
   catalogForm,
   editBody,
   editForm,
+  groupCount,
   newForm,
   newPicker,
+  pickerSummary,
+  toolGroups,
   validateForm,
   type McpListAnswer,
   type McpServerView,
@@ -363,6 +366,101 @@ describe("test polling and tool picker", () => {
     const html = mcpView(state);
     expect(html).toContain('data-tool-row="read_a"');
     expect(html).not.toContain('data-tool-row="write_b"');
+  });
+});
+
+describe("grouped tool picker", () => {
+  const GROUPED = [
+    tool({ name: "server-one", enabled: true }),
+    tool({ name: "application-one", enabled: true, title: "Application One", description: "GET /application.one" }),
+    tool({ name: "application-delete", access: "writes", destructive: true, enabled: true, consented: true, description: "Removes it.\nDELETE /application.delete" }),
+    tool({ name: "application-list" }),
+    tool({ name: "ping" }),
+    tool({ name: "Zed-x", title: "Something else" }),
+  ];
+  function open(picker = newPicker(GROUPED)) {
+    const { ctl, state } = controller(fakeApi());
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    state.mcp.pickers["docs"] = picker;
+    return { ctl, state, picker };
+  }
+
+  it("groups by prefix, alphabetically, with Other last and tools in order", () => {
+    const groups = toolGroups(GROUPED);
+    expect(groups.map((g) => g.key)).toEqual(["Zed", "application", "server", ""]);
+    expect(groups[1]!.tools.map((t) => t.name)).toEqual(["application-one", "application-delete", "application-list"]);
+    expect(groups[3]!.tools.map((t) => t.name)).toEqual(["ping"]);
+  });
+
+  it("shows N of M on per group and the summary numbers", () => {
+    const picker = newPicker(GROUPED);
+    expect(groupCount(picker, toolGroups(GROUPED)[1]!)).toEqual({ on: 2, total: 3 });
+    expect(pickerSummary(picker)).toEqual({ on: 3, total: 6, writes: 1 });
+    const { state } = open(picker);
+    const html = mcpView(state);
+    expect(html).toContain("2 of 3 on");
+    expect(html).toContain("3 of 6 tools on, 1 of them write");
+    expect(html).toContain(">Other<");
+    const es = stateWith(LIST, "es");
+    es.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    es.mcp.pickers["docs"] = newPicker(GROUPED);
+    expect(mcpView(es)).toContain("3 de 6 herramientas activas, 1 de ellas escriben");
+  });
+
+  it("renders groups closed by default, each with its own two buttons outside the summary", () => {
+    const html = mcpView(open().state);
+    expect(html).toMatch(/<details class="tgroup" data-group="application">/);
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).toContain('data-group-on="application"');
+    expect(html).toContain('aria-label="Turn off all the tools in application"');
+    for (const summary of html.match(/<summary>.*?<\/summary>/g) ?? []) expect(summary).not.toContain("<button");
+  });
+
+  it("group read-only on never turns on a write tool; all off clears the group", () => {
+    const { ctl, picker } = open(newPicker(GROUPED.map((t) => ({ ...t, enabled: false }))));
+    ctl.groupReadOnlyOn("docs", "application");
+    expect(picker.selected["application-one"]).toBe(true);
+    expect(picker.selected["application-list"]).toBe(true);
+    expect(picker.selected["application-delete"]).toBe(false);
+    expect(picker.selected["server-one"]).toBe(false);
+    expect(picker.consents["application-delete"]).toBeUndefined();
+    ctl.groupAllOff("docs", "application");
+    expect(["application-one", "application-delete", "application-list"].map((n) => picker.selected[n])).toEqual([false, false, false]);
+  });
+
+  it("search hides empty groups and opens the ones that match", () => {
+    const { state, picker } = open();
+    picker.query = "list";
+    const html = mcpView(state);
+    expect(html).toMatch(/<details class="tgroup" data-group="application" open>/);
+    expect(html).not.toContain('data-group="server"');
+    expect(html).toContain('data-tool-row="application-list"');
+    expect(html).not.toContain('data-tool-row="application-one"');
+    picker.readOnlyOnly = true;
+    picker.query = "delete";
+    expect(mcpView(state)).toContain("No tools match.");
+  });
+
+  it("a compact row hides a redundant title and the HTTP line, keeps useful text", () => {
+    const html = mcpView(open().state);
+    expect(html).not.toContain("Application One");
+    expect(html).not.toContain("GET /application.one");
+    expect(html).not.toContain("DELETE /application.delete");
+    expect(html).toContain("Removes it.");
+    expect(html).toContain("Something else");
+  });
+
+  it("keeps a group open across a redraw, but does not record the opening forced by a search", () => {
+    const { ctl, state, picker } = open();
+    ctl.setGroupOpen("docs", "server", true);
+    ctl.toggleTool("docs", "server-one", false);
+    expect(mcpView(state)).toMatch(/data-group="server" open>/);
+    picker.query = "list";
+    ctl.setGroupOpen("docs", "application", true);
+    picker.query = "";
+    expect(mcpView(state)).not.toMatch(/data-group="application" open>/);
+    ctl.setGroupOpen("docs", "server", false);
+    expect(mcpView(state)).not.toMatch(/data-group="server" open>/);
   });
 });
 

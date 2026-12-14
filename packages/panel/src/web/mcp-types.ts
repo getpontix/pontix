@@ -276,6 +276,8 @@ export interface McpPicker {
   readonly consents: Record<string, { readonly fingerprint: string; readonly annotations: Readonly<Record<string, unknown>> }>;
   query: string;
   readOnlyOnly: boolean;
+  /** Keys of the groups the owner has open, kept so a redraw does not close them. */
+  openGroups: Set<string>;
   saving: boolean;
   /** Why the last save did not go through. `retest` means the test the owner confirmed is out of date. */
   failure: { readonly kind: "retest" | "refused"; readonly message: string } | null;
@@ -283,7 +285,7 @@ export interface McpPicker {
 
 export function newPicker(tools: readonly TestedTool[]): McpPicker {
   const initial = Object.fromEntries(tools.map((tool) => [tool.name, tool.enabled]));
-  return { tools, initial, selected: { ...initial }, consents: {}, query: "", readOnlyOnly: false, saving: false, failure: null };
+  return { tools, initial, selected: { ...initial }, consents: {}, query: "", readOnlyOnly: false, openGroups: new Set(), saving: false, failure: null };
 }
 
 /** A tool that may write and whose stored consent does not cover it as listed now. */
@@ -306,6 +308,65 @@ export function visibleTools(picker: McpPicker): readonly TestedTool[] {
     if (query === "") return true;
     return [tool.name, tool.title ?? "", tool.description ?? ""].some((text) => text.toLowerCase().includes(query));
   });
+}
+
+/** The key of the group for tools whose name has no prefix. No real prefix is empty, so it cannot collide. */
+export const OTHER_GROUP = "";
+
+export interface ToolGroup {
+  /** The name up to its first `-`, or `OTHER_GROUP`. */
+  readonly key: string;
+  readonly tools: readonly TestedTool[];
+}
+
+export function groupKeyOf(name: string): string {
+  const dash = name.indexOf("-");
+  return dash <= 0 ? OTHER_GROUP : name.slice(0, dash);
+}
+
+/** Tools grouped by name prefix: groups alphabetical by key, "Other" last, tools in their given order. */
+export function toolGroups(tools: readonly TestedTool[]): ToolGroup[] {
+  const byKey = new Map<string, TestedTool[]>();
+  for (const tool of tools) {
+    const key = groupKeyOf(tool.name);
+    const list = byKey.get(key);
+    if (list === undefined) byKey.set(key, [tool]);
+    else list.push(tool);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a === OTHER_GROUP ? 1 : b === OTHER_GROUP ? -1 : a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, list]) => ({ key, tools: list }));
+}
+
+/** How many of a group's tools are on in the picker, and how many it has. */
+export function groupCount(picker: McpPicker, group: ToolGroup): { readonly on: number; readonly total: number } {
+  return { on: group.tools.filter((tool) => picker.selected[tool.name] === true).length, total: group.tools.length };
+}
+
+/** The whole picker: tools on, tools listed, and how many of the ones on may write. */
+export function pickerSummary(picker: McpPicker): { readonly on: number; readonly total: number; readonly writes: number } {
+  const on = picker.tools.filter((tool) => picker.selected[tool.name] === true);
+  return { on: on.length, total: picker.tools.length, writes: on.filter((tool) => tool.access === "writes").length };
+}
+
+const HTTP_LINE = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s*$/i;
+
+/** The description without lines that only restate the HTTP call (`GET /x`). Empty when nothing else is left. */
+export function descriptionText(tool: TestedTool): string {
+  if (tool.description === undefined) return "";
+  return tool.description
+    .split("\n")
+    .filter((line) => !HTTP_LINE.test(line))
+    .join("\n")
+    .trim();
+}
+
+const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The title, unless it is only the name written differently (`application-one` / `Application One`). */
+export function titleText(tool: TestedTool): string {
+  if (tool.title === undefined || tool.title.trim() === "") return "";
+  return letters(tool.title) === letters(tool.name) ? "" : tool.title;
 }
 
 /** The body of `PUT /api/mcp-servers/:id/tools`. */

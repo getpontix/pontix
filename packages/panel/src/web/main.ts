@@ -205,6 +205,16 @@ document.addEventListener("keydown", (event) => {
 });
 
 function wirePickerRows(view: HTMLElement, id: string): void {
+  // `toggle` does not bubble, so each group is listened to on its own. The choice is kept so a redraw does not close it.
+  for (const group of view.querySelectorAll<HTMLDetailsElement>(`[data-picker-rows="${id}"] details[data-group]`)) {
+    group.addEventListener("toggle", () => mcpPane.setGroupOpen(id, group.getAttribute("data-group") ?? "", group.open));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>(`[data-picker-rows="${id}"] [data-group-on]`)) {
+    button.addEventListener("click", () => mcpPane.groupReadOnlyOn(id, button.getAttribute("data-group-on") ?? ""));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>(`[data-picker-rows="${id}"] [data-group-off]`)) {
+    button.addEventListener("click", () => mcpPane.groupAllOff(id, button.getAttribute("data-group-off") ?? ""));
+  }
   for (const box of view.querySelectorAll<HTMLInputElement>(`[data-picker-rows="${id}"] [data-tool]`)) {
     box.addEventListener("change", () => mcpPane.toggleTool(id, box.getAttribute("data-tool") ?? "", box.checked));
   }
