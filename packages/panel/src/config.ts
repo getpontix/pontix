@@ -1,14 +1,22 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { MODULE_ID, parseThirdPartyConsent, type ThirdPartyConsent } from "@pontix/core";
+import {
+  MODULE_ID,
+  parseMcpServers,
+  parseThirdPartyConsent,
+  type McpServerConfig,
+  type ThirdPartyConsent,
+} from "@pontix/core";
 
 /**
- * Which modules the operator has switched on.
+ * What the operator chose: which modules are on, the consent they gave, and the
+ * external MCP servers they connected.
  *
- * Deliberately the *only* thing this file holds. Credentials stay in the
- * environment file `pontix serve` reads, so the panel — the one component
- * exposed to a network — never has a secret to lose. Switching that trade is
- * one decision, not one refactor: see `packages/panel/README.md`.
+ * Deliberately no secrets. Connector credentials stay in the environment file
+ * `pontix serve` reads, and an MCP server's secrets live in the `SecretStore`
+ * (this file only names them), so the panel — the one component exposed to a
+ * network — never has a secret to lose. Switching that trade is one decision,
+ * not one refactor: see `packages/panel/README.md`.
  */
 export interface PanelConfig {
   /** Module ids that are enabled. A module absent from this list is off. */
@@ -19,6 +27,11 @@ export interface PanelConfig {
    * qualified one a model sees (`infojobs_search_offers`). Absent means none.
    */
   readonly thirdPartyConsent?: ThirdPartyConsent;
+  /**
+   * External MCP servers Pontix connects to as a client (#176), by server id.
+   * Absent means none. Holds references to secrets, never their values.
+   */
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
 }
 
 const EMPTY: PanelConfig = { enabled: [] };
@@ -58,6 +71,9 @@ export function inspectConfig(path: string): ConfigRead {
     const enabled = "enabled" in document ? document["enabled"] : [];
     if (!Array.isArray(enabled)) return UNREADABLE;
     const consent = parseThirdPartyConsent(document["thirdPartyConsent"]);
+    // A bad server entry is dropped, not the file: one typo must not turn every
+    // module off. The panel API reports the reasons; here they are not needed.
+    const { servers } = parseMcpServers(document["mcpServers"]);
     // Ignore anything that is not a plain id: this file is writable by whoever
     // holds the volume, and it feeds a command line further down.
     return {
@@ -65,6 +81,7 @@ export function inspectConfig(path: string): ConfigRead {
       config: {
         enabled: enabled.filter((id): id is string => typeof id === "string" && ID.test(id)),
         ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
+        ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }),
       },
       document,
     };
@@ -95,11 +112,13 @@ export function writeConfig(path: string, config: PanelConfig): void {
   if (current.state === "unreadable") throw new ConfigUnreadableError(path);
   mkdirSync(dirname(path), { recursive: true });
   const consent = config.thirdPartyConsent ?? {};
-  const { enabled: _enabled, thirdPartyConsent: _consent, ...others } = current.document;
+  const servers = config.mcpServers ?? {};
+  const { enabled: _enabled, thirdPartyConsent: _consent, mcpServers: _servers, ...others } = current.document;
   const document = {
     ...others,
     enabled: config.enabled,
     ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
+    ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }),
   };
   // Written aside and renamed, never in place. `pontix serve` follows this file
   // while it runs, and an in-place write is a moment when it is empty or half
