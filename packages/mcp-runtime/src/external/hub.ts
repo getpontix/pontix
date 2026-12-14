@@ -1,10 +1,11 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { PontixError, mcpSecretModule, type Logger, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, RateLimiter, mcpSecretModule, type Logger, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
 import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
 import type { UpstreamClient, UpstreamTool } from "./client.js";
 import { qualifiedToolName } from "../tools.js";
+import { DEFAULT_MAX_RESULT_BYTES, capResult } from "./result-cap.js";
 import { errorResult, forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import type { ReadOnlyMemory } from "./state.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
@@ -56,6 +57,9 @@ export interface ExternalHubDeps {
 }
 
 /** Gaps before each retry of a failed `tools/list`; after the last, it waits for the next ready or list_changed. */
+/** Design default for `limits.requestsPerMinute`. */
+export const DEFAULT_REQUESTS_PER_MINUTE = 60;
+
 export const RELIST_BACKOFF_MS: readonly number[] = [1_000, 2_000, 4_000];
 
 export interface ExternalServerStatus {
@@ -107,6 +111,8 @@ export class ExternalHub {
   private closed = false;
   private servers: Readonly<Record<string, McpServerConfig>> = {};
   private connectorIds: ReadonlySet<string> = new Set();
+  /** Per server, for the life of the hub: switching a server off and on must not refill its budget. */
+  private readonly limiters = new Map<string, { readonly perMinute: number; readonly limiter: RateLimiter }>();
   private readonly timers: NonNullable<ExternalHubDeps["timers"]>;
 
   constructor(private readonly deps: ExternalHubDeps) {
@@ -231,9 +237,13 @@ export class ExternalHub {
       });
     };
     try {
-      const result = await forwardCall(tool, this.entries.get(tool.serverId)?.supervisor?.client, args);
+      const entry = this.entries.get(tool.serverId);
+      // The same polite wait connector calls get, and only for a call that will
+      // really be sent: a server that is not ready answers at once.
+      if (entry?.supervisor?.client !== undefined) await this.limiterFor(tool.serverId, entry.config.limits?.requestsPerMinute).acquire();
+      const result = await forwardCall(tool, entry?.supervisor?.client, args);
       record("ok");
-      return result as CallToolResult;
+      return capResult(result as CallToolResult, entry?.config.limits?.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES);
     } catch (error) {
       record("error", error);
       return errorResult(error);
@@ -383,6 +393,14 @@ export class ExternalHub {
       return;
     }
     this.announce();
+  }
+
+  private limiterFor(serverId: string, perMinute = DEFAULT_REQUESTS_PER_MINUTE): RateLimiter {
+    const existing = this.limiters.get(serverId);
+    if (existing?.perMinute === perMinute) return existing.limiter;
+    const limiter = new RateLimiter(perMinute);
+    this.limiters.set(serverId, { perMinute, limiter });
+    return limiter;
   }
 
   /** Kept for the next run, so a hint lost while Pontix was down is still noticed. */

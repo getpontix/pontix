@@ -103,9 +103,13 @@ decorative, and the panel no longer needs it.
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
 | `PONTIX_CONFIRMATIONS_FILE` | `~/.config/pontix/confirmations.json` | What a read-only `pontix capture` against your own account found, per connector. Written by the panel after a passing check or sign-in; never contains a credential. |
 
+### The audit log
+
+Next to the status file (same directory), `pontix serve` appends `audit.jsonl`: one JSON line per tool call, for connectors and for external MCP servers alike, with `ts`, `source` (`connector` or `mcp-server`), `module`, `tool`, `outcome`, `durationMs` and, on a failure, `errorCode`. It holds **metadata only**: never arguments, results, error messages, header or env values. The file is private to your user (mode 0600) and is rotated at 10 MB, keeping three older files (`audit.jsonl.1` to `.3`). A write that fails is logged once and dropped; it never fails a call. Without a status file there is no audit log.
+
 ### `mcpServers` in `panel.json`
 
-`panel.json` also carries an optional `mcpServers` key for the upcoming MCP servers feature ([#176](https://github.com/getpontix/pontix/issues/176)): external MCP servers Pontix will connect to as a client. Nothing reads it yet; the schema and its validation live in `@pontix/core` (`parseMcpServers`). It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
+`panel.json` also carries an optional `mcpServers` key for external MCP servers ([#176](https://github.com/getpontix/pontix/issues/176)) that Pontix connects to as a client. `pontix serve` reads it at start and follows later saves; the schema and its validation live in `@pontix/core` (`parseMcpServers`). The panel UI to manage it is still to come. It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
 
 ## Update checks, and what the panel contacts on the network
 

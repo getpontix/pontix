@@ -132,6 +132,8 @@ export interface ServeOptions {
    * unavailable rather than installed somewhere unexpected.
    */
   readonly mcpServersDir?: string | undefined;
+  /** Rotate the audit log at this size, in bytes. For tests; defaults to 10 MiB. */
+  readonly auditMaxBytes?: number | undefined;
   /** Starts an external server in place of installing and spawning it. For tests. */
   readonly mcpSupervisors?: ((id: string, config: McpStdioServerConfig) => SupervisorLike) | undefined;
   /** A ready-made lock provider, in place of `locksDir`. For tests. */

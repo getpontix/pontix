@@ -32,6 +32,8 @@ export class FakeUpstream {
   readonly calls: { name: string; args: unknown }[] = [];
   /** How many of the next `tools/list` requests fail. */
   listFailures = 0;
+  /** Secret values the client scrubs from upstream text, as a launch's resolved secrets are. */
+  secrets: string[] = [];
   onCall: (name: string, args: unknown) => CallToolResult | Promise<CallToolResult> = () => ({ content: [{ type: "text", text: "ok" }] });
   private server: Server | undefined;
 
@@ -56,7 +58,7 @@ export class FakeUpstream {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await server.connect(serverSide);
     this.server = server;
-    const client = new UpstreamClient(() => clientSide, { serverId: "fake" });
+    const client = new UpstreamClient(() => clientSide, { serverId: "fake", secrets: this.secrets });
     await client.connect();
     return client;
   }

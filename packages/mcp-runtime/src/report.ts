@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { AuditLog } from "./audit.js";
 import type { ExternalServerStatus } from "./external/hub.js";
 import type { ModuleStatus } from "./options.js";
 
@@ -73,11 +74,13 @@ export class StatusReporter {
   readonly #startedAt = Date.now();
   readonly #allowThirdPartyData: boolean | undefined;
   #modules: readonly ModuleStatus[] = [];
+  readonly #audit: AuditLog | undefined;
   #mcpServers: readonly ExternalServerStatus[] = [];
   #events: CallEvent[] = [];
 
-  constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined } = {}) {
+  constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined; readonly audit?: AuditLog | undefined } = {}) {
     this.#path = path;
+    this.#audit = options.audit;
     this.#allowThirdPartyData = options.allowThirdPartyData;
   }
 
@@ -94,6 +97,9 @@ export class StatusReporter {
   }
 
   record(event: CallEvent): void {
+    // The one place both connector and MCP server calls pass: the persistent
+    // audit is fed here, so the two can never disagree about what was recorded.
+    this.#audit?.append(event);
     this.#events.unshift(event);
     if (this.#events.length > MAX_EVENTS) this.#events.length = MAX_EVENTS;
     this.#flush();
