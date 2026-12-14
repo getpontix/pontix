@@ -22,6 +22,12 @@ const SPEC: BrowserAuthSpec = {
 };
 
 describe("validateBrowserAuth", () => {
+  it("refuses a connector that also declares credentials or a browserLogin, since the shared window keeps one sign-in", () => {
+    expect(() => validateBrowserAuth(SPEC, ORIGINS, { credentials: { fields: [{}] } })).toThrow(/credentials or a browserLogin/);
+    expect(() => validateBrowserAuth(SPEC, ORIGINS, { browserLogin: {} })).toThrow(/credentials or a browserLogin/);
+    expect(() => validateBrowserAuth(SPEC, ORIGINS, { credentials: { fields: [] } })).not.toThrow();
+  });
+
   it("accepts a full declaration, and the minimal one (raw value, no scheme)", () => {
     expect(() => validateBrowserAuth(SPEC, ORIGINS)).not.toThrow();
     expect(() =>

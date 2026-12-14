@@ -389,9 +389,10 @@ export class BrowserPool {
     // context: a context of its own would hold no storage and never be signed in.
     const shared = options.sharedContext === true || options.auth !== undefined;
     // `account` is ignored for a shared context on purpose. A connector with a
-    // `humanCheck` is shared, and `validateHumanCheck` refuses one that
-    // has credentials or a `browserLogin`, so it never has two accounts to keep
-    // apart: its one default context is the owner's own window.
+    // `humanCheck` or a `browserAuth` is shared, and `validateHumanCheck` and
+    // `validateBrowserAuth` refuse one that has credentials or a `browserLogin`,
+    // so it never has two accounts to keep apart: its one default context is
+    // the owner's own window.
     const key = shared ? DEFAULT_CONTEXT_KEY : contextKey(adapterId, account);
     const auth = options.auth;
     if (auth !== undefined) validateBrowserAuth(auth, origins);

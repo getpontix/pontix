@@ -68,7 +68,19 @@ function checkOrigin(label: string, value: string): URL {
  * few of them, the header is `authorization` and nothing else, and the storage
  * key and field names are plain bounded strings.
  */
-export function validateBrowserAuth(spec: BrowserAuthSpec, browserOrigins: readonly string[] | undefined): void {
+export function validateBrowserAuth(
+  spec: BrowserAuthSpec,
+  browserOrigins: readonly string[] | undefined,
+  declaredBy: { readonly credentials?: { readonly fields: readonly unknown[] }; readonly browserLogin?: unknown } = {},
+): void {
+  // The token is read in the browser's shared default context, the owner's own window, which holds
+  // one sign-in per site: a connector with credentials or a browserLogin could have several accounts
+  // that would all silently read the same one.
+  if ((declaredBy.credentials?.fields.length ?? 0) > 0 || declaredBy.browserLogin !== undefined) {
+    throw new BrowserAuthDeclarationError(
+      "A connector with a browserAuth cannot also declare credentials or a browserLogin: it reads the one sign-in kept in the browser's shared default context, which cannot keep one account apart from another.",
+    );
+  }
   if (browserOrigins === undefined) {
     throw new BrowserAuthDeclarationError("browserAuth needs browserOrigins: the token is read from a page of a declared origin.");
   }

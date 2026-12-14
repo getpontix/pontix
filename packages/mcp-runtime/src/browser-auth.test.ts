@@ -131,12 +131,14 @@ describe("a declared browser token", () => {
     await open(fake);
     expect(fake.browser.contexts).toHaveBeenCalled();
     expect(fake.browser.newContext).not.toHaveBeenCalled();
+    expect(fake.page.goto).toHaveBeenCalled();
   });
 
   it("is refused on a locally started Chrome, which has no window the owner signed in to", async () => {
     const fake = setup({});
     const local = new BrowserPool({}, async () => fake.pw);
     await expect(local.host("shop", ORIGINS, undefined, { auth: SPEC }).open(`${APP}/`)).rejects.toMatchObject({ code: "not_supported" });
+    expect((fake.pw as unknown as { chromium: { launch: ReturnType<typeof vi.fn> } }).chromium.launch).not.toHaveBeenCalled();
   });
 
   it("signs a fetch to a declared host from a page of the declared origin", async () => {

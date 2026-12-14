@@ -191,7 +191,7 @@ export class ModuleRuntime {
     // `humanCheck` without `browserOrigins` fails here too.
     if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins, adapter);
     // Same order reason: the token's page and hosts must be declared origins.
-    if (adapter.browserAuth !== undefined) validateBrowserAuth(adapter.browserAuth, adapter.browserOrigins);
+    if (adapter.browserAuth !== undefined) validateBrowserAuth(adapter.browserAuth, adapter.browserOrigins, adapter);
     let live: Connection;
     try {
       live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);
