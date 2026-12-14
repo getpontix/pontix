@@ -97,6 +97,11 @@ describe("add form", () => {
     expect(html).toContain("Third-party code.");
     expect(html).toContain("data-mcp-ack");
     expect(html).toContain("disabled> The service offers its own MCP server at a URL");
+    // Each field explains itself, and the transport hint says it is about the program, not the service.
+    expect(html).toContain("This is about the small MCP program, not your service.");
+    expect(html).toContain("such as @dokploy/mcp");
+    expect(html).toContain("Leave it empty.");
+    expect(html).toContain("Mark keys and passwords as Secret");
   });
   it("validates id, package, version, env names and the acknowledgement", () => {
     const form = newForm();

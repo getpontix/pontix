@@ -39,7 +39,8 @@ What it does **not** do:
 2. Fill in:
    - **Name**: lowercase letters, digits and dashes. It becomes the tool prefix, and must not match a connector id or `pontix`.
    - **npm package** and **exact version**: `1.2.3`, never a range or a tag.
-   - **Where the MCP program runs**: on this machine. This is about the MCP program, not your service: a service hosted elsewhere is reached at the URL you give in the settings.\n   - **Settings (environment variables)**: each one is either a plain value or a secret. A secret goes to the encrypted credential store and never comes back to the browser; `panel.json` holds only a reference to it.
+   - **Where the MCP program runs**: on this machine. This is about the MCP program, not your service: a service hosted elsewhere is reached at the URL you give in the settings.
+   - **Settings (environment variables)**: each one is either a plain value or a secret. A secret goes to the encrypted credential store and never comes back to the browser; `panel.json` holds only a reference to it.
 3. Tick the acknowledgement that this runs third-party code, and save. A new server starts switched off.
 4. Choose **Test connection**. Pontix installs the package, starts it, lists its tools and stops it. The first install can take a minute.
 5. If the result shows an integrity that is not pinned yet, choose **Pin this integrity**.
