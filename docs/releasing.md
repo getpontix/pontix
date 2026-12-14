@@ -93,6 +93,15 @@ Rules that make the PR right:
   alone, and keeps its first changelog from listing all of history.
 - A new package needs an entry in `release-please-config.json` and in
   `.release-please-manifest.json`, besides `pnpm release:trust` (see below).
+- A connector's tile icon must show before it ships. `pnpm check:icons`
+  (after `pnpm build`) fetches every `pontix.icon` the way the panel first
+  does, a plain request, and fails on one that would not show; the `icons`
+  workflow runs it on any PR that changes a connector's `package.json`. A site
+  behind bot protection often refuses `/favicon.ico` but serves the same file
+  from the static host its own `<link rel="icon">` names: use that. Only when
+  there is none, and the connector declares `browserOrigins` covering the
+  icon, is it a warning (`browser only`): that icon shows once the panel's
+  browser has passed the site's check.
 
 ### One-time setup
 

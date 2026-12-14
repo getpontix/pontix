@@ -16,7 +16,8 @@
     "lint": "pnpm -r lint",
     "pack:deps": "node scripts/pack-deps.mjs",
     "release:trust": "scripts/npm-trust.sh",
-    "dev": "scripts/dev.sh"
+    "dev": "scripts/dev.sh",
+    "check:icons": "node scripts/check-icons.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
