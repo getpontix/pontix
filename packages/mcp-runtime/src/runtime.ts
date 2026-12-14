@@ -5,6 +5,7 @@ import {
   createLogger,
   redact,
   resolveCredentials,
+  validateBrowserAuth,
   validateBrowserOrigins,
   validateHumanCheck,
   type Adapter,
@@ -189,6 +190,8 @@ export class ModuleRuntime {
     // After the origins, because the check's url must be on one of them; a
     // `humanCheck` without `browserOrigins` fails here too.
     if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins, adapter);
+    // Same order reason: the token's page and hosts must be declared origins.
+    if (adapter.browserAuth !== undefined) validateBrowserAuth(adapter.browserAuth, adapter.browserOrigins);
     let live: Connection;
     try {
       live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);
@@ -219,7 +222,10 @@ export class ModuleRuntime {
     const origins = adapter.browserOrigins;
     const browser =
       browsers !== undefined && origins !== undefined && (await browsers.available())
-        ? browsers.host(adapter.id, origins, account, { sharedContext: adapter.humanCheck !== undefined })
+        ? browsers.host(adapter.id, origins, account, {
+            sharedContext: adapter.humanCheck !== undefined,
+            ...(adapter.browserAuth === undefined ? {} : { auth: adapter.browserAuth }),
+          })
         : undefined;
     const context: AdapterContext = {
       credentials,

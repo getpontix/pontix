@@ -192,7 +192,15 @@ describe("a browser host", () => {
     await page.fetch("/api?a=1", { method: "POST", headers: { "x-a": "b" }, body: "q=1" });
 
     const call = fake.evaluated[0];
-    expect(call?.arg).toEqual({ target: "/api?a=1", cors: false, method: "POST", headers: { "x-a": "b" }, body: "q=1" });
+    expect(call?.arg).toEqual({
+      target: "/api?a=1",
+      cors: false,
+      method: "POST",
+      headers: { "x-a": "b" },
+      body: "q=1",
+      responseType: "text",
+      maxBytes: 20 * 1024 * 1024,
+    });
 
     const seen: Array<[string, RequestInit]> = [];
     vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
@@ -397,7 +405,15 @@ describe("a browser host", () => {
       await page.fetch(`${API}/b2c/search`, { method: "POST", headers: { "x-a": "b" }, body: "{}" });
 
       const call = fake.evaluated[0];
-      expect(call?.arg).toEqual({ target: `${API}/b2c/search`, cors: true, method: "POST", headers: { "x-a": "b" }, body: "{}" });
+      expect(call?.arg).toEqual({
+        target: `${API}/b2c/search`,
+        cors: true,
+        method: "POST",
+        headers: { "x-a": "b" },
+        body: "{}",
+        responseType: "text",
+        maxBytes: 20 * 1024 * 1024,
+      });
 
       const seen: Array<[string, RequestInit]> = [];
       vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {

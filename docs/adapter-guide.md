@@ -516,6 +516,42 @@ The rule is real-browser navigation plus same-origin fetch, and nothing more.
 spoof the browser's fingerprint or solve a CAPTCHA, and do not look for a way to
 evaluate script in the page: there is none on purpose.
 
+### When the API wants the token the site's own page holds
+
+If the site's web app keeps its access token in `localStorage` or
+`sessionStorage`, declare where, and the runtime signs `page.fetch` calls with
+it (`BrowserAuthSpec` in `@pontix/core`; `validateBrowserAuth` refuses an unsafe
+one). It is data: **the runtime reads the key and adds the header, the adapter
+never sees the token.**
+
+```ts
+browserOrigins: ["https://app.example.test", "https://api.example.test"],
+browserAuth: {
+  origin: "https://app.example.test",
+  storage: "localStorage",
+  key: "session-store",
+  jsonPath: "auth.accessToken", // dot path, at most 5 deep; omit for a raw value
+  expiresPath: "auth.expiresAt", // unix seconds, milliseconds or an ISO date
+  scheme: "Bearer",              // omit to send the raw token
+  hosts: ["https://api.example.test"],
+},
+```
+
+`origin` and every `hosts` entry must be in `browserOrigins`; hosts are at most
+four https origins on a real domain name, and only a fetch to one of them, from a
+page of `origin`, is signed. Open a page of `origin`, then
+`page.fetch("https://api.example.test/v1/x")`; an `authorization` header you pass
+is replaced. When the token has expired or the API answers 401, the runtime
+reloads the page once, waits up to 15 s for the site to renew it, and retries
+once. With no token in storage the call fails with `auth_required` (the owner
+signs in to the site in the Pontix browser). The token never appears in a result,
+an error or a log. `browserAuth` is a manifest field only; unlike `browserOrigins`
+it is not needed in `package.json`.
+
+`page.fetch` also takes `responseType: "base64"` for a body that is not text (a
+PDF): the result has `base64` and an empty `text`. Bodies over 20 MiB are refused
+with `upstream_changed`.
+
 ### When the site shows a human check
 
 Some sites show a CAPTCHA-style check (Cloudflare Turnstile, say) to the Pontix

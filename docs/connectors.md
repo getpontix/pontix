@@ -468,6 +468,58 @@ Known limit: the browser profile lives in memory, so restarting the browser
 container asks you again. See [legal.md](legal.md) and
 [adapter-guide.md](adapter-guide.md#when-the-site-shows-a-human-check).
 
+## Signing requests with the site's own token
+
+Some sites keep the access token their own web app uses in the page's storage
+(`localStorage` or `sessionStorage`) and send it to their API as
+`Authorization`. A connector that runs its data calls in the Pontix browser
+(`browserOrigins`) can declare where that token is, and the runtime signs the
+connector's `page.fetch` calls with it. Use it when the API answers 401 without
+the header and the owner can already sign in to the site in the browser; do not
+use it for a site that needs no token, or to carry one you got elsewhere.
+
+```ts
+browserOrigins: ["https://app.example.test", "https://api.example.test"],
+browserAuth: {
+  origin: "https://app.example.test", // the page that keeps the token
+  storage: "localStorage",            // or "sessionStorage"
+  key: "session-store",
+  jsonPath: "auth.accessToken",       // omit when the value itself is the token
+  expiresPath: "auth.expiresAt",      // optional, same path syntax
+  scheme: "Bearer",                   // omit to send the raw token
+  hosts: ["https://api.example.test"],
+},
+```
+
+- **The runtime reads it, the adapter never sees it.** The runtime reads exactly
+  that storage key inside the page and adds the `authorization` header to the
+  fetch. The adapter only calls `page.fetch("https://api.example.test/v1/x")`;
+  it is never handed the value, and an `authorization` header it passes is
+  replaced. This is what keeps the connector's code outside the trust boundary
+  for the token.
+- **Only declared hosts.** The header goes only to a fetch to one of `hosts` from
+  a page of `origin`. `origin` and every host must be in `browserOrigins`; hosts
+  are 1 to 4 https origins on a real domain name (no IP address, no
+  `localhost`). The header can only be `authorization`.
+- **Expiry.** `expiresPath` is read as unix seconds or milliseconds (a number
+  below 1e11 is seconds) or an ISO 8601 date. When it has passed, or the API
+  answers 401, the runtime reloads the page once so the site renews its own token
+  (up to 15 s of waiting), then retries once. Nothing is renewed by Pontix.
+- **No token, no call.** With nothing in storage (the owner is signed out, or the
+  site never renewed it), the call fails with `auth_required`: the owner signs in
+  to the site in the Pontix browser. It is not `human_check_required`, which is
+  for a CAPTCHA the panel can walk the owner through.
+- **Never logged.** The token is not in results, errors or logs.
+
+For a binary answer (a PDF), pass `responseType: "base64"` to `page.fetch`: the
+body comes back in `base64` (and `text` is empty), up to 20 MiB.
+
+A second connector uses it the same way: copy the block, change the origins, the
+key and the path to where that site keeps its token, and keep calling
+`page.fetch` as before. (MásMóvil's web app, for example, keeps a JSON value
+under one `localStorage` key and calls a separate API host.) See
+[adapter-guide.md](adapter-guide.md#when-the-api-wants-the-token-the-sites-own-page-holds).
+
 ## Known, not installed
 
 Playtomic is parked under `adapters/_parked`: its API now requires device

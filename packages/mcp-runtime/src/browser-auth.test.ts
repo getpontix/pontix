@@ -1,0 +1,309 @@
+import { PontixError, type BrowserAuthSpec } from "@pontix/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BROWSER_FETCH_MAX_BYTES, BrowserPool, TOKEN_RENEW_TIMEOUT_MS, type PwModule } from "./browser.js";
+
+const APP = "https://app.example.test";
+const API = "https://api.example.test";
+const OTHER = "https://other.example.test";
+const ORIGINS = [APP, API, OTHER];
+const KEY = "session-store";
+const TOKEN = "tok-SECRET-123";
+const NEW_TOKEN = "tok-RENEWED-456";
+
+const SPEC: BrowserAuthSpec = {
+  origin: APP,
+  storage: "localStorage",
+  key: KEY,
+  jsonPath: "accessToken",
+  expiresPath: "expires_at",
+  scheme: "Bearer",
+  hosts: [API],
+};
+
+const stored = (token: string, expiresAtSeconds: number) => JSON.stringify({ accessToken: token, expires_at: expiresAtSeconds });
+const inFuture = () => Math.floor(Date.now() / 1000) + 300;
+const inPast = () => Math.floor(Date.now() / 1000) - 10;
+
+interface Seen {
+  readonly target: string;
+  readonly init: RequestInit;
+}
+
+/**
+ * A page whose `evaluate` really runs the host's fixed in-page functions, with
+ * `localStorage` and `fetch` stubbed as globals: what reaches the "site" is
+ * what the host would send from the browser.
+ */
+function setup(options: {
+  storage?: Record<string, string>;
+  /** What a reload does to the storage, as the site's own renewal would. */
+  onReload?: (storage: Map<string, string>) => void;
+  respond?: (seen: Seen, count: number) => { status: number; body?: string | Uint8Array; contentType?: string };
+  pageUrl?: string;
+}) {
+  const storage = new Map(Object.entries(options.storage ?? {}));
+  const sessionStore = new Map<string, string>();
+  const seen: Seen[] = [];
+  const reload = vi.fn(async () => options.onReload?.(storage));
+  vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null });
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => sessionStore.get(key) ?? null });
+  vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
+    seen.push({ target, init });
+    const answer = options.respond?.({ target, init }, seen.length) ?? { status: 200, body: "{}" };
+    const bytes = typeof answer.body === "string" || answer.body === undefined ? new TextEncoder().encode(answer.body ?? "{}") : answer.body;
+    return {
+      status: answer.status,
+      headers: { get: () => answer.contentType ?? "application/json" },
+      text: async () => new TextDecoder().decode(bytes),
+      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    };
+  });
+  const page = {
+    on: vi.fn(),
+    goto: vi.fn(async () => undefined),
+    reload,
+    url: () => options.pageUrl ?? `${APP}/`,
+    waitForLoadState: vi.fn(async () => undefined),
+    evaluate: vi.fn(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn(arg)),
+    close: vi.fn(async () => undefined),
+  };
+  const context = { close: vi.fn(async () => undefined), newPage: vi.fn(async () => page) };
+  const browser = {
+    contexts: vi.fn(() => [context]),
+    newContext: vi.fn(async () => context),
+    newPage: vi.fn(),
+    on: vi.fn(),
+    isConnected: vi.fn(() => true),
+    close: vi.fn(async () => undefined),
+  };
+  const pw = { chromium: { launch: vi.fn(async () => browser), connectOverCDP: vi.fn(async () => browser) } } as unknown as PwModule;
+  return { pool: new BrowserPool({}, async () => pw), storage, sessionStore, seen, reload, page };
+}
+
+async function open(fake: ReturnType<typeof setup>, spec: BrowserAuthSpec = SPEC) {
+  return await fake.pool.host("shop", ORIGINS, undefined, { auth: spec }).open(`${APP}/`);
+}
+
+const authorization = (seen: Seen) => (seen.init.headers as Record<string, string>)["authorization"];
+
+beforeEach(() => {
+  vi.useRealTimers();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("a declared browser token", () => {
+  it("signs a fetch to a declared host from a page of the declared origin", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+    const page = await open(fake);
+    await page.fetch(`${API}/v1/lines`, { headers: { "x-brand": "shop" } });
+
+    expect(authorization(fake.seen[0]!)).toBe(`Bearer ${TOKEN}`);
+    expect(fake.seen[0]?.init.headers).toMatchObject({ "x-brand": "shop" });
+    // The API is another origin: asked with CORS and no cookies, as the site's own app does.
+    expect(fake.seen[0]?.init).toMatchObject({ mode: "cors", credentials: "omit" });
+    expect(fake.reload).not.toHaveBeenCalled();
+  });
+
+  it("sends the raw token when no scheme is declared, from sessionStorage's own area", async () => {
+    const fake = setup({});
+    fake.sessionStore.set(KEY, TOKEN);
+    const page = await open(fake, { origin: APP, storage: "sessionStorage", key: KEY, hosts: [API] });
+    await page.fetch(`${API}/v1/lines`);
+    expect(authorization(fake.seen[0]!)).toBe(TOKEN);
+  });
+
+  it("replaces an authorization header the adapter passed, whatever its case", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+    const page = await open(fake);
+    await page.fetch(`${API}/v1/lines`, { headers: { Authorization: "Bearer from-adapter" } });
+    const headers = fake.seen[0]?.init.headers as Record<string, string>;
+    expect(headers["authorization"]).toBe(`Bearer ${TOKEN}`);
+    expect(Object.keys(headers)).toEqual(["authorization"]);
+  });
+
+  it("does not sign a fetch to a declared origin that is not one of the hosts, nor a same-origin path", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+    const page = await open(fake);
+    await page.fetch(`${OTHER}/v1/x`);
+    await page.fetch("/local/path");
+    expect(fake.seen.map(authorization)).toEqual([undefined, undefined]);
+  });
+
+  it("does not sign when the page is on another declared origin than `origin`", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, pageUrl: `${OTHER}/` });
+    const page = await fake.pool.host("shop", ORIGINS, undefined, { auth: SPEC }).open(`${OTHER}/`);
+    await page.fetch(`${API}/v1/lines`);
+    expect(authorization(fake.seen[0]!)).toBeUndefined();
+    expect(fake.reload).not.toHaveBeenCalled();
+  });
+
+  it("refuses a declaration whose host is not a browser origin", async () => {
+    const fake = setup({});
+    expect(() => fake.pool.host("shop", [APP], undefined, { auth: SPEC })).toThrow(/browserOrigins/);
+  });
+
+  it("reloads once and waits for the renewed token when the stored one has expired", async () => {
+    const fake = setup({
+      storage: { [KEY]: stored(TOKEN, inPast()) },
+      onReload: (storage) => storage.set(KEY, stored(NEW_TOKEN, inFuture())),
+    });
+    const page = await open(fake);
+    const result = await page.fetch(`${API}/v1/lines`);
+
+    expect(fake.reload).toHaveBeenCalledTimes(1);
+    expect(fake.seen).toHaveLength(1);
+    expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
+    expect(result.status).toBe(200);
+  });
+
+  it("reloads once and retries once on a 401, and returns a second 401 as it is", async () => {
+    const fake = setup({
+      storage: { [KEY]: stored(TOKEN, inFuture()) },
+      onReload: (storage) => storage.set(KEY, stored(NEW_TOKEN, inFuture() + 60)),
+      respond: ({ init }) => ((init.headers as Record<string, string>)["authorization"] === `Bearer ${NEW_TOKEN}` ? { status: 200 } : { status: 401 }),
+    });
+    const page = await open(fake);
+    expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+    expect(fake.reload).toHaveBeenCalledTimes(1);
+    expect(fake.seen.map(authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+
+    const refused = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, respond: () => ({ status: 401 }) });
+    vi.useFakeTimers();
+    const again = await open(refused);
+    const second = again.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    expect((await second).status).toBe(401);
+    expect(refused.reload).toHaveBeenCalledTimes(1);
+    expect(refused.seen).toHaveLength(2);
+  });
+
+  it("does not reload again after a renewal that was just made for an expired token, even on a 401", async () => {
+    const fake = setup({
+      storage: { [KEY]: stored(TOKEN, inPast()) },
+      onReload: (storage) => storage.set(KEY, stored(NEW_TOKEN, inFuture())),
+      respond: () => ({ status: 401 }),
+    });
+    const page = await open(fake);
+    expect((await page.fetch(`${API}/v1/lines`)).status).toBe(401);
+    expect(fake.reload).toHaveBeenCalledTimes(1);
+    expect(fake.seen).toHaveLength(1);
+  });
+
+  it("asks the owner to sign in when no token is stored, after one reload", async () => {
+    const fake = setup({});
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    const error = await failure;
+
+    expect(error).toBeInstanceOf(PontixError);
+    expect(error).toMatchObject({ code: "auth_required" });
+    expect((error as Error).message).toContain(APP);
+    expect(fake.reload).toHaveBeenCalledTimes(1);
+    expect(fake.seen).toHaveLength(0);
+  });
+
+  it("asks the owner to sign in when the site never renews an expired token", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inPast()) } });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    await expect(failure).resolves.toMatchObject({ code: "auth_required" });
+    expect(fake.seen).toHaveLength(0);
+  });
+
+  it("uses a token that is still valid even if the reload did not change it", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, respond: (_seen, count) => ({ status: count === 1 ? 401 : 200 }) });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const result = page.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    expect((await result).status).toBe(200);
+    expect(fake.seen).toHaveLength(2);
+  });
+
+  it("never puts the token in a result, an error or a log", async () => {
+    const logged: string[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
+    }
+    const writes = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      logged.push(String(chunk));
+      return true;
+    });
+    try {
+      // A page whose own fetch fails with a message that echoes the header it was given.
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, respond: () => ({ status: 200, body: "ok" }) });
+      const page = await open(fake);
+      const ok = await page.fetch(`${API}/v1/lines`);
+      expect(JSON.stringify(ok)).not.toContain(TOKEN);
+
+      fake.page.evaluate.mockImplementationOnce(async () => stored(TOKEN, inFuture()));
+      fake.page.evaluate.mockImplementationOnce(async () => {
+        throw new Error(`net::ERR_FAILED while sending Bearer ${TOKEN}`);
+      });
+      const failure = await page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(String((failure as Error).message)).not.toContain(TOKEN);
+
+      const signedOut = setup({});
+      vi.useFakeTimers();
+      const bare = await open(signedOut);
+      const refused = bare.fetch(`${API}/v1/x`).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+      expect(String(((await refused) as Error).message)).not.toContain(TOKEN);
+    } finally {
+      writes.mockRestore();
+      vi.restoreAllMocks();
+    }
+    expect(logged.join("\n")).not.toContain(TOKEN);
+  });
+});
+
+describe("a base64 page fetch", () => {
+  it("returns the exact bytes of a binary body, with empty text", async () => {
+    const bytes = Uint8Array.from({ length: 256 }, (_v, i) => i);
+    const fake = setup({ respond: () => ({ status: 200, body: bytes, contentType: "application/pdf" }) });
+    const page = await open(fake);
+    const result = await page.fetch("/doc.pdf", { responseType: "base64" });
+
+    expect(result.text).toBe("");
+    expect(result.contentType).toBe("application/pdf");
+    expect(new Uint8Array(Buffer.from(result.base64 ?? "", "base64"))).toEqual(bytes);
+  });
+
+  it("encodes a body larger than one encoding slice", async () => {
+    const bytes = new Uint8Array(100_000).map((_v, i) => (i * 7) % 256);
+    const fake = setup({ respond: () => ({ status: 200, body: bytes }) });
+    const page = await open(fake);
+    const result = await page.fetch("/big", { responseType: "base64" });
+    expect(Buffer.from(result.base64 ?? "", "base64").equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it("leaves base64 out of a text fetch", async () => {
+    const fake = setup({ respond: () => ({ status: 200, body: "hello" }) });
+    const page = await open(fake);
+    const result = await page.fetch("/t");
+    expect(result).toEqual({ status: 200, contentType: "application/json", text: "hello" });
+  });
+
+  it("refuses a body over the limit instead of returning it", async () => {
+    const fake = setup({ respond: () => ({ status: 200, body: new Uint8Array(32) }) });
+    const page = await open(fake);
+    // The in-page function applies the limit it is given; the host hands it BROWSER_FETCH_MAX_BYTES.
+    fake.page.evaluate.mockImplementationOnce(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn({ ...(arg as object), maxBytes: 16 }));
+    await expect(page.fetch("/big", { responseType: "base64" })).rejects.toMatchObject({ code: "upstream_changed" });
+    expect(BROWSER_FETCH_MAX_BYTES).toBe(20 * 1024 * 1024);
+  });
+
+  it("refuses an unknown responseType", async () => {
+    const fake = setup({});
+    const page = await open(fake);
+    await expect(page.fetch("/t", { responseType: "blob" as never })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
