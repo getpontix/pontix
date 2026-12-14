@@ -372,6 +372,33 @@ forbid automated access; read them, and keep it personal and low-volume ([legal.
 Not offered: sign-in, favourites, contacting an advertiser, photos and place search. See
 [../adapters/fotocasa/README.md](../adapters/fotocasa/README.md).
 
+### `masmovil` — MásMóvil account (your own, read-only)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the API of MásMóvil's own customer web app, called from a page of the Pontix browser where you are signed in |
+| Category | `telco` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-14, live, for the endpoints and fields named in the README; the amounts of SMS and unlimited allowances are read defensively and not yet seen** |
+| Base | `https://api-masmovil.masmovil.es` (web app: `https://yosoymas.masmovil.es`) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `list_lines` | your accounts (id, contract type, billing period, next billing date) with their lines (subscription id, phone number, type, status) | none |
+| `get_usage` | data (MB), calls (seconds) and SMS consumed, remaining and included this period, with expiry; one line, or every line | none |
+| `get_plan` | plan products and active add-ons of one line, or every line | none |
+| `list_invoices` | invoices with date, period, number, status and amounts, for one account or every account | none |
+| `get_invoice_pdf` | saves one invoice's PDF in the file store and returns a link the owner opens in the panel | none |
+
+No credential is stored. You sign in once, by hand, at `https://yosoymas.masmovil.es` in the Pontix
+browser (the sign-in has a reCAPTCHA, which nothing automates); the web app keeps its short-lived token
+in `localStorage` and the runtime signs the connector's calls with it (see
+[Signing requests with the site's own token](#signing-requests-with-the-sites-own-token)). The
+connector never sees the token. Signed out, a call fails with `auth_required`. It needs the compose
+`browser` service (`PONTIX_LOGIN_CDP_URL`); without it the tools answer `not_supported`. The customer
+record (name, address, email, ID number) is never requested. Not offered: any change to the account,
+and MásMóvil Energía. See [../adapters/masmovil/README.md](../adapters/masmovil/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |
@@ -540,12 +567,8 @@ under one `localStorage` key and calls a separate API host.) See
 ## Known, not installed
 
 Playtomic is parked under `adapters/_parked`: its API now requires device
-attestation (Firebase App Check), so Pontix cannot authenticate against it.
-
-| Connector | Category | State |
-| --- | --- | --- |
-| `lupa` | `supermarket` | Requests captured, no adapter written. |
-| `masmovil` | `telco` | Requests captured, no adapter written. |
+attestation (Firebase App Check), so Pontix cannot authenticate against it. No
+other connector is known and uninstalled: `lupa` and `masmovil` are built (above).
 
 A connector is published when somebody can maintain it. Ten broken connectors
 are worse for everyone than two that work — see

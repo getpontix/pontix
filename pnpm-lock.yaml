@@ -93,6 +93,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/masmovil:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   adapters/mercadona:
     devDependencies:
       '@pontix/core':

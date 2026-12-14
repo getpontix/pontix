@@ -1,0 +1,49 @@
+import { defineAdapter } from "@pontix/core/adapter";
+import { ADAPTER_ID, API, SITE } from "./ids.js";
+import { createSession, type MasmovilSession } from "./session.js";
+import { getInvoicePdfTool } from "./tools/get-invoice-pdf.js";
+import { getPlanTool } from "./tools/get-plan.js";
+import { getUsageTool } from "./tools/get-usage.js";
+import { listInvoicesTool } from "./tools/list-invoices.js";
+import { listLinesTool } from "./tools/list-lines.js";
+
+/**
+ * MásMóvil connector.
+ *
+ * Reads, read-only, what the owner sees in their own customer area
+ * (yosoymas.masmovil.es): lines, this period's usage, plan and add-ons,
+ * invoices and their PDFs. The owner signs in once, by hand, in the Pontix
+ * browser (the sign-in has a reCAPTCHA, which nothing here touches). The web app
+ * keeps its short-lived token in `localStorage`; the manifest declares where, and
+ * the runtime signs this connector's `page.fetch` calls to the API with it. The
+ * adapter never sees the token, and when it is gone the call fails with
+ * `auth_required`.
+ *
+ * Deliberately not here: the customer record (name, address, email, ID number),
+ * any change to the account, and signing in.
+ *
+ * This file is the manifest and nothing else. Each tool is a file in `tools/`.
+ */
+export default defineAdapter<MasmovilSession>({
+  id: ADAPTER_ID,
+  displayName: "MásMóvil",
+  homepage: SITE,
+  // The web app's own, undocumented API (a private API), called from inside a real browser
+  sourceKind: "private_api",
+  category: "telco",
+  country: "ES",
+  verifiedAt: "2026-12-14",
+  credentials: { fields: [] },
+  browserOrigins: [SITE, API],
+  browserAuth: {
+    origin: SITE,
+    storage: "localStorage",
+    key: "ecare-credentials-store",
+    jsonPath: "accessToken",
+    expiresPath: "expires_at",
+    scheme: "Bearer",
+    hosts: [API],
+  },
+  tools: [listLinesTool, getUsageTool, getPlanTool, listInvoicesTool, getInvoicePdfTool],
+  createSession,
+});

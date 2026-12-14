@@ -75,6 +75,9 @@
     },
     "adapters/fotocasa": {
       "component": "@pontix/adapter-fotocasa"
+    },
+    "adapters/masmovil": {
+      "component": "@pontix/adapter-masmovil"
     }
   }
 }
