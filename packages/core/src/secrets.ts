@@ -49,7 +49,8 @@ const NAME = /^[a-z][a-z0-9-]{0,39}$/;
  * dot in, so no connector id can ever be this and no server can read a
  * connector's credentials (or the reverse) by sharing an id.
  */
-const MCP_MODULE = /^mcp\.[a-z][a-z0-9-]{0,39}$/;
+// Built from `NAME`, so a server id can never drift from what a connector id may be.
+const MCP_MODULE = new RegExp(`^mcp\\.${NAME.source.slice(1)}`);
 const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 const KEY_BYTES = 32;
