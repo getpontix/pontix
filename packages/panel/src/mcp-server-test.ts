@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { PontixError, mcpSecretKey, toolFingerprint, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, mcpSecretName, toolFingerprint, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import type { Logger } from "@pontix/core";
 import type {
   InstallOptions,
   InstallRequest,
@@ -30,6 +31,10 @@ export interface McpTestDeps {
   readonly install: (request: InstallRequest, options: InstallOptions) => Promise<InstalledServer>;
   readonly prepareLaunch: (request: StdioLaunchRequest, options: StdioLaunchOptions) => Promise<StdioLaunch>;
   readonly createClient: (launch: StdioLaunch, serverId: string, timeoutMs: number) => TestClient;
+  /** Cuts every secret value out of a text; the runtime's `scrubSecrets`. */
+  readonly scrub: (text: string, secrets: readonly string[]) => string;
+  /** Whether the error is one the installer or the launcher wrote to be shown (`McpInstallError`, `McpLaunchError`). */
+  readonly isOwnError: (error: unknown) => error is Error & { readonly kind: string };
 }
 
 /** What a test needs of `UpstreamClient`. */
@@ -117,6 +122,9 @@ export async function defaultDeps(): Promise<McpTestDeps> {
     prepareLaunch: runtime.prepareStdioLaunch,
     createClient: (launch, serverId, timeoutMs) =>
       new runtime.UpstreamClient(launch.makeTransport, { serverId, connectTimeoutMs: timeoutMs, secrets: launch.secrets }),
+    scrub: runtime.scrubSecrets,
+    isOwnError: (error): error is Error & { readonly kind: string } =>
+      error instanceof runtime.McpInstallError || error instanceof runtime.McpLaunchError,
   };
 }
 
@@ -127,6 +135,8 @@ export interface McpTestRequest {
   readonly rootDir: string;
   /** Reads one secret of this server by its `mcp.<id>.<name>` key. */
   readonly resolveSecret: (key: string) => string | undefined;
+  /** Where a failure's details and the child's own stderr lines go: the panel's log, never the answer. */
+  readonly logger: Pick<Logger, "warn">;
 }
 
 class DeadlineError extends Error {}
@@ -142,6 +152,7 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
 export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps, limits: McpTestLimits): Promise<McpTestOutcome> {
   const { id, config } = request;
   let client: TestClient | undefined;
+  let secrets: readonly string[] = [];
   try {
     const installed = await deps.install(
       {
@@ -159,11 +170,12 @@ export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps
         install: installed,
         env: config.env,
         resolveSecret: request.resolveSecret,
-        // What the child prints is for the running server's log; a test has nowhere to show it.
-        logger: { warn: () => undefined },
+        // The child's stderr, already scrubbed and cut by the launcher, goes to the panel's log.
+        logger: request.logger,
       },
       { rootDir: request.rootDir },
     );
+    secrets = launch.secrets;
     client = deps.createClient(launch, id, limits.connectTimeoutMs);
     const live = client;
     const { server, tools } = await within(
@@ -178,7 +190,15 @@ export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps
       tools: tools.map((tool) => describeTool(tool, config)),
     };
   } catch (error) {
-    return { ok: false, error: describeFailure(error) };
+    const failure = describeFailure(error, deps.isOwnError);
+    // The owner gets the redacted answer; whoever runs the panel gets what happened, scrubbed.
+    request.logger.warn("mcp server test failed", {
+      server: id,
+      errorName: error instanceof Error ? error.name : typeof error,
+      code: failure.code,
+      message: cut(deps.scrub(error instanceof Error ? error.message : String(error), secrets)),
+    });
+    return { ok: false, error: failure };
   } finally {
     // Never leave the child running, and never wait long for it to go.
     if (client !== undefined) await within(client.close(), limits.closeTimeoutMs).catch(() => undefined);
@@ -204,24 +224,31 @@ export function describeTool(tool: UpstreamTool, config: McpServerConfig): Teste
   };
 }
 
+function cut(text: string): string {
+  return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}...` : text;
+}
+
 /**
- * A failure as the owner sees it: a code and a message the sources already made
- * safe (the installer, the launcher and the client never put a secret or a
- * stack in theirs). Anything else is reported by its name only.
+ * A failure as the owner sees it. A deadline, a `PontixError` (the client cut and
+ * scrubbed its message) and the installer's and launcher's own errors (written
+ * to be shown, and recognised by `isOwnError`) keep their code and message, cut
+ * to a bounded length. Anything else is reported as a fixed generic message and
+ * only the log has the details.
  */
-export function describeFailure(error: unknown): { code: string; message: string } {
-  const cut = (text: string) => (text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}...` : text);
+export function describeFailure(
+  error: unknown,
+  isOwnError: McpTestDeps["isOwnError"],
+): { code: string; message: string } {
   if (error instanceof DeadlineError) return { code: "timeout", message: "The server did not answer in time." };
   if (error instanceof PontixError) return { code: error.code, message: cut(error.message) };
-  if (error instanceof Error && "kind" in error && typeof (error as { kind: unknown }).kind === "string") {
-    // McpInstallError and McpLaunchError: a kind and a message written to be shown.
-    return { code: (error as { kind: string }).kind, message: cut(error.message) };
-  }
+  if (isOwnError(error)) return { code: error.kind, message: cut(error.message) };
   return { code: "test_failed", message: "The test could not be completed." };
 }
 
 /** The secret a `mcp.<id>.<name>` reference names, read from the store through `read(name)`. */
 export function secretResolver(id: string, read: (name: string) => string | undefined): (key: string) => string | undefined {
-  const head = mcpSecretKey(id, "");
-  return (key) => (key.startsWith(head) ? read(key.slice(head.length)) : undefined);
+  return (key) => {
+    const name = mcpSecretName(id, key);
+    return name === undefined ? undefined : read(name);
+  };
 }

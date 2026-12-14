@@ -1,6 +1,6 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
@@ -34,7 +34,7 @@ import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
-import { McpServersApi, parseMcpServersRoute } from "./mcp-servers-api.js";
+import { McpServersApi, expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
 import type { McpTestDeps, McpTestLimits } from "./mcp-server-test.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
@@ -193,6 +193,8 @@ export interface PanelOptions {
   /** The installer, launcher and client behind "test connection". A test hands in fakes; absent, the real ones. */
   readonly mcpTestDeps?: McpTestDeps | undefined;
   readonly mcpTestLimits?: Partial<McpTestLimits> | undefined;
+  /** Where a failed MCP server test and the child's stderr are logged. Absent: this process's stderr. */
+  readonly mcpLogger?: Pick<Logger, "warn"> | undefined;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -252,6 +254,7 @@ export function createPanel(options: PanelOptions): {
     mcpServersDir: options.mcpServersDir,
     testDeps: options.mcpTestDeps,
     testLimits: options.mcpTestLimits,
+    logger: options.mcpLogger,
     // A server may not take the id of a connector, whether it is installed or only listed.
     // When the installed ones cannot be read the answer is "unknown", never "none".
     connectorIds: async () => {
@@ -567,6 +570,7 @@ async function handle(
       response,
       csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
       readBody: (limit) => readJson(request, limit),
+      allowedHosts: expectedHosts(options.publicUrl, flow.bound),
     });
     return;
   }
@@ -1662,16 +1666,22 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 
 /** Bounded, because an unauthenticated endpoint must not be a memory sink. */
 async function readJson(request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown> | undefined> {
-  let raw = "";
+  // Bytes, decoded once at the end: decoding chunk by chunk would break a
+  // character that straddles two chunks, and counting characters would let a
+  // multi-byte body past a limit that is meant in bytes.
+  const chunks: Buffer[] = [];
+  let bytes = 0;
   for await (const chunk of request) {
-    raw += chunk;
-    if (raw.length > limit) {
+    const part = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : (chunk as Buffer);
+    bytes += part.length;
+    if (bytes > limit) {
       request.destroy();
       return undefined;
     }
+    chunks.push(part);
   }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined;
   } catch {
     return undefined;

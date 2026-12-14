@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -5,8 +6,10 @@ import {
   collidesWithConnector,
   mcpSecretKey,
   mcpSecretModule,
+  mcpSecretName,
   parseMcpServers,
   validateMcpServer,
+  type Logger,
   type McpServerConfig,
   type SecretStore,
 } from "@pontix/core";
@@ -18,6 +21,7 @@ import {
   testStdioServer,
   type McpTestDeps,
   type McpTestLimits,
+  type McpTestOutcome,
 } from "./mcp-server-test.js";
 import { readActivity } from "./status.js";
 
@@ -36,7 +40,7 @@ export type McpServersRoute =
   | { readonly action: "list" }
   | { readonly action: "add" }
   | { readonly action: "edit" | "remove"; readonly id: string }
-  | { readonly action: "enabled" | "test" | "tools"; readonly id: string };
+  | { readonly action: "enabled" | "test" | "tools" | "result"; readonly id: string };
 
 const COLLECTION = "/api/mcp-servers";
 const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test|tools))?$/;
@@ -62,7 +66,10 @@ export function parseMcpServersRoute(method: string | undefined, pathname: strin
   if (id === "" || id.length > MAX_ID_CHARS) return undefined;
   if (match[2] === "enabled") return method === "PUT" ? { action: "enabled", id } : undefined;
   if (match[2] === "tools") return method === "PUT" ? { action: "tools", id } : undefined;
-  if (match[2] === "test") return method === "POST" ? { action: "test", id } : undefined;
+  if (match[2] === "test") {
+    if (method === "POST") return { action: "test", id };
+    return method === "GET" ? { action: "result", id } : undefined;
+  }
   if (method === "PUT") return { action: "edit", id };
   if (method === "DELETE") return { action: "remove", id };
   return undefined;
@@ -89,6 +96,8 @@ export interface McpServersApiOptions {
   /** What a test runs: the real installer, launcher and client unless a test of the panel hands in fakes. */
   readonly testDeps?: McpTestDeps | undefined;
   readonly testLimits?: Partial<McpTestLimits> | undefined;
+  /** Where a failed test's details and the child's stderr go. Absent: the panel's stderr. */
+  readonly logger?: Pick<Logger, "warn"> | undefined;
 }
 
 export interface McpServersApiContext {
@@ -98,6 +107,74 @@ export interface McpServersApiContext {
   readonly csrfPassed: boolean;
   /** The JSON body, or undefined when it is missing, not an object, or too large. */
   readonly readBody: (limit: number) => Promise<Record<string, unknown> | undefined>;
+  /**
+   * The `Host` values this panel answers to, when they are known (see
+   * `expectedHosts`); undefined skips that one check. Lowercase, with the port.
+   */
+  readonly allowedHosts?: ReadonlySet<string> | undefined;
+}
+
+/**
+ * The `Host` values the panel is meant to be reached by: its public address when
+ * one is configured, and loopback on its own port when it is bound to loopback.
+ * Undefined when neither is known (bound to every interface with no public URL),
+ * where the check cannot say what is expected.
+ */
+export function expectedHosts(
+  publicUrl: string | undefined,
+  bound: { readonly host: string; readonly port: number } | undefined,
+): ReadonlySet<string> | undefined {
+  const hosts = new Set<string>();
+  if (publicUrl !== undefined) {
+    try {
+      hosts.add(new URL(publicUrl).host.toLowerCase());
+    } catch {
+      // A malformed public URL was refused at start; nothing to add.
+    }
+  }
+  if (bound !== undefined && (bound.host === "localhost" || bound.host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(bound.host))) {
+    for (const name of ["localhost", "127.0.0.1", "[::1]"]) hosts.add(`${name}:${bound.port}`);
+  }
+  return hosts.size === 0 ? undefined : hosts;
+}
+
+/**
+ * Why a write must be refused whatever the session says, or undefined.
+ *
+ * With no front door there is no CSRF token, and a page on another site (or one
+ * that rebinds its DNS name to this address) can make a browser send a request
+ * here. A write to this section can name any npm package and "test" runs it, so
+ * it must come from the panel's own page: JSON only (a cross-site form cannot
+ * send it, and fetch with it needs a preflight the panel never grants), an
+ * `Origin` that is this panel's own, and a `Host` it expects.
+ */
+export function crossSiteRefusal(
+  request: IncomingMessage,
+  allowedHosts: ReadonlySet<string> | undefined,
+): { readonly status: number; readonly error: string; readonly message: string } | undefined {
+  const host = (request.headers.host ?? "").toLowerCase();
+  if (allowedHosts !== undefined && !allowedHosts.has(host)) {
+    return { status: 403, error: "host_not_allowed", message: "This panel is not reached by that address." };
+  }
+  const origin = request.headers.origin;
+  if (origin !== undefined) {
+    let originHost: string | undefined;
+    try {
+      originHost = new URL(origin).host.toLowerCase();
+    } catch {
+      originHost = undefined;
+    }
+    if (originHost === undefined || originHost !== host) {
+      return { status: 403, error: "origin_not_allowed", message: "The request does not come from this panel." };
+    }
+  }
+  if (request.method !== "DELETE") {
+    const type = (request.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
+    if (type !== "application/json") {
+      return { status: 415, error: "unsupported_media_type", message: "Send the request as application/json." };
+    }
+  }
+  return undefined;
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {
@@ -141,6 +218,30 @@ interface SeenTools {
   readonly tools: ReadonlyMap<string, { readonly fingerprint: string; readonly annotations: Readonly<Record<string, unknown>>; readonly readOnly: boolean }>;
 }
 
+interface Run {
+  readonly runId: string;
+  readonly package: string | undefined;
+  readonly version: string | undefined;
+  readonly startedAt: number;
+  finishedAt?: number;
+  outcome?: McpTestOutcome;
+}
+
+const STDIO_FIELDS = ["package", "version", "integrity", "bin", "env"];
+const HTTP_FIELDS = ["url", "headers"];
+
+/** Refuses a field that belongs to the other transport: it would be dropped without a word otherwise. */
+function rejectOtherTransport(body: Record<string, unknown>, transport: unknown): void {
+  if (transport !== "stdio" && transport !== "http") return;
+  for (const key of transport === "stdio" ? HTTP_FIELDS : STDIO_FIELDS) {
+    if (body[key] !== undefined) throw new McpApiError(400, "unknown_field", `${key} does not apply to a ${transport} server.`);
+  }
+}
+
+const defaultLogger: Pick<Logger, "warn"> = {
+  warn: (message, meta) => process.stderr.write(`pontix-panel: ${message} ${JSON.stringify(meta ?? {})}\n`),
+};
+
 const ENTRY_KEYS: Readonly<Record<string, readonly string[]>> = {
   env: ["value", "secretValue"],
   headers: ["value", "secretValue", "prefix"],
@@ -148,8 +249,12 @@ const ENTRY_KEYS: Readonly<Record<string, readonly string[]>> = {
 
 export class McpServersApi {
   readonly #options: McpServersApiOptions;
-  /** Servers being tested now: one test at a time per server, so a double click does not install twice. */
-  readonly #testing = new Set<string>();
+  /**
+   * The latest test of each server, running or finished. One at a time per
+   * server: a second request joins the running one, so a double click does not
+   * install twice, and a result outlives the request that asked for it.
+   */
+  readonly #runs = new Map<string, Run>();
   /**
    * What the last successful test showed of each server's tools. A tool
    * selection is checked against it: the owner confirms what a test showed, and
@@ -165,12 +270,23 @@ export class McpServersApi {
   async handle(route: McpServersRoute, context: McpServersApiContext): Promise<void> {
     const { response } = context;
     try {
-      if (route.action !== "list" && !context.csrfPassed) {
-        send(response, 403, { error: "csrf_check_failed" });
-        return;
+      if (route.action !== "list" && route.action !== "result") {
+        const refusal = crossSiteRefusal(context.request, context.allowedHosts);
+        if (refusal !== undefined) {
+          send(response, refusal.status, { error: refusal.error, message: refusal.message });
+          return;
+        }
+        if (!context.csrfPassed) {
+          send(response, 403, { error: "csrf_check_failed" });
+          return;
+        }
       }
       if (route.action === "list") return send(response, 200, this.#list());
-      if (route.action === "test") return send(response, 200, await this.#test(route.id));
+      if (route.action === "result") return send(response, 200, this.#result(route.id));
+      if (route.action === "test") {
+        const run = this.#startTest(route.id);
+        return send(response, 202, { runId: run.runId, state: run.outcome === undefined ? "running" : "done" });
+      }
       if (route.action === "remove") {
         this.#remove(route.id);
         return send(response, 200, { removed: route.id });
@@ -209,9 +325,14 @@ export class McpServersApi {
   /** The server as the page sees it: its configuration, which secrets are set, and what the runtime last said. */
   #view(id: string, config: McpServerConfig, live: LiveStatus | undefined): unknown {
     const set = new Set(this.#options.secrets?.fieldsFor(mcpSecretModule(id)) ?? []);
+    // Only this server's own key can be "set" here, by the same rule the launch reads it with.
+    const isSet = (key: string): boolean => {
+      const name = mcpSecretName(id, key);
+      return name !== undefined && set.has(name);
+    };
     const reference = (entry: Ref) =>
       "secret" in entry
-        ? { kind: "secret" as const, set: set.has(entry.secret.slice(mcpSecretKey(id, "").length)), ...("prefix" in entry && entry.prefix !== undefined ? { prefix: entry.prefix } : {}) }
+        ? { kind: "secret" as const, set: isSet(entry.secret), ...("prefix" in entry && entry.prefix !== undefined ? { prefix: entry.prefix } : {}) }
         : { kind: "value" as const, value: entry.value };
     const references = (map: Readonly<Record<string, Ref>>) =>
       Object.fromEntries(Object.entries(map).map(([name, entry]) => [name, reference(entry)]));
@@ -249,6 +370,7 @@ export class McpServersApi {
     const id = body["id"];
     if (typeof id !== "string") throw new McpApiError(400, "bad_id", "An id is required.");
     rejectUnknown(body, ["id", "transport", "package", "version", "integrity", "bin", "url", "env", "headers", "limits"]);
+    rejectOtherTransport(body, body["transport"]);
     const connectors = await this.#options.connectorIds();
     if (connectors === null) {
       throw new McpApiError(503, "connectors_unknown", "Could not read which connectors are installed, so the id cannot be checked. Try again.");
@@ -289,6 +411,7 @@ export class McpServersApi {
     if (body["transport"] !== undefined && body["transport"] !== current.transport) {
       throw new McpApiError(400, "transport_fixed", "A server's transport cannot change; remove it and add it again.");
     }
+    rejectOtherTransport(body, current.transport);
 
     const raw: Record<string, unknown> = { ...current };
     for (const key of ["package", "version", "integrity", "bin", "url", "limits"]) {
@@ -306,8 +429,6 @@ export class McpServersApi {
 
     const plan: SecretPlan = { set: new Map(), forget: new Set() };
     const field = current.transport === "http" ? "headers" : "env";
-    const other = current.transport === "http" ? "env" : "headers";
-    if (body[other] !== undefined) throw new McpApiError(400, "unknown_field", `${other} does not apply to a ${current.transport} server.`);
     if (body[field] !== undefined) {
       const existing = new Map(Object.entries(current.transport === "http" ? current.headers : current.env));
       const merged = this.#references(id, body[field], field, existing, plan, true);
@@ -333,44 +454,80 @@ export class McpServersApi {
   }
 
   /**
-   * Installs, starts, lists and stops the server, and answers what it offers.
+   * Starts a test in the background (or joins the one running) and returns it.
+   * Installing can take minutes, so the request does not wait: `#result` answers
+   * later, and the outcome is kept even if nobody was still asking.
    *
-   * The answer is 200 whether or not the server could be reached: `ok: false`
-   * carries a code and a safe message, because "this package would not start"
+   * A test always ends with an outcome, `ok: false` carrying a code and a safe
+   * message when the server could not be reached: "this package would not start"
    * is the result of a test, not a failure of the request. Testing never writes
    * `panel.json`: the observed integrity comes back for the owner to pin with an
    * explicit edit, so a pin is always something a person agreed to.
    */
-  async #test(id: string): Promise<unknown> {
+  #startTest(id: string): Run {
     const config = readConfig(this.#options.configPath).mcpServers?.[id];
     if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
-    if (config.transport !== "stdio") {
-      return { ok: false, error: { code: "not_supported", message: "Testing a remote (http) server is not supported yet." } };
-    }
+    const stdio = config.transport === "stdio" ? config : undefined;
     const rootDir = this.#options.mcpServersDir;
-    if (rootDir === undefined) {
+    if (stdio !== undefined && rootDir === undefined) {
       throw new McpApiError(501, "no_data_dir", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so the panel has somewhere to install the server.");
     }
-    if (this.#testing.has(id)) throw new McpApiError(409, "test_in_progress", `"${id}" is already being tested.`);
-    this.#testing.add(id);
-    try {
-      const store = this.#options.secrets;
-      const outcome = await testStdioServer(
-        { id, config, rootDir, resolveSecret: secretResolver(id, (name) => store?.get(mcpSecretModule(id), name)) },
-        this.#options.testDeps ?? (await defaultDeps()),
-        { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits },
-      );
+    const running = this.#runs.get(id);
+    if (running !== undefined && running.outcome === undefined) return running;
+
+    const run: Run = { runId: randomUUID(), package: stdio?.package, version: stdio?.version, startedAt: Date.now() };
+    this.#runs.set(id, run);
+    if (stdio === undefined || rootDir === undefined) {
+      run.outcome = { ok: false, error: { code: "not_supported", message: "Testing a remote (http) server is not supported yet." } };
+      run.finishedAt = Date.now();
+      return run;
+    }
+    const store = this.#options.secrets;
+    void (async () => {
+      let outcome: McpTestOutcome;
+      try {
+        outcome = await testStdioServer(
+          {
+            id,
+            config: stdio,
+            rootDir,
+            resolveSecret: secretResolver(id, (name) => store?.get(mcpSecretModule(id), name)),
+            logger: this.#options.logger ?? defaultLogger,
+          },
+          this.#options.testDeps ?? (await defaultDeps()),
+          { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits },
+        );
+      } catch {
+        // Not reachable by design (the test catches its own failures); a run must still end.
+        outcome = { ok: false, error: { code: "test_failed", message: "The test could not be completed." } };
+      }
+      // A server removed or tested again meanwhile no longer owns this run.
+      if (this.#runs.get(id) !== run) return;
+      run.outcome = outcome;
+      run.finishedAt = Date.now();
       if (outcome.ok) {
         this.#seen.set(id, {
-          package: config.package,
-          version: config.version,
+          package: stdio.package,
+          version: stdio.version,
           tools: new Map(outcome.tools.map((tool) => [tool.name, { fingerprint: tool.fingerprint, annotations: tool.annotations, readOnly: tool.access === "read-only" }])),
         });
       }
-      return outcome;
-    } finally {
-      this.#testing.delete(id);
+    })();
+    return run;
+  }
+
+  /** The latest test of the server as the file holds it now: still running, or its outcome. */
+  #result(id: string): unknown {
+    const config = readConfig(this.#options.configPath).mcpServers?.[id];
+    if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
+    const run = this.#runs.get(id);
+    // A test of other bytes than the ones configured now says nothing about them.
+    const current = config.transport === "stdio" ? { package: config.package, version: config.version } : { package: undefined, version: undefined };
+    if (run === undefined || run.package !== current.package || run.version !== current.version) {
+      throw new McpApiError(404, "no_test", `"${id}" has not been tested since it last changed.`);
     }
+    if (run.outcome === undefined) return { state: "running", runId: run.runId, startedAt: run.startedAt };
+    return { state: "done", runId: run.runId, startedAt: run.startedAt, finishedAt: run.finishedAt, ...run.outcome };
   }
 
   /**
@@ -415,14 +572,20 @@ export class McpServersApi {
         continue;
       }
       const known = shown?.get(name);
-      if (known?.readOnly === true) {
+      const stored = consent.get(name);
+      // Read-only per the last test, else per the annotations the owner confirmed earlier.
+      const readOnly = known !== undefined ? known.readOnly : stored?.annotations["readOnlyHint"] === true;
+      if (readOnly) {
         // Read-only needs no consent, and any old one no longer says anything.
         consent.delete(name);
         continue;
       }
-      const stored = consent.get(name);
-      const unchanged = current.tools[name] === true && stored?.fingerprint !== undefined && (known === undefined || known.fingerprint === stored.fingerprint);
-      if (unchanged) continue;
+      // Saving a tool that is already on changes nothing and never asks again,
+      // so a page that re-sends the whole selection (or a panel that restarted
+      // and forgot its last test) cannot be locked out. What a changed tool is
+      // served as is decided by the running server's fingerprint check; to
+      // confirm a changed tool the owner sends the consent for it.
+      if (current.tools[name] === true && !(name in consents)) continue;
 
       const given = consents[name];
       if (!isRecord(given)) {
@@ -463,6 +626,8 @@ export class McpServersApi {
     if (!known && !broken) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
     const servers = Object.fromEntries(Object.entries(read.config.mcpServers ?? {}).filter(([key]) => key !== id));
     writeConfig(this.#options.configPath, { ...read.config, mcpServers: servers }, { dropMcpServers: [id] });
+    this.#runs.delete(id);
+    this.#seen.delete(id);
     // After the config: a secret outliving its entry is harmless, an entry
     // pointing at a secret that is gone is a server that cannot start.
     try {
