@@ -21,3 +21,25 @@ export {
   type InstalledServer,
   type McpInstallErrorKind,
 } from "./install.js";
+export {
+  MAX_STDERR_LINE_CHARS,
+  McpLaunchError,
+  buildChildEnv,
+  prepareStdioLaunch,
+  type McpLaunchErrorKind,
+  type StdioLaunch,
+  type StdioLaunchOptions,
+  type StdioLaunchRequest,
+} from "./stdio.js";
+export {
+  INITIAL_BACKOFF_MS,
+  MAX_BACKOFF_MS,
+  StdioSupervisor,
+  createStdioSupervisor,
+  type PreparedLaunch,
+  type ReadyListener,
+  type StdioServerDeps,
+  type StdioSupervisorOptions,
+  type SupervisorState,
+  type SupervisorStatus,
+} from "./supervisor.js";
