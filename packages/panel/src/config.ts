@@ -112,13 +112,13 @@ export function writeConfig(path: string, config: PanelConfig): void {
   if (current.state === "unreadable") throw new ConfigUnreadableError(path);
   mkdirSync(dirname(path), { recursive: true });
   const consent = config.thirdPartyConsent ?? {};
-  const servers = config.mcpServers ?? {};
+  const servers = serversToWrite(current.document["mcpServers"], config.mcpServers);
   const { enabled: _enabled, thirdPartyConsent: _consent, mcpServers: _servers, ...others } = current.document;
   const document = {
     ...others,
     enabled: config.enabled,
     ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
-    ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }),
+    ...(servers === undefined ? {} : { mcpServers: servers }),
   };
   // Written aside and renamed, never in place. `pontix serve` follows this file
   // while it runs, and an in-place write is a moment when it is empty or half
@@ -136,6 +136,35 @@ export function writeConfig(path: string, config: PanelConfig): void {
     rmSync(staging, { force: true });
     throw error;
   }
+}
+
+/**
+ * The `mcpServers` a write leaves in the file. A caller that does not pass the
+ * key (a toggle, the first-run choice) leaves the file's servers exactly as they
+ * are. A caller that passes it owns the valid entries, but an entry that failed
+ * to parse is carried over verbatim unless the caller names that id: a typo in a
+ * hand-edited entry must stay there for the owner to fix, not vanish on the next
+ * unrelated save.
+ */
+function serversToWrite(
+  raw: unknown,
+  next: PanelConfig["mcpServers"],
+): unknown {
+  // Not ours to change: whatever the file holds, even something unparseable,
+  // stays byte for byte as it was.
+  if (next === undefined) return raw;
+  const rawObject = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const { errors } = parseMcpServers(raw);
+  const result: Record<string, unknown> = {};
+  for (const { id } of errors) {
+    if (Object.hasOwn(rawObject, id) && !Object.hasOwn(next, id)) {
+      Object.defineProperty(result, id, { value: rawObject[id], enumerable: true, writable: true, configurable: true });
+    }
+  }
+  for (const [id, server] of Object.entries(next)) {
+    Object.defineProperty(result, id, { value: server, enumerable: true, writable: true, configurable: true });
+  }
+  return Object.keys(result).length === 0 ? undefined : result;
 }
 
 /** Module ids are package-name segments; nothing else is allowed near a shell. */

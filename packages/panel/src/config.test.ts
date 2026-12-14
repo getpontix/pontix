@@ -160,6 +160,27 @@ describe("MCP servers in the panel config", () => {
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: [] });
   });
 
+  it("leaves the servers alone when a write does not name them", () => {
+    const path = join(dir, "panel.json");
+    const loose = { ...SERVER, version: "latest" };
+    writeFileSync(path, JSON.stringify({ enabled: [], mcpServers: { dokploy: SERVER, loose } }));
+
+    writeConfig(path, toggle(readConfig(path), "fuel", true));
+    writeConfig(path, { enabled: ["fuel"] });
+
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers).toEqual({ dokploy: SERVER, loose });
+  });
+
+  it("carries an entry it could not parse through a write that names the others", () => {
+    const path = join(dir, "panel.json");
+    const loose = { ...SERVER, version: "latest" };
+    writeFileSync(path, JSON.stringify({ enabled: [], mcpServers: { dokploy: SERVER, loose } }));
+
+    writeConfig(path, { enabled: [], mcpServers: {} });
+
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers).toEqual({ loose });
+  });
+
   it("drops a bad entry on read and still reads the file as ok", () => {
     const path = join(dir, "panel.json");
     writeFileSync(
