@@ -50,7 +50,7 @@ async function check(url) {
     const origin = new URL(target).origin;
     const html = (response.headers.get("content-type") ?? "").toLowerCase().includes("html");
     if (response.status === 403 || ((response.status === 429 || response.status === 503) && html)) {
-      return { reason: `HTTP ${response.status}`, kind: BOT_REFUSAL, origin };
+      return { reason: `HTTP ${response.status}`, kind: BOT_REFUSAL, transient: response.status === 503, origin };
     }
     if (response.status !== 200) return { reason: `HTTP ${response.status}`, transient: response.status >= 500, origin };
     const declared = Number(response.headers.get("content-length") ?? "0");
