@@ -12,8 +12,14 @@ import type { ModuleStatus } from "./options.js";
  */
 export interface CallEvent {
   readonly at: number;
+  /** The connector's id, or for a proxied tool the external server's id. */
   readonly module: string;
   readonly tool: string;
+  /**
+   * What kind of module `module` names. Absent means a connector, so a report
+   * written before external servers existed reads as it always did.
+   */
+  readonly source?: "mcp-server" | "connector";
   /**
    * Which account the call was for. Absent means the module's primary account,
    * so a single-account setup writes exactly what it always did.

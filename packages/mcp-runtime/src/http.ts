@@ -40,6 +40,10 @@ export interface HttpHub {
   readonly addModule: StartedModules["addModule"];
   /** See `StartedModules.removeModule`. */
   readonly removeModule: StartedModules["removeModule"];
+  /** See `StartedModules.setMcpServers`. */
+  readonly setMcpServers: StartedModules["setMcpServers"];
+  /** See `StartedModules.externalServers`. */
+  readonly externalServers: StartedModules["externalServers"];
   readonly close: () => Promise<void>;
 }
 
@@ -220,6 +224,8 @@ export async function serveHttp(
     replaceModule: started.replaceModule,
     addModule: started.addModule,
     removeModule: started.removeModule,
+    setMcpServers: started.setMcpServers,
+    externalServers: started.externalServers,
     listen: () =>
       new Promise((ready) => {
         httpServer.listen(mode.port, mode.host, () => {

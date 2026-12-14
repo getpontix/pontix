@@ -1,4 +1,5 @@
-import { LEGACY_ACCOUNT, PontixError, isAccountName, type FileStore, type LogLevel, type ThirdPartyConsent } from "@pontix/core";
+import type { SupervisorLike } from "./external/hub.js";
+import { LEGACY_ACCOUNT, PontixError, isAccountName, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type ThirdPartyConsent } from "@pontix/core";
 
 /** Everything the server needs from the file store: one store per connector, and the sweep. */
 export interface FileStoreHost {
@@ -119,6 +120,20 @@ export interface ServeOptions {
    * keeps a bare library call from writing into the user's home.
    */
   readonly files?: FileStoreHost | undefined;
+  /**
+   * The external MCP servers to connect to, as `parseMcpServers` read them from
+   * `panel.json`. Only the enabled ones run. They change while the server runs
+   * via `setMcpServers`. Omit it and none is started.
+   */
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>> | undefined;
+  /**
+   * Where external stdio servers are installed. Defaults to `PONTIX_MCP_SERVERS_DIR`,
+   * else `<PONTIX_DATA_DIR>/mcp-servers`; with neither, such a server is reported
+   * unavailable rather than installed somewhere unexpected.
+   */
+  readonly mcpServersDir?: string | undefined;
+  /** Starts an external server in place of installing and spawning it. For tests. */
+  readonly mcpSupervisors?: ((id: string, config: McpStdioServerConfig) => SupervisorLike) | undefined;
   /** A ready-made lock provider, in place of `locksDir`. For tests. */
   readonly sessionLocks?: SessionLocks | undefined;
   /** How often an account waiting on another process's lock asks again, in ms. */
