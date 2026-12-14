@@ -3,8 +3,11 @@ import type { McpApi, McpResult } from "./mcp-api.js";
 import { createMcpController } from "./mcp-controller.js";
 import { LOCALES } from "./i18n.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
+import { MCP_CATALOG } from "./mcp-catalog.js";
 import {
   addBody,
+  catalogBody,
+  catalogForm,
   editBody,
   editForm,
   newForm,
@@ -141,6 +144,115 @@ describe("add form", () => {
   });
 });
 
+describe("catalog chooser and form", () => {
+  const dokploy = MCP_CATALOG.find((entry) => entry.id === "dokploy")!;
+
+  it("Add opens a chooser with Dokploy and Custom, and the custom form is one click away", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openAdd();
+    expect(state.mcp.form).toBeNull();
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-entry="dokploy"');
+    expect(html).toContain("data-mcp-pick=\"dokploy\"");
+    expect(html).toContain("https://github.com/Dokploy/mcp");
+    expect(html).toContain("Custom (advanced)");
+    expect(html).toContain("data-mcp-custom");
+    expect(html).toMatch(/data-mcp-add disabled/);
+    ctl.openCustom();
+    expect(state.mcp.chooser).toBe(false);
+    expect(state.mcp.form?.catalog).toBeNull();
+    expect(mcpView(state)).toContain('data-mcp-f="package"');
+  });
+  it("the chooser reads in Spanish too", () => {
+    const state = stateWith(LIST, "es");
+    state.mcp.chooser = true;
+    const html = mcpView(state);
+    expect(html).toContain("Gestiona desde tu IA");
+    expect(html).toContain("Personalizado (avanzado)");
+  });
+  it("choosing an entry opens the short form: name prefilled, defaults filled, key hidden", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openAdd();
+    ctl.openCatalog("dokploy");
+    expect(state.mcp.chooser).toBe(false);
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-catalog="dokploy"');
+    expect(html).toContain('id="mcp-f-id" data-mcp-f="id" value="dokploy"');
+    expect(html).toMatch(/data-mcp-cat="DOKPLOY_URL" type="text"/);
+    expect(html).toMatch(/data-mcp-cat="DOKPLOY_API_KEY" type="password" autocomplete="new-password"/);
+    expect(html).toMatch(/data-mcp-cat="DOKPLOY_TOOL_PRESET"[^>]*value="deploy"/);
+    expect(html).toContain('placeholder="https://dokploy.example.com"');
+    expect(html).toContain("Your Dokploy URL");
+    expect(html).toContain("Stored encrypted; never shown again.");
+    expect(html).toContain("data-mcp-ack");
+    // Labels are tied to their inputs, and the package, version and integrity are not asked for.
+    expect(html).toContain('for="mcp-cat-DOKPLOY_URL"');
+    expect(html).not.toContain('data-mcp-f="package"');
+    expect(html).not.toContain('data-mcp-f="version"');
+  });
+  it("flags missing required fields and the acknowledgement, accessibly", async () => {
+    const add = vi.fn();
+    const { ctl, state } = controller(fakeApi({ add }));
+    ctl.openCatalog("dokploy");
+    await ctl.submitForm();
+    expect(add).not.toHaveBeenCalled();
+    expect(state.mcp.form?.errors).toEqual({ "cat:DOKPLOY_URL": "errRequired", "cat:DOKPLOY_API_KEY": "errRequired", ack: "errAck" });
+    const html = mcpView(state);
+    expect(html).toContain('aria-invalid="true" aria-describedby="mcp-hint-DOKPLOY_URL mcp-err-cat:DOKPLOY_URL"');
+    expect(html).toContain('id="mcp-err-cat:DOKPLOY_API_KEY"');
+    expect(html).toContain('id="mcp-err-ack"');
+    // The name uses the same rule as the custom form; an optional field may be empty.
+    const form = catalogForm(dokploy);
+    Object.assign(form, { id: "Bad Name", ack: true, values: { DOKPLOY_URL: "https://d.example", DOKPLOY_API_KEY: "k", DOKPLOY_TOOL_PRESET: "" } });
+    expect(validateForm(form)).toEqual({ id: "errId" });
+  });
+  it("builds the normal add body with the entry's pin and the typed env", () => {
+    const form = catalogForm(dokploy);
+    Object.assign(form, { ack: true, values: { DOKPLOY_URL: " https://d.example ", DOKPLOY_API_KEY: "key-1", DOKPLOY_TOOL_PRESET: "" } });
+    expect(addBody(form)).toEqual({
+      id: "dokploy",
+      transport: "stdio",
+      package: "@dokploy/mcp",
+      version: "0.30.7",
+      integrity: dokploy.integrity,
+      // The empty optional field is omitted; the key is a secret.
+      env: { DOKPLOY_URL: { value: "https://d.example" }, DOKPLOY_API_KEY: { secretValue: "key-1" } },
+    });
+    expect(catalogBody(form, dokploy)).toEqual(addBody(form));
+    form.values["DOKPLOY_TOOL_PRESET"] = "deploy";
+    expect((addBody(form)["env"] as Record<string, unknown>)["DOKPLOY_TOOL_PRESET"]).toEqual({ value: "deploy" });
+  });
+  it("saving posts that body through the existing add call and closes the form", async () => {
+    const add = vi.fn().mockResolvedValue({ ok: true, value: { server: { ...SERVER, id: "dokploy" } } });
+    const { ctl, state } = controller(fakeApi({ add }));
+    ctl.openCatalog("dokploy");
+    ctl.syncForm({ package: "", version: "", bin: "", ack: true, values: { DOKPLOY_URL: "https://d.example", DOKPLOY_API_KEY: "k" }, rows: [] });
+    await ctl.submitForm();
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "dokploy", package: "@dokploy/mcp", version: "0.30.7", integrity: dokploy.integrity }),
+      null,
+    );
+    expect(state.mcp.form).toBeNull();
+    expect(state.mcp.list?.servers.some((server) => server.id === "dokploy")).toBe(true);
+  });
+  it("shows no pin prompt once the test observes the pinned integrity", () => {
+    const state = stateWith();
+    const outcome = { ...DONE, integrity: { pinned: dokploy.integrity, observed: dokploy.integrity } };
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome, pinning: false };
+    const html = mcpView(state);
+    expect(html).not.toContain("Pin this integrity");
+    expect(html).not.toContain("data-pin=");
+  });
+  it("escapes a hostile typed value and has every catalog string", () => {
+    const state = stateWith();
+    state.mcp.form = catalogForm(dokploy);
+    state.mcp.form.values["DOKPLOY_URL"] = '"><script>alert(1)</script>';
+    const html = mcpView(state);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+});
+
 function fakeApi(over: Partial<McpApi> = {}): McpApi {
   const no = (): Promise<McpResult<never>> => Promise.resolve({ ok: false, status: 500, error: "x", message: "" });
   return { list: no, add: no, edit: no, remove: no, enable: no, startTest: no, testResult: no, saveTools: no, ...over } as McpApi;
@@ -255,6 +367,7 @@ describe("add flow", () => {
     const add = vi.fn();
     const { ctl, state } = controller(fakeApi({ add }));
     ctl.openAdd();
+    ctl.openCustom();
     await ctl.submitForm();
     expect(add).not.toHaveBeenCalled();
     expect(mcpView(state)).toContain('role="alert"');
@@ -263,6 +376,7 @@ describe("add flow", () => {
     const add = vi.fn().mockResolvedValue({ ok: false, status: 409, error: "id_taken_by_connector", message: "" });
     const { ctl, state } = controller(fakeApi({ add }));
     ctl.openAdd();
+    ctl.openCustom();
     Object.assign(state.mcp.form!, { id: "docs", package: "@a/b", version: "1.0.0", ack: true });
     await ctl.submitForm();
     expect(mcpView(state)).toContain("belongs to a connector");

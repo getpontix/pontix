@@ -161,6 +161,13 @@ function syncMcpForm(): void {
     version: input("version")?.value ?? form.version,
     bin: input("bin")?.value ?? form.bin,
     ack: root.querySelector<HTMLInputElement>("[data-mcp-ack]")?.checked ?? form.ack,
+    ...(form.catalog === null
+      ? {}
+      : {
+          values: Object.fromEntries(
+            [...root.querySelectorAll<HTMLInputElement>("[data-mcp-cat]")].map((box) => [box.getAttribute("data-mcp-cat") ?? "", box.value]),
+          ),
+        }),
     rows: [...root.querySelectorAll<HTMLElement>("[data-env-row]")].flatMap((row) => {
       const key = Number(row.getAttribute("data-env-row"));
       const kind = row.querySelector<HTMLSelectElement>("[data-env-kind]")?.value === "secret" ? ("secret" as const) : ("value" as const);
@@ -209,6 +216,10 @@ function wirePickerRows(view: HTMLElement, id: string): void {
 function wireMcp(view: HTMLElement): void {
   const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
   view.querySelector("[data-mcp-add]")?.addEventListener("click", () => mcpPane.openAdd());
+  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-pick]")) {
+    button.addEventListener("click", () => mcpPane.openCatalog(attr(button, "data-mcp-pick")));
+  }
+  view.querySelector("[data-mcp-custom]")?.addEventListener("click", () => mcpPane.openCustom());
   view.querySelector("[data-mcp-form]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     syncMcpForm();

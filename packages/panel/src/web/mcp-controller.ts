@@ -1,7 +1,9 @@
 import type { McpApi, McpResult } from "./mcp-api.js";
 import { format as fmt, type Strings } from "./i18n.js";
+import { catalogEntry } from "./mcp-catalog.js";
 import {
   addBody,
+  catalogForm,
   editBody,
   editForm,
   newForm,
@@ -51,6 +53,8 @@ export interface FormFields {
   readonly version: string;
   readonly bin: string;
   readonly ack: boolean;
+  /** What a catalog form's field inputs hold, by variable name. Absent on the other forms. */
+  readonly values?: Readonly<Record<string, string>>;
   readonly rows: readonly { readonly key: number; readonly name: string; readonly kind: "value" | "secret"; readonly value: string }[];
 }
 
@@ -89,7 +93,12 @@ export interface McpController {
   refresh(): Promise<void>;
   reset(): void;
   toggleEnabled(id: string, on: boolean): Promise<void>;
+  /** "Add MCP server": opens the chooser of catalog entries and Custom. */
   openAdd(): void;
+  /** Opens the short form for a catalog entry, by its id. */
+  openCatalog(entryId: string): void;
+  /** Opens the full custom form (the chooser's "Custom (advanced)"). */
+  openCustom(): void;
   openEdit(id: string): void;
   closeForm(): void;
   /** Takes what the inputs hold into the form before it is redrawn. */
@@ -150,6 +159,7 @@ export function createMcpController(deps: McpDeps): McpController {
       waiting.clear();
       pane.list = null;
       pane.failed = false;
+      pane.chooser = false;
       pane.form = null;
       pane.tests = {};
       pane.pickers = {};
@@ -168,6 +178,21 @@ export function createMcpController(deps: McpDeps): McpController {
     },
 
     openAdd() {
+      pane.form = null;
+      pane.chooser = true;
+      deps.redraw();
+    },
+
+    openCatalog(entryId) {
+      const entry = catalogEntry(entryId);
+      if (entry === undefined) return;
+      pane.chooser = false;
+      pane.form = catalogForm(entry);
+      deps.redraw();
+    },
+
+    openCustom() {
+      pane.chooser = false;
       pane.form = newForm();
       deps.redraw();
     },
@@ -175,11 +200,13 @@ export function createMcpController(deps: McpDeps): McpController {
     openEdit(id) {
       const server = pane.list?.servers.find((candidate) => candidate.id === id);
       if (server === undefined || server.transport !== "stdio") return;
+      pane.chooser = false;
       pane.form = editForm(server);
       deps.redraw();
     },
 
     closeForm() {
+      pane.chooser = false;
       pane.form = null;
       deps.redraw();
     },
@@ -192,6 +219,7 @@ export function createMcpController(deps: McpDeps): McpController {
       form.version = fields.version;
       form.bin = fields.bin;
       form.ack = fields.ack;
+      if (fields.values !== undefined) form.values = { ...form.values, ...fields.values };
       for (const read of fields.rows) {
         const row = form.env.find((candidate) => candidate.key === read.key);
         if (row === undefined) continue;

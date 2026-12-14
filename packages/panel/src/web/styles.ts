@@ -293,6 +293,11 @@ export const STYLES = `
   .tdesc{margin:.25rem 0 0;font-size:.8rem;color:var(--ink-soft);white-space:pre-wrap;overflow-wrap:anywhere}
   .pill.warnpill{border-color:var(--warn);color:var(--warn)}
   .pill.badpill{border-color:var(--bad);color:var(--bad);margin-left:.3rem}
+  .mchooser{margin:.8rem 0 0}
+  .mchooser h2{margin:0 0 .3rem;font-size:1rem}
+  .mchooser .hint{margin:0 0 .8rem}
+  .mentry .tdesc{margin:.5rem 0 0}
+  .mlink{font-family:var(--mono);font-size:.74rem;color:var(--accent-bright)}
   .origin.mcp{color:var(--accent-bright)}
   #mcpDialog .dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;padding:.6rem .8rem;background:var(--ground);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.76rem}
   #mcpDialog .dialog p{overflow-wrap:anywhere}

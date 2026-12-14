@@ -1,4 +1,5 @@
 import type { McpTestOutcome, TestedTool } from "../mcp-server-test.js";
+import type { CatalogEntry } from "./mcp-catalog.js";
 
 /**
  * What the MCP servers pane reads and writes: the shapes `/api/mcp-servers`
@@ -96,10 +97,26 @@ export interface McpForm {
   saving: boolean;
   readonly original: McpServerView | null;
   nextKey: number;
+  /** The catalog entry this form adds, or null for the custom form. Its package, version and integrity are the entry's, never typed. */
+  readonly catalog: CatalogEntry | null;
+  /** What was typed for each of the entry's fields, by variable name. Empty for the custom form. */
+  values: Record<string, string>;
 }
 
 export function newForm(): McpForm {
-  return { mode: "add", id: "", package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1 };
+  return { mode: "add", id: "", package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1, catalog: null, values: {} };
+}
+
+/** The short form for a catalog entry: the name and the defaults are filled in, nothing else is. */
+export function catalogForm(entry: CatalogEntry): McpForm {
+  return {
+    ...newForm(),
+    id: entry.id,
+    package: entry.package,
+    version: entry.version,
+    catalog: entry,
+    values: Object.fromEntries(entry.env.map((field) => [field.name, field.default ?? ""])),
+  };
 }
 
 export function editForm(server: McpServerView): McpForm {
@@ -125,6 +142,8 @@ export function editForm(server: McpServerView): McpForm {
     saving: false,
     original: server,
     nextKey: env.length + 1,
+    catalog: null,
+    values: {},
   };
 }
 
@@ -148,6 +167,14 @@ function activeRows(form: McpForm): McpEnvRow[] {
 export function validateForm(form: McpForm): Record<string, string> {
   const errors: Record<string, string> = {};
   if (form.mode === "add" && !SERVER_ID.test(form.id.trim())) errors["id"] = "errId";
+  if (form.catalog !== null) {
+    // The package, version and integrity are the entry's and were checked with the catalog; only what the owner types is.
+    for (const field of form.catalog.env) {
+      if (field.required && (form.values[field.name] ?? "").trim() === "") errors[`cat:${field.name}`] = "errRequired";
+    }
+    if (!form.ack) errors["ack"] = "errAck";
+    return errors;
+  }
   if (!PACKAGE_NAME.test(form.package.trim())) errors["package"] = "errPackage";
   if (!EXACT_VERSION.test(form.version.trim())) errors["version"] = "errVersion";
   if (form.bin.trim() !== "" && !BIN_NAME.test(form.bin.trim())) errors["bin"] = "errBin";
@@ -169,6 +196,7 @@ type EnvBody = Record<string, { value: string } | { secretValue: string } | null
 
 /** The body of `POST /api/mcp-servers`. */
 export function addBody(form: McpForm): Record<string, unknown> {
+  if (form.catalog !== null) return catalogBody(form, form.catalog);
   const env: EnvBody = {};
   for (const row of activeRows(form)) {
     if (row.action === "clear") continue;
@@ -180,6 +208,28 @@ export function addBody(form: McpForm): Record<string, unknown> {
     package: form.package.trim(),
     version: form.version.trim(),
     ...(form.bin.trim() === "" ? {} : { bin: form.bin.trim() }),
+    ...(Object.keys(env).length === 0 ? {} : { env }),
+  };
+}
+
+/**
+ * The same `POST /api/mcp-servers` body for a catalog entry: the package, exact
+ * version and integrity come from the entry, the env from the typed fields. An
+ * empty optional field is left out; a secret goes as `secretValue`.
+ */
+export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, unknown> {
+  const env: EnvBody = {};
+  for (const field of entry.env) {
+    const value = (form.values[field.name] ?? "").trim();
+    if (value === "") continue;
+    env[field.name] = field.kind === "secret" ? { secretValue: value } : { value };
+  }
+  return {
+    id: form.id.trim(),
+    transport: "stdio",
+    package: entry.package,
+    version: entry.version,
+    integrity: entry.integrity,
     ...(Object.keys(env).length === 0 ? {} : { env }),
   };
 }
@@ -286,6 +336,8 @@ export type McpDialog =
 export interface McpPane {
   list: McpListAnswer | null;
   failed: boolean;
+  /** Whether the "Add MCP server" chooser (catalog entries and Custom) is open. */
+  chooser: boolean;
   form: McpForm | null;
   tests: Record<string, McpTestState>;
   pickers: Record<string, McpPicker>;
@@ -295,5 +347,5 @@ export interface McpPane {
 }
 
 export function emptyPane(): McpPane {
-  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, busy: [] };
+  return { list: null, failed: false, chooser: false, form: null, tests: {}, pickers: {}, dialog: null, busy: [] };
 }
