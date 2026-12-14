@@ -108,7 +108,7 @@ function setup(options: {
     close: vi.fn(async () => undefined),
   };
   const pw = { chromium: { launch: vi.fn(async () => browser), connectOverCDP: vi.fn(async () => browser) } } as unknown as PwModule;
-  return { pool: new BrowserPool({}, async () => pw), storage, sessionStore, seen, reload, page, reads, streams };
+  return { pool: new BrowserPool({ PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, async () => pw), pw, browser, storage, sessionStore, seen, reload, page, reads, streams };
 }
 
 async function open(fake: ReturnType<typeof setup>, spec: BrowserAuthSpec = SPEC) {
@@ -126,6 +126,19 @@ afterEach(() => {
 });
 
 describe("a declared browser token", () => {
+  it("opens its pages in the browser's default context, where the owner signed in", async () => {
+    const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+    await open(fake);
+    expect(fake.browser.contexts).toHaveBeenCalled();
+    expect(fake.browser.newContext).not.toHaveBeenCalled();
+  });
+
+  it("is refused on a locally started Chrome, which has no window the owner signed in to", async () => {
+    const fake = setup({});
+    const local = new BrowserPool({}, async () => fake.pw);
+    await expect(local.host("shop", ORIGINS, undefined, { auth: SPEC }).open(`${APP}/`)).rejects.toMatchObject({ code: "not_supported" });
+  });
+
   it("signs a fetch to a declared host from a page of the declared origin", async () => {
     const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
     const page = await open(fake);

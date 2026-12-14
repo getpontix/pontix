@@ -478,6 +478,12 @@ connector's `page.fetch` calls with it. Use it when the API answers 401 without
 the header and the owner can already sign in to the site in the browser; do not
 use it for a site that needs no token, or to carry one you got elsewhere.
 
+Such a connector opens its pages in the browser's default context, the window
+the owner sees in the viewer and signs in to, not in a context of its own,
+which would hold no storage. So it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`); with a locally started Chrome it answers
+`not_supported`.
+
 ```ts
 browserOrigins: ["https://app.example.test", "https://api.example.test"],
 browserAuth: {

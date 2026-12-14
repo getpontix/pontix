@@ -384,9 +384,12 @@ export class BrowserPool {
   /** The browser an adapter declared `origins` for, as the adapter sees it. */
   host(adapterId: string, origins: readonly string[], account?: string, options: BrowserHostOptions = {}): BrowserHost {
     validateBrowserOrigins(origins);
-    const shared = options.sharedContext === true;
-    // `account` is ignored for a shared context on purpose. Only a connector
-    // with a `humanCheck` is shared, and `validateHumanCheck` refuses one that
+    // A connector with a `browserAuth` reads the sign-in the owner made in the
+    // Pontix browser window, so it must open its pages in that same default
+    // context: a context of its own would hold no storage and never be signed in.
+    const shared = options.sharedContext === true || options.auth !== undefined;
+    // `account` is ignored for a shared context on purpose. A connector with a
+    // `humanCheck` is shared, and `validateHumanCheck` refuses one that
     // has credentials or a `browserLogin`, so it never has two accounts to keep
     // apart: its one default context is the owner's own window.
     const key = shared ? DEFAULT_CONTEXT_KEY : contextKey(adapterId, account);
@@ -476,7 +479,7 @@ export class BrowserPool {
       return Promise.reject(
         new PontixError(
           "not_supported",
-          `This connector needs a human check passed in the Pontix browser, which takes the browser service (${CDP_URL}); a locally started Chrome cannot do it.`,
+          `This connector needs the owner to sign in or pass a check in the Pontix browser window, which takes the browser service (${CDP_URL}); a locally started Chrome cannot do it.`,
         ),
       );
     }
