@@ -1,6 +1,8 @@
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession, type McpServerConfig } from "@pontix/core";
+import { dirname, join } from "node:path";
+import { AuditLog } from "./audit.js";
 import { BrowserPool } from "./browser.js";
 import { openStore, resolve, scrubDeclaredCredentials, reportStoreProblem, type Resolved } from "./credentials.js";
 import type { ModuleAccounts } from "./module-accounts.js";
@@ -234,7 +236,19 @@ export async function startModules(
   }
 
   const logger = createLogger(options.logLevel ?? "info", "pontix");
-  const reporter = options.statusFile === undefined ? undefined : new StatusReporter(options.statusFile, { allowThirdPartyData: options.allowThirdPartyData === true });
+  // The audit lives next to the status file, in the same state directory, and
+  // exists only when there is one: a bare library call writes nothing.
+  const audit =
+    options.statusFile === undefined
+      ? undefined
+      : new AuditLog(join(dirname(options.statusFile), "audit.jsonl"), {
+          logger,
+          ...(options.auditMaxBytes === undefined ? {} : { maxBytes: options.auditMaxBytes }),
+        });
+  const reporter =
+    options.statusFile === undefined
+      ? undefined
+      : new StatusReporter(options.statusFile, { allowThirdPartyData: options.allowThirdPartyData === true, audit });
 
   const slots = new Map<string, Slot>(
     resolved.map((entry) => [
@@ -675,6 +689,7 @@ export async function startModules(
       // from closing — nor keep the process from exiting.
       await Promise.allSettled([...[...slots.values()].map((slot) => slot.current?.accounts?.close()), hub.close()]);
       await browsers.close().catch(() => undefined);
+      await audit?.drain();
     },
   };
 }

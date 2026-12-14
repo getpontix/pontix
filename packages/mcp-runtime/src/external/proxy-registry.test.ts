@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -517,5 +517,132 @@ describe("per-tool write consent", () => {
     const { client } = await connect();
     const result = await client.callTool({ name: "pontix_status", arguments: {} });
     expect(Object.keys(JSON.parse((result.content as { text: string }[])[0]!.text))).toEqual(["modules"]);
+  });
+});
+
+describe("limits", () => {
+  it("cuts an oversized result to limits.maxResultBytes and says so", async () => {
+    const upstream = new FakeUpstream([readOnly("big")]);
+    upstream.onCall = () => ({ content: [{ type: "text", text: "x".repeat(20_000) }, { type: "image", data: "I".repeat(8_000), mimeType: "image/png" }] });
+    const { connect } = await setup({ upstreams: { dokploy: upstream }, servers: { dokploy: stdioConfig({ limits: { maxResultBytes: 4_000 } }) } });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_big");
+
+    const result = await client.callTool({ name: "dokploy_big", arguments: {} });
+    expect(JSON.stringify(result).length).toBeLessThan(4_200);
+    expect(result._meta).toMatchObject({ truncated: true });
+    const parts = result.content as { type: string; text?: string }[];
+    expect(parts.some((p) => p.type === "image")).toBe(false);
+    expect(parts.at(-1)?.text).toMatch(/truncated/);
+  });
+
+  it("passes a result under the default cap through untouched", async () => {
+    const upstream = new FakeUpstream([readOnly("ok")]);
+    upstream.onCall = () => ({ content: [{ type: "text", text: "y".repeat(50_000) }] });
+    const { connect } = await setup({ upstreams: { dokploy: upstream }, servers: { dokploy: stdioConfig() } });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_ok");
+    const result = await client.callTool({ name: "dokploy_ok", arguments: {} });
+    expect(result._meta).toBeUndefined();
+    expect((result.content as { text: string }[])[0]!.text).toHaveLength(50_000);
+  });
+
+  it("makes a server's calls wait on its own limiter, and not a call that is not sent", async () => {
+    const upstream = new FakeUpstream([readOnly("get")]);
+    const { connect, supervisors } = await setup({
+      upstreams: { dokploy: upstream },
+      servers: { dokploy: stdioConfig({ limits: { requestsPerMinute: 1 } }) },
+    });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_get");
+
+    await client.callTool({ name: "dokploy_get", arguments: {} });
+    const second = client.callTool({ name: "dokploy_get", arguments: {} });
+    const outcome = await Promise.race([second.then(() => "done"), new Promise((r) => setTimeout(() => r("waiting"), 150))]);
+    expect(outcome).toBe("waiting");
+    expect(upstream.calls).toHaveLength(1);
+
+    // A call to a server that is down answers at once and takes no token.
+    supervisors.made.get("dokploy")![0]!.goDown();
+    const down = await Promise.race([
+      client.callTool({ name: "dokploy_get", arguments: {} }).then(() => "answered"),
+      new Promise((r) => setTimeout(() => r("waiting"), 500)),
+    ]);
+    expect(down).toBe("answered");
+  });
+});
+
+describe("the persistent audit", () => {
+  const stateDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "pontix-audit-"));
+    dirs.push(dir);
+    return dir;
+  };
+  const auditLines = (dir: string) =>
+    readFileSync(join(dir, "audit.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  it("holds one metadata line per call for connectors and MCP servers, and no secret from arguments, results or errors", async () => {
+    const dir = stateDir();
+    const SECRET = "S3CRET-VALUE-0451";
+    const upstream = new FakeUpstream([readOnly("ok"), readOnly("boom")]);
+    upstream.secrets = [SECRET];
+    upstream.onCall = (name) =>
+      name === "boom"
+        ? { isError: true, content: [{ type: "text", text: `upstream says token ${SECRET} is bad` }] }
+        : { content: [{ type: "text", text: `result with ${SECRET}` }] };
+    const { connect, started } = await setup({
+      adapters: [connector()],
+      upstreams: { dokploy: upstream },
+      servers: { dokploy: stdioConfig() },
+      options: { statusFile: join(dir, "status.json"), enabled: ["fake"] },
+    });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_ok");
+
+    await client.callTool({ name: "fake_ping", arguments: { note: SECRET } });
+    await client.callTool({ name: "dokploy_ok", arguments: { token: SECRET } });
+    const failed = await client.callTool({ name: "dokploy_boom", arguments: { token: SECRET } });
+    // The error text a client gets has the resolved secret scrubbed.
+    expect(JSON.stringify(failed.content)).not.toContain(SECRET);
+    expect(JSON.stringify(failed.content)).toContain("[redacted]");
+    await started.close();
+
+    const written = readFileSync(join(dir, "audit.jsonl"), "utf8");
+    expect(written).not.toContain(SECRET);
+    expect(auditLines(dir).map((l) => [l["source"], l["module"], l["tool"], l["outcome"], l["errorCode"]])).toEqual([
+      ["connector", "fake", "fake_ping", "ok", undefined],
+      ["mcp-server", "dokploy", "dokploy_ok", "ok", undefined],
+      ["mcp-server", "dokploy", "dokploy_boom", "error", "upstream_unavailable"],
+    ]);
+    for (const line of auditLines(dir)) {
+      expect(Object.keys(line).sort()).toEqual(["durationMs", "module", "outcome", "source", "tool", "ts"].concat("errorCode" in line ? ["errorCode"] : []).sort());
+    }
+    expect(statSync(join(dir, "audit.jsonl")).mode & 0o777).toBe(0o600);
+  });
+
+  it("rotates at the configured size", async () => {
+    const dir = stateDir();
+    const upstream = new FakeUpstream([readOnly("ok")]);
+    const { connect, started } = await setup({
+      upstreams: { dokploy: upstream },
+      servers: { dokploy: stdioConfig() },
+      options: { statusFile: join(dir, "status.json"), auditMaxBytes: 300 },
+    });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_ok");
+    for (let i = 0; i < 8; i++) await client.callTool({ name: "dokploy_ok", arguments: {} });
+    await started.close();
+    expect(existsSync(join(dir, "audit.jsonl.1"))).toBe(true);
+  });
+
+  it("does not fail a call when the audit cannot be written", async () => {
+    const dir = stateDir();
+    mkdirSync(join(dir, "audit.jsonl")); // not writable as a file
+    const upstream = new FakeUpstream([readOnly("ok")]);
+    const { connect } = await setup({ upstreams: { dokploy: upstream }, servers: { dokploy: stdioConfig() }, options: { statusFile: join(dir, "status.json") } });
+    const { client, names } = await connect();
+    await expect.poll(names).toContain("dokploy_ok");
+    const result = await client.callTool({ name: "dokploy_ok", arguments: {} });
+    expect(result.isError).toBeFalsy();
   });
 });
