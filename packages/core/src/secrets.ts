@@ -43,6 +43,13 @@ import { assertAccountName, isAccountName } from "./accounts.js";
 
 /** Names are a path segment and a field, so they stay boring. */
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+/**
+ * The store module of an external MCP server's secrets: `mcp.<serverId>`. The
+ * dot is what keeps it apart from a connector's module, which `NAME` allows no
+ * dot in, so no connector id can ever be this and no server can read a
+ * connector's credentials (or the reverse) by sharing an id.
+ */
+const MCP_MODULE = /^mcp\.[a-z][a-z0-9-]{0,39}$/;
 const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 const KEY_BYTES = 32;
@@ -191,7 +198,7 @@ export class SecretStore {
 
   /** Writes one value, replacing what was there. */
   set(module: string, field: string, value: string, account?: string): void {
-    if (!NAME.test(module)) throw new Error(`"${module}" is not a module name.`);
+    if (!NAME.test(module) && !MCP_MODULE.test(module)) throw new Error(`"${module}" is not a module name.`);
     if (!FIELD.test(field)) throw new Error(`"${field}" is not a field name.`);
     if (account !== undefined) assertAccountName(account);
 

@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SecretStore } from "@pontix/core";
+import { SecretStore, mcpSecretModule } from "@pontix/core";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExternalHub, RELIST_BACKOFF_MS, mcpSecretResolver, type SupervisorLike } from "./hub.js";
 import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
@@ -249,6 +250,57 @@ describe("a failed tools/list", () => {
   });
 });
 
+describe("a closed hub", () => {
+  it("starts nothing when an apply that was waiting on a drop resumes after close", async () => {
+    const old = new FakeUpstream([readOnly("x")]);
+    const fresh = new FakeUpstream([readOnly("y")]);
+    const { hub, supervisors } = hubWith({ old, fresh });
+    await hub.setServers({ old: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.has("old_x")).toBe(true));
+    let release!: () => void;
+    const original = supervisors.made.get("old")![0]!;
+    original.stop = () => new Promise<void>((done) => { release = done; });
+
+    const pending = hub.setServers({ fresh: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const closing = hub.close();
+    release();
+    await Promise.all([pending, closing]);
+
+    expect(supervisors.made.get("fresh")).toBeUndefined();
+    expect(hub.statuses()).toEqual([]);
+  });
+
+  it("ignores every later call", async () => {
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const { hub, supervisors } = hubWith({ s: upstream });
+    await hub.close();
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await hub.connectorsChanged(new Set(["z"]));
+    hub.retryUnavailable();
+    expect(supervisors.made.get("s")).toBeUndefined();
+    expect(hub.statuses()).toEqual([]);
+  });
+
+  it("drops a list result that lands after close", async () => {
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const { hub, changes, supervisors } = hubWith({ s: upstream });
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+    let land!: (tools: Tool[]) => void;
+    vi.spyOn(supervisors.made.get("s")![0]!.client!, "listTools").mockImplementation(() => new Promise((done) => { land = done; }));
+    await upstream.announceChange();
+    await vi.waitFor(() => expect(land).toBeTypeOf("function"));
+
+    await hub.close();
+    const before = changes.mock.calls.length;
+    land([readOnly("y")]);
+    await new Promise((done) => setTimeout(done, 30));
+    expect(changes.mock.calls.length).toBe(before);
+    expect(hub.has("s_y")).toBe(false);
+  });
+});
+
 describe("mcpSecretResolver", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -261,8 +313,10 @@ describe("mcpSecretResolver", () => {
     const path = join(dir, "secrets.json");
     const key = "k".repeat(40);
     const opened = SecretStore.open(path, key);
-    opened.set("dokploy", "API_KEY", "the-api-key");
+    opened.set(mcpSecretModule("dokploy"), "API_KEY", "the-api-key");
+    // A connector's own credentials, stored under its module id.
     opened.set("fuel", "PASSWORD", "a-connectors-password");
+    opened.set("dokploy", "TOKEN", "a-removed-connectors-token");
     return { secretsPath: path, secretKey: key };
   }
 
@@ -284,6 +338,14 @@ describe("mcpSecretResolver", () => {
   it("never lends a connector's credentials to a server that shares its id", () => {
     const resolve = mcpSecretResolver(store(), (id) => id === "fuel");
     expect(resolve("fuel", "mcp.fuel.PASSWORD")).toBeUndefined();
+  });
+
+  it("never reads a connector's stored credentials, even one with the same id that is no longer loaded", () => {
+    const resolve = mcpSecretResolver(store(), () => false);
+    // `dokploy` the connector stored TOKEN; `dokploy` the MCP server must not see it.
+    expect(resolve("dokploy", "mcp.dokploy.TOKEN")).toBeUndefined();
+    // The same name in the MCP namespace is a different slot.
+    expect(resolve("dokploy", "mcp.dokploy.API_KEY")).toBe("the-api-key");
   });
 
   it("lets a server read only its own namespace, and says once when it asks for another's", () => {

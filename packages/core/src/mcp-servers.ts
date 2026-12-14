@@ -123,6 +123,16 @@ export function mcpSecretKey(serverId: string, name: string): string {
   return `mcp.${serverId}.${name}`;
 }
 
+/**
+ * The `SecretStore` module an external server's secrets live under, for
+ * `store.get(mcpSecretModule(id), name)` and `store.set(...)`: `mcp.<serverId>`
+ * with the secret's name as the field. Not the bare server id, which could be
+ * a connector's module. The panel API (EXT-7) must write to this same place.
+ */
+export function mcpSecretModule(serverId: string): string {
+  return `mcp.${serverId}`;
+}
+
 /** Whether `id` is already used by a connector. The caller passes the ids it knows. */
 export function collidesWithConnector(id: string, connectorIds: Iterable<string>): boolean {
   for (const connectorId of connectorIds) if (connectorId === id) return true;

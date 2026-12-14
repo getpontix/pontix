@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { PontixError, type Logger, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, mcpSecretModule, type Logger, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
 import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
@@ -87,6 +87,8 @@ export class ExternalHub {
   private loggedSkips = new Set<string>();
   /** What was last said about each server that could not be set up, so a standing problem is said once. */
   private readonly loggedProblems = new Map<string, string>();
+  /** Set by `close()` for good: nothing after it starts a server or changes what is served. */
+  private closed = false;
   private servers: Readonly<Record<string, McpServerConfig>> = {};
   private connectorIds: ReadonlySet<string> = new Set();
   private readonly timers: NonNullable<ExternalHubDeps["timers"]>;
@@ -111,6 +113,7 @@ export class ExternalHub {
    * tools arrive when each server is ready.
    */
   async setServers(servers: Readonly<Record<string, McpServerConfig>>, connectorIds: ReadonlySet<string>): Promise<void> {
+    if (this.closed) return;
     this.servers = servers;
     this.connectorIds = connectorIds;
     await this.apply();
@@ -122,6 +125,7 @@ export class ExternalHub {
    * comes back when the connector is gone. Never rejects.
    */
   async connectorsChanged(connectorIds: ReadonlySet<string>): Promise<void> {
+    if (this.closed) return;
     const same = connectorIds.size === this.connectorIds.size && [...connectorIds].every((id) => this.connectorIds.has(id));
     if (same) return;
     this.connectorIds = connectorIds;
@@ -148,6 +152,8 @@ export class ExternalHub {
       for (const [index, outcome] of settled.entries()) {
         if (outcome.status === "rejected") this.logStopFailure(dropping[index]!.id, outcome.reason);
       }
+      // Closed while the drops were pending: starting anything now would leak a child past shutdown.
+      if (this.closed) return;
       for (const [id, config] of wanted) {
         const existing = this.entries.get(id);
         if (existing !== undefined) {
@@ -221,6 +227,7 @@ export class ExternalHub {
    * itself). For when something it was waiting for may have appeared.
    */
   retryUnavailable(): void {
+    if (this.closed) return;
     // A server that could not even be set up gets another go, as a retry of a transient failure.
     for (const entry of [...this.entries.values()]) {
       if (entry.supervisor !== undefined) continue;
@@ -249,6 +256,7 @@ export class ExternalHub {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     const entries = [...this.entries.values()];
     const settled = await Promise.allSettled(entries.map((entry) => this.drop(entry)));
     for (const [index, outcome] of settled.entries()) {
@@ -261,6 +269,7 @@ export class ExternalHub {
   }
 
   private add(id: string, config: McpServerConfig, connectorIds: ReadonlySet<string>): void {
+    if (this.closed) return;
     const key = restartKey(config);
     const failed = (problem: string): void => {
       if (this.loggedProblems.get(id) !== problem) {
@@ -284,6 +293,7 @@ export class ExternalHub {
     // made again and the list is read again: tools that appeared or went while
     // the server was away show up here.
     entry.stopReady = supervisor.onReady((client) => {
+      if (this.closed) return;
       entry.stopChanged?.();
       entry.stopChanged = client.onToolsChanged(() => void this.relist(entry, client, true));
       // The previous connection's tools are not advertised as if they were still
@@ -301,6 +311,7 @@ export class ExternalHub {
 
   /** `fresh` starts the retry budget over: a new connection or a list_changed is news. */
   private async relist(entry: Entry, client: UpstreamClient, fresh = false): Promise<void> {
+    if (this.closed) return;
     const order = ++entry.listing;
     if (fresh) {
       entry.relistRetries = 0;
@@ -309,12 +320,12 @@ export class ExternalHub {
     try {
       const tools = await client.listTools();
       // A newer re-list, or a server dropped meanwhile, has the last word.
-      if (order !== entry.listing || this.entries.get(entry.id) !== entry) return;
+      if (this.closed || order !== entry.listing || this.entries.get(entry.id) !== entry) return;
       entry.upstream = tools;
       delete entry.listProblem;
       entry.relistRetries = 0;
     } catch (error) {
-      if (order !== entry.listing || this.entries.get(entry.id) !== entry) return;
+      if (this.closed || order !== entry.listing || this.entries.get(entry.id) !== entry) return;
       const problem = error instanceof Error ? error.message : String(error);
       entry.listProblem = problem;
       this.deps.logger.warn("could not list an mcp server's tools", { server: entry.id, problem });
@@ -412,7 +423,10 @@ export function stdioSupervisors(
 }
 
 /**
- * Reads `mcp.<id>.<name>` from the credential store: module `<id>`, field `<name>`.
+ * Reads `mcp.<id>.<name>` from the credential store: module `mcp.<id>`, field `<name>`
+ * (`mcpSecretModule`; the panel API must write secrets to that same place).
+ * The dot makes the module impossible as a connector id, so the two namespaces
+ * never meet even when a server and a connector share an id.
  *
  * Bound to the server that asks: server `<id>` may read only `mcp.<id>.*`. Any
  * other id resolves nothing and is logged once, so one server's configuration
@@ -440,6 +454,6 @@ export function mcpSecretResolver(
       }
       return undefined;
     }
-    return openStore(options).source?.get(serverId, match[2]!);
+    return openStore(options).source?.get(mcpSecretModule(serverId), match[2]!);
   };
 }

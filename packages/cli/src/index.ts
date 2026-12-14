@@ -190,15 +190,15 @@ async function main(argv: readonly string[]): Promise<void> {
     ...(secretKey === undefined ? {} : { secretKey }),
   };
   const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
-  // Nothing installed yet is a valid start only when a module layer can add
-  // connectors while this runs; a checkout whose modules all fail to import
-  // still refuses, as before.
   // The external MCP servers the panel configured. An entry that does not parse
   // is left out and said so here, once: it never stops the rest from starting.
   const mcp = readMcpServers() ?? { servers: {}, errors: [] };
   for (const problem of mcp.errors) {
     createLogger(logLevel, "pontix").warn("an MCP server entry in the panel config is not valid", { id: problem.id, reason: problem.reason });
   }
+  // Nothing installed yet is a valid start only when a module layer can add
+  // connectors while this runs; a checkout whose modules all fail to import
+  // still refuses, as before.
   const serveOptions = {
     ...shared,
     thirdPartyConsent,
