@@ -258,6 +258,7 @@ export const STYLES = `
   .mform{margin:.8rem 0 0;padding:.9rem 1rem;border:1px solid var(--hairline-strong);border-radius:2px;background:var(--ground)}
   .mform h2{margin:0 0 .6rem;font-size:1rem}
   .mform .kv input{flex:1;min-width:12rem}
+  .mform .kv .check input{flex:none;min-width:0}
   .mform .hint.inline,.mcard .hint.inline{margin:0;font-size:.74rem}
   .mform fieldset{margin:.8rem 0;padding:.6rem .8rem;border:1px solid var(--hairline-strong);border-radius:2px}
   .mform legend{font-family:var(--mono);font-size:.72rem;color:var(--ink-faint);padding:0 .3rem}
