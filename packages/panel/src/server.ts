@@ -35,6 +35,7 @@ import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
 import { McpServersApi, parseMcpServersRoute } from "./mcp-servers-api.js";
+import type { McpTestDeps, McpTestLimits } from "./mcp-server-test.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
@@ -184,6 +185,14 @@ export interface PanelOptions {
   readonly cdpUrl?: string;
   /** Runs one human check. A test hands in a fake; absent, the real browser over `cdpUrl`. */
   readonly humanCheckRunner?: CheckRunner;
+  /**
+   * Where external MCP servers are installed, the directory `pontix serve` uses
+   * too. Absent: "test connection" for an MCP server is unavailable.
+   */
+  readonly mcpServersDir?: string | undefined;
+  /** The installer, launcher and client behind "test connection". A test hands in fakes; absent, the real ones. */
+  readonly mcpTestDeps?: McpTestDeps | undefined;
+  readonly mcpTestLimits?: Partial<McpTestLimits> | undefined;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -240,6 +249,9 @@ export function createPanel(options: PanelOptions): {
     configPath: options.configPath,
     secrets: options.secrets,
     statusFile: options.sources.statusFile,
+    mcpServersDir: options.mcpServersDir,
+    testDeps: options.mcpTestDeps,
+    testLimits: options.mcpTestLimits,
     // A server may not take the id of a connector, whether it is installed or only listed.
     // When the installed ones cannot be read the answer is "unknown", never "none".
     connectorIds: async () => {

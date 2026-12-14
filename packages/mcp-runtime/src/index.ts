@@ -23,3 +23,15 @@ export {
   resolveCdpEndpoint,
 } from "./browser.js";
 export type { BrowserBytesResult, PwBrowser, PwContext, PwModule, PwPage, PwRequest, PwResponse } from "./browser.js";
+// What an owner-facing tool (the panel's "test connection") needs from the external-server runtime.
+export { McpInstallError, McpLaunchError, UpstreamClient, installStdioServer, mcpServersDir, prepareStdioLaunch } from "./external/index.js";
+export type {
+  InstallOptions,
+  InstallRequest,
+  InstalledServer,
+  StdioLaunch,
+  StdioLaunchOptions,
+  StdioLaunchRequest,
+  UpstreamInfo,
+  UpstreamTool,
+} from "./external/index.js";

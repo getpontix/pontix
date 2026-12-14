@@ -11,6 +11,14 @@ import {
   type SecretStore,
 } from "@pontix/core";
 import { ConfigUnreadableError, inspectConfig, readConfig, writeConfig } from "./config.js";
+import {
+  DEFAULT_TEST_LIMITS,
+  defaultDeps,
+  secretResolver,
+  testStdioServer,
+  type McpTestDeps,
+  type McpTestLimits,
+} from "./mcp-server-test.js";
 import { readActivity } from "./status.js";
 
 /**
@@ -28,10 +36,10 @@ export type McpServersRoute =
   | { readonly action: "list" }
   | { readonly action: "add" }
   | { readonly action: "edit" | "remove"; readonly id: string }
-  | { readonly action: "enabled"; readonly id: string };
+  | { readonly action: "enabled" | "test"; readonly id: string };
 
 const COLLECTION = "/api/mcp-servers";
-const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled))?$/;
+const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test))?$/;
 /** Longer than any id that could be valid, so a bad entry's id can still be named for removal. */
 const MAX_ID_CHARS = 80;
 /** More than a panel form ever sends; the default 4 KB body limit is too small for a tool selection. */
@@ -53,6 +61,7 @@ export function parseMcpServersRoute(method: string | undefined, pathname: strin
   }
   if (id === "" || id.length > MAX_ID_CHARS) return undefined;
   if (match[2] === "enabled") return method === "PUT" ? { action: "enabled", id } : undefined;
+  if (match[2] === "test") return method === "POST" ? { action: "test", id } : undefined;
   if (method === "PUT") return { action: "edit", id };
   if (method === "DELETE") return { action: "remove", id };
   return undefined;
@@ -70,6 +79,15 @@ export interface McpServersApiOptions {
    */
   readonly connectorIds: () => Promise<ReadonlySet<string> | null>;
   readonly now?: () => Date;
+  /**
+   * The directory external servers are installed under (`PONTIX_MCP_SERVERS_DIR`,
+   * else `<PONTIX_DATA_DIR>/mcp-servers`), the same one `pontix serve` uses.
+   * Absent: "test connection" answers 501, because an install has nowhere to go.
+   */
+  readonly mcpServersDir?: string | undefined;
+  /** What a test runs: the real installer, launcher and client unless a test of the panel hands in fakes. */
+  readonly testDeps?: McpTestDeps | undefined;
+  readonly testLimits?: Partial<McpTestLimits> | undefined;
 }
 
 export interface McpServersApiContext {
@@ -118,6 +136,8 @@ const ENTRY_KEYS: Readonly<Record<string, readonly string[]>> = {
 
 export class McpServersApi {
   readonly #options: McpServersApiOptions;
+  /** Servers being tested now: one test at a time per server, so a double click does not install twice. */
+  readonly #testing = new Set<string>();
 
   constructor(options: McpServersApiOptions) {
     this.#options = options;
@@ -131,6 +151,7 @@ export class McpServersApi {
         return;
       }
       if (route.action === "list") return send(response, 200, this.#list());
+      if (route.action === "test") return send(response, 200, await this.#test(route.id));
       if (route.action === "remove") {
         this.#remove(route.id);
         return send(response, 200, { removed: route.id });
@@ -289,6 +310,39 @@ export class McpServersApi {
     if (current === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
     writeConfig(this.#options.configPath, { ...read.config, mcpServers: { ...read.config.mcpServers, [id]: { ...current, enabled } } });
     return this.#viewOf(id);
+  }
+
+  /**
+   * Installs, starts, lists and stops the server, and answers what it offers.
+   *
+   * The answer is 200 whether or not the server could be reached: `ok: false`
+   * carries a code and a safe message, because "this package would not start"
+   * is the result of a test, not a failure of the request. Testing never writes
+   * `panel.json`: the observed integrity comes back for the owner to pin with an
+   * explicit edit, so a pin is always something a person agreed to.
+   */
+  async #test(id: string): Promise<unknown> {
+    const config = readConfig(this.#options.configPath).mcpServers?.[id];
+    if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
+    if (config.transport !== "stdio") {
+      return { ok: false, error: { code: "not_supported", message: "Testing a remote (http) server is not supported yet." } };
+    }
+    const rootDir = this.#options.mcpServersDir;
+    if (rootDir === undefined) {
+      throw new McpApiError(501, "no_data_dir", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so the panel has somewhere to install the server.");
+    }
+    if (this.#testing.has(id)) throw new McpApiError(409, "test_in_progress", `"${id}" is already being tested.`);
+    this.#testing.add(id);
+    try {
+      const store = this.#options.secrets;
+      return await testStdioServer(
+        { id, config, rootDir, resolveSecret: secretResolver(id, (name) => store?.get(mcpSecretModule(id), name)) },
+        this.#options.testDeps ?? (await defaultDeps()),
+        { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits },
+      );
+    } finally {
+      this.#testing.delete(id);
+    }
   }
 
   /**

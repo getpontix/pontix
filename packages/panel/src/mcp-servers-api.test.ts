@@ -1,8 +1,10 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SecretStore, mcpSecretModule } from "@pontix/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PontixError, SecretStore, mcpSecretModule, toolFingerprint } from "@pontix/core";
+import { McpInstallError, mcpServersDir } from "@pontix/mcp-runtime";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mcpServersRoot, type McpTestDeps, type McpTestLimits, type TestClient } from "./mcp-server-test.js";
 import { parseMcpServersRoute } from "./mcp-servers-api.js";
 import { createPanel } from "./server.js";
 
@@ -36,13 +38,25 @@ interface Client {
   readonly cookie: string;
 }
 
-async function start(options: { secrets?: boolean; statusFile?: string; cli?: string } = {}): Promise<Client> {
+interface StartOptions {
+  secrets?: boolean;
+  statusFile?: string;
+  cli?: string;
+  mcpServersDir?: string;
+  mcpTestDeps?: McpTestDeps;
+  mcpTestLimits?: Partial<McpTestLimits>;
+}
+
+async function start(options: StartOptions = {}): Promise<Client> {
   const { server, listen } = createPanel({
     passphrase: PASSPHRASE,
     configPath: join(dir, "panel.json"),
     catalogPath: join(dir, "catalog.json"),
     sources: { cli: options.cli ?? join(dir, "fake-pontix"), envFile: join(dir, "pontix.env"), statusFile: options.statusFile ?? join(dir, "status.json"), iconDir: join(dir, "icons") },
     ...(options.secrets === false ? {} : { secrets: store }),
+    ...(options.mcpServersDir === undefined ? {} : { mcpServersDir: options.mcpServersDir }),
+    ...(options.mcpTestDeps === undefined ? {} : { mcpTestDeps: options.mcpTestDeps }),
+    ...(options.mcpTestLimits === undefined ? {} : { mcpTestLimits: options.mcpTestLimits }),
     updates: null,
     iconFetcher: null,
     port: 0,
@@ -85,6 +99,8 @@ describe("MCP servers API: routes", () => {
     expect(parseMcpServersRoute("PUT", "/api/mcp-servers/dokploy")).toEqual({ action: "edit", id: "dokploy" });
     expect(parseMcpServersRoute("DELETE", "/api/mcp-servers/Bad%20Id")).toEqual({ action: "remove", id: "Bad Id" });
     expect(parseMcpServersRoute("PUT", "/api/mcp-servers/dokploy/enabled")).toEqual({ action: "enabled", id: "dokploy" });
+    expect(parseMcpServersRoute("POST", "/api/mcp-servers/dokploy/test")).toEqual({ action: "test", id: "dokploy" });
+    expect(parseMcpServersRoute("GET", "/api/mcp-servers/dokploy/test")).toBeUndefined();
     expect(parseMcpServersRoute("GET", "/api/mcp-servers/dokploy")).toBeUndefined();
     expect(parseMcpServersRoute("POST", "/api/mcp-servers/dokploy/enabled")).toBeUndefined();
     expect(parseMcpServersRoute("DELETE", "/api/mcp-servers/%E0%A4%A")).toBeUndefined();
@@ -96,7 +112,7 @@ describe("MCP servers API: front door", () => {
   it("refuses every route without a session", async () => {
     const { base } = await start();
 
-    const routes: Array<[string, string]> = [["GET", "/api/mcp-servers"], ["POST", "/api/mcp-servers"], ["PUT", "/api/mcp-servers/dokploy"], ["DELETE", "/api/mcp-servers/dokploy"], ["PUT", "/api/mcp-servers/dokploy/enabled"]];
+    const routes: Array<[string, string]> = [["GET", "/api/mcp-servers"], ["POST", "/api/mcp-servers"], ["PUT", "/api/mcp-servers/dokploy"], ["DELETE", "/api/mcp-servers/dokploy"], ["PUT", "/api/mcp-servers/dokploy/enabled"], ["POST", "/api/mcp-servers/dokploy/test"]];
     for (const [method, path] of routes) {
       const response = await fetch(`${base}${path}`, { method });
       expect(response.status, `${method} ${path}`).toBe(401);
@@ -462,5 +478,229 @@ describe("MCP servers and the connector credential list", () => {
     expect(modules.status).toBe(200);
     expect(JSON.stringify(modules.body)).not.toContain("mcp.");
     expect(JSON.stringify(modules.body)).not.toContain(SECRET_VALUE);
+  });
+});
+
+const OBSERVED = `sha512-${"C".repeat(86)}==`;
+
+const READ_TOOL = {
+  name: "project-all",
+  description: "List every project.",
+  inputSchema: { type: "object", properties: {} },
+  annotations: { readOnlyHint: true },
+};
+const WRITE_TOOL = {
+  name: "application-deploy",
+  title: "Deploy",
+  description: "Deploy an application.",
+  inputSchema: { type: "object", properties: { id: { type: "string" } } },
+  annotations: { readOnlyHint: false },
+};
+const SAFE_WRITE_TOOL = {
+  name: "project-create",
+  description: "Create a project.",
+  inputSchema: { type: "object" },
+  annotations: { destructiveHint: false },
+};
+const UNANNOTATED_TOOL = { name: "mystery", inputSchema: { type: "object" } };
+
+interface Fakes {
+  readonly deps: McpTestDeps;
+  readonly installs: Array<Record<string, unknown>>;
+  readonly launches: Array<{ request: Record<string, any>; secret: string | undefined }>;
+  readonly closed: () => number;
+  readonly release: () => void;
+}
+
+/** Fakes for the three things a test uses, so no npm runs and no child starts. */
+function fakes(behaviour: { install?: () => Promise<never>; client?: Partial<TestClient>; tools?: unknown[]; hold?: boolean } = {}): Fakes {
+  const installs: Array<Record<string, unknown>> = [];
+  const launches: Array<{ request: Record<string, any>; secret: string | undefined }> = [];
+  let closed = 0;
+  let release = () => undefined as void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const deps: McpTestDeps = {
+    install: async (request, options) => {
+      installs.push({ ...request, rootDir: options.rootDir, timeoutMs: options.timeoutMs });
+      if (behaviour.install !== undefined) return behaviour.install();
+      if (behaviour.hold === true) await gate;
+      return { dir: "/x", entry: "/x/bin.js", command: "node", args: ["/x/bin.js"], integrity: OBSERVED, reused: false };
+    },
+    prepareLaunch: async (request) => {
+      launches.push({ request: request as unknown as Record<string, any>, secret: await request.resolveSecret("mcp.dokploy.DOKPLOY_API_KEY") });
+      return { makeTransport: () => { throw new Error("fake: no transport"); }, secrets: [SECRET_VALUE] };
+    },
+    createClient: () => ({
+      connect: async () => ({ name: "dokploy-mcp", version: "9.9.9" }),
+      listTools: async () => (behaviour.tools ?? [READ_TOOL, WRITE_TOOL]) as never,
+      close: async () => {
+        closed += 1;
+      },
+      ...behaviour.client,
+    }),
+  };
+  return { deps, installs, launches, closed: () => closed, release };
+}
+
+describe("MCP servers API: test connection", () => {
+  const withServer = async (extra: Partial<StartOptions>, server: Record<string, unknown> = DOKPLOY) => {
+    const client = await start({ mcpServersDir: join(dir, "mcp-servers"), ...extra });
+    await client.send("POST", "/api/mcp-servers", server);
+    return client;
+  };
+
+  it("installs, launches with the stored secret, lists the tools and closes, and classifies each tool", async () => {
+    const fake = fakes({ tools: [READ_TOOL, WRITE_TOOL, SAFE_WRITE_TOOL, UNANNOTATED_TOOL] });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+    const before = readFileSync(join(dir, "panel.json"), "utf8");
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested.status).toBe(200);
+    expect(tested.body).toMatchObject({ ok: true, server: { name: "dokploy-mcp", version: "9.9.9" }, toolCount: 4, integrity: { pinned: null, observed: OBSERVED } });
+    const byName = Object.fromEntries(tested.body.tools.map((tool: any) => [tool.name, tool]));
+    expect(byName["project-all"]).toMatchObject({ access: "read-only", destructive: false, enabled: true, consented: false, annotations: { readOnlyHint: true } });
+    expect(byName["application-deploy"]).toMatchObject({ access: "writes", destructive: true, enabled: false, title: "Deploy" });
+    expect(byName["project-create"]).toMatchObject({ access: "writes", destructive: false });
+    expect(byName["mystery"]).toMatchObject({ access: "writes", destructive: true, annotations: {} });
+    expect(byName["application-deploy"].fingerprint).toBe(toolFingerprint(WRITE_TOOL));
+    expect(byName["application-deploy"].inputSchema).toEqual(WRITE_TOOL.inputSchema);
+    // Installed where serve installs, from the exact version, with no pin to check.
+    expect(fake.installs).toEqual([
+      { serverId: "dokploy", package: "@dokploy/mcp", version: "1.2.3", rootDir: join(dir, "mcp-servers"), timeoutMs: expect.any(Number) },
+    ]);
+    expect(fake.launches[0]?.secret).toBe(SECRET_VALUE);
+    expect(fake.closed()).toBe(1);
+    // Testing observes; it never pins and never touches the file.
+    expect(readFileSync(join(dir, "panel.json"), "utf8")).toBe(before);
+    expect(JSON.stringify(tested.body)).not.toContain(SECRET_VALUE);
+  });
+
+  it("hands the pin to the installer and reports it", async () => {
+    const fake = fakes();
+    const client = await withServer({ mcpTestDeps: fake.deps }, { ...DOKPLOY, integrity: OBSERVED });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(fake.installs[0]).toMatchObject({ integrity: OBSERVED });
+    expect(tested.body.integrity).toEqual({ pinned: OBSERVED, observed: OBSERVED });
+  });
+
+  it("shows a write tool as consented only while the stored fingerprint matches", async () => {
+    const fake = fakes();
+    const client = await withServer({ mcpTestDeps: fake.deps });
+    const consent = { confirmedAt: "2026-12-14T10:00:00.000Z", annotations: { readOnlyHint: false } };
+    writeFileSync(
+      join(dir, "panel.json"),
+      JSON.stringify({
+        enabled: [],
+        mcpServers: {
+          dokploy: {
+            ...filed().mcpServers.dokploy,
+            tools: { "application-deploy": true },
+            writeConsent: { "application-deploy": { ...consent, fingerprint: toolFingerprint(WRITE_TOOL) } },
+          },
+        },
+      }),
+    );
+
+    const matching = await client.send("POST", "/api/mcp-servers/dokploy/test");
+    expect(matching.body.tools.find((tool: any) => tool.name === "application-deploy")).toMatchObject({ enabled: true, consented: true });
+
+    const stale = JSON.parse(readFileSync(join(dir, "panel.json"), "utf8"));
+    stale.mcpServers.dokploy.writeConsent["application-deploy"].fingerprint = `sha256-${"0".repeat(64)}`;
+    writeFileSync(join(dir, "panel.json"), JSON.stringify(stale));
+    const changed = await client.send("POST", "/api/mcp-servers/dokploy/test");
+    expect(changed.body.tools.find((tool: any) => tool.name === "application-deploy")).toMatchObject({ enabled: true, consented: false });
+  });
+
+  it("does not try a remote server, which is not supported yet", async () => {
+    const fake = fakes();
+    const client = await withServer({ mcpTestDeps: fake.deps }, { id: "remote", transport: "http", url: "https://mcp.example.test/mcp" });
+
+    const tested = await client.send("POST", "/api/mcp-servers/remote/test");
+
+    expect(tested).toMatchObject({ status: 200, body: { ok: false, error: { code: "not_supported" } } });
+    expect(fake.installs).toEqual([]);
+  });
+
+  it("answers with the install's own code and message, and still closes", async () => {
+    const fake = fakes({ install: () => Promise.reject(new McpInstallError("integrity_mismatch", "does not match the pinned integrity")) });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested).toMatchObject({ status: 200, body: { ok: false, error: { code: "integrity_mismatch", message: "does not match the pinned integrity" } } });
+    expect(JSON.stringify(tested.body)).not.toContain("    at ");
+  });
+
+  it("maps a PontixError from the upstream to its code", async () => {
+    const fake = fakes({ client: { connect: () => Promise.reject(new PontixError("auth_failed", "The server refused the credentials.")) } });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested.body).toEqual({ ok: false, error: { code: "auth_failed", message: "The server refused the credentials." } });
+    expect(fake.closed()).toBe(1);
+  });
+
+  it("reports an unexpected error by its name only, never its text or stack", async () => {
+    const fake = fakes({ client: { listTools: () => Promise.reject(new Error(`boom with ${SECRET_VALUE} at /secret/path`)) } });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested.body).toEqual({ ok: false, error: { code: "test_failed", message: "The test could not be completed." } });
+  });
+
+  it("gives up on a server that never answers, and closes it", async () => {
+    const fake = fakes({ client: { connect: () => new Promise(() => undefined) } });
+    const client = await withServer({ mcpTestDeps: fake.deps, mcpTestLimits: { sessionTimeoutMs: 30 } });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested.body).toMatchObject({ ok: false, error: { code: "timeout" } });
+    expect(fake.closed()).toBe(1);
+  });
+
+  it("does not wait for a close that never finishes", async () => {
+    const fake = fakes({ client: { close: () => new Promise(() => undefined), connect: () => Promise.reject(new PontixError("upstream_unavailable", "down")) } });
+    const client = await withServer({ mcpTestDeps: fake.deps, mcpTestLimits: { closeTimeoutMs: 20 } });
+
+    const tested = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(tested.body.error.code).toBe("upstream_unavailable");
+  });
+
+  it("refuses a second test of the same server while one runs", async () => {
+    const fake = fakes({ hold: true });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+
+    const first = client.send("POST", "/api/mcp-servers/dokploy/test");
+    await vi.waitFor(() => expect(fake.installs).toHaveLength(1));
+    const second = await client.send("POST", "/api/mcp-servers/dokploy/test");
+    fake.release();
+
+    expect(second).toMatchObject({ status: 409, body: { error: "test_in_progress" } });
+    expect((await first).body.ok).toBe(true);
+    // Free again afterwards.
+    expect((await client.send("POST", "/api/mcp-servers/dokploy/test")).body.ok).toBe(true);
+  });
+
+  it("answers 404 for an unknown server and 501 with no place to install", async () => {
+    const fake = fakes();
+    const client = await withServer({ mcpTestDeps: fake.deps });
+    const bare = await start({ mcpTestDeps: fake.deps });
+    await bare.send("POST", "/api/mcp-servers", DOKPLOY);
+
+    expect((await client.send("POST", "/api/mcp-servers/ghost/test")).status).toBe(404);
+    expect(await bare.send("POST", "/api/mcp-servers/dokploy/test")).toMatchObject({ status: 501, body: { error: "no_data_dir" } });
+    expect(fake.installs).toEqual([]);
+  });
+
+  it("finds the install directory by the runtime's own rule", () => {
+    for (const env of [{}, { PONTIX_DATA_DIR: "/data" }, { PONTIX_DATA_DIR: "/data", PONTIX_MCP_SERVERS_DIR: "/elsewhere" }, { PONTIX_DATA_DIR: "" }]) {
+      expect(mcpServersRoot(env)).toBe(mcpServersDir(env));
+    }
   });
 });
