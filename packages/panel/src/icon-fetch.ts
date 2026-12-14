@@ -157,8 +157,8 @@ export class IconFetcher {
   readonly #browser: IconBrowser;
   readonly #browserTimeoutMs: number;
   readonly #inFlight = new Map<string, Promise<void>>();
-  /** `browser`: whether the failed attempt could fall back to the browser. */
-  readonly #failed = new Map<string, { until: number; browser: boolean }>();
+  /** `browser`: whether the failed attempt could fall back to the browser; `url`: the URL that failed. */
+  readonly #failed = new Map<string, { until: number; browser: boolean; url: string }>();
   #warnedAboutDir = false;
 
   constructor(options: IconFetcherOptions) {
@@ -176,7 +176,7 @@ export class IconFetcher {
    *
    * Does nothing when the id or URL is malformed, when any file already stands
    * for the id, when this id failed within the last hour (unless the failure had no browser
-   * fallback and this call has one), or when a download
+   * fallback and this call has one, or the manifest now names another URL), or when a download
    * for it is already running. Never throws and never rejects.
    *
    * `browserOrigins` is the connector's declaration, when it has one (read from
@@ -189,11 +189,12 @@ export class IconFetcher {
     const origins = readBrowserOrigins(browserOrigins);
     const canBrowse = origins !== undefined && isAllowedBrowserOrigin(origins, url);
     const failed = this.#failed.get(id);
-    if (failed !== undefined && failed.until > this.#now() && (failed.browser || !canBrowse)) return;
+    // A new URL is a fix to the manifest (a release moved the icon somewhere that works): try it now, not in an hour.
+    if (failed !== undefined && failed.until > this.#now() && failed.url === url && (failed.browser || !canBrowse)) return;
     if (hasIconFile(this.#dir, id)) return;
 
     const run = this.#download(id, url, origins)
-      .catch((error: unknown) => this.#fail(id, error, canBrowse))
+      .catch((error: unknown) => this.#fail(id, url, error, canBrowse))
       .finally(() => this.#inFlight.delete(id));
     this.#inFlight.set(id, run);
   }
@@ -216,8 +217,8 @@ export class IconFetcher {
     }
   }
 
-  #fail(id: string, error: unknown, browser: boolean): void {
-    this.#failed.set(id, { until: this.#now() + FAILURE_TTL_MS, browser });
+  #fail(id: string, url: string, error: unknown, browser: boolean): void {
+    this.#failed.set(id, { until: this.#now() + FAILURE_TTL_MS, browser, url });
     if (error instanceof BrowserFailure) {
       this.#log(`could not fetch the ${id} icon through the browser (${error.message}); showing lettering instead`);
     } else if (error instanceof DirectoryError) {

@@ -243,6 +243,20 @@ describe("retrying", () => {
     expect(existsSync(join(icons, "svc.png"))).toBe(true);
   });
 
+  it("tries a new URL at once, while still waiting out the one that failed", async () => {
+    const fixed = "https://static.example.test/icon.png";
+    const { instance, calls } = fetcher((url) => (url === fixed ? image(PNG) : new Response("gone", { status: 404 })));
+
+    await run(instance, "svc");
+    await run(instance, "svc");
+    expect(calls).toEqual([URL_PNG]);
+
+    // A release moved the icon: the manifest names another URL, which is tried without waiting the hour.
+    await run(instance, "svc", fixed);
+    expect(calls).toEqual([URL_PNG, fixed]);
+    expect(existsSync(join(icons, "svc.png"))).toBe(true);
+  });
+
   it("asks once for concurrent requests for the same id", async () => {
     let release: (response: Response) => void = () => undefined;
     const { instance, fetchFn } = fetcher(() => new Promise<Response>((resolve) => (release = resolve)));
