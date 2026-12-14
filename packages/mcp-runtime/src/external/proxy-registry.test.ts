@@ -319,6 +319,25 @@ describe("hot changes and shutdown", () => {
     expect(started.externalServers().find((s) => s.id === "missing")).toMatchObject({ state: "unavailable", problem: "no fake upstream for missing" });
   });
 
+  it("stops a running server when a connector with its id is added, and the connector wins", async () => {
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const { connect, started, supervisors } = await setup({ upstreams: { late: upstream }, servers: { late: stdioConfig() } });
+    const { names, notifications } = await connect();
+    await expect.poll(names).toEqual(["late_x", "pontix_status"]);
+    const before = notifications();
+
+    await started.addModule(connector("late"));
+
+    expect(await names()).toEqual(["pontix_status"]);
+    expect(notifications()).toBeGreaterThan(before);
+    expect(supervisors.made.get("late")![0]!.stops).toBe(1);
+    expect(started.externalServers()).toMatchObject([{ id: "late", state: "unavailable", problem: expect.stringContaining("connector") }]);
+
+    // And when the connector goes, the server comes back.
+    await started.removeModule("late");
+    await expect.poll(names).toEqual(["late_x", "pontix_status"]);
+  });
+
   it("does not start a remote server, which is not supported yet, and says so", async () => {
     const { started } = await setup({
       servers: { remote: { transport: "http", url: "https://example.test/mcp", headers: {}, enabled: true, tools: {} } },

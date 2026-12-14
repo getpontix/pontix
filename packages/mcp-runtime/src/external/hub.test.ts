@@ -3,12 +3,39 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecretStore } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ExternalHub, mcpSecretResolver } from "./hub.js";
+import { ExternalHub, RELIST_BACKOFF_MS, mcpSecretResolver, type SupervisorLike } from "./hub.js";
 import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
 
 const logger = () => ({ info: vi.fn(), warn: vi.fn() });
 
-function hubWith(upstreams: Record<string, FakeUpstream>, extra: { reserved?: () => ReadonlySet<string>; allowWrites?: boolean } = {}) {
+/** Timers the test runs by hand, so retries need no waiting. */
+function manualTimers() {
+  const pending: { fn: () => void; ms: number; cancelled: boolean }[] = [];
+  return {
+    pending: () => pending.filter((t) => !t.cancelled),
+    setTimeout: (fn: () => void, ms: number) => {
+      const timer = { fn, ms, cancelled: false };
+      pending.push(timer);
+      return timer;
+    },
+    clearTimeout: (handle: unknown) => {
+      (handle as { cancelled: boolean }).cancelled = true;
+    },
+    /** Runs the oldest timer still pending; returns its delay. */
+    runNext: () => {
+      const timer = pending.find((t) => !t.cancelled);
+      if (timer === undefined) throw new Error("no timer pending");
+      timer.cancelled = true;
+      timer.fn();
+      return timer.ms;
+    },
+  };
+}
+
+function hubWith(
+  upstreams: Record<string, FakeUpstream>,
+  extra: { reserved?: () => ReadonlySet<string>; allowWrites?: boolean; timers?: ReturnType<typeof manualTimers> } = {},
+) {
   const supervisors = fakeSupervisors(upstreams);
   const log = logger();
   const changes = vi.fn();
@@ -18,6 +45,7 @@ function hubWith(upstreams: Record<string, FakeUpstream>, extra: { reserved?: ()
     reserved: extra.reserved ?? (() => new Set()),
     onChange: changes,
     createSupervisor: supervisors.create,
+    ...(extra.timers === undefined ? {} : { timers: extra.timers }),
   });
   return { hub, log, changes, supervisors };
 }
@@ -85,6 +113,142 @@ describe("collisions", () => {
   });
 });
 
+describe("setServers never rejects", () => {
+  it("applies the rest when stopping one server fails, and says so", async () => {
+    const stuck = new FakeUpstream([readOnly("x")]);
+    const fresh = new FakeUpstream([readOnly("y")]);
+    const { hub, log, changes, supervisors } = hubWith({ stuck, fresh });
+    await hub.setServers({ stuck: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.has("stuck_x")).toBe(true));
+    supervisors.made.get("stuck")![0]!.stop = () => Promise.reject(new Error("will not stop"));
+
+    const before = changes.mock.calls.length;
+    await expect(hub.setServers({ fresh: stdioConfig() }, new Set())).resolves.toBeUndefined();
+
+    await vi.waitFor(() => expect(hub.has("fresh_y")).toBe(true));
+    expect(hub.has("stuck_x")).toBe(false);
+    expect(changes.mock.calls.length).toBeGreaterThan(before);
+    expect(log.warn).toHaveBeenCalledWith("could not stop an mcp server", { server: "stuck", problem: "will not stop" });
+    await hub.close();
+  });
+});
+
+describe("servers that could not be set up", () => {
+  it("recovers a server refused for a connector's id once the connector is gone, and drops it when one comes back", async () => {
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const { hub, supervisors, log } = hubWith({ s: upstream });
+    await hub.setServers({ s: stdioConfig() }, new Set(["s"]));
+    expect(hub.statuses()).toMatchObject([{ id: "s", state: "unavailable", problem: expect.stringContaining("connector") }]);
+    expect(supervisors.made.get("s")).toBeUndefined();
+
+    await hub.connectorsChanged(new Set());
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+
+    // The reverse: the connector arrives, and wins.
+    await hub.connectorsChanged(new Set(["s"]));
+    expect(hub.has("s_x")).toBe(false);
+    expect(supervisors.made.get("s")![0]!.stops).toBe(1);
+    expect(hub.statuses()).toMatchObject([{ id: "s", state: "unavailable", problem: expect.stringContaining("connector") }]);
+    expect(log.warn).toHaveBeenCalledWith("mcp server unavailable", expect.objectContaining({ server: "s" }));
+    await hub.close();
+  });
+
+  it("says a standing refusal once, not at every apply", async () => {
+    const { hub, log } = hubWith({ s: new FakeUpstream() });
+    await hub.setServers({ s: stdioConfig() }, new Set(["s"]));
+    await hub.setServers({ s: stdioConfig() }, new Set(["s"]));
+    await hub.connectorsChanged(new Set(["s", "other"]));
+    expect(log.warn.mock.calls.filter(([message]) => message === "mcp server unavailable")).toHaveLength(1);
+  });
+
+  it("tries a failed setup again on the next setServers and on retryUnavailable", async () => {
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const supervisors = fakeSupervisors({ s: upstream });
+    let failures = 2;
+    const hub = new ExternalHub({
+      logger: logger(),
+      options: { allowWrites: true },
+      reserved: () => new Set(),
+      onChange: vi.fn(),
+      createSupervisor: (id, config): SupervisorLike => {
+        if (failures-- > 0) throw new Error("transient");
+        return supervisors.create(id, config);
+      },
+    });
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    expect(hub.statuses()).toMatchObject([{ state: "unavailable", problem: "transient" }]);
+
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    expect(hub.statuses()).toMatchObject([{ state: "unavailable", problem: "transient" }]);
+
+    hub.retryUnavailable();
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+    await hub.close();
+  });
+});
+
+describe("a failed tools/list", () => {
+  it("is retried with growing gaps, stops after the last, and says why while the list is unknown", async () => {
+    const timers = manualTimers();
+    const upstream = new FakeUpstream([readOnly("x")]);
+    upstream.listFailures = 100;
+    const { hub, supervisors } = hubWith({ s: upstream }, { timers });
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.statuses()[0]?.listing).toBeDefined());
+    expect(hub.has("s_x")).toBe(false);
+
+    const gaps: number[] = [];
+    for (let i = 0; i < RELIST_BACKOFF_MS.length; i++) {
+      await vi.waitFor(() => expect(timers.pending()).toHaveLength(1));
+      gaps.push(timers.runNext());
+      await vi.waitFor(() => expect(upstream.listFailures).toBeLessThan(99 - i));
+    }
+    expect(gaps).toEqual([...RELIST_BACKOFF_MS]);
+    // Retries are spent: nothing more is scheduled until the next ready or list_changed.
+    await new Promise((done) => setTimeout(done, 30));
+    expect(timers.pending()).toHaveLength(0);
+    expect(hub.statuses()[0]?.listing).toContain("list failed");
+
+    upstream.listFailures = 0;
+    await upstream.announceChange();
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+    expect(hub.statuses()[0]).not.toHaveProperty("listing");
+    expect(supervisors.made.get("s")).toHaveLength(1);
+    await hub.close();
+  });
+
+  it("recovers on a retry and clears the problem", async () => {
+    const timers = manualTimers();
+    const upstream = new FakeUpstream([readOnly("x")]);
+    upstream.listFailures = 1;
+    const { hub } = hubWith({ s: upstream }, { timers });
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(timers.pending()).toHaveLength(1));
+
+    timers.runNext();
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+    expect(hub.statuses()[0]).not.toHaveProperty("listing");
+    await hub.close();
+  });
+
+  it("offers none of a server's previous tools after a reconnect until a fresh list succeeds", async () => {
+    const timers = manualTimers();
+    const upstream = new FakeUpstream([readOnly("x")]);
+    const { hub, supervisors } = hubWith({ s: upstream }, { timers });
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+
+    upstream.listFailures = 1;
+    await supervisors.made.get("s")![0]!.reconnect();
+    await vi.waitFor(() => expect(hub.statuses()[0]?.listing).toBeDefined());
+    expect(hub.has("s_x")).toBe(false);
+
+    timers.runNext();
+    await vi.waitFor(() => expect(hub.has("s_x")).toBe(true));
+    await hub.close();
+  });
+});
+
 describe("mcpSecretResolver", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -104,21 +268,33 @@ describe("mcpSecretResolver", () => {
 
   it("reads mcp.<id>.<name> as the store's <id> and <name>", () => {
     const resolve = mcpSecretResolver(store(), () => false);
-    expect(resolve("mcp.dokploy.API_KEY")).toBe("the-api-key");
+    expect(resolve("dokploy", "mcp.dokploy.API_KEY")).toBe("the-api-key");
   });
 
   it("finds nothing for a secret that is not set, or a key of another shape", () => {
     const resolve = mcpSecretResolver(store(), () => false);
-    expect(resolve("mcp.dokploy.OTHER")).toBeUndefined();
-    expect(resolve("dokploy.API_KEY")).toBeUndefined();
+    expect(resolve("dokploy", "mcp.dokploy.OTHER")).toBeUndefined();
+    expect(resolve("dokploy", "dokploy.API_KEY")).toBeUndefined();
   });
 
   it("finds nothing with no store configured", () => {
-    expect(mcpSecretResolver({}, () => false)("mcp.dokploy.API_KEY")).toBeUndefined();
+    expect(mcpSecretResolver({}, () => false)("dokploy", "mcp.dokploy.API_KEY")).toBeUndefined();
   });
 
   it("never lends a connector's credentials to a server that shares its id", () => {
     const resolve = mcpSecretResolver(store(), (id) => id === "fuel");
-    expect(resolve("mcp.fuel.PASSWORD")).toBeUndefined();
+    expect(resolve("fuel", "mcp.fuel.PASSWORD")).toBeUndefined();
+  });
+
+  it("lets a server read only its own namespace, and says once when it asks for another's", () => {
+    const warn = vi.fn();
+    const resolve = mcpSecretResolver(store(), () => false, { warn });
+    // `fuel` is stored, but not under the asking server's namespace.
+    expect(resolve("dokploy", "mcp.fuel.PASSWORD")).toBeUndefined();
+    expect(resolve("dokploy", "mcp.fuel.PASSWORD")).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("another server's secret"), { server: "dokploy", owner: "fuel" });
+    // And its own still works.
+    expect(resolve("dokploy", "mcp.dokploy.API_KEY")).toBe("the-api-key");
   });
 });

@@ -30,6 +30,8 @@ export const readOnly = (name: string, extra: Partial<Tool> = {}): Tool =>
 export class FakeUpstream {
   tools: Tool[];
   readonly calls: { name: string; args: unknown }[] = [];
+  /** How many of the next `tools/list` requests fail. */
+  listFailures = 0;
   onCall: (name: string, args: unknown) => CallToolResult | Promise<CallToolResult> = () => ({ content: [{ type: "text", text: "ok" }] });
   private server: Server | undefined;
 
@@ -40,7 +42,13 @@ export class FakeUpstream {
   /** A new connection, as a reconnect makes: the same tool list behind a fresh server. */
   async connect(): Promise<UpstreamClient> {
     const server = new Server({ name: "fake-upstream", version: "1.0.0" }, { capabilities: { tools: { listChanged: true } } });
-    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: this.tools }));
+    server.setRequestHandler(ListToolsRequestSchema, () => {
+      if (this.listFailures > 0) {
+        this.listFailures--;
+        throw new Error("list failed");
+      }
+      return { tools: this.tools };
+    });
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       this.calls.push({ name: request.params.name, args: request.params.arguments });
       return this.onCall(request.params.name, request.params.arguments);

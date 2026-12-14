@@ -42,7 +42,15 @@ export interface ExternalHubDeps {
   readonly onChange: () => void;
   /** Throws when the server cannot be set up at all, which the hub reports as its problem. */
   readonly createSupervisor: (id: string, config: McpStdioServerConfig) => SupervisorLike;
+  /** Injected so tests need no real waiting. Used for re-list retries. */
+  readonly timers?: {
+    readonly setTimeout: (fn: () => void, ms: number) => unknown;
+    readonly clearTimeout: (handle: unknown) => void;
+  };
 }
+
+/** Gaps before each retry of a failed `tools/list`; after the last, it waits for the next ready or list_changed. */
+export const RELIST_BACKOFF_MS: readonly number[] = [1_000, 2_000, 4_000];
 
 export interface ExternalServerStatus {
   readonly id: string;
@@ -51,6 +59,8 @@ export interface ExternalServerStatus {
   readonly problem?: string;
   /** The proxied names being served now. */
   readonly tools: readonly string[];
+  /** Present while the server's tool list is unknown because listing it failed. */
+  readonly listing?: string;
 }
 
 interface Entry {
@@ -61,6 +71,10 @@ interface Entry {
   readonly supervisor?: SupervisorLike;
   readonly problem?: string;
   upstream: readonly UpstreamTool[];
+  /** Why the tool list is unknown, until a list succeeds. */
+  listProblem?: string;
+  relistRetries: number;
+  relistTimer?: unknown;
   /** Orders re-lists: an older answer that lands late is dropped. */
   listing: number;
   stopReady?: () => void;
@@ -71,8 +85,22 @@ export class ExternalHub {
   private readonly entries = new Map<string, Entry>();
   private served = "[]";
   private loggedSkips = new Set<string>();
+  /** What was last said about each server that could not be set up, so a standing problem is said once. */
+  private readonly loggedProblems = new Map<string, string>();
+  private servers: Readonly<Record<string, McpServerConfig>> = {};
+  private connectorIds: ReadonlySet<string> = new Set();
+  private readonly timers: NonNullable<ExternalHubDeps["timers"]>;
 
-  constructor(private readonly deps: ExternalHubDeps) {}
+  constructor(private readonly deps: ExternalHubDeps) {
+    this.timers = deps.timers ?? {
+      setTimeout: (fn, ms) => {
+        const handle = setTimeout(fn, ms);
+        handle.unref();
+        return handle;
+      },
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    };
+  }
 
   /**
    * Makes exactly these servers the ones connected.
@@ -83,21 +111,56 @@ export class ExternalHub {
    * tools arrive when each server is ready.
    */
   async setServers(servers: Readonly<Record<string, McpServerConfig>>, connectorIds: ReadonlySet<string>): Promise<void> {
-    const wanted = Object.entries(servers).filter(([, config]) => config.enabled);
-    const wantedKeys = new Map(wanted.map(([id, config]) => [id, restartKey(config)]));
-    for (const entry of [...this.entries.values()]) {
-      if (wantedKeys.get(entry.id) !== entry.key) await this.drop(entry);
-    }
-    for (const [id, config] of wanted) {
-      const existing = this.entries.get(id);
-      if (existing !== undefined) {
-        // Only the owner's tool choices differ: same connection, new selection.
-        existing.config = config;
-        continue;
+    this.servers = servers;
+    this.connectorIds = connectorIds;
+    await this.apply();
+  }
+
+  /**
+   * The connectors changed (one was added, removed or replaced). A server whose
+   * id a connector now holds is stopped, and one that was refused for that id
+   * comes back when the connector is gone. Never rejects.
+   */
+  async connectorsChanged(connectorIds: ReadonlySet<string>): Promise<void> {
+    const same = connectorIds.size === this.connectorIds.size && [...connectorIds].every((id) => this.connectorIds.has(id));
+    if (same) return;
+    this.connectorIds = connectorIds;
+    await this.apply();
+  }
+
+  /** Never rejects, and always announces: a failure to stop one server must not leave the rest unapplied. */
+  private async apply(): Promise<void> {
+    try {
+      const wanted = Object.entries(this.servers).filter(([, config]) => config.enabled);
+      const wantedKeys = new Map(wanted.map(([id, config]) => [id, restartKey(config)]));
+      const dropping: Entry[] = [];
+      for (const entry of [...this.entries.values()]) {
+        // A connector wins an id clash: a running server of that id is stopped.
+        // An entry that never got a supervisor holds nothing, so it is simply
+        // evaluated again below (a refusal may have lifted, a failure may have been transient).
+        if (entry.supervisor === undefined) {
+          this.entries.delete(entry.id);
+          continue;
+        }
+        if (wantedKeys.get(entry.id) !== entry.key || this.connectorIds.has(entry.id)) dropping.push(entry);
       }
-      this.add(id, config, connectorIds);
+      const settled = await Promise.allSettled(dropping.map((entry) => this.drop(entry)));
+      for (const [index, outcome] of settled.entries()) {
+        if (outcome.status === "rejected") this.logStopFailure(dropping[index]!.id, outcome.reason);
+      }
+      for (const [id, config] of wanted) {
+        const existing = this.entries.get(id);
+        if (existing !== undefined) {
+          // Only the owner's tool choices differ: same connection, new selection.
+          existing.config = config;
+          continue;
+        }
+        this.add(id, config, this.connectorIds);
+      }
+      for (const id of [...this.loggedProblems.keys()]) if (!wantedKeys.has(id)) this.loggedProblems.delete(id);
+    } finally {
+      this.announce();
     }
-    this.announce();
   }
 
   /** The proxied tools to list, with every collision already left out. */
@@ -148,6 +211,7 @@ export class ExternalHub {
         state: status?.state ?? "unavailable",
         ...(problem === undefined ? {} : { problem }),
         tools: exposed.filter((tool) => tool.serverId === entry.id).map((tool) => tool.name),
+        ...(entry.listProblem === undefined ? {} : { listing: entry.listProblem }),
       };
     });
   }
@@ -157,6 +221,13 @@ export class ExternalHub {
    * itself). For when something it was waiting for may have appeared.
    */
   retryUnavailable(): void {
+    // A server that could not even be set up gets another go, as a retry of a transient failure.
+    for (const entry of [...this.entries.values()]) {
+      if (entry.supervisor !== undefined) continue;
+      this.entries.delete(entry.id);
+      this.add(entry.id, entry.config, this.connectorIds);
+    }
+    this.announce();
     for (const entry of this.entries.values()) {
       const status = entry.supervisor?.status;
       if (status?.state === "unavailable" && status.retryAt === undefined) void entry.supervisor?.start().catch(() => undefined);
@@ -178,14 +249,25 @@ export class ExternalHub {
   }
 
   async close(): Promise<void> {
-    await Promise.allSettled([...this.entries.values()].map((entry) => this.drop(entry)));
+    const entries = [...this.entries.values()];
+    const settled = await Promise.allSettled(entries.map((entry) => this.drop(entry)));
+    for (const [index, outcome] of settled.entries()) {
+      if (outcome.status === "rejected") this.logStopFailure(entries[index]!.id, outcome.reason);
+    }
+  }
+
+  private logStopFailure(id: string, reason: unknown): void {
+    this.deps.logger.warn("could not stop an mcp server", { server: id, problem: reason instanceof Error ? reason.message : String(reason) });
   }
 
   private add(id: string, config: McpServerConfig, connectorIds: ReadonlySet<string>): void {
     const key = restartKey(config);
     const failed = (problem: string): void => {
-      this.deps.logger.warn("mcp server unavailable", { server: id, problem });
-      this.entries.set(id, { id, config, key, problem, upstream: [], listing: 0 });
+      if (this.loggedProblems.get(id) !== problem) {
+        this.loggedProblems.set(id, problem);
+        this.deps.logger.warn("mcp server unavailable", { server: id, problem });
+      }
+      this.entries.set(id, { id, config, key, problem, upstream: [], listing: 0, relistRetries: 0 });
     };
     if (connectorIds.has(id)) return failed("its id is the id of a connector");
     if (config.transport !== "stdio") return failed("remote servers are not supported yet");
@@ -196,39 +278,69 @@ export class ExternalHub {
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error));
     }
-    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0 };
+    this.loggedProblems.delete(id);
+    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0, relistRetries: 0 };
     // Each reconnect is a new client, so the subscription to its list changes is
     // made again and the list is read again: tools that appeared or went while
     // the server was away show up here.
     entry.stopReady = supervisor.onReady((client) => {
       entry.stopChanged?.();
-      entry.stopChanged = client.onToolsChanged(() => void this.relist(entry, client));
-      void this.relist(entry, client);
+      entry.stopChanged = client.onToolsChanged(() => void this.relist(entry, client, true));
+      // The previous connection's tools are not advertised as if they were still
+      // valid: the server may have changed while it was away, and a list that
+      // fails now would otherwise leave stale (even newly write-capable) tools
+      // served indefinitely. Safer to offer none of this server's until a fresh
+      // list succeeds.
+      entry.upstream = [];
+      this.announce();
+      void this.relist(entry, client, true);
     });
     this.entries.set(id, entry);
     void supervisor.start().catch(() => undefined);
   }
 
-  private async relist(entry: Entry, client: UpstreamClient): Promise<void> {
+  /** `fresh` starts the retry budget over: a new connection or a list_changed is news. */
+  private async relist(entry: Entry, client: UpstreamClient, fresh = false): Promise<void> {
     const order = ++entry.listing;
+    if (fresh) {
+      entry.relistRetries = 0;
+      this.cancelRelist(entry);
+    }
     try {
       const tools = await client.listTools();
       // A newer re-list, or a server dropped meanwhile, has the last word.
       if (order !== entry.listing || this.entries.get(entry.id) !== entry) return;
       entry.upstream = tools;
+      delete entry.listProblem;
+      entry.relistRetries = 0;
     } catch (error) {
-      this.deps.logger.warn("could not list an mcp server's tools", {
-        server: entry.id,
-        problem: error instanceof Error ? error.message : String(error),
-      });
+      if (order !== entry.listing || this.entries.get(entry.id) !== entry) return;
+      const problem = error instanceof Error ? error.message : String(error);
+      entry.listProblem = problem;
+      this.deps.logger.warn("could not list an mcp server's tools", { server: entry.id, problem });
+      const gap = RELIST_BACKOFF_MS[entry.relistRetries];
+      if (gap !== undefined) {
+        entry.relistRetries++;
+        this.cancelRelist(entry);
+        entry.relistTimer = this.timers.setTimeout(() => {
+          entry.relistTimer = undefined;
+          void this.relist(entry, client);
+        }, gap);
+      }
       return;
     }
     this.announce();
   }
 
+  private cancelRelist(entry: Entry): void {
+    if (entry.relistTimer !== undefined) this.timers.clearTimeout(entry.relistTimer);
+    entry.relistTimer = undefined;
+  }
+
   private async drop(entry: Entry): Promise<void> {
     this.entries.delete(entry.id);
     entry.listing++;
+    this.cancelRelist(entry);
     entry.stopReady?.();
     entry.stopChanged?.();
     await entry.supervisor?.stop();
@@ -276,16 +388,21 @@ function restartKey(config: McpServerConfig): string {
  * every server with `reason` when there is nowhere to install them.
  */
 export function stdioSupervisors(
-  deps: Omit<StdioServerDeps, "rootDir"> & { readonly rootDir: string | undefined },
+  deps: Omit<StdioServerDeps, "rootDir" | "resolveSecret"> & {
+    readonly rootDir: string | undefined;
+    /** Told which server is asking, so it can refuse a key that is not that server's. */
+    readonly resolveSecret: (serverId: string, key: string) => string | undefined | Promise<string | undefined>;
+  },
 ): ExternalHubDeps["createSupervisor"] {
   return (id, config) => {
-    const { rootDir, ...rest } = deps;
+    const { rootDir, resolveSecret, ...rest } = deps;
     if (rootDir === undefined) {
       throw new PontixError("invalid_input", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so MCP servers have somewhere to be installed.");
     }
     return createStdioSupervisor(id, config, {
       ...rest,
       rootDir,
+      resolveSecret: (key) => resolveSecret(id, key),
       supervisor: {
         ...rest.supervisor,
         ...(config.limits?.callTimeoutMs === undefined ? {} : { client: { callTimeoutMs: config.limits.callTimeoutMs } }),
@@ -297,20 +414,32 @@ export function stdioSupervisors(
 /**
  * Reads `mcp.<id>.<name>` from the credential store: module `<id>`, field `<name>`.
  *
- * The store is opened afresh for each read, so a secret saved in the panel is
- * what the next start of a server uses. An id that is also a connector's
- * resolves nothing, so a server can never read a connector's credentials by
- * borrowing its name. A name the store cannot hold (it keeps letters, digits
- * and underscores) simply is not found, which the launch reports as a secret
- * that is not set.
+ * Bound to the server that asks: server `<id>` may read only `mcp.<id>.*`. Any
+ * other id resolves nothing and is logged once, so one server's configuration
+ * can never name another server's secret. The store is opened afresh for each
+ * read, so a secret saved in the panel is what the next start uses. A server
+ * whose id is also a connector's resolves nothing either, so it can never read
+ * a connector's credentials by borrowing its name. A name the store cannot hold
+ * (it keeps letters, digits and underscores) is simply not found, which the
+ * launch reports as a secret that is not set.
  */
 export function mcpSecretResolver(
   options: Pick<ServeOptions, "secretsPath" | "secretKey">,
   isConnector: (id: string) => boolean,
-): (key: string) => string | undefined {
-  return (key) => {
+  logger?: Pick<Logger, "warn">,
+): (serverId: string, key: string) => string | undefined {
+  const said = new Set<string>();
+  return (serverId, key) => {
     const match = /^mcp\.([a-z][a-z0-9-]*)\.(.+)$/.exec(key);
-    if (match === null || isConnector(match[1]!)) return undefined;
-    return openStore(options).source?.get(match[1]!, match[2]!);
+    if (match === null || isConnector(serverId)) return undefined;
+    if (match[1] !== serverId) {
+      const note = `${serverId}\0${match[1]}`;
+      if (!said.has(note)) {
+        said.add(note);
+        logger?.warn("an mcp server asked for another server's secret; refused", { server: serverId, owner: match[1] });
+      }
+      return undefined;
+    }
+    return openStore(options).source?.get(serverId, match[2]!);
   };
 }

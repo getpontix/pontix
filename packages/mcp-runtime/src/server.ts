@@ -268,7 +268,7 @@ export async function startModules(
     createSupervisor: options.mcpSupervisors ?? stdioSupervisors({
       rootDir: options.mcpServersDir ?? mcpServersDir(env),
       logger,
-      resolveSecret: mcpSecretResolver(options, (id) => slots.has(id)),
+      resolveSecret: mcpSecretResolver(options, (id) => slots.has(id), logger),
     }),
   });
 
@@ -283,7 +283,10 @@ export async function startModules(
   const enqueue = <T>(job: () => Promise<T>): Promise<T> => {
     // Whatever the job changed about connector tools may have taken a proxied
     // name or given one back, so what clients are offered is checked after each.
-    const result = queue.then(job).finally(() => hub.announce());
+    const result = queue
+      .then(job)
+      .finally(() => hub.connectorsChanged(new Set(slots.keys())))
+      .finally(() => hub.announce());
     queue = result.catch(() => undefined);
     return result;
   };
