@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.25.0...@pontix/cli@0.26.0) (2026-12-14)
+
+
+### Features
+
+* **fotocasa:** search rentals and sales and read a listing from fotocasa ([#164](https://github.com/getpontix/pontix/issues/164)) ([02eaff0](https://github.com/getpontix/pontix/commit/02eaff0e1ac49849e199ca02e0b2aa6fec96c063))
+* **idealista:** search rentals and sales and read a listing from idealista ([#162](https://github.com/getpontix/pontix/issues/162)) ([10d4863](https://github.com/getpontix/pontix/commit/10d4863394443971084544154907649706a13aa1))
+
 ## [0.25.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.24.0...@pontix/cli@0.25.0) (2026-12-12)
 
 
