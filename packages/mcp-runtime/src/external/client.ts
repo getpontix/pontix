@@ -79,7 +79,9 @@ export class UpstreamClient {
       // Our own `close()` also lands here; only an unexpected end is news. So
       // does a failed handshake, which the SDK closes itself before `connect()`
       // throws: a drop means a connection that was up, never one that never was.
-      if (!this.closing && this.connected) options.onClose?.();
+      const wasUp = this.connected;
+      this.connected = false;
+      if (!this.closing && wasUp) options.onClose?.();
     };
     this.client.onerror = (error) => options.onError?.(this.map(error, { mayWrite: false, phase: "connect" }));
   }
@@ -138,6 +140,13 @@ export class UpstreamClient {
    * reported as `outcome_unknown`, and is never repeated here.
    */
   async callTool(name: string, args: Record<string, unknown>, { mayWrite }: { mayWrite: boolean }): Promise<UpstreamCallResult> {
+    // Refused here, before anything is sent, so a write on a dropped or closed
+    // connection is reported as not run rather than as maybe run.
+    if (!this.connected || this.closing) {
+      throw new PontixError("upstream_unavailable", "Pontix is not connected to the server; nothing was sent.", {
+        adapterId: this.serverId,
+      });
+    }
     let result;
     try {
       result = await this.client.callTool({ name, arguments: args }, undefined, { timeout: this.callTimeoutMs });
@@ -211,10 +220,12 @@ export class UpstreamClient {
     if (error instanceof Error && "issues" in error && Array.isArray(error.issues)) {
       return make("upstream_changed", "The server sent a reply that does not match the protocol.");
     }
-    // Anything else on a write is a transport failure after the request left
-    // (a reset socket, a dead child): it may have been carried out.
+    // Anything else on a write is a transport failure once the request was
+    // handed over. Over HTTP the body may already be upstream when the socket
+    // resets, and the transport cannot tell those cases apart; the cautious
+    // answer is the one that never invites a blind repeat.
     if (phase === "call" && mayWrite) {
-      return make("outcome_unknown", `The call failed after it was sent: ${text}. It may have been carried out; check the server before repeating it.`);
+      return make("outcome_unknown", `The call failed while being sent: ${text}. It may have reached the server; check it before repeating the call.`);
     }
     return make("upstream_unavailable", phase === "connect" && !this.connected ? `Could not connect to the server: ${text}` : `The server failed: ${text}`);
   }

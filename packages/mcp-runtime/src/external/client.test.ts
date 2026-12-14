@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { PontixError } from "@pontix/core";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   CallToolRequestSchema,
@@ -29,13 +30,18 @@ interface FakeOptions {
   readonly endless?: boolean;
 }
 
+interface SetupOptions extends Partial<UpstreamClientOptions> {
+  /** Makes the client's transport reject every tools/call send with this error. */
+  readonly failCallsWith?: Error;
+}
+
 const open: { close(): Promise<unknown> }[] = [];
 afterEach(async () => {
   await Promise.all(open.splice(0).map((c) => c.close().catch(() => undefined)));
 });
 
 /** A real SDK server on the other end of an in-memory pipe. */
-async function setup(fake: FakeOptions = {}, options: Partial<UpstreamClientOptions> = {}) {
+async function setup(fake: FakeOptions = {}, { failCallsWith, ...options }: SetupOptions = {}) {
   const server = new Server(
     { name: "fake-upstream", version: "9.9.9" },
     { capabilities: { tools: { listChanged: fake.listChanged ?? false } } },
@@ -54,6 +60,11 @@ async function setup(fake: FakeOptions = {}, options: Partial<UpstreamClientOpti
   );
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
+  if (failCallsWith !== undefined) {
+    const send = clientSide.send.bind(clientSide);
+    clientSide.send = (message, sendOptions) =>
+      "method" in message && message.method === "tools/call" ? Promise.reject(failCallsWith) : send(message, sendOptions);
+  }
   const client = new UpstreamClient(() => clientSide, { serverId: "dokploy", ...options });
   open.push(client, server);
   return { client, server };
@@ -184,16 +195,40 @@ describe("callTool", () => {
   });
 
   it("calls a transport failure on a write outcome_unknown, and on a read upstream_unavailable", async () => {
-    const { client } = await setup({}, {});
+    const { client } = await setup({}, { failCallsWith: new Error("socket reset") });
     await client.connect();
-    // Reach the transport the client is using and make the next send fail the
-    // way a reset socket does: after the caller handed the request over.
-    const transport = (client as unknown as { client: { transport: { send: (message: unknown) => Promise<void> } } }).client.transport;
-    transport.send = () => Promise.reject(new Error("socket reset"));
     const write = await rejection(client.callTool("t", {}, { mayWrite: true }));
     const read = await rejection(client.callTool("t", {}, { mayWrite: false }));
     expect(write.code).toBe("outcome_unknown");
     expect(read.code).toBe("upstream_unavailable");
+  });
+
+  it("maps HTTP refusals the same for reads and writes, and other statuses by whether the call writes", async () => {
+    const cases: readonly [number, boolean, string][] = [
+      [401, true, "auth_failed"],
+      [403, false, "auth_failed"],
+      [429, true, "rate_limited"],
+      [502, true, "outcome_unknown"],
+      [502, false, "upstream_unavailable"],
+    ];
+    for (const [status, mayWrite, code] of cases) {
+      const { client } = await setup({}, { failCallsWith: new StreamableHTTPError(status, "nope") });
+      await client.connect();
+      const error = await rejection(client.callTool("t", {}, { mayWrite }));
+      expect([status, mayWrite, error.code]).toEqual([status, mayWrite, code]);
+      expect(error.upstreamStatus).toBe(status);
+    }
+  });
+
+  it("sends nothing on a connection that is not up, and says the write did not run", async () => {
+    const { client, server } = await setup();
+    await client.connect();
+    await server.close();
+    const write = await rejection(client.callTool("t", {}, { mayWrite: true }));
+    expect(write.code).toBe("upstream_unavailable");
+
+    const never = new UpstreamClient(() => InMemoryTransport.createLinkedPair()[0], { serverId: "dokploy" });
+    expect((await rejection(never.callTool("t", {}, { mayWrite: true }))).code).toBe("upstream_unavailable");
   });
 
   it("scrubs configured secrets out of upstream error text", async () => {
