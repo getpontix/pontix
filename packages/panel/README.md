@@ -109,7 +109,7 @@ Next to the status file (same directory), `pontix serve` appends `audit.jsonl`: 
 
 ### `mcpServers` in `panel.json`
 
-`panel.json` also carries an optional `mcpServers` key for the upcoming MCP servers feature ([#176](https://github.com/getpontix/pontix/issues/176)): external MCP servers Pontix will connect to as a client. Nothing reads it yet; the schema and its validation live in `@pontix/core` (`parseMcpServers`). It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
+`panel.json` also carries an optional `mcpServers` key for external MCP servers ([#176](https://github.com/getpontix/pontix/issues/176)) that Pontix connects to as a client. `pontix serve` reads it at start and follows later saves; the schema and its validation live in `@pontix/core` (`parseMcpServers`). The panel UI to manage it is still to come. It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
 
 ## Update checks, and what the panel contacts on the network
 
