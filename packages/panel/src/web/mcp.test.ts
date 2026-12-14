@@ -371,7 +371,7 @@ describe("test polling and tool picker", () => {
 
 describe("grouped tool picker", () => {
   const GROUPED = [
-    tool({ name: "server-one", enabled: true }),
+    tool({ name: "server-one", enabled: true, description: "Get status" }),
     tool({ name: "application-one", enabled: true, title: "Application One", description: "GET /application.one" }),
     tool({ name: "application-delete", access: "writes", destructive: true, enabled: true, consented: true, description: "Removes it.\nDELETE /application.delete" }),
     tool({ name: "application-list" }),
@@ -387,14 +387,14 @@ describe("grouped tool picker", () => {
 
   it("groups by prefix, alphabetically, with Other last and tools in order", () => {
     const groups = toolGroups(GROUPED);
-    expect(groups.map((g) => g.key)).toEqual(["Zed", "application", "server", ""]);
-    expect(groups[1]!.tools.map((t) => t.name)).toEqual(["application-one", "application-delete", "application-list"]);
+    expect(groups.map((g) => g.key)).toEqual(["application", "server", "Zed", ""]);
+    expect(groups[0]!.tools.map((t) => t.name)).toEqual(["application-one", "application-delete", "application-list"]);
     expect(groups[3]!.tools.map((t) => t.name)).toEqual(["ping"]);
   });
 
   it("shows N of M on per group and the summary numbers", () => {
     const picker = newPicker(GROUPED);
-    expect(groupCount(picker, toolGroups(GROUPED)[1]!)).toEqual({ on: 2, total: 3 });
+    expect(groupCount(picker, toolGroups(GROUPED)[0]!)).toEqual({ on: 2, total: 3 });
     expect(pickerSummary(picker)).toEqual({ on: 3, total: 6, writes: 1 });
     const { state } = open(picker);
     const html = mcpView(state);
@@ -448,6 +448,19 @@ describe("grouped tool picker", () => {
     expect(html).not.toContain("DELETE /application.delete");
     expect(html).toContain("Removes it.");
     expect(html).toContain("Something else");
+    // Prose that starts with an HTTP verb is not an HTTP call.
+    expect(html).toContain("Get status");
+  });
+
+  it("ignores group actions while a save is in flight, and disables their buttons", () => {
+    const { ctl, state, picker } = open(newPicker(GROUPED.map((t) => ({ ...t, enabled: false }))));
+    picker.saving = true;
+    ctl.groupReadOnlyOn("docs", "application");
+    expect(picker.selected["application-one"]).toBe(false);
+    picker.selected["application-one"] = true;
+    ctl.groupAllOff("docs", "application");
+    expect(picker.selected["application-one"]).toBe(true);
+    expect(mcpView(state)).toMatch(/data-group-on="application" disabled/);
   });
 
   it("keeps a group open across a redraw, but does not record the opening forced by a search", () => {

@@ -284,8 +284,8 @@ export function pickerRows(state: AppState, id: string): string {
         `<details class="tgroup" data-group="${esc(group.key)}"${open ? " open" : ""}>` +
         `<summary><span class="gname">${esc(name)}</span> <span class="gcount">${esc(fmt(t.groupCount, { a: on, b: total }))}</span></summary>` +
         `<div class="gacts">` +
-        `<button type="button" class="quiet narrow" data-group-on="${esc(group.key)}" aria-label="${esc(fmt(t.groupOnAria, { a: name }))}">${esc(t.groupOn)}</button>` +
-        `<button type="button" class="quiet narrow" data-group-off="${esc(group.key)}" aria-label="${esc(fmt(t.groupOffAria, { a: name }))}">${esc(t.groupOff)}</button></div>` +
+        `<button type="button" class="quiet narrow" data-group-on="${esc(group.key)}"${picker.saving ? " disabled" : ""} aria-label="${esc(fmt(t.groupOnAria, { a: name }))}">${esc(t.groupOn)}</button>` +
+        `<button type="button" class="quiet narrow" data-group-off="${esc(group.key)}"${picker.saving ? " disabled" : ""} aria-label="${esc(fmt(t.groupOffAria, { a: name }))}">${esc(t.groupOff)}</button></div>` +
         `<ul class="tlist">${group.tools.filter((tool) => shown.has(tool.name)).map((tool) => pickerRow(t, id, picker, tool)).join("")}</ul>` +
         `</details>`
       );

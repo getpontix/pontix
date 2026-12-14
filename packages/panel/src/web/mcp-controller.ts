@@ -466,7 +466,8 @@ export function createMcpController(deps: McpDeps): McpController {
 
     groupReadOnlyOn(id, key) {
       const picker = pane.pickers[id];
-      if (picker === undefined) return;
+      // A save in flight replaces the picker with what was saved: a change now would be lost.
+      if (picker === undefined || picker.saving) return;
       picker.failure = null;
       for (const tool of picker.tools) {
         if (groupKeyOf(tool.name) === key && tool.access === "read-only") picker.selected[tool.name] = true;
@@ -476,7 +477,7 @@ export function createMcpController(deps: McpDeps): McpController {
 
     groupAllOff(id, key) {
       const picker = pane.pickers[id];
-      if (picker === undefined) return;
+      if (picker === undefined || picker.saving) return;
       picker.failure = null;
       for (const tool of picker.tools) {
         if (groupKeyOf(tool.name) !== key) continue;

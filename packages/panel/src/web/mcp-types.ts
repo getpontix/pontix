@@ -324,7 +324,7 @@ export function groupKeyOf(name: string): string {
   return dash <= 0 ? OTHER_GROUP : name.slice(0, dash);
 }
 
-/** Tools grouped by name prefix: groups alphabetical by key, "Other" last, tools in their given order. */
+/** Tools grouped by name prefix: groups alphabetical by key (ignoring case), "Other" last, tools in their given order. */
 export function toolGroups(tools: readonly TestedTool[]): ToolGroup[] {
   const byKey = new Map<string, TestedTool[]>();
   for (const tool of tools) {
@@ -334,7 +334,7 @@ export function toolGroups(tools: readonly TestedTool[]): ToolGroup[] {
     else list.push(tool);
   }
   return [...byKey.entries()]
-    .sort(([a], [b]) => (a === OTHER_GROUP ? 1 : b === OTHER_GROUP ? -1 : a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => (a === OTHER_GROUP ? 1 : b === OTHER_GROUP ? -1 : a.localeCompare(b, "en")))
     .map(([key, list]) => ({ key, tools: list }));
 }
 
@@ -349,7 +349,8 @@ export function pickerSummary(picker: McpPicker): { readonly on: number; readonl
   return { on: on.length, total: picker.tools.length, writes: on.filter((tool) => tool.access === "writes").length };
 }
 
-const HTTP_LINE = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s*$/i;
+// An HTTP call such as `POST /application.create`: an upper-case verb and a path. Prose like "Delete repository" stays.
+const HTTP_LINE = /^\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*\s*$/;
 
 /** The description without lines that only restate the HTTP call (`GET /x`). Empty when nothing else is left. */
 export function descriptionText(tool: TestedTool): string {
