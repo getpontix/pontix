@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.1](https://github.com/getpontix/pontix/compare/pontix@0.27.0...pontix@0.27.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **panel:** fetch a connector's icon at once when its manifest names a new URL ([#171](https://github.com/getpontix/pontix/issues/171)) ([c67dcce](https://github.com/getpontix/pontix/commit/c67dcced53f6d1cd97e06748d85c689c86cd33cc))
+
 ## [0.27.0](https://github.com/getpontix/pontix/compare/pontix@0.26.0...pontix@0.27.0) (2026-12-14)
 
 
