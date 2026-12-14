@@ -124,10 +124,11 @@ function formMarkup(state: AppState, form: McpForm): string {
     `<div role="radiogroup" aria-labelledby="mcp-transport-label" class="transports">` +
     `<label class="check"><input type="radio" name="mcp-transport" value="stdio" checked> ${esc(t.transportStdio)}</label>` +
     `<label class="check"><input type="radio" name="mcp-transport" value="http" disabled> ${esc(t.transportHttp)}</label></div></div>` +
-    field("package", t.fPackage, form.package, ' placeholder="@scope/package"') +
+    `<p class="hint">${esc(t.fTransportHint)}</p>` +
+    field("package", t.fPackage, form.package, ' placeholder="@scope/package"', t.fPackageHint) +
     field("version", t.fVersion, form.version, ' placeholder="1.2.3"', t.fVersionHint) +
-    field("bin", t.fBin, form.bin) +
-    `<fieldset class="envset"><legend>${esc(t.fEnv)}</legend>${rows === "" ? `<p class="hint inline">${esc(t.envNone)}</p>` : rows}` +
+    field("bin", t.fBin, form.bin, "", t.fBinHint) +
+    `<fieldset class="envset"><legend>${esc(t.fEnv)}</legend><p class="hint inline">${esc(t.fEnvHint)}</p>${rows === "" ? `<p class="hint inline">${esc(t.envNone)}</p>` : rows}` +
     `<button type="button" class="quiet narrow" data-env-add>${esc(t.envAdd)}</button></fieldset>` +
     (add ? "" : `<p class="hint">${esc(t.versionChangeNote)}</p>`) +
     ack +

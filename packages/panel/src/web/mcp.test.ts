@@ -96,7 +96,7 @@ describe("add form", () => {
     const html = mcpView(state);
     expect(html).toContain("Third-party code.");
     expect(html).toContain("data-mcp-ack");
-    expect(html).toContain("disabled> Remote (http)");
+    expect(html).toContain("disabled> The service offers its own MCP server at a URL");
   });
   it("validates id, package, version, env names and the acknowledgement", () => {
     const form = newForm();
