@@ -82,6 +82,17 @@ client needs a single entry however many connectors are installed. It owns:
 
 Adapter authors never edit this package.
 
+External MCP servers (`mcpServers` in `panel.json`) go through a write gate of
+their own. A tool the upstream marks `readOnlyHint: true` is served unless the
+owner switched it off. Any other tool is served only when the owner switched it
+on **and** confirmed it as a write: the confirmation records a fingerprint of
+the tool's input schema, annotations and description, and counts only while the
+tool as listed now still matches it. Global `allowWrites` still opens such a
+tool without a confirmation, as it does for connectors. A tool whose
+confirmation stopped matching (or that stopped being read-only) is withdrawn and
+reported as `needsConsent` in `pontix_status`, and the call is refused rather
+than forwarded; the runtime never edits `panel.json`, the panel asks again.
+
 #### Several accounts of one module
 
 A module can serve several accounts of the same service, and no adapter knows

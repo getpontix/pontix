@@ -262,6 +262,7 @@ export async function startModules(
     reporter,
     // What a proxied tool may not be called: a connector's tool, or our own.
     reserved: () => new Set([...currentModules().flatMap((module) => module.tools), qualifiedToolName("pontix", "status")]),
+    onStatus: () => reporter?.mcpServers(hub.statuses()),
     onChange: () => {
       for (const server of connected.keys()) server.sendToolListChanged();
     },
@@ -652,7 +653,7 @@ export async function startModules(
           handles.set(slot.resolved.adapter.id, slot.current.register(server));
         }
       }
-      registerStatusTool(server, currentModules);
+      registerStatusTool(server, currentModules, () => hub.statuses());
       installProxyHandlers(server, hub);
       connected.set(server, handles);
       // Forgotten when its client goes: a server nobody is connected to has no

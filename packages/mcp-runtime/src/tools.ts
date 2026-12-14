@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { describeError } from "./describe-error.js";
 import { parseWriteGrant, refusal, writeGrantedFor, type ModuleStatus, type ServeOptions } from "./options.js";
+import type { ExternalServerStatus } from "./external/hub.js";
 import type { StatusReporter } from "./report.js";
 
 /**
@@ -249,17 +250,31 @@ export function registerStatusTool(
   server: McpServer,
   /** A function when the answer can change while the server runs, as accounts do. */
   modules: readonly ModuleStatus[] | (() => readonly ModuleStatus[]),
+  /** The external MCP servers, when this server runs any. Listed only when there is at least one. */
+  externalServers?: () => readonly ExternalServerStatus[],
 ): void {
   server.registerTool(
     qualifiedToolName("pontix", "status"),
     {
       description:
-        "List the connector modules this server loaded, as it is now: which are ready, and for any that are not, what to fix and which environment variables it reads.",
+        "List the connector modules this server loaded, as it is now: which are ready, and for any that are not, what to fix and which environment variables it reads. Also lists external MCP servers, with the tools of theirs the owner has to confirm again (needsConsent).",
       inputSchema: z.object({}),
     },
-    async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify({ modules: typeof modules === "function" ? modules() : modules }, null, 2) }],
-    }),
+    async () => {
+      const mcpServers = externalServers?.() ?? [];
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              { modules: typeof modules === "function" ? modules() : modules, ...(mcpServers.length === 0 ? {} : { mcpServers }) },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
   );
 }
 

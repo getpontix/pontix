@@ -1,4 +1,4 @@
-import { PontixError, type McpServerConfig } from "@pontix/core";
+import { PontixError, toolFingerprint, type McpServerConfig } from "@pontix/core";
 import { refusal, type ServeOptions } from "../options.js";
 import { describeError, qualifiedToolName } from "../tools.js";
 import type { UpstreamCallResult, UpstreamClient, UpstreamTool } from "./client.js";
@@ -32,7 +32,11 @@ export interface ProxiedTool {
   readonly mayWrite: boolean;
 }
 
-export type SkipReason = "bad_name" | "collision" | "writes_not_allowed";
+/**
+ * `needs_consent`: the owner wants this tool (or it was on as read-only) but it
+ * may write and no valid confirmation covers the tool as it is now.
+ */
+export type SkipReason = "bad_name" | "collision" | "needs_consent";
 
 export interface SkippedTool {
   readonly serverId: string;
@@ -43,6 +47,16 @@ export interface SkippedTool {
 export interface Selection {
   readonly exposed: readonly ProxiedTool[];
   readonly skipped: readonly SkippedTool[];
+}
+
+/**
+ * Whether the owner's recorded confirmation covers this tool exactly as it is
+ * listed now. An entry with no fingerprint (written before they existed) never
+ * does: nothing says what the owner read.
+ */
+export function isConsented(tool: UpstreamTool, writeConsent: McpServerConfig["writeConsent"]): boolean {
+  const consent = writeConsent !== undefined && Object.hasOwn(writeConsent, tool.name) ? writeConsent[tool.name] : undefined;
+  return consent?.fingerprint !== undefined && consent.fingerprint === toolFingerprint(tool);
 }
 
 /**
@@ -69,6 +83,9 @@ export function selectProxyTools(args: {
   readonly serverId: string;
   readonly upstream: readonly UpstreamTool[];
   readonly tools: McpServerConfig["tools"];
+  readonly writeConsent?: McpServerConfig["writeConsent"] | undefined;
+  /** Tools this server listed read-only on an earlier list; one that now may write is reported, not silently dropped. */
+  readonly wasReadOnly?: ReadonlySet<string> | undefined;
   readonly taken: ReadonlySet<string>;
   readonly options: Pick<ServeOptions, "allowWrites">;
 }): Selection {
@@ -81,21 +98,33 @@ export function selectProxyTools(args: {
   };
 
   for (const tool of upstream) {
-    if (!isSelected(tool, tools)) continue;
+    const mayWrite = tool.annotations?.readOnlyHint !== true;
     const name = qualifiedToolName(serverId, tool.name);
-    if (!TOOL_NAME.test(tool.name) || name.length > MAX_TOOL_NAME_CHARS) {
-      skip(tool, "bad_name");
+    if (!isSelected(tool, tools)) {
+      // Off, and nobody turned it off: a tool that was read-only and is not any
+      // more, which the owner has never confirmed as a write.
+      const chosen = Object.hasOwn(tools, tool.name) ? tools[tool.name] : undefined;
+      if (chosen === undefined && mayWrite && args.wasReadOnly?.has(tool.name) === true && TOOL_NAME.test(tool.name) && !taken.has(name)) {
+        skip(tool, "needs_consent");
+      }
       continue;
     }
-    const mayWrite = tool.annotations?.readOnlyHint !== true;
-    // The one write rule connector tools answer to, not a copy of it.
-    if (refusal({ readOnly: !mayWrite }, { moduleId: serverId, qualifiedName: name, toolName: tool.name }, options)?.gate === "writes") {
-      skip(tool, "writes_not_allowed");
+    if (!TOOL_NAME.test(tool.name) || name.length > MAX_TOOL_NAME_CHARS) {
+      skip(tool, "bad_name");
       continue;
     }
     if (used.has(name)) {
       skip(tool, "collision");
       continue;
+    }
+    // A write tool is exposed on the owner's confirmation of exactly this tool,
+    // or on the global grant connector write tools answer to (the one rule, not
+    // a copy of it). Selected by default only ever means read-only.
+    if (mayWrite && !isConsented(tool, args.writeConsent)) {
+      if (refusal({ readOnly: false }, { moduleId: serverId, qualifiedName: name, toolName: tool.name }, options)?.gate === "writes") {
+        skip(tool, "needs_consent");
+        continue;
+      }
     }
     used.add(name);
     // `execution` is task support, which Pontix does not proxy: advertising it

@@ -4,6 +4,7 @@ import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
 import type { UpstreamClient, UpstreamTool } from "./client.js";
+import { qualifiedToolName } from "../tools.js";
 import { errorResult, forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
 
@@ -40,6 +41,8 @@ export interface ExternalHubDeps {
   readonly reserved: () => ReadonlySet<string>;
   /** The served tool list changed; tell every connected client. */
   readonly onChange: () => void;
+  /** What `statuses()` would say may have changed: publish it. Called after every announce. */
+  readonly onStatus?: () => void;
   /** Throws when the server cannot be set up at all, which the hub reports as its problem. */
   readonly createSupervisor: (id: string, config: McpStdioServerConfig) => SupervisorLike;
   /** Injected so tests need no real waiting. Used for re-list retries. */
@@ -61,6 +64,14 @@ export interface ExternalServerStatus {
   readonly tools: readonly string[];
   /** Present while the server's tool list is unknown because listing it failed. */
   readonly listing?: string;
+  /**
+   * Upstream tool names the owner has to confirm again: enabled, but they may
+   * write and no confirmation covers the tool as it is now (never confirmed, a
+   * changed schema, annotations or description, or a tool that stopped being
+   * read-only). Not served until they do. The runtime never edits `panel.json`;
+   * the panel reads this and asks.
+   */
+  readonly needsConsent: readonly string[];
 }
 
 interface Entry {
@@ -74,6 +85,8 @@ interface Entry {
   /** Why the tool list is unknown, until a list succeeds. */
   listProblem?: string;
   relistRetries: number;
+  /** Names seen read-only on a successful list, to notice one that stops being. */
+  wasReadOnly: Set<string>;
   relistTimer?: unknown;
   /** Orders re-lists: an older answer that lands late is dropped. */
   listing: number;
@@ -174,13 +187,30 @@ export class ExternalHub {
     return this.effective().exposed.map((tool) => tool.definition);
   }
 
+  /**
+   * Whether a call to this name is answered here: served tools, and tools that
+   * need confirmation again, so a client that still holds the name gets a clear
+   * refusal rather than "not found".
+   */
   has(name: string): boolean {
-    return this.effective().exposed.some((tool) => tool.name === name);
+    const { exposed, skipped } = this.effective();
+    return exposed.some((tool) => tool.name === name) || skipped.some((skip) => skip.reason === "needs_consent" && qualifiedToolName(skip.serverId, skip.upstreamName) === name);
   }
 
   async call(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
-    const tool = this.effective().exposed.find((candidate) => candidate.name === name);
+    // Decided against the tool as listed right now, not as it was when the client
+    // saw it: a confirmation that stopped matching since is not honoured.
+    const { exposed, skipped } = this.effective();
+    const tool = exposed.find((candidate) => candidate.name === name);
     if (tool === undefined) {
+      if (skipped.some((skip) => skip.reason === "needs_consent" && qualifiedToolName(skip.serverId, skip.upstreamName) === name)) {
+        return errorResult(
+          new PontixError(
+            "not_supported",
+            `The tool ${name} may change things and the owner's confirmation no longer covers it (it changed, or was never confirmed). Ask the owner to confirm it again in the control panel; nothing was sent.`,
+          ),
+        );
+      }
       return errorResult(new PontixError("upstream_changed", `The tool ${name} is no longer offered.`));
     }
     const startedAt = Date.now();
@@ -208,7 +238,7 @@ export class ExternalHub {
   }
 
   statuses(): ExternalServerStatus[] {
-    const exposed = this.effective().exposed;
+    const { exposed, skipped } = this.effective();
     return [...this.entries.values()].map((entry) => {
       const status = entry.supervisor?.status;
       const problem = entry.problem ?? status?.error?.message;
@@ -217,6 +247,7 @@ export class ExternalHub {
         state: status?.state ?? "unavailable",
         ...(problem === undefined ? {} : { problem }),
         tools: exposed.filter((tool) => tool.serverId === entry.id).map((tool) => tool.name),
+        needsConsent: skipped.filter((skip) => skip.serverId === entry.id && skip.reason === "needs_consent").map((skip) => skip.upstreamName),
         ...(entry.listProblem === undefined ? {} : { listing: entry.listProblem }),
       };
     });
@@ -249,6 +280,7 @@ export class ExternalHub {
   announce(): void {
     const { exposed, skipped } = this.effective();
     this.logSkips(skipped);
+    this.deps.onStatus?.();
     const now = JSON.stringify(exposed.map((tool) => tool.definition));
     if (now === this.served) return;
     this.served = now;
@@ -276,7 +308,7 @@ export class ExternalHub {
         this.loggedProblems.set(id, problem);
         this.deps.logger.warn("mcp server unavailable", { server: id, problem });
       }
-      this.entries.set(id, { id, config, key, problem, upstream: [], listing: 0, relistRetries: 0 });
+      this.entries.set(id, { id, config, key, problem, upstream: [], listing: 0, relistRetries: 0, wasReadOnly: new Set() });
     };
     if (connectorIds.has(id)) return failed("its id is the id of a connector");
     if (config.transport !== "stdio") return failed("remote servers are not supported yet");
@@ -288,7 +320,7 @@ export class ExternalHub {
       return failed(error instanceof Error ? error.message : String(error));
     }
     this.loggedProblems.delete(id);
-    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0, relistRetries: 0 };
+    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0, relistRetries: 0, wasReadOnly: new Set() };
     // Each reconnect is a new client, so the subscription to its list changes is
     // made again and the list is read again: tools that appeared or went while
     // the server was away show up here.
@@ -322,6 +354,12 @@ export class ExternalHub {
       // A newer re-list, or a server dropped meanwhile, has the last word.
       if (this.closed || order !== entry.listing || this.entries.get(entry.id) !== entry) return;
       entry.upstream = tools;
+      // Remembered across lists (and across a reconnect that empties `upstream`):
+      // a name stays until the upstream stops listing it, so a flip to "may write"
+      // is seen against what the owner last relied on.
+      const listed = new Set(tools.map((tool) => tool.name));
+      for (const name of [...entry.wasReadOnly]) if (!listed.has(name)) entry.wasReadOnly.delete(name);
+      for (const tool of tools) if (tool.annotations?.readOnlyHint === true) entry.wasReadOnly.add(tool.name);
       delete entry.listProblem;
       entry.relistRetries = 0;
     } catch (error) {
@@ -366,6 +404,8 @@ export class ExternalHub {
         serverId: entry.id,
         upstream: entry.upstream,
         tools: entry.config.tools,
+        writeConsent: entry.config.writeConsent,
+        wasReadOnly: entry.wasReadOnly,
         taken,
         options: this.deps.options,
       });
