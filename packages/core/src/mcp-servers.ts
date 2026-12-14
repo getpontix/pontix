@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MODULE_ID } from "./third-party-consent.js";
 
 /**
@@ -39,6 +40,56 @@ export interface McpLimits {
 export interface McpWriteConsent {
   readonly confirmedAt: string;
   readonly annotations: Readonly<Record<string, unknown>>;
+  /**
+   * `toolFingerprint` of the tool as the owner confirmed it. Absent in an entry
+   * written before fingerprints existed; such an entry never counts as consent,
+   * because nothing says what the owner actually read.
+   */
+  readonly fingerprint?: string;
+}
+
+/**
+ * A stable hash of what the owner read when confirming a write tool: its title,
+ * input schema, annotations and description. The runtime recomputes it from
+ * the tool as currently listed, and consent holds only while the two match.
+ *
+ * The title is in too, top-level and inside the annotations (`annotations.title`,
+ * which the annotations already carry): the model is shown it as well.
+ *
+ * The description is in on purpose. It is text the model is shown and acts on,
+ * so it is the injection surface: a tool whose behaviour is unchanged but whose
+ * description now says something else is not the tool that was confirmed.
+ * Object key order does not matter (the upstream may reorder keys between
+ * versions without changing anything); array order does, as it is meaning in
+ * a schema (`required`, `enum`, `anyOf`).
+ *
+ * The panel (EXT-7) must call this same function when recording a consent.
+ */
+export function toolFingerprint(tool: {
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly inputSchema: unknown;
+  readonly annotations?: unknown;
+}): string {
+  const canonical = canonicalJson({
+    title: tool.title ?? null,
+    description: tool.description ?? null,
+    inputSchema: tool.inputSchema ?? null,
+    annotations: tool.annotations ?? null,
+  });
+  return `sha256-${createHash("sha256").update(canonical).digest("hex")}`;
+}
+
+/** JSON with object keys sorted at every depth, so equal values give equal text. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 interface McpServerCommon {
@@ -274,9 +325,12 @@ function readWriteConsent(value: unknown, fail: Fail): { writeConsent?: Record<s
       fail(`writeConsent.${tool}.confirmedAt must be a date`);
     }
     if (!isRecord(entry["annotations"])) fail(`writeConsent.${tool}.annotations must be an object`);
+    const fingerprint = entry["fingerprint"];
+    if (fingerprint !== undefined && typeof fingerprint !== "string") fail(`writeConsent.${tool}.fingerprint must be a string`);
     put(consent, tool, {
       confirmedAt: confirmedAt as string,
       annotations: { ...(entry["annotations"] as Record<string, unknown>) },
+      ...(fingerprint === undefined ? {} : { fingerprint: fingerprint as string }),
     });
   }
   return Object.keys(consent).length === 0 ? {} : { writeConsent: consent };

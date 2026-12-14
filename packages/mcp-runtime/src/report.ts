@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { ExternalServerStatus } from "./external/hub.js";
 import type { ModuleStatus } from "./options.js";
 
 /**
@@ -37,6 +38,12 @@ export interface StatusReport {
   readonly pid: number;
   readonly modules: readonly ModuleStatus[];
   /**
+   * The external MCP servers, as they are now. Absent when none is configured, and
+   * in a report from a server that predates them. Carries state, reasons and tool
+   * names only: never an env value, a header or a secret.
+   */
+  readonly mcpServers?: readonly ExternalServerStatus[];
+  /**
    * Whether the server runs with `allowThirdPartyData`, which serves every tool
    * that returns other people's data whatever the operator agreed to per tool.
    * Written by every server that knows the flag; absent in a report from an
@@ -66,6 +73,7 @@ export class StatusReporter {
   readonly #startedAt = Date.now();
   readonly #allowThirdPartyData: boolean | undefined;
   #modules: readonly ModuleStatus[] = [];
+  #mcpServers: readonly ExternalServerStatus[] = [];
   #events: CallEvent[] = [];
 
   constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined } = {}) {
@@ -75,6 +83,13 @@ export class StatusReporter {
 
   modules(modules: readonly ModuleStatus[]): void {
     this.#modules = modules;
+    this.#flush();
+  }
+
+  /** Written only when something changed: this is called after every tool list change. */
+  mcpServers(servers: readonly ExternalServerStatus[]): void {
+    if (JSON.stringify(servers) === JSON.stringify(this.#mcpServers)) return;
+    this.#mcpServers = servers;
     this.#flush();
   }
 
@@ -96,6 +111,7 @@ export class StatusReporter {
       updatedAt: Date.now(),
       pid: process.pid,
       modules: this.#modules,
+      ...(this.#mcpServers.length === 0 ? {} : { mcpServers: this.#mcpServers }),
       ...(this.#allowThirdPartyData === undefined ? {} : { allowThirdPartyData: this.#allowThirdPartyData }),
       events: this.#events,
     };
