@@ -171,12 +171,23 @@ function catalogField(state: AppState, form: McpForm, field: CatalogEnvField): s
   return (
     `<div class="kv" data-cat-field="${esc(name)}"><label class="k" for="mcp-cat-${esc(name)}">${esc(field.label[locale])}` +
     `${field.required ? "" : ` <span class="faint">${esc(t.catOptional)}</span>`}</label>` +
-    `<input id="mcp-cat-${esc(name)}" data-mcp-cat="${esc(name)}" type="${secret ? "password" : "text"}" ` +
-    `${secret ? 'autocomplete="new-password"' : 'autocomplete="off"'} spellcheck="false" value="${esc(form.values[name] ?? "")}"` +
-    `${field.placeholder === undefined ? "" : ` placeholder="${esc(field.placeholder)}"`}` +
-    `${field.required ? ' required aria-required="true"' : ""}${described}>` +
+    (field.options === undefined
+      ? `<input id="mcp-cat-${esc(name)}" data-mcp-cat="${esc(name)}" type="${secret ? "password" : "text"}" ` +
+        `${secret ? 'autocomplete="new-password"' : 'autocomplete="off"'} spellcheck="false" value="${esc(form.values[name] ?? "")}"` +
+        `${field.placeholder === undefined ? "" : ` placeholder="${esc(field.placeholder)}"`}` +
+        `${field.required ? ' required aria-required="true"' : ""}${described}>`
+      : catalogSelect(form, field, locale, described)) +
     `${error}<span class="hint inline" id="mcp-hint-${esc(name)}">${esc(field.hint[locale])}</span></div>`
   );
+}
+
+/** A closed-list field as a dropdown, the current value selected. */
+function catalogSelect(form: McpForm, field: CatalogEnvField, locale: AppState["locale"], described: string): string {
+  const current = form.values[field.name] ?? "";
+  const options = (field.options ?? [])
+    .map((option) => `<option value="${esc(option.value)}"${option.value === current ? " selected" : ""}>${esc(option.label[locale])}</option>`)
+    .join("");
+  return `<select id="mcp-cat-${esc(field.name)}" data-mcp-cat="${esc(field.name)}"${field.required ? ' required aria-required="true"' : ""}${described}>${options}</select>`;
 }
 
 /** The short form for a catalog entry: a name, the entry's fields and the acknowledgement. */

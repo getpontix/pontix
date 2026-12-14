@@ -90,7 +90,7 @@ Choose **Add MCP server**, then **Dokploy**, and fill in:
 | --- | --- |
 | Your Dokploy URL | For example `https://dokploy.example.lan` |
 | API key | The key from step 1 |
-| Tool set | `deploy` (already filled in) |
+| Which tools to offer | "Deploying apps", already selected. The dropdown lists every preset in the table above |
 
 The name is `dokploy`, and the package, version `0.30.7` and integrity come with the catalog entry. Tick the acknowledgement and save.
 

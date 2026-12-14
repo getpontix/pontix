@@ -180,7 +180,11 @@ describe("catalog chooser and form", () => {
     expect(html).toContain('id="mcp-f-id" data-mcp-f="id" value="dokploy"');
     expect(html).toMatch(/data-mcp-cat="DOKPLOY_URL" type="text"/);
     expect(html).toMatch(/data-mcp-cat="DOKPLOY_API_KEY" type="password" autocomplete="new-password"/);
-    expect(html).toMatch(/data-mcp-cat="DOKPLOY_TOOL_PRESET"[^>]*value="deploy"/);
+    // The tool set is a dropdown, never free text: an unknown value would silently mean all 604 tools.
+    expect(html).toMatch(/<select id="mcp-cat-DOKPLOY_TOOL_PRESET" data-mcp-cat="DOKPLOY_TOOL_PRESET"/);
+    expect(html).toContain('<option value="deploy" selected>Deploying apps (recommended)');
+    expect(html).toContain('<option value="all">Everything: all 604 tools');
+    expect(html).not.toMatch(/<input[^>]*data-mcp-cat="DOKPLOY_TOOL_PRESET"/);
     expect(html).toContain('placeholder="https://dokploy.example.com"');
     expect(html).toContain("Your Dokploy URL");
     expect(html).toContain("Stored encrypted; never shown again.");
