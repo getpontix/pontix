@@ -34,6 +34,7 @@ import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
+import { McpServersApi, parseMcpServersRoute } from "./mcp-servers-api.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
@@ -235,6 +236,18 @@ export function createPanel(options: PanelOptions): {
   const container = options.container ?? inContainer();
   // The layer exists only for a container: anywhere else the package manager updates.
   const layer = container ? (options.moduleLayer ?? undefined) : undefined;
+  const mcpServers = new McpServersApi({
+    configPath: options.configPath,
+    secrets: options.secrets,
+    statusFile: options.sources.statusFile,
+    // A server may not take the id of a connector, whether it is installed or only listed.
+    // When the installed ones cannot be read the answer is "unknown", never "none".
+    connectorIds: async () => {
+      const inspected = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+      if (inspected === null) return null;
+      return new Set([...inspected.modules.map((module) => module.id), ...readCatalog(options.catalogPath).map((entry) => entry.id)]);
+    },
+  });
   const updater = new Updater({
     checker: updates,
     container,
@@ -242,7 +255,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks }).catch((error: unknown) => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers }).catch((error: unknown) => {
       // panel.json turned unreadable between a route's check and its write:
       // writeConfig refused, so the answer is the same refusal, not a 500.
       if (error instanceof ConfigUnreadableError && !response.headersSent) {
@@ -352,6 +365,7 @@ async function handle(
     readonly loginSessions: LoginSessions;
     readonly confirming: BackgroundConfirmations;
     readonly humanChecks: HumanChecks;
+    readonly mcpServers: McpServersApi;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -530,6 +544,18 @@ async function handle(
   if (request.method === "POST" && url.pathname === "/api/logout") {
     response.setHeader("set-cookie", `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
     send(response, 200, { signedIn: false });
+    return;
+  }
+
+  // External MCP servers: its own section, after the session gate like every route here.
+  const mcpRoute = parseMcpServersRoute(request.method, url.pathname);
+  if (mcpRoute !== undefined) {
+    await registry.mcpServers.handle(mcpRoute, {
+      request,
+      response,
+      csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
+      readBody: (limit) => readJson(request, limit),
+    });
     return;
   }
 
@@ -1623,11 +1649,11 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 }
 
 /** Bounded, because an unauthenticated endpoint must not be a memory sink. */
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
+async function readJson(request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown> | undefined> {
   let raw = "";
   for await (const chunk of request) {
     raw += chunk;
-    if (raw.length > MAX_BODY_BYTES) {
+    if (raw.length > limit) {
       request.destroy();
       return undefined;
     }
