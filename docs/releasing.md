@@ -98,10 +98,11 @@ Rules that make the PR right:
   does, a plain request, and fails on one that would not show; the `icons`
   workflow runs it on any PR that changes a connector's `package.json`. A site
   behind bot protection often refuses `/favicon.ico` but serves the same file
-  from the static host its own `<link rel="icon">` names: use that. Only when
-  there is none, and the connector declares `browserOrigins` covering the
-  icon, is it a warning (`browser only`): that icon shows once the panel's
-  browser has passed the site's check.
+  from the static host its own `<link rel="icon">` names: use that. A refusal
+  of that kind (a 403, or a web page where the image belongs) on an origin the
+  connector declares in `browserOrigins` is only a warning (`browser only`):
+  that icon shows once the panel's browser has passed the site's check. A
+  network error or a 5xx is tried once more before it counts.
 
 ### One-time setup
 

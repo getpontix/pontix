@@ -9,12 +9,14 @@ on:
       - "adapters/*/package.json"
       - "scripts/check-icons.mjs"
       - "packages/panel/src/icon-fetch.ts"
+      - "packages/panel/src/icons.ts"
   push:
     branches: [main]
     paths:
       - "adapters/*/package.json"
       - "scripts/check-icons.mjs"
       - "packages/panel/src/icon-fetch.ts"
+      - "packages/panel/src/icons.ts"
   workflow_dispatch:
 
 permissions:
