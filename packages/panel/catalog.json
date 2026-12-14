@@ -77,6 +77,13 @@
       "category": "marketplace",
       "status": "installable",
       "package": "@pontix/adapter-fotocasa"
+    },
+    {
+      "id": "masmovil",
+      "name": "MásMóvil",
+      "category": "telco",
+      "status": "installable",
+      "package": "@pontix/adapter-masmovil"
     }
   ]
 }

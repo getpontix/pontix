@@ -1,0 +1,62 @@
+{
+  "name": "@pontix/adapter-masmovil",
+  "version": "0.1.0",
+  "description": "Pontix connector for MásMóvil (Spain): your lines, this period's data, minutes and SMS, your plan and add-ons, and your invoices with their PDFs. Read-only; it reads your own account through a real browser where you are signed in.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "masmovil",
+    "telco",
+    "mobile",
+    "invoices",
+    "spain"
+  ],
+  "pontix": {
+    "displayName": "MásMóvil",
+    "category": "telco",
+    "icon": "https://www.masmovil.es/favicon.ico",
+    "browserOrigins": [
+      "https://yosoymas.masmovil.es",
+      "https://api-masmovil.masmovil.es"
+    ],
+    "descriptions": {
+      "en": "Reads your MásMóvil lines, data, minutes and SMS left, plan, add-ons and invoices (with PDFs), read-only.",
+      "es": "Lee tus líneas de MásMóvil, datos, minutos y SMS restantes, plan, extras y facturas (con PDF), solo lectura."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/masmovil"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}
