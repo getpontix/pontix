@@ -193,22 +193,60 @@ const pageFetch = async (args: PageFetchArgs): Promise<PageFetchResult> => {
     ...(args.cors ? { mode: "cors" as const, credentials: "omit" as const } : { credentials: "same-origin" as const }),
   });
   const contentType = response.headers.get("content-type");
-  if (args.responseType === "text") return { status: response.status, contentType, text: await response.text() };
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength > args.maxBytes) return { status: response.status, contentType, text: "", tooLarge: true };
-  const view = new Uint8Array(buffer);
+  const refused = { status: response.status, contentType, text: "", tooLarge: true };
+  // Refused before a byte is read when the site says how big the body is.
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > args.maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    return refused;
+  }
+  const reader = response.body?.getReader();
+  let bytes: Uint8Array;
+  if (reader === undefined) {
+    // No stream to count on (it has none to offer): the whole body is read, then measured.
+    if (args.responseType === "text") {
+      const text = await response.text();
+      return text.length > args.maxBytes ? refused : { status: response.status, contentType, text };
+    }
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > args.maxBytes) return refused;
+    bytes = new Uint8Array(buffer);
+  } else {
+    // A running count, so a body with no (or a false) content-length stops at the cap
+    // instead of being copied whole into the page's memory and then through evaluate.
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > args.maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return refused;
+      }
+      chunks.push(value);
+    }
+    bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+  }
+  if (args.responseType === "text") return { status: response.status, contentType, text: new TextDecoder().decode(bytes) };
   // `String.fromCharCode(...view)` overflows the argument limit on a large array, so it goes in slices of this many bytes.
   const SLICE = 0x8000;
   let binary = "";
-  for (let at = 0; at < view.length; at += SLICE) binary += String.fromCharCode(...view.subarray(at, at + SLICE));
+  for (let at = 0; at < bytes.length; at += SLICE) binary += String.fromCharCode(...bytes.subarray(at, at + SLICE));
   return { status: response.status, contentType, text: "", base64: btoa(binary) };
 };
 
 /**
- * The most a `page.fetch` body may be, as bytes (text is measured as UTF-8 on
- * this side). A connector's page calls return JSON, HTML or an invoice PDF;
- * 20 MiB is far above those, and the cap stops a runaway response from being
- * copied through the browser's evaluate channel into this process.
+ * The most a `page.fetch` body may be, in bytes, for text and base64 alike. It is
+ * enforced inside the page, before the body is copied back: from `content-length`
+ * when the site sends one, and by a running byte count while the body streams,
+ * which stops reading at the cap. A connector's calls return JSON, HTML or an
+ * invoice PDF; 20 MiB is far above those.
  */
 export const BROWSER_FETCH_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -226,6 +264,8 @@ const pageReadStorage = (args: { readonly storage: "localStorage" | "sessionStor
 /** How long to wait for a site to renew its token after a reload, and how often to look. */
 export const TOKEN_RENEW_TIMEOUT_MS = 15_000;
 export const TOKEN_RENEW_POLL_MS = 250;
+/** After a sign-in is found missing, how long later calls on the same page fail at once instead of reloading and waiting again. */
+export const SIGNED_OUT_MEMORY_MS = 60_000;
 
 /** What `BrowserPool.fetchBytes` hands back: the body as bytes, or `tooLarge` when it passed the limit. */
 export interface BrowserBytesResult {
@@ -534,6 +574,13 @@ class RealBrowserPage implements BrowserPage {
   readonly #page: PwPage;
   readonly #origins: readonly string[];
   readonly #auth: BrowserAuthSpec | undefined;
+  /** The renewal in flight, shared by every fetch of this page that needs one. */
+  #renewal: Promise<BrowserToken> | undefined;
+  /** How many renewals have finished, and the token the last one found: a fetch that was refused by an older token retries with it instead of reloading again. */
+  #renewals = 0;
+  #renewed: BrowserToken | undefined;
+  /** Until when a sign-in that was found missing is not looked for again (epoch ms). */
+  #signedOutUntil = 0;
 
   constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec) {
     this.#page = page;
@@ -593,7 +640,7 @@ class RealBrowserPage implements BrowserPage {
   /** Runs the fixed in-page fetch. Only a GET is retried on a navigation: a POST may already have reached the site, and sending it twice is not this host's call to make. */
   async #run(args: PageFetchArgs): Promise<BrowserFetchResult> {
     const result = await this.#evaluate(pageFetch, args, args.method === "GET");
-    if (result.tooLarge === true || Buffer.byteLength(result.text) > BROWSER_FETCH_MAX_BYTES) {
+    if (result.tooLarge === true) {
       throw new PontixError("upstream_changed", `The response was larger than ${BROWSER_FETCH_MAX_BYTES} bytes, which a page fetch does not return.`);
     }
     return {
@@ -621,22 +668,30 @@ class RealBrowserPage implements BrowserPage {
   }
 
   /**
-   * Runs `args` with the page's token. A token that has expired is renewed
-   * first, and a 401 renews it once and tries again (a 401 means the request was
-   * refused, so sending it again is safe for any method); either way the page
-   * is reloaded at most once per call. The token goes only into the request
-   * header: no result, error message or log carries it.
+   * Runs `args` with the page's token. A token that has expired or is missing is
+   * renewed first, and a 401 renews it once and tries again (a 401 means the
+   * request was refused, so sending it again is safe for any method). Renewal is
+   * shared: fetches of this page that need it at the same time wait for one
+   * reload, and a fetch that was refused by a token an earlier renewal already
+   * replaced retries with the new one without reloading. The token goes only
+   * into the request header: no result, error message or log carries it.
    */
   async #fetchSigned(auth: BrowserAuthSpec, args: PageFetchArgs): Promise<BrowserFetchResult> {
+    // A renewal that is already running is waited for, so this fetch signs with the fresh token.
+    if (this.#renewal !== undefined) await this.#renewal;
     let token = await this.#readToken(auth);
     let renewed = false;
     if (token === undefined || (token.expiresAtMs !== undefined && token.expiresAtMs <= Date.now())) {
-      token = await this.#renewToken(auth, token);
+      token = await this.#renewToken(auth);
       renewed = true;
+    } else {
+      // A usable token is there, so an earlier "signed out" no longer holds.
+      this.#signedOutUntil = 0;
     }
+    const generation = this.#renewals;
     let result = await this.#runWith(auth, args, token);
     if (result.status === 401 && !renewed) {
-      token = await this.#renewToken(auth, token);
+      token = this.#renewals !== generation && this.#renewed !== undefined ? this.#renewed : await this.#renewToken(auth);
       result = await this.#runWith(auth, args, token);
     }
     return result;
@@ -649,45 +704,74 @@ class RealBrowserPage implements BrowserPage {
     try {
       return await this.#run({ ...args, headers });
     } catch (error) {
-      // A transport error is the browser's own text; scrub the token from it in case it was echoed.
-      if (error instanceof PontixError || !(error instanceof Error)) throw error;
-      throw new Error(error.message.split(token.value).join("[token]"));
+      // The browser's own error text may echo the header it was given: scrub the
+      // token from the message of any error, and from what it was caused by.
+      if (!(error instanceof Error)) throw error;
+      const clean = scrub(error.message, token.value);
+      const cause = error.cause instanceof Error ? new Error(scrub(error.cause.message, token.value)) : undefined;
+      if (error instanceof PontixError) {
+        throw new PontixError(error.code, clean, {
+          ...(error.adapterId === undefined ? {} : { adapterId: error.adapterId }),
+          ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }),
+          ...(error.upstreamStatus === undefined ? {} : { upstreamStatus: error.upstreamStatus }),
+          ...(error.upstreamBody === undefined ? {} : { upstreamBody: scrub(error.upstreamBody, token.value) }),
+          ...(cause === undefined ? {} : { cause }),
+        });
+      }
+      throw new Error(clean, cause === undefined ? undefined : { cause });
     }
   }
 
+  /** One renewal at a time per page; see `#doRenew`. A sign-in found missing is remembered for `SIGNED_OUT_MEMORY_MS`. */
+  #renewToken(auth: BrowserAuthSpec): Promise<BrowserToken> {
+    if (this.#renewal !== undefined) return this.#renewal;
+    if (Date.now() < this.#signedOutUntil) return Promise.reject(signedOut(auth));
+    const renewal = this.#doRenew(auth).then(
+      (token) => {
+        this.#renewals += 1;
+        this.#renewed = token;
+        this.#signedOutUntil = 0;
+        return token;
+      },
+      (error: unknown) => {
+        if (error instanceof PontixError && error.code === "auth_required") this.#signedOutUntil = Date.now() + SIGNED_OUT_MEMORY_MS;
+        throw error;
+      },
+    );
+    this.#renewal = renewal;
+    // Cleared whether it settled well or not; the callers hold the promise themselves.
+    const clear = () => {
+      if (this.#renewal === renewal) this.#renewal = undefined;
+    };
+    renewal.then(clear, clear);
+    return renewal;
+  }
+
   /**
-   * Reloads the page so the site renews its own token (its script and cookies
-   * do it, as for a person), then polls the declared storage key until a new
-   * token is there: a different value, or an expiry that moved forward. Bounded
-   * by `TOKEN_RENEW_TIMEOUT_MS`. With nothing usable at the end, the owner has
-   * to sign in: `auth_required`.
+   * Reloads the page so the site renews its own token (its script and cookies do
+   * it, as for a person), then reads the declared storage key. A token that is
+   * not expired is used at once, changed or not: after a 401 on a token that is
+   * still valid there is nothing to wait for. Only a token that is missing or
+   * expired is polled for, bounded by `TOKEN_RENEW_TIMEOUT_MS`. The page must be
+   * exactly on the declared `origin` before storage is read, since that is the
+   * only origin whose storage holds the token; anywhere else, or with nothing
+   * usable at the deadline, the owner is signed out: `auth_required`.
    */
-  async #renewToken(auth: BrowserAuthSpec, previous: BrowserToken | undefined): Promise<BrowserToken> {
+  async #doRenew(auth: BrowserAuthSpec): Promise<BrowserToken> {
     const page = this.#page;
     if (page.reload !== undefined) await page.reload({ waitUntil: "load" }).catch(() => undefined);
     else await page.goto(this.url, { waitUntil: "load" }).catch(() => undefined);
-    const current = this.#page.url?.() ?? "";
-    if (!isAllowedBrowserOrigin(this.#origins, current)) {
-      throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
-    }
     const deadline = Date.now() + TOKEN_RENEW_TIMEOUT_MS;
     for (;;) {
-      const token = await this.#readToken(auth);
-      const fresh = token !== undefined && (token.expiresAtMs === undefined || token.expiresAtMs > Date.now());
-      const moved =
-        token !== undefined &&
-        (previous === undefined ||
-          token.value !== previous.value ||
-          (token.expiresAtMs !== undefined && (previous.expiresAtMs === undefined || token.expiresAtMs > previous.expiresAtMs)));
-      if (token !== undefined && fresh && moved) return token;
-      if (Date.now() >= deadline) {
-        // A token that is still valid is used even if it did not change (a site that renews only near expiry).
-        if (token !== undefined && fresh) return token;
-        throw new PontixError(
-          "auth_required",
-          `There is no valid sign-in for ${safeOrigin(auth.origin)} in the Pontix browser. Sign in to that site there, then try again.`,
-        );
+      const current = this.#page.url?.() ?? "";
+      if (!isAllowedBrowserOrigin(this.#origins, current)) {
+        throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
       }
+      // Declared, but not where the token lives (a sign-in redirect, say): signed out, and no storage is read.
+      if (safeOrigin(current) !== new URL(auth.origin).origin) throw signedOut(auth);
+      const token = await this.#readToken(auth);
+      if (token !== undefined && (token.expiresAtMs === undefined || token.expiresAtMs > Date.now())) return token;
+      if (Date.now() >= deadline) throw signedOut(auth);
       await new Promise((resolve) => setTimeout(resolve, TOKEN_RENEW_POLL_MS));
     }
   }
@@ -741,6 +825,19 @@ class RealBrowserPage implements BrowserPage {
   async close(): Promise<void> {
     await this.#page.close?.().catch(() => undefined);
   }
+}
+
+/** The error for a site the owner is not signed in to; it names the origin only. */
+function signedOut(auth: BrowserAuthSpec): PontixError {
+  return new PontixError(
+    "auth_required",
+    `There is no valid sign-in for ${safeOrigin(auth.origin)} in the Pontix browser. Sign in to that site there, then try again.`,
+  );
+}
+
+/** `text` without any occurrence of `secret`. */
+function scrub(text: string, secret: string): string {
+  return text.split(secret).join("[token]");
 }
 
 /** The origin of a URL for a message, never the whole value: it may carry a token. */

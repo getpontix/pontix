@@ -36,6 +36,27 @@ function validatePath(label: string, path: string): void {
   }
 }
 
+/** A bare https origin on a real domain name: the rule for the page and for every host. */
+function checkOrigin(label: string, value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new BrowserAuthDeclarationError(`The browserAuth ${label} "${value}" is not a URL; it must be an https origin.`);
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    throw new BrowserAuthDeclarationError(`A browserAuth ${label} must be https and carry no credentials.`);
+  }
+  if (url.pathname !== "/" || url.search !== "" || url.hash !== "" || value.includes("?") || value.includes("#")) {
+    throw new BrowserAuthDeclarationError(`The browserAuth ${label} "${value}" must be an origin only: no path, query or fragment.`);
+  }
+  const bare = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(bare) !== 0 || bare === "localhost" || !bare.includes(".")) {
+    throw new BrowserAuthDeclarationError(`The browserAuth ${label} "${url.origin}" must be a public domain name, not an IP address or localhost.`);
+  }
+  return url;
+}
+
 /**
  * Whether a `browserAuth` declaration is safe to act on.
  *
@@ -59,14 +80,9 @@ export function validateBrowserAuth(spec: BrowserAuthSpec, browserOrigins: reado
       // `validateBrowserOrigins` reports a bad entry; one that is not a URL can match nothing here.
     }
   }
-  let origin: URL;
-  try {
-    origin = new URL(spec.origin);
-  } catch {
-    throw new BrowserAuthDeclarationError(`The browserAuth origin "${spec.origin}" is not a URL.`);
-  }
-  if (origin.origin !== spec.origin.replace(/\/$/, "") || !declared.has(origin.origin)) {
-    throw new BrowserAuthDeclarationError(`The browserAuth origin (${origin.origin}) must be a bare origin listed in browserOrigins.`);
+  const origin = checkOrigin("origin", spec.origin);
+  if (!declared.has(origin.origin)) {
+    throw new BrowserAuthDeclarationError(`The browserAuth origin (${origin.origin}) must be listed in browserOrigins.`);
   }
   if (spec.storage !== "localStorage" && spec.storage !== "sessionStorage") {
     throw new BrowserAuthDeclarationError('browserAuth storage must be "localStorage" or "sessionStorage".');
@@ -92,22 +108,7 @@ export function validateBrowserAuth(spec: BrowserAuthSpec, browserOrigins: reado
   }
   const seen = new Set<string>();
   for (const host of spec.hosts) {
-    let url: URL;
-    try {
-      url = new URL(host);
-    } catch {
-      throw new BrowserAuthDeclarationError(`The browserAuth host "${host}" is not a URL; it must be an https origin.`);
-    }
-    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
-      throw new BrowserAuthDeclarationError("A browserAuth host must be https and carry no credentials.");
-    }
-    if (url.pathname !== "/" || url.search !== "" || url.hash !== "" || host.includes("?") || host.includes("#")) {
-      throw new BrowserAuthDeclarationError(`The browserAuth host "${host}" must be an origin only: no path, query or fragment.`);
-    }
-    const bare = url.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(bare) !== 0 || bare === "localhost" || !bare.includes(".")) {
-      throw new BrowserAuthDeclarationError(`The browserAuth host "${url.origin}" must be a public domain name, not an IP address or localhost.`);
-    }
+    const url = checkOrigin("host", host);
     if (!declared.has(url.origin)) {
       throw new BrowserAuthDeclarationError(`The browserAuth host ${url.origin} must also be listed in browserOrigins.`);
     }

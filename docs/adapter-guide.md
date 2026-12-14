@@ -542,15 +542,18 @@ four https origins on a real domain name, and only a fetch to one of them, from 
 page of `origin`, is signed. Open a page of `origin`, then
 `page.fetch("https://api.example.test/v1/x")`; an `authorization` header you pass
 is replaced. When the token has expired or the API answers 401, the runtime
-reloads the page once, waits up to 15 s for the site to renew it, and retries
-once. With no token in storage the call fails with `auth_required` (the owner
-signs in to the site in the Pontix browser). The token never appears in a result,
+reloads the page once (one reload shared by parallel fetches) and retries once;
+a still-valid token is used at once, a missing or expired one is waited for up to
+15 s. Storage is read only while the page is exactly on `origin`. With no usable
+token the call fails with `auth_required` (the owner signs in to the site in the
+Pontix browser), and that is remembered for 60 s per opened page so later calls
+fail fast. The token never appears in a result,
 an error or a log. `browserAuth` is a manifest field only; unlike `browserOrigins`
 it is not needed in `package.json`.
 
 `page.fetch` also takes `responseType: "base64"` for a body that is not text (a
-PDF): the result has `base64` and an empty `text`. Bodies over 20 MiB are refused
-with `upstream_changed`.
+PDF): the result has `base64` and an empty `text`. Any body over 20 MiB, text or
+base64, is refused with `upstream_changed`; the cap is enforced in the page.
 
 ### When the site shows a human check
 

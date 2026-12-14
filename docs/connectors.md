@@ -503,16 +503,24 @@ browserAuth: {
   `localhost`). The header can only be `authorization`.
 - **Expiry.** `expiresPath` is read as unix seconds or milliseconds (a number
   below 1e11 is seconds) or an ISO 8601 date. When it has passed, or the API
-  answers 401, the runtime reloads the page once so the site renews its own token
-  (up to 15 s of waiting), then retries once. Nothing is renewed by Pontix.
-- **No token, no call.** With nothing in storage (the owner is signed out, or the
-  site never renewed it), the call fails with `auth_required`: the owner signs in
-  to the site in the Pontix browser. It is not `human_check_required`, which is
-  for a CAPTCHA the panel can walk the owner through.
+  answers 401, the runtime reloads the page once so the site renews its own token,
+  then retries once. A token that is still valid is used at once; only a missing
+  or expired one is waited for (up to 15 s). Fetches that need a renewal at the
+  same time share one reload, and the storage is read only while the page is
+  exactly on `origin`. Nothing is renewed by Pontix itself.
+- **No token, no call.** With nothing usable in storage (the owner is signed out,
+  or the site never renewed it), the call fails with `auth_required`: the owner
+  signs in to the site in the Pontix browser. It is not `human_check_required`,
+  which is for a CAPTCHA the panel can walk the owner through. That outcome is
+  remembered for 60 s per opened page, so calls right after it fail at once
+  instead of reloading and waiting again; a token that shows up in storage, or a
+  newly opened page, ends it.
 - **Never logged.** The token is not in results, errors or logs.
 
 For a binary answer (a PDF), pass `responseType: "base64"` to `page.fetch`: the
-body comes back in `base64` (and `text` is empty), up to 20 MiB.
+body comes back in `base64` (and `text` is empty). Any body, text or base64, is
+capped at 20 MiB inside the page (by `content-length`, and by counting bytes as it
+streams); a bigger one fails with `upstream_changed`.
 
 A second connector uses it the same way: copy the block, change the origins, the
 key and the path to where that site keeps its token, and keep calling
