@@ -148,6 +148,9 @@ export interface IconFetcherOptions {
   readonly browserTimeoutMs?: number;
 }
 
+/** One failure entry per id and URL: neither contains a space (ids are package-name segments, URLs are checked). */
+const failureKey = (id: string, url: string): string => `${id} ${url}`;
+
 export class IconFetcher {
   readonly #dir: string;
   readonly #fetch: typeof fetch;
@@ -157,7 +160,11 @@ export class IconFetcher {
   readonly #browser: IconBrowser;
   readonly #browserTimeoutMs: number;
   readonly #inFlight = new Map<string, Promise<void>>();
-  /** `browser`: whether the failed attempt could fall back to the browser. */
+  /**
+   * Failed attempts by id and URL, so a URL the manifest names anew is tried at once while each failed one waits
+   * out its hour (an installed version and the registry's latest can name different URLs for the same id).
+   * `browser`: whether the failed attempt could fall back to the browser.
+   */
   readonly #failed = new Map<string, { until: number; browser: boolean }>();
   #warnedAboutDir = false;
 
@@ -176,7 +183,7 @@ export class IconFetcher {
    *
    * Does nothing when the id or URL is malformed, when any file already stands
    * for the id, when this id failed within the last hour (unless the failure had no browser
-   * fallback and this call has one), or when a download
+   * fallback and this call has one, or the manifest now names another URL), or when a download
    * for it is already running. Never throws and never rejects.
    *
    * `browserOrigins` is the connector's declaration, when it has one (read from
@@ -188,12 +195,12 @@ export class IconFetcher {
     if (this.#inFlight.has(id)) return;
     const origins = readBrowserOrigins(browserOrigins);
     const canBrowse = origins !== undefined && isAllowedBrowserOrigin(origins, url);
-    const failed = this.#failed.get(id);
+    const failed = this.#failed.get(failureKey(id, url));
     if (failed !== undefined && failed.until > this.#now() && (failed.browser || !canBrowse)) return;
     if (hasIconFile(this.#dir, id)) return;
 
     const run = this.#download(id, url, origins)
-      .catch((error: unknown) => this.#fail(id, error, canBrowse))
+      .catch((error: unknown) => this.#fail(id, url, error, canBrowse))
       .finally(() => this.#inFlight.delete(id));
     this.#inFlight.set(id, run);
   }
@@ -216,8 +223,10 @@ export class IconFetcher {
     }
   }
 
-  #fail(id: string, error: unknown, browser: boolean): void {
-    this.#failed.set(id, { until: this.#now() + FAILURE_TTL_MS, browser });
+  #fail(id: string, url: string, error: unknown, browser: boolean): void {
+    // Expired entries are dropped as new ones come in, so the map holds only what still blocks a retry.
+    for (const [key, entry] of this.#failed) if (entry.until <= this.#now()) this.#failed.delete(key);
+    this.#failed.set(failureKey(id, url), { until: this.#now() + FAILURE_TTL_MS, browser });
     if (error instanceof BrowserFailure) {
       this.#log(`could not fetch the ${id} icon through the browser (${error.message}); showing lettering instead`);
     } else if (error instanceof DirectoryError) {
