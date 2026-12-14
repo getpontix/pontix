@@ -245,9 +245,15 @@ export function createMcpController(deps: McpDeps): McpController {
       form.saving = true;
       deps.redraw();
       const result = form.mode === "add" ? await api.add(body, state.token) : await api.edit(form.id, body, state.token);
-      if (pane.form !== form) return;
       form.saving = false;
+      // The form may have been closed while the request was in flight; what it did on the server still counts.
+      const open = pane.form === form;
       if (!result.ok) {
+        if (!open) {
+          deps.toast(refusalText(t, result.error, result.message));
+          deps.redraw();
+          return;
+        }
         form.refusal = { code: result.error, message: refusalText(t, result.error, result.message) };
         deps.redraw();
         return;
@@ -258,7 +264,7 @@ export function createMcpController(deps: McpDeps): McpController {
         delete pane.tests[form.id];
         delete pane.pickers[form.id];
       }
-      pane.form = null;
+      if (open) pane.form = null;
       deps.toast(t.mcp.saved);
       deps.redraw();
     },

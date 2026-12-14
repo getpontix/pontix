@@ -129,6 +129,10 @@ describe("add form", () => {
     state.mcp.form.env[0]!.action = "replace";
     const html = mcpView(state);
     expect(html).toMatch(/type="password" autocomplete="new-password" value=""/);
+    // What the owner typed survives a redraw; the server's value never appears.
+    state.mcp.form.env[0]!.value = "typed-secret";
+    expect(mcpView(state)).toMatch(/type="password" autocomplete="new-password" value="typed-secret"/);
+    expect(mcpView(state)).not.toContain("s3cret-from-server");
   });
 });
 
@@ -257,6 +261,40 @@ describe("add flow", () => {
     Object.assign(state.mcp.form!, { id: "docs", package: "@a/b", version: "1.0.0", ack: true });
     await ctl.submitForm();
     expect(mcpView(state)).toContain("belongs to a connector");
+  });
+});
+
+describe("a typed secret in a new row", () => {
+  it("survives a redraw", () => {
+    const state = stateWith();
+    state.mcp.form = newForm();
+    state.mcp.form.env.push({ key: 1, name: "TOKEN", kind: "secret", value: "typed", existing: null, secretSet: false, action: "replace" });
+    expect(mcpView(state)).toMatch(/type="password" autocomplete="new-password" value="typed"/);
+  });
+});
+
+describe("a form closed while saving", () => {
+  it("still updates the list and drops the old test, without reopening the form", async () => {
+    let finish: (value: McpResult<{ server: McpServerView }>) => void = () => undefined;
+    const edit = vi.fn(() => new Promise<McpResult<{ server: McpServerView }>>((resolve) => { finish = resolve; }));
+    const redraw = vi.fn();
+    const state = stateWith();
+    const ctl = createMcpController({ state, api: fakeApi({ edit }), t: () => stringsFor(state), toast: vi.fn(), redraw });
+    ctl.openEdit("docs");
+    state.mcp.form!.version = "1.2.4";
+    state.mcp.form!.ack = true;
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    state.mcp.pickers["docs"] = newPicker(TOOLS);
+    const saving = ctl.submitForm();
+    ctl.closeForm();
+    redraw.mockClear();
+    finish({ ok: true, value: { server: { ...SERVER, version: "1.2.4" } } });
+    await saving;
+    expect(state.mcp.form).toBeNull();
+    expect(state.mcp.list?.servers.find((s) => s.id === "docs")?.version).toBe("1.2.4");
+    expect(state.mcp.tests["docs"]).toBeUndefined();
+    expect(state.mcp.pickers["docs"]).toBeUndefined();
+    expect(redraw).toHaveBeenCalled();
   });
 });
 

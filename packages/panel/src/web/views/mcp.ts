@@ -22,8 +22,9 @@ import { stringsFor, type AppState } from "../state.js";
  * wrote (a tool's name, title and description, a server's name and its problem
  * text) goes through `esc` and is only ever text: those words are an injection
  * surface, and nothing here puts them anywhere but between tags or inside a
- * quoted attribute. No secret value is ever in this markup: a saved secret shows
- * only whether it is set, and a password box is never given a value.
+ * quoted attribute. No secret value from the server is ever in this markup: a
+ * saved secret shows only whether it is set. A password box holds only what the
+ * owner typed in this tab, kept in the form state so a redraw does not erase it.
  */
 
 const LAMPS: Readonly<Record<string, "live" | "bad" | "dark">> = { ready: "live", unavailable: "bad", starting: "dark", stopped: "dark" };
@@ -62,7 +63,7 @@ function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
       `<option value="secret"${row.kind === "secret" ? " selected" : ""}>${esc(t.envKindSecret)}</option></select>` +
       `<label class="sr" for="mcp-env-value-${k}">${esc(t.envValue)}</label>` +
       `<input id="mcp-env-value-${k}" data-env-value="${k}" type="${row.kind === "secret" ? "password" : "text"}" ` +
-      `${row.kind === "secret" ? 'autocomplete="new-password" ' : 'autocomplete="off" '}value="${row.kind === "secret" ? "" : esc(row.value)}"${described}>` +
+      `${row.kind === "secret" ? 'autocomplete="new-password" ' : 'autocomplete="off" '}value="${esc(row.value)}"${described}>` +
       `<button type="button" class="quiet narrow" data-env-drop="${k}" aria-label="${esc(fmt(t.envRemoveAria, { a: row.name === "" ? t.envName : row.name }))}">${esc(t.envRemove)}</button>` +
       `${err}</div>`
     );
@@ -88,7 +89,7 @@ function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
     return (
       `<div class="envrow" data-env-row="${k}">${name}${status}` +
       `<label class="sr" for="mcp-env-value-${k}">${esc(fmt(t.envNewSecretOf, { a: row.name }))}</label>` +
-      `<input id="mcp-env-value-${k}" data-env-value="${k}" type="password" autocomplete="new-password" value=""${described}>` +
+      `<input id="mcp-env-value-${k}" data-env-value="${k}" type="password" autocomplete="new-password" value="${esc(row.value)}"${described}>` +
       `<button type="button" class="quiet narrow" data-env-keep="${k}">${esc(t.cancel)}</button>${err}</div>`
     );
   }
