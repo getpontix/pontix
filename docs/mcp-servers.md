@@ -35,17 +35,29 @@ What it does **not** do:
 
 ## Adding a server
 
+The panel keeps a short catalog of servers it knows. Picking an entry means you never type a package, a version or a variable name: you only give what is yours.
+
 1. Open **MCP servers** in the panel and choose **Add MCP server**.
-2. Fill in:
-   - **Name**: lowercase letters, digits and dashes. It becomes the tool prefix, and must not match a connector id or `pontix`.
-   - **npm package** and **exact version**: `1.2.3`, never a range or a tag.
-   - **Where the MCP program runs**: on this machine. This is about the MCP program, not your service: a service hosted elsewhere is reached at the URL you give in the settings.
-   - **Settings (environment variables)**: each one is either a plain value or a secret. A secret goes to the encrypted credential store and never comes back to the browser; `panel.json` holds only a reference to it.
-3. Tick the acknowledgement that this runs third-party code, and save. A new server starts switched off.
-4. Choose **Test connection**. Pontix installs the package, starts it, lists its tools and stops it. The first install can take a minute.
-5. If the result shows an integrity that is not pinned yet, choose **Pin this integrity**.
+2. Pick an entry, such as **Dokploy**. The chooser shows what each one does and links to its source.
+3. Fill in the form. The name is suggested; the other fields are the ones that are yours, such as a URL and an API key. A key is stored encrypted and never comes back to the browser; `panel.json` holds only a reference to it.
+4. Tick the acknowledgement that this runs third-party code, and save. A new server starts switched off.
+5. Choose **Test connection**. Pontix installs the package, starts it, lists its tools and stops it. The first install can take a minute. The catalog already pins the integrity, so there is nothing to pin.
 6. In the tool list, keep the read-only tools you want and turn on any write tool you need. Each write tool asks for confirmation. Then save.
 7. Switch the server on. `pontix serve` picks the change up without a restart, and connected clients see the new tools.
+
+### Custom server (advanced)
+
+For a server that is not in the catalog, choose **Custom (advanced)** in the chooser. You give the **name** (lowercase letters, digits and dashes; it becomes the tool prefix and must not match a connector id or `pontix`), the **npm package** and its **exact version** (`1.2.3`, never a range or a tag), and the **settings** (environment variables), each a plain value or a secret. The MCP program runs on this machine; a service hosted elsewhere is reached at the URL you put in the settings. After the first **Test connection**, choose **Pin this integrity**, then continue from step 6 above.
+
+### How catalog entries are pinned
+
+Each entry pins an exact version and its sha512 integrity, in `packages/panel/src/web/mcp-catalog.ts`. Pontix never moves them on its own. A maintainer bumps both after reviewing the release, getting the integrity with:
+
+```sh
+npm view @dokploy/mcp@<version> dist.integrity
+```
+
+A test checks that every entry is well formed: a valid name, an exact version, a `sha512-` integrity, unique variable names and labels in both languages.
 
 Running the panel behind a reverse proxy? The proxy must pass the original `Host` header through, or the panel refuses changes to MCP servers. Traefik and Caddy do this by default; nginx needs `proxy_set_header Host $host;`.
 
@@ -72,20 +84,21 @@ In Dokploy, go to **Settings → Profile → API/CLI** and generate a key. A key
 
 ### 2. Add the server in the Pontix panel
 
+Choose **Add MCP server**, then **Dokploy**, and fill in:
+
 | Field | Value |
 | --- | --- |
-| Name | `dokploy` |
-| npm package | `@dokploy/mcp` |
-| Exact version | `0.30.7`, or the version you reviewed |
-| Variable `DOKPLOY_URL` | Plain value: your Dokploy URL, for example `https://dokploy.example.lan` |
-| Variable `DOKPLOY_API_KEY` | Secret: the key from step 1 |
-| Variable `DOKPLOY_TOOL_PRESET` | Plain value: `deploy` |
+| Your Dokploy URL | For example `https://dokploy.example.lan` |
+| API key | The key from step 1 |
+| Tool set | `deploy` (already filled in) |
 
-The URL may point to a private network. The server is the one that connects to it, so the Pontix container must be able to reach that address.
+The name is `dokploy`, and the package, version `0.30.7` and integrity come with the catalog entry. Tick the acknowledgement and save.
+
+The URL may point to a private network or to another server. The MCP program is the one that connects to it, so the Pontix container must be able to reach that address.
 
 ### 3. Test, pin, choose tools
 
-Test the connection, pin the integrity it reports, and review the tools. With the `deploy` preset, the 47 read-only tools start on. They include listing projects (`project-all`), reading an application (`application-one`), its logs (`application-readLogs`) and its deployments (`deployment-all`, `deployment-readLogs`).
+Test the connection and review the tools. The integrity is already pinned by the catalog. With the `deploy` preset, the 47 read-only tools start on. They include listing projects (`project-all`), reading an application (`application-one`), its logs (`application-readLogs`) and its deployments (`deployment-all`, `deployment-readLogs`).
 
 Turn on write tools one by one, only the ones you want your AI to run. A reasonable first set is:
 

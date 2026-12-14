@@ -405,6 +405,17 @@ export interface Strings {
     readonly removeTitle: string;
     readonly removeBody: string;
     readonly removeInvalidBody: string;
+    readonly chooserTitle: string;
+    readonly chooserHint: string;
+    readonly chooserPick: string;
+    readonly chooserPickAria: string;
+    readonly chooserSource: string;
+    readonly chooserCustom: string;
+    readonly chooserCustomWhy: string;
+    readonly chooserCustomOpen: string;
+    readonly catFormTitle: string;
+    readonly catOptional: string;
+    readonly errRequired: string;
   };
   readonly filesTitle: string;
   readonly filesSub: string;
@@ -957,7 +968,18 @@ export const STRINGS: Record<Locale, Strings> = {
       consentConfirm: "Allow this tool",
       removeTitle: "Remove {a}?",
       removeBody: "This deletes its configuration and the secrets stored for it. The installed files stay on disk.",
-      removeInvalidBody: "This deletes the unreadable entry from panel.json."
+      removeInvalidBody: "This deletes the unreadable entry from panel.json.",
+      chooserTitle: "Choose a server to add",
+      chooserHint: "Pick a service from the list and fill in only what is yours, such as a URL and a key. Pontix already knows the program, its exact version and its integrity.",
+      chooserPick: "Choose",
+      chooserPickAria: "Add {a}",
+      chooserSource: "Source and documentation",
+      chooserCustom: "Custom (advanced)",
+      chooserCustomWhy: "For a server that is not in the list: you give the npm package, the exact version and the settings yourself.",
+      chooserCustomOpen: "Add a custom server",
+      catFormTitle: "Add {a}",
+      catOptional: "(optional)",
+      errRequired: "This is required.",
     },
     filesTitle: "Files",
     filesSub: "what connectors saved for you, and what you give them to use",
@@ -1491,7 +1513,18 @@ export const STRINGS: Record<Locale, Strings> = {
       consentConfirm: "Permitir esta herramienta",
       removeTitle: "¿Quitar {a}?",
       removeBody: "Esto borra su configuración y los secretos guardados para él. Los archivos instalados se quedan en disco.",
-      removeInvalidBody: "Esto borra la entrada ilegible de panel.json."
+      removeInvalidBody: "Esto borra la entrada ilegible de panel.json.",
+      chooserTitle: "Elige un servidor para añadir",
+      chooserHint: "Elige un servicio de la lista y rellena solo lo tuyo, como una URL y una clave. Pontix ya conoce el programa, su versión exacta y su integridad.",
+      chooserPick: "Elegir",
+      chooserPickAria: "Añadir {a}",
+      chooserSource: "Código y documentación",
+      chooserCustom: "Personalizado (avanzado)",
+      chooserCustomWhy: "Para un servidor que no está en la lista: tú indicas el paquete de npm, la versión exacta y los ajustes.",
+      chooserCustomOpen: "Añadir un servidor personalizado",
+      catFormTitle: "Añadir {a}",
+      catOptional: "(opcional)",
+      errRequired: "Este campo es obligatorio.",
     },
     filesTitle: "Archivos",
     filesSub: "lo que los conectores guardaron para ti y lo que les das para usar",

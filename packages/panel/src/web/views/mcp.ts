@@ -1,4 +1,5 @@
 import { esc } from "../format.js";
+import { MCP_CATALOG, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText } from "../mcp-controller.js";
 import {
@@ -100,21 +101,40 @@ function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
   );
 }
 
-function formMarkup(state: AppState, form: McpForm): string {
-  const t = stringsFor(state).mcp;
-  const add = form.mode === "add";
-  const field = (name: string, label: string, value: string, extra = "", hint = "") =>
+/** One labelled text input of the custom form, with its inline error and hint. */
+function textField(t: Strings["mcp"], form: McpForm, name: string, label: string, value: string, extra = "", hint = ""): string {
+  return (
     `<div class="kv"><label class="k" for="mcp-f-${name}">${esc(label)}</label>` +
     `<input id="mcp-f-${name}" data-mcp-f="${name}" value="${esc(value)}" autocomplete="off" spellcheck="false"${extra}` +
     `${form.errors[name] === undefined ? "" : ` aria-invalid="true" aria-describedby="mcp-err-${name}"`}>` +
-    `${fieldError(t, form, name)}${hint === "" ? "" : `<span class="hint inline">${esc(hint)}</span>`}</div>`;
+    `${fieldError(t, form, name)}${hint === "" ? "" : `<span class="hint inline">${esc(hint)}</span>`}</div>`
+  );
+}
+
+/** The third-party warning and the checkbox that acknowledges it; both forms use it as is. */
+function ackMarkup(t: Strings["mcp"], form: McpForm): string {
+  return (
+    `<div class="note warn" role="note"><strong>${esc(t.codeWarnTitle)}</strong> ${esc(t.codeWarn)}</div>` +
+    `<label class="check"><input type="checkbox" data-mcp-ack${form.ack ? " checked" : ""}` +
+    `${form.errors["ack"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-ack"'}> ${esc(t.ackLabel)}</label>` +
+    fieldError(t, form, "ack")
+  );
+}
+
+function formButtons(t: Strings["mcp"], form: McpForm): string {
+  return (
+    `<div class="macts"><button type="submit" class="primary narrow" data-mcp-save${form.saving ? " disabled" : ""}>${esc(form.saving ? t.saving : t.save)}</button>` +
+    `<button type="button" class="quiet narrow" data-mcp-cancel>${esc(t.cancel)}</button></div>`
+  );
+}
+
+function formMarkup(state: AppState, form: McpForm): string {
+  if (form.catalog !== null) return catalogFormMarkup(state, form, form.catalog);
+  const t = stringsFor(state).mcp;
+  const add = form.mode === "add";
+  const field = (name: string, label: string, value: string, extra = "", hint = "") => textField(t, form, name, label, value, extra, hint);
   const rows = form.env.map((row) => envRow(t, form, row)).join("");
-  const ack = runsNewCode(form)
-    ? `<div class="note warn" role="note"><strong>${esc(t.codeWarnTitle)}</strong> ${esc(t.codeWarn)}</div>` +
-      `<label class="check"><input type="checkbox" data-mcp-ack${form.ack ? " checked" : ""}` +
-      `${form.errors["ack"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-ack"'}> ${esc(t.ackLabel)}</label>` +
-      fieldError(t, form, "ack")
-    : "";
+  const ack = runsNewCode(form) ? ackMarkup(t, form) : "";
   return (
     `<form class="mform" data-mcp-form="${add ? "add" : esc(form.id)}" novalidate aria-label="${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}">` +
     `<h2>${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}</h2>` +
@@ -132,8 +152,67 @@ function formMarkup(state: AppState, form: McpForm): string {
     `<button type="button" class="quiet narrow" data-env-add>${esc(t.envAdd)}</button></fieldset>` +
     (add ? "" : `<p class="hint">${esc(t.versionChangeNote)}</p>`) +
     ack +
-    `<div class="macts"><button type="submit" class="primary narrow" data-mcp-save${form.saving ? " disabled" : ""}>${esc(form.saving ? t.saving : t.save)}</button>` +
-    `<button type="button" class="quiet narrow" data-mcp-cancel>${esc(t.cancel)}</button></div></form>`
+    formButtons(t, form) +
+    `</form>`
+  );
+}
+
+// -- Catalog ------------------------------------------------------------------------
+
+/** One field of a catalog entry: label, input (hidden characters for a secret), hint and error, all tied together. */
+function catalogField(state: AppState, form: McpForm, field: CatalogEnvField): string {
+  const t = stringsFor(state).mcp;
+  const name = field.name;
+  const locale = state.locale;
+  const error = form.errors[`cat:${name}`] === undefined ? "" : fieldError(t, form, `cat:${name}`);
+  const invalid = error === "" ? "" : ` aria-invalid="true" aria-describedby="mcp-hint-${esc(name)} mcp-err-cat:${esc(name)}"`;
+  const described = error === "" ? ` aria-describedby="mcp-hint-${esc(name)}"` : invalid;
+  const secret = field.kind === "secret";
+  return (
+    `<div class="kv" data-cat-field="${esc(name)}"><label class="k" for="mcp-cat-${esc(name)}">${esc(field.label[locale])}` +
+    `${field.required ? "" : ` <span class="faint">${esc(t.catOptional)}</span>`}</label>` +
+    `<input id="mcp-cat-${esc(name)}" data-mcp-cat="${esc(name)}" type="${secret ? "password" : "text"}" ` +
+    `${secret ? 'autocomplete="new-password"' : 'autocomplete="off"'} spellcheck="false" value="${esc(form.values[name] ?? "")}"` +
+    `${field.placeholder === undefined ? "" : ` placeholder="${esc(field.placeholder)}"`}` +
+    `${field.required ? ' required aria-required="true"' : ""}${described}>` +
+    `${error}<span class="hint inline" id="mcp-hint-${esc(name)}">${esc(field.hint[locale])}</span></div>`
+  );
+}
+
+/** The short form for a catalog entry: a name, the entry's fields and the acknowledgement. */
+function catalogFormMarkup(state: AppState, form: McpForm, entry: CatalogEntry): string {
+  const t = stringsFor(state).mcp;
+  const title = fmt(t.catFormTitle, { a: entry.title });
+  return (
+    `<form class="mform" data-mcp-form="add" data-mcp-catalog="${esc(entry.id)}" novalidate aria-label="${esc(title)}">` +
+    `<h2>${esc(title)}</h2>` +
+    `<p class="hint">${esc(entry.description[state.locale])}</p>` +
+    (form.refusal === null ? "" : `<p class="note" role="alert">${esc(form.refusal.message)}</p>`) +
+    textField(t, form, "id", t.fId, form.id, ' maxlength="40"', t.fIdHint) +
+    entry.env.map((field) => catalogField(state, form, field)).join("") +
+    ackMarkup(t, form) +
+    formButtons(t, form) +
+    `</form>`
+  );
+}
+
+/** The "Add MCP server" chooser: one card per catalog entry, then Custom. */
+function chooserMarkup(state: AppState): string {
+  const t = stringsFor(state).mcp;
+  const cards = MCP_CATALOG.map(
+    (entry) =>
+      `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
+      `<code class="mpkg">${esc(`${entry.package}@${entry.version}`)}</code></div></div>` +
+      `<p class="tdesc">${esc(entry.description[state.locale])}</p>` +
+      `<div class="macts"><button type="button" class="primary narrow" data-mcp-pick="${esc(entry.id)}" aria-label="${esc(fmt(t.chooserPickAria, { a: entry.title }))}">${esc(t.chooserPick)}</button>` +
+      `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,
+  ).join("");
+  return (
+    `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>${cards}` +
+    `<article class="mcard mentry" data-mcp-entry-custom><div class="mhead"><div class="mtitle"><span class="id">${esc(t.chooserCustom)}</span></div></div>` +
+    `<p class="tdesc">${esc(t.chooserCustomWhy)}</p>` +
+    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article>` +
+    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-cancel>${esc(t.cancel)}</button></div></section>`
   );
 }
 
@@ -268,9 +347,10 @@ export function mcpView(state: AppState): string {
   const t = stringsFor(state).mcp;
   const list = state.mcp.list;
   const adding = state.mcp.form?.mode === "add" ? state.mcp.form : null;
+  const choosing = state.mcp.chooser;
   const head =
     `<div class="bar"><h1>${esc(t.title)}</h1>` +
-    `<div class="summary"><button type="button" class="primary narrow" data-mcp-add${adding === null ? "" : " disabled"}>${esc(t.add)}</button></div></div>` +
+    `<div class="summary"><button type="button" class="primary narrow" data-mcp-add${adding === null && !choosing ? "" : " disabled"}>${esc(t.add)}</button></div></div>` +
     `<p class="sub">${esc(t.explain)}</p><p class="note" role="note">${esc(t.notSandbox)}</p>`;
   if (list === null) return `${head}<p class="empty">${esc(state.mcp.failed ? t.loadFailed : t.loading)}</p>`;
 
@@ -282,8 +362,9 @@ export function mcpView(state: AppState): string {
   return (
     head +
     (list.runtime.reported ? "" : `<p class="hint" role="status">${esc(t.statusUnavailable)}</p>`) +
+    (choosing ? chooserMarkup(state) : "") +
     (adding === null ? "" : formMarkup(state, adding)) +
-    (list.servers.length === 0 && list.invalid.length === 0 && adding === null ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
+    (list.servers.length === 0 && list.invalid.length === 0 && adding === null && !choosing ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
     invalid
   );
 }
