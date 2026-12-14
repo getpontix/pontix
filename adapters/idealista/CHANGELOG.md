@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-idealista@0.2.0...@pontix/adapter-idealista@0.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **idealista:** take the icon from idealista's static host, which has no bot check ([#166](https://github.com/getpontix/pontix/issues/166)) ([6b7c64e](https://github.com/getpontix/pontix/commit/6b7c64e26246fbc940b6761caa5efe3cd50bcdb8))
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-idealista@0.1.0...@pontix/adapter-idealista@0.2.0) (2026-12-14)
 
 
