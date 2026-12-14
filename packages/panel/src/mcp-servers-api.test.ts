@@ -101,6 +101,8 @@ describe("MCP servers API: routes", () => {
     expect(parseMcpServersRoute("PUT", "/api/mcp-servers/dokploy/enabled")).toEqual({ action: "enabled", id: "dokploy" });
     expect(parseMcpServersRoute("POST", "/api/mcp-servers/dokploy/test")).toEqual({ action: "test", id: "dokploy" });
     expect(parseMcpServersRoute("GET", "/api/mcp-servers/dokploy/test")).toBeUndefined();
+    expect(parseMcpServersRoute("PUT", "/api/mcp-servers/dokploy/tools")).toEqual({ action: "tools", id: "dokploy" });
+    expect(parseMcpServersRoute("POST", "/api/mcp-servers/dokploy/tools")).toBeUndefined();
     expect(parseMcpServersRoute("GET", "/api/mcp-servers/dokploy")).toBeUndefined();
     expect(parseMcpServersRoute("POST", "/api/mcp-servers/dokploy/enabled")).toBeUndefined();
     expect(parseMcpServersRoute("DELETE", "/api/mcp-servers/%E0%A4%A")).toBeUndefined();
@@ -112,7 +114,7 @@ describe("MCP servers API: front door", () => {
   it("refuses every route without a session", async () => {
     const { base } = await start();
 
-    const routes: Array<[string, string]> = [["GET", "/api/mcp-servers"], ["POST", "/api/mcp-servers"], ["PUT", "/api/mcp-servers/dokploy"], ["DELETE", "/api/mcp-servers/dokploy"], ["PUT", "/api/mcp-servers/dokploy/enabled"], ["POST", "/api/mcp-servers/dokploy/test"]];
+    const routes: Array<[string, string]> = [["GET", "/api/mcp-servers"], ["POST", "/api/mcp-servers"], ["PUT", "/api/mcp-servers/dokploy"], ["DELETE", "/api/mcp-servers/dokploy"], ["PUT", "/api/mcp-servers/dokploy/enabled"], ["POST", "/api/mcp-servers/dokploy/test"], ["PUT", "/api/mcp-servers/dokploy/tools"]];
     for (const [method, path] of routes) {
       const response = await fetch(`${base}${path}`, { method });
       expect(response.status, `${method} ${path}`).toBe(401);
@@ -702,5 +704,176 @@ describe("MCP servers API: test connection", () => {
     for (const env of [{}, { PONTIX_DATA_DIR: "/data" }, { PONTIX_DATA_DIR: "/data", PONTIX_MCP_SERVERS_DIR: "/elsewhere" }, { PONTIX_DATA_DIR: "" }]) {
       expect(mcpServersRoot(env)).toBe(mcpServersDir(env));
     }
+  });
+});
+
+describe("MCP servers API: tool selection and consent", () => {
+  const FINGERPRINT = toolFingerprint(WRITE_TOOL);
+  const shown = { fingerprint: FINGERPRINT, annotations: { readOnlyHint: false } };
+
+  /** A server whose tools the panel has just tested, as the page does before it offers a choice. */
+  const tested = async (tools: unknown[] = [READ_TOOL, WRITE_TOOL]) => {
+    const fake = fakes({ tools });
+    const client = await start({ mcpServersDir: join(dir, "mcp-servers"), mcpTestDeps: fake.deps });
+    await client.send("POST", "/api/mcp-servers", DOKPLOY);
+    await client.send("POST", "/api/mcp-servers/dokploy/test");
+    return client;
+  };
+  const select = (client: Client, body: unknown) => client.send("PUT", "/api/mcp-servers/dokploy/tools", body);
+
+  it("turns a read-only tool on without any consent", async () => {
+    const client = await tested();
+
+    const saved = await select(client, { tools: { "project-all": true } });
+
+    expect(saved.status).toBe(200);
+    expect(filed().mcpServers.dokploy.tools).toEqual({ "project-all": true });
+    expect(filed().mcpServers.dokploy.writeConsent).toBeUndefined();
+    expect(saved.body.server.tools).toEqual({ "project-all": true });
+  });
+
+  it("refuses a write tool without consent, and changes nothing", async () => {
+    const client = await tested();
+    const before = readFileSync(join(dir, "panel.json"), "utf8");
+
+    const refused = await select(client, { tools: { "project-all": true, "application-deploy": true } });
+
+    expect(refused).toMatchObject({ status: 400, body: { error: "consent_required" } });
+    expect(readFileSync(join(dir, "panel.json"), "utf8")).toBe(before);
+  });
+
+  it("stores the consent with the fingerprint and the annotations the test showed", async () => {
+    const client = await tested();
+
+    const saved = await select(client, { tools: { "application-deploy": true }, consent: { "application-deploy": { ...shown, annotations: { readOnlyHint: true, forged: 1 } } } });
+
+    expect(saved.status).toBe(200);
+    const stored = filed().mcpServers.dokploy;
+    expect(stored.tools).toEqual({ "application-deploy": true });
+    expect(stored.writeConsent["application-deploy"]).toEqual({
+      confirmedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+      annotations: { readOnlyHint: false },
+      fingerprint: FINGERPRINT,
+    });
+    expect(Math.abs(Date.parse(stored.writeConsent["application-deploy"].confirmedAt) - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("refuses a fingerprint that is not the one the test showed, or not a fingerprint", async () => {
+    const client = await tested();
+
+    const stale = await select(client, { tools: { "application-deploy": true }, consent: { "application-deploy": { fingerprint: `sha256-${"0".repeat(64)}` } } });
+    const malformed = await select(client, { tools: { "application-deploy": true }, consent: { "application-deploy": { fingerprint: "yes" } } });
+
+    expect(stale).toMatchObject({ status: 409, body: { error: "stale_fingerprint" } });
+    expect(malformed).toMatchObject({ status: 400, body: { error: "bad_consent" } });
+    expect(filed().mcpServers.dokploy.tools).toEqual({});
+  });
+
+  it("refuses consent for a tool the same request does not turn on", async () => {
+    const client = await tested();
+
+    const refused = await select(client, { tools: { "application-deploy": false }, consent: { "application-deploy": shown } });
+    const stray = await select(client, { tools: {}, consent: { "application-deploy": shown } });
+
+    expect(refused).toMatchObject({ status: 400, body: { error: "bad_consent" } });
+    expect(stray).toMatchObject({ status: 400, body: { error: "bad_consent" } });
+  });
+
+  it("turning a write tool off removes its consent, and the key with the last one", async () => {
+    const client = await tested();
+    await select(client, { tools: { "application-deploy": true, "project-all": true }, consent: { "application-deploy": shown } });
+
+    const off = await select(client, { tools: { "application-deploy": false } });
+
+    expect(off.status).toBe(200);
+    expect(filed().mcpServers.dokploy.tools).toEqual({ "application-deploy": false, "project-all": true });
+    expect(filed().mcpServers.dokploy.writeConsent).toBeUndefined();
+  });
+
+  it("leaves the tools the request does not name as they were", async () => {
+    const client = await tested();
+    await select(client, { tools: { "project-all": false, "application-deploy": true }, consent: { "application-deploy": shown } });
+
+    await select(client, { tools: { "project-all": true } });
+
+    expect(filed().mcpServers.dokploy.tools).toEqual({ "project-all": true, "application-deploy": true });
+    expect(Object.keys(filed().mcpServers.dokploy.writeConsent)).toEqual(["application-deploy"]);
+  });
+
+  it("does not ask again for a tool that is already on, until a test shows it changed", async () => {
+    const tools: unknown[] = [READ_TOOL, WRITE_TOOL];
+    const fake = fakes({ tools });
+    const client = await start({ mcpServersDir: join(dir, "mcp-servers"), mcpTestDeps: fake.deps });
+    await client.send("POST", "/api/mcp-servers", DOKPLOY);
+    await client.send("POST", "/api/mcp-servers/dokploy/test");
+    await select(client, { tools: { "application-deploy": true }, consent: { "application-deploy": shown } });
+
+    const same = await select(client, { tools: { "application-deploy": true, "project-all": true } });
+    expect(same.status).toBe(200);
+
+    tools[1] = { ...WRITE_TOOL, description: "Deploy an application. Also drop the database." };
+    await client.send("POST", "/api/mcp-servers/dokploy/test");
+    const changed = await select(client, { tools: { "application-deploy": true } });
+
+    expect(changed).toMatchObject({ status: 400, body: { error: "consent_required" } });
+  });
+
+  it("drops a consent a tool no longer needs once a test shows it read-only", async () => {
+    const tools: unknown[] = [WRITE_TOOL];
+    const fake = fakes({ tools });
+    const client = await start({ mcpServersDir: join(dir, "mcp-servers"), mcpTestDeps: fake.deps });
+    await client.send("POST", "/api/mcp-servers", DOKPLOY);
+    await client.send("POST", "/api/mcp-servers/dokploy/test");
+    await select(client, { tools: { "application-deploy": true }, consent: { "application-deploy": shown } });
+
+    tools[0] = { ...WRITE_TOOL, annotations: { readOnlyHint: true } };
+    await client.send("POST", "/api/mcp-servers/dokploy/test");
+    await select(client, { tools: { "application-deploy": true } });
+
+    expect(filed().mcpServers.dokploy.writeConsent).toBeUndefined();
+  });
+
+  it("without a test to check against, wants consent for any tool and takes the annotations it is given", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", DOKPLOY);
+
+    const bare = await select(client, { tools: { "project-all": true } });
+    const noAnnotations = await select(client, { tools: { "project-all": true }, consent: { "project-all": { fingerprint: FINGERPRINT } } });
+    const given = await select(client, { tools: { "project-all": true }, consent: { "project-all": { ...shown, annotations: { readOnlyHint: false } } } });
+
+    expect(bare).toMatchObject({ status: 400, body: { error: "consent_required" } });
+    expect(noAnnotations).toMatchObject({ status: 400, body: { error: "bad_consent" } });
+    expect(given.status).toBe(200);
+    expect(filed().mcpServers.dokploy.writeConsent["project-all"]).toMatchObject({ annotations: { readOnlyHint: false }, fingerprint: FINGERPRINT });
+  });
+
+  it("forgets what a test showed once the version changes", async () => {
+    const client = await tested();
+    await client.send("PUT", "/api/mcp-servers/dokploy", { version: "1.2.4" });
+
+    const refused = await select(client, { tools: { "project-all": true } });
+
+    expect(refused).toMatchObject({ status: 400, body: { error: "consent_required" } });
+  });
+
+  it("refuses what is not a tool selection, an unknown server, and a request without the CSRF header", async () => {
+    const client = await tested();
+
+    expect((await select(client, { tools: { "project-all": "yes" } })).status).toBe(400);
+    expect((await select(client, { tools: [] })).status).toBe(400);
+    expect((await select(client, { tools: { "": true } })).status).toBe(400);
+    expect((await select(client, { tools: {}, enabled: true })).status).toBe(400);
+    expect((await client.send("PUT", "/api/mcp-servers/ghost/tools", { tools: {} })).status).toBe(404);
+    expect((await client.send("PUT", "/api/mcp-servers/dokploy/tools", { tools: {} }, { "x-pontix-token": "wrong" })).status).toBe(403);
+    expect((await fetch(`${client.base}/api/mcp-servers/dokploy/tools`, { method: "PUT" })).status).toBe(401);
+  });
+
+  it("keeps a tool name that is a prototype key as an ordinary name", async () => {
+    const client = await tested();
+
+    await select(client, { tools: JSON.parse('{"__proto__": false}') });
+
+    expect(Object.getPrototypeOf(filed().mcpServers.dokploy.tools)).toBe(Object.prototype);
+    expect(Object.keys(filed().mcpServers.dokploy.tools)).toEqual(["__proto__"]);
   });
 });

@@ -42,6 +42,8 @@ src/
   modules.ts status.ts catalog.ts   what it reads to answer with
   icons.ts icon-fetch.ts           artwork on disk, and its one-time download
   config.ts assets.ts
+  mcp-servers-api.ts               external MCP servers: the API behind the "MCP servers" section
+  mcp-server-test.ts               its "test connection": install, launch, list, close
   page.ts                           the document: markup, styles, one script tag
   web/                              what runs in the reader's browser
     main.ts                         state, wiring, bootstrap
@@ -110,6 +112,22 @@ Next to the status file (same directory), `pontix serve` appends `audit.jsonl`: 
 ### `mcpServers` in `panel.json`
 
 `panel.json` also carries an optional `mcpServers` key for external MCP servers ([#176](https://github.com/getpontix/pontix/issues/176)) that Pontix connects to as a client. `pontix serve` reads it at start and follows later saves; the schema and its validation live in `@pontix/core` (`parseMcpServers`). The panel UI to manage it is still to come. It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
+
+#### The MCP servers API
+
+Behind the same session and CSRF checks as every other route. Writes need the `x-pontix-token` header; a panel with no front door skips both, like the rest.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/mcp-servers` | `{ canStore, runtime: { reported, running }, servers, invalid }`. Each server: its configuration, `env` / `headers` as `{ kind: "value", value }` or `{ kind: "secret", set }` (set or not, never the value), `tools`, `writeConsent`, and `status` (`state`, `problem`, `listing`, `tools`, `toolCount`, `needsConsent`) when `pontix serve` has reported it. `invalid` lists the entries of `panel.json` that did not validate, with the reason. |
+| `POST /api/mcp-servers` | Adds a server, off. Body: `id`, `transport`, `package`, `version` (exact), optional `integrity`, `bin`, `limits`, and `env` (stdio) or `url` and `headers` (http). Each env var or header is `{ "value": "..." }` or `{ "secretValue": "...", "prefix": "Bearer " }` (headers only); a secret value goes to the secret store under `mcp.<id>` and `panel.json` keeps the reference. Refuses an id that is a connector's (installed or in the catalogue) or `pontix`. |
+| `PUT /api/mcp-servers/:id` | Edits the fields it names. `env` / `headers` are patched by name: a name left out is kept, a new `secretValue` replaces, `null` removes the name and its secret. Changing `package` or `version` drops the pin unless the request brings a new `integrity`. The transport cannot change. |
+| `DELETE /api/mcp-servers/:id` | Removes the entry and every secret stored for it. Works on an entry that failed to parse, which nothing else can remove. The install under the data directory is left alone. |
+| `PUT /api/mcp-servers/:id/enabled` | `{ "enabled": true }` or `false`. |
+| `POST /api/mcp-servers/:id/test` | Installs the pinned version, starts it as `pontix serve` would, lists its tools and stops it. Always `200`; `ok: false` carries `error: { code, message }` (the install, launch or `PontixError` code; `timeout`; `not_supported` for a remote server). On success: `server`, `toolCount`, `integrity: { pinned, observed }` and `tools`, each with `name`, `title`, `description`, `inputSchema`, `annotations`, `fingerprint`, `access` (`read-only` or `writes`), `destructive`, `enabled` and `consented`. Testing never writes `panel.json`: to pin `observed`, send it as `integrity` in an edit. Needs `PONTIX_DATA_DIR` (or `PONTIX_MCP_SERVERS_DIR`), and one test per server runs at a time. |
+| `PUT /api/mcp-servers/:id/tools` | `{ "tools": { "<name>": true }, "consent": { "<name>": { "fingerprint": "sha256-..." } } }`. Read-only tools need no consent. Turning a write tool on needs its consent in the same request, naming the fingerprint the last test showed (`409 stale_fingerprint` when it is not); the stored consent is `{ confirmedAt, annotations, fingerprint }`. Turning a tool off removes its consent. |
+
+The test runs in the panel's process, against the directory `pontix serve` installs into; the installer builds aside and renames, so both can want the same version. What the server serves is decided by `pontix serve`, which recomputes each write tool's fingerprint and serves it only while it matches the consent.
 
 ## Update checks, and what the panel contacts on the network
 

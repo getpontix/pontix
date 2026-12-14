@@ -36,10 +36,10 @@ export type McpServersRoute =
   | { readonly action: "list" }
   | { readonly action: "add" }
   | { readonly action: "edit" | "remove"; readonly id: string }
-  | { readonly action: "enabled" | "test"; readonly id: string };
+  | { readonly action: "enabled" | "test" | "tools"; readonly id: string };
 
 const COLLECTION = "/api/mcp-servers";
-const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test))?$/;
+const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test|tools))?$/;
 /** Longer than any id that could be valid, so a bad entry's id can still be named for removal. */
 const MAX_ID_CHARS = 80;
 /** More than a panel form ever sends; the default 4 KB body limit is too small for a tool selection. */
@@ -61,6 +61,7 @@ export function parseMcpServersRoute(method: string | undefined, pathname: strin
   }
   if (id === "" || id.length > MAX_ID_CHARS) return undefined;
   if (match[2] === "enabled") return method === "PUT" ? { action: "enabled", id } : undefined;
+  if (match[2] === "tools") return method === "PUT" ? { action: "tools", id } : undefined;
   if (match[2] === "test") return method === "POST" ? { action: "test", id } : undefined;
   if (method === "PUT") return { action: "edit", id };
   if (method === "DELETE") return { action: "remove", id };
@@ -129,6 +130,17 @@ interface SecretPlan {
   readonly forget: Set<string>;
 }
 
+/** `toolFingerprint`'s own format. */
+const FINGERPRINT = /^sha256-[0-9a-f]{64}$/;
+const MAX_TOOLS = 1_000;
+const MAX_TOOL_NAME_CHARS = 200;
+
+interface SeenTools {
+  readonly package: string;
+  readonly version: string;
+  readonly tools: ReadonlyMap<string, { readonly fingerprint: string; readonly annotations: Readonly<Record<string, unknown>>; readonly readOnly: boolean }>;
+}
+
 const ENTRY_KEYS: Readonly<Record<string, readonly string[]>> = {
   env: ["value", "secretValue"],
   headers: ["value", "secretValue", "prefix"],
@@ -138,6 +150,13 @@ export class McpServersApi {
   readonly #options: McpServersApiOptions;
   /** Servers being tested now: one test at a time per server, so a double click does not install twice. */
   readonly #testing = new Set<string>();
+  /**
+   * What the last successful test showed of each server's tools. A tool
+   * selection is checked against it: the owner confirms what a test showed, and
+   * this is how the panel knows which tools are read-only and what the owner saw.
+   * In memory only; after a restart the page tests again.
+   */
+  readonly #seen = new Map<string, SeenTools>();
 
   constructor(options: McpServersApiOptions) {
     this.#options = options;
@@ -159,6 +178,7 @@ export class McpServersApi {
       const body = await context.readBody(MCP_BODY_BYTES);
       if (body === undefined) throw new McpApiError(400, "bad_body", "The request needs a JSON object body.");
       if (route.action === "add") return send(response, 201, { server: await this.#add(body) });
+      if (route.action === "tools") return send(response, 200, { server: this.#selectTools(route.id, body) });
       if (route.action === "edit") return send(response, 200, { server: this.#edit(route.id, body) });
       if (route.action === "enabled") return send(response, 200, { server: this.#enable(route.id, body) });
     } catch (error) {
@@ -335,14 +355,100 @@ export class McpServersApi {
     this.#testing.add(id);
     try {
       const store = this.#options.secrets;
-      return await testStdioServer(
+      const outcome = await testStdioServer(
         { id, config, rootDir, resolveSecret: secretResolver(id, (name) => store?.get(mcpSecretModule(id), name)) },
         this.#options.testDeps ?? (await defaultDeps()),
         { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits },
       );
+      if (outcome.ok) {
+        this.#seen.set(id, {
+          package: config.package,
+          version: config.version,
+          tools: new Map(outcome.tools.map((tool) => [tool.name, { fingerprint: tool.fingerprint, annotations: tool.annotations, readOnly: tool.access === "read-only" }])),
+        });
+      }
+      return outcome;
     } finally {
       this.#testing.delete(id);
     }
+  }
+
+  /**
+   * Saves which tools are exposed. Turning a tool on that may write needs the
+   * owner's consent in the same request, naming the fingerprint they saw; turning
+   * it off removes the consent.
+   *
+   * The panel cannot recompute a fingerprint (it has not the tool in hand), so it
+   * checks what it can: against the last test it must be the fingerprint that
+   * test showed, and the annotations stored are the ones that test showed, not
+   * the caller's. Without a test to check against it stores what it was told.
+   * Either way the running server decides what is served: it recomputes the
+   * fingerprint from the live tool and serves a write tool only while it matches.
+   */
+  #selectTools(id: string, body: Record<string, unknown>): unknown {
+    rejectUnknown(body, ["tools", "consent"]);
+    const wanted = body["tools"];
+    if (!isRecord(wanted)) throw new McpApiError(400, "bad_tools", "tools must be an object of tool name to true or false.");
+    const consents = body["consent"] ?? {};
+    if (!isRecord(consents)) throw new McpApiError(400, "bad_consent", "consent must be an object of tool name to its consent.");
+    if (Object.keys(wanted).length > MAX_TOOLS) throw new McpApiError(400, "bad_tools", `At most ${MAX_TOOLS} tools can be saved at once.`);
+
+    const read = this.#writable();
+    const current = read.config.mcpServers?.[id];
+    if (current === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
+    for (const name of Object.keys(consents)) {
+      if (wanted[name] !== true) throw new McpApiError(400, "bad_consent", `Consent for "${name}" needs the tool to be turned on in the same request.`);
+    }
+
+    const seen = this.#seen.get(id);
+    const shown = seen !== undefined && current.transport === "stdio" && seen.package === current.package && seen.version === current.version ? seen.tools : undefined;
+    const tools = new Map(Object.entries(current.tools));
+    const consent = new Map(Object.entries(current.writeConsent ?? {}));
+    const now = (this.#options.now?.() ?? new Date()).toISOString();
+
+    for (const [name, on] of Object.entries(wanted)) {
+      if (name === "" || name.length > MAX_TOOL_NAME_CHARS) throw new McpApiError(400, "bad_tools", "A tool name is empty or too long.");
+      if (typeof on !== "boolean") throw new McpApiError(400, "bad_tools", `tools.${name} must be true or false.`);
+      tools.set(name, on);
+      if (!on) {
+        consent.delete(name);
+        continue;
+      }
+      const known = shown?.get(name);
+      if (known?.readOnly === true) {
+        // Read-only needs no consent, and any old one no longer says anything.
+        consent.delete(name);
+        continue;
+      }
+      const stored = consent.get(name);
+      const unchanged = current.tools[name] === true && stored?.fingerprint !== undefined && (known === undefined || known.fingerprint === stored.fingerprint);
+      if (unchanged) continue;
+
+      const given = consents[name];
+      if (!isRecord(given)) {
+        throw new McpApiError(400, "consent_required", `"${name}" may write; turning it on needs your consent, naming the fingerprint you were shown.`);
+      }
+      const fingerprint = given["fingerprint"];
+      if (typeof fingerprint !== "string" || !FINGERPRINT.test(fingerprint)) {
+        throw new McpApiError(400, "bad_consent", `The consent for "${name}" needs the fingerprint the test showed.`);
+      }
+      if (known !== undefined && known.fingerprint !== fingerprint) {
+        throw new McpApiError(409, "stale_fingerprint", `"${name}" changed since you were shown it; test the server again and confirm what it shows now.`);
+      }
+      const annotations = known?.annotations ?? given["annotations"];
+      if (!isRecord(annotations)) throw new McpApiError(400, "bad_consent", `The consent for "${name}" needs the annotations as shown.`);
+      consent.set(name, { confirmedAt: now, annotations, fingerprint });
+    }
+
+    // The old consent map is left out and rebuilt: the key must not outlive its last entry.
+    const { writeConsent: _before, ...base } = current;
+    const next = validate(id, {
+      ...base,
+      tools: Object.fromEntries(tools),
+      ...(consent.size === 0 ? {} : { writeConsent: Object.fromEntries(consent) }),
+    });
+    writeConfig(this.#options.configPath, { ...read.config, mcpServers: { ...read.config.mcpServers, [id]: next } });
+    return this.#viewOf(id);
   }
 
   /**
