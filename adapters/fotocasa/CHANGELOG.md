@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-fotocasa@0.2.0...@pontix/adapter-fotocasa@0.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **fotocasa:** take the icon from fotocasa's asset host, where it actually is ([#168](https://github.com/getpontix/pontix/issues/168)) ([9a8248b](https://github.com/getpontix/pontix/commit/9a8248bc73725a7f306636d21b932c9c4cc5032a))
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-fotocasa@0.1.0...@pontix/adapter-fotocasa@0.2.0) (2026-12-14)
 
 
