@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveCredentials } from "./credentials.js";
+import { mcpSecretModule } from "./mcp-servers.js";
 import { SecretStore, resolveSecretKey } from "./secrets.js";
 
 // Lets a test make `link` or `rename` fail the way a filesystem without hard
@@ -773,5 +774,22 @@ describe("a lock with nothing usable in it", () => {
 
     expect(() => SecretStore.open(path, KEY, { lockTimeoutMs: 100 }).set("x", "a", "1")).toThrow(/Timed out/);
     expect(existsSync(lock())).toBe(true);
+  });
+});
+
+describe("the MCP secret namespace", () => {
+  it("accepts mcp.<id> as a module, which no connector id can be, and keeps it apart from <id>", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pontix-mcp-secrets-"));
+    try {
+      const store = SecretStore.open(join(dir, "secrets.json"), "k".repeat(40));
+      store.set("dokploy", "TOKEN", "connector-value");
+      store.set(mcpSecretModule("dokploy"), "TOKEN", "server-value");
+      expect(store.get("dokploy", "TOKEN")).toBe("connector-value");
+      expect(store.get("mcp.dokploy", "TOKEN")).toBe("server-value");
+      expect(() => store.set("mcp.Bad", "TOKEN", "x")).toThrow(/not a module name/);
+      expect(() => store.set("mcp.", "TOKEN", "x")).toThrow(/not a module name/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -43,3 +43,22 @@ export {
   type SupervisorState,
   type SupervisorStatus,
 } from "./supervisor.js";
+export {
+  ExternalHub,
+  mcpSecretResolver,
+  stdioSupervisors,
+  type ExternalHubDeps,
+  type ExternalServerStatus,
+  type SupervisorLike,
+} from "./hub.js";
+export { installProxyHandlers, type ProxySource } from "./proxy-handlers.js";
+export {
+  errorResult,
+  forwardCall,
+  isSelected,
+  selectProxyTools,
+  type ProxiedTool,
+  type Selection,
+  type SkipReason,
+  type SkippedTool,
+} from "./proxy-tools.js";

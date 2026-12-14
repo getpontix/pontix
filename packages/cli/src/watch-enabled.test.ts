@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger } from "@pontix/core";
+import { createLogger, validateMcpServer, type McpServerConfig } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
 
@@ -208,6 +208,118 @@ describe("following the panel's third-party consent", () => {
 
     await vi.waitFor(() => expect(consents).toEqual([padel(["names"])]));
     expect(applied).toEqual([["alpha", "beta"]]);
+  });
+});
+
+describe("following the panel's MCP servers", () => {
+  let servers: unknown[];
+  const entry = (tools: Record<string, boolean>) => ({
+    transport: "stdio",
+    package: "@dokploy/mcp",
+    version: "1.2.3",
+    enabled: true,
+    tools,
+  });
+  const writeServers = (mcpServers: unknown) =>
+    write({ enabled: ["alpha"], mcpServers, note: "x".repeat(JSON.stringify(mcpServers).length) });
+
+  function watchServers(initial: Record<string, McpServerConfig> = {}): void {
+    servers = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+      mcpServers: initial,
+      setMcpServers: async (next) => {
+        servers.push(next);
+      },
+    });
+  }
+
+  it("delivers a changed server set without touching the modules", async () => {
+    watchServers();
+
+    writeServers({ dokploy: entry({ "project-all": true }) });
+
+    await vi.waitFor(() => expect(servers).toHaveLength(1));
+    expect(servers[0]).toMatchObject({ dokploy: { transport: "stdio", tools: { "project-all": true } } });
+    expect(applied).toEqual([]);
+  });
+
+  it("delivers the removal of every server when the key goes", async () => {
+    watchServers();
+    writeServers({ dokploy: entry({}) });
+    await vi.waitFor(() => expect(servers).toHaveLength(1));
+
+    write({ enabled: ["alpha"], note: "no servers any more" });
+
+    await vi.waitFor(() => expect(servers).toEqual([expect.anything(), {}]));
+  });
+
+  it("keeps running servers when the file becomes unreadable: no removal is delivered", async () => {
+    const running = validateMcpServer("dokploy", entry({ "project-all": true }));
+    watchServers({ dokploy: running });
+
+    write('{ "enabled": ["alp');
+    await new Promise((done) => setTimeout(done, 100));
+    expect(servers).toEqual([]);
+
+    // The same watcher is alive and does follow a later, readable change.
+    writeServers({});
+    await vi.waitFor(() => expect(servers).toEqual([{}]));
+  });
+
+  it("does not deliver a set that is already running", async () => {
+    watchServers();
+    write({ enabled: ["alpha"], note: "same, nothing configured" });
+    await new Promise((done) => setTimeout(done, 100));
+    expect(servers).toEqual([]);
+  });
+
+  it("is not followed when the host offers no way to apply it, and would be with one", async () => {
+    const quiet = vi.fn();
+    const followed: unknown[] = [];
+    const logger = { ...createLogger("error", "test"), warn: quiet };
+    const without = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger,
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+    const withIt = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger,
+      setEnabled: async () => undefined,
+      mcpServers: {},
+      setMcpServers: async (next) => {
+        followed.push(next);
+      },
+    });
+    stop = () => {
+      without();
+      withIt();
+    };
+
+    writeServers({ dokploy: entry({}) });
+
+    // The watcher that can apply it does; the one that cannot saw the same
+    // change and neither applied anything nor complained.
+    await vi.waitFor(() => expect(followed).toHaveLength(1));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(applied).toEqual([]);
+    expect(quiet).not.toHaveBeenCalled();
   });
 });
 

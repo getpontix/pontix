@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readEnabledIds, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
+import { readEnabledIds, readMcpServers, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 
 /**
  * The file the control panel writes and the server reads.
@@ -136,5 +136,31 @@ describe("reading third-party consent", () => {
       ids: ["padel"],
       consent: {},
     });
+  });
+});
+
+describe("reading the external MCP servers", () => {
+  const stdio = { transport: "stdio", package: "@dokploy/mcp", version: "1.2.3", enabled: true, tools: { "project-all": true } };
+
+  it("reads the servers the panel wrote", () => {
+    const read = readMcpServers(write({ enabled: [], mcpServers: { dokploy: stdio } }));
+    expect(read?.errors).toEqual([]);
+    expect(read?.servers["dokploy"]).toMatchObject({ transport: "stdio", package: "@dokploy/mcp", enabled: true, tools: { "project-all": true } });
+  });
+
+  it("means none when the file or the key is absent", () => {
+    expect(readMcpServers(join(dir, "absent.json"))).toEqual({ servers: {}, errors: [] });
+    expect(readMcpServers(write({ enabled: [] }))).toEqual({ servers: {}, errors: [] });
+  });
+
+  it("is undefined for a file it cannot read, so a running server changes nothing", () => {
+    expect(readMcpServers(write("{ half writ"))).toBeUndefined();
+    expect(readMcpServers(write({ enabled: 7 }))).toBeUndefined();
+  });
+
+  it("leaves an entry that does not parse out and names it", () => {
+    const read = readMcpServers(write({ enabled: [], mcpServers: { good: stdio, bad: { transport: "stdio", version: "^1.0.0" } } }));
+    expect(Object.keys(read?.servers ?? {})).toEqual(["good"]);
+    expect(read?.errors.map((e) => e.id)).toEqual(["bad"]);
   });
 });
