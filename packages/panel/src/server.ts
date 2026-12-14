@@ -1,6 +1,6 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie } from "./auth.js";
@@ -34,6 +34,8 @@ import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
+import { McpServersApi, expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
+import type { McpTestDeps, McpTestLimits } from "./mcp-server-test.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
   CALLBACK_PATH,
@@ -183,6 +185,16 @@ export interface PanelOptions {
   readonly cdpUrl?: string;
   /** Runs one human check. A test hands in a fake; absent, the real browser over `cdpUrl`. */
   readonly humanCheckRunner?: CheckRunner;
+  /**
+   * Where external MCP servers are installed, the directory `pontix serve` uses
+   * too. Absent: "test connection" for an MCP server is unavailable.
+   */
+  readonly mcpServersDir?: string | undefined;
+  /** The installer, launcher and client behind "test connection". A test hands in fakes; absent, the real ones. */
+  readonly mcpTestDeps?: McpTestDeps | undefined;
+  readonly mcpTestLimits?: Partial<McpTestLimits> | undefined;
+  /** Where a failed MCP server test and the child's stderr are logged. Absent: this process's stderr. */
+  readonly mcpLogger?: Pick<Logger, "warn"> | undefined;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -235,6 +247,22 @@ export function createPanel(options: PanelOptions): {
   const container = options.container ?? inContainer();
   // The layer exists only for a container: anywhere else the package manager updates.
   const layer = container ? (options.moduleLayer ?? undefined) : undefined;
+  const mcpServers = new McpServersApi({
+    configPath: options.configPath,
+    secrets: options.secrets,
+    statusFile: options.sources.statusFile,
+    mcpServersDir: options.mcpServersDir,
+    testDeps: options.mcpTestDeps,
+    testLimits: options.mcpTestLimits,
+    logger: options.mcpLogger,
+    // A server may not take the id of a connector, whether it is installed or only listed.
+    // When the installed ones cannot be read the answer is "unknown", never "none".
+    connectorIds: async () => {
+      const inspected = await inspectInstall(readConfig(options.configPath), options.sources, options.secrets).catch(() => null);
+      if (inspected === null) return null;
+      return new Set([...inspected.modules.map((module) => module.id), ...readCatalog(options.catalogPath).map((entry) => entry.id)]);
+    },
+  });
   const updater = new Updater({
     checker: updates,
     container,
@@ -242,7 +270,7 @@ export function createPanel(options: PanelOptions): {
   });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks }).catch((error: unknown) => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers }).catch((error: unknown) => {
       // panel.json turned unreadable between a route's check and its write:
       // writeConfig refused, so the answer is the same refusal, not a 500.
       if (error instanceof ConfigUnreadableError && !response.headersSent) {
@@ -352,6 +380,7 @@ async function handle(
     readonly loginSessions: LoginSessions;
     readonly confirming: BackgroundConfirmations;
     readonly humanChecks: HumanChecks;
+    readonly mcpServers: McpServersApi;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -530,6 +559,19 @@ async function handle(
   if (request.method === "POST" && url.pathname === "/api/logout") {
     response.setHeader("set-cookie", `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
     send(response, 200, { signedIn: false });
+    return;
+  }
+
+  // External MCP servers: its own section, after the session gate like every route here.
+  const mcpRoute = parseMcpServersRoute(request.method, url.pathname);
+  if (mcpRoute !== undefined) {
+    await registry.mcpServers.handle(mcpRoute, {
+      request,
+      response,
+      csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
+      readBody: (limit) => readJson(request, limit),
+      allowedHosts: expectedHosts(options.publicUrl, flow.bound),
+    });
     return;
   }
 
@@ -1623,17 +1665,23 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 }
 
 /** Bounded, because an unauthenticated endpoint must not be a memory sink. */
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown> | undefined> {
-  let raw = "";
+async function readJson(request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown> | undefined> {
+  // Bytes, decoded once at the end: decoding chunk by chunk would break a
+  // character that straddles two chunks, and counting characters would let a
+  // multi-byte body past a limit that is meant in bytes.
+  const chunks: Buffer[] = [];
+  let bytes = 0;
   for await (const chunk of request) {
-    raw += chunk;
-    if (raw.length > MAX_BODY_BYTES) {
+    const part = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : (chunk as Buffer);
+    bytes += part.length;
+    if (bytes > limit) {
       request.destroy();
       return undefined;
     }
+    chunks.push(part);
   }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : undefined;
   } catch {
     return undefined;

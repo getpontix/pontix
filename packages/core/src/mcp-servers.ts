@@ -175,6 +175,20 @@ export function mcpSecretKey(serverId: string, name: string): string {
 }
 
 /**
+ * The inverse of `mcpSecretKey`: the secret's name when `key` is one of this
+ * server's own (`mcp.<serverId>.<name>`), else undefined. Another server's key,
+ * or a name the store would not hold, is not this server's secret. The one place
+ * a reference is read back, so what the panel reports as set and what the
+ * runtime launches with cannot disagree.
+ */
+export function mcpSecretName(serverId: string, key: string): string | undefined {
+  const head = mcpSecretKey(serverId, "");
+  if (!key.startsWith(head)) return undefined;
+  const name = key.slice(head.length);
+  return MCP_SECRET_NAME.test(name) ? name : undefined;
+}
+
+/**
  * The `SecretStore` module an external server's secrets live under, for
  * `store.get(mcpSecretModule(id), name)` and `store.set(...)`: `mcp.<serverId>`
  * with the secret's name as the field. Not the bare server id, which could be
@@ -377,8 +391,7 @@ function readReferences(
 }
 
 function isOwnSecretKey(serverId: string, key: string): boolean {
-  const head = mcpSecretKey(serverId, "");
-  return key.startsWith(head) && MCP_SECRET_NAME.test(key.slice(head.length));
+  return mcpSecretName(serverId, key) !== undefined;
 }
 
 /** Assigns without ever hitting the `__proto__` setter: these keys come from a file anyone can edit. */

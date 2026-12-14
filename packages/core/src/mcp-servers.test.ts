@@ -3,6 +3,7 @@ import {
   McpServerConfigError,
   collidesWithConnector,
   mcpSecretKey,
+  mcpSecretName,
   parseMcpServers,
   toolFingerprint,
   validateMcpServer,
@@ -117,6 +118,13 @@ describe("the id", () => {
 describe("secret references", () => {
   it("builds the namespaced key", () => {
     expect(mcpSecretKey("dokploy", "API_KEY")).toBe("mcp.dokploy.API_KEY");
+    expect(mcpSecretName("dokploy", "mcp.dokploy.API_KEY")).toBe("API_KEY");
+    // Another server's key, a bare name and an unusable name are not this server's secret.
+    expect(mcpSecretName("dokploy", "mcp.other.API_KEY")).toBeUndefined();
+    expect(mcpSecretName("dokploy", "mcp.dokploy-two.API_KEY")).toBeUndefined();
+    expect(mcpSecretName("dokploy", "API_KEY")).toBeUndefined();
+    expect(mcpSecretName("dokploy", "mcp.dokploy.")).toBeUndefined();
+    expect(mcpSecretName("dokploy", "mcp.dokploy.a b")).toBeUndefined();
   });
 
   it.each(["DOKPLOY_API_KEY", "mcp.other.KEY", "mcp.dokploy.", "mcp.dokploy.a b", `mcp.dokploy.${"a".repeat(65)}`, "mcp.dokploy"])(

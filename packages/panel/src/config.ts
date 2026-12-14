@@ -101,18 +101,28 @@ export function readConfig(path: string): PanelConfig {
   return inspectConfig(path).config;
 }
 
+export interface WriteOptions {
+  /**
+   * Ids of `mcpServers` entries to delete from the file even though they failed
+   * to parse. A write otherwise carries such an entry over verbatim, so without
+   * this an unparseable entry could never be removed from the panel. Has an
+   * effect only together with `config.mcpServers`.
+   */
+  readonly dropMcpServers?: readonly string[];
+}
+
 /**
  * Replaces the file with `config`, keeping the keys this panel does not own so
  * a newer file is not trimmed by an older panel. Throws `ConfigUnreadableError`
  * and writes nothing when the file exists but is unreadable: replacing it would
  * silently turn every module off and drop every consent.
  */
-export function writeConfig(path: string, config: PanelConfig): void {
+export function writeConfig(path: string, config: PanelConfig, options: WriteOptions = {}): void {
   const current = inspectConfig(path);
   if (current.state === "unreadable") throw new ConfigUnreadableError(path);
   mkdirSync(dirname(path), { recursive: true });
   const consent = config.thirdPartyConsent ?? {};
-  const servers = serversToWrite(current.document["mcpServers"], config.mcpServers);
+  const servers = serversToWrite(current.document["mcpServers"], config.mcpServers, options.dropMcpServers ?? []);
   const { enabled: _enabled, thirdPartyConsent: _consent, mcpServers: _servers, ...others } = current.document;
   const document = {
     ...others,
@@ -144,11 +154,12 @@ export function writeConfig(path: string, config: PanelConfig): void {
  * are. A caller that passes it owns the valid entries, but an entry that failed
  * to parse is carried over verbatim unless the caller names that id: a typo in a
  * hand-edited entry must stay there for the owner to fix, not vanish on the next
- * unrelated save.
+ * unrelated save. The caller names the ones to delete in `drop`.
  */
 function serversToWrite(
   raw: unknown,
   next: PanelConfig["mcpServers"],
+  drop: readonly string[],
 ): unknown {
   // Not ours to change: whatever the file holds, even something unparseable,
   // stays byte for byte as it was.
@@ -157,7 +168,7 @@ function serversToWrite(
   const { errors } = parseMcpServers(raw);
   const result: Record<string, unknown> = {};
   for (const { id } of errors) {
-    if (Object.hasOwn(rawObject, id) && !Object.hasOwn(next, id)) {
+    if (Object.hasOwn(rawObject, id) && !Object.hasOwn(next, id) && !drop.includes(id)) {
       Object.defineProperty(result, id, { value: rawObject[id], enumerable: true, writable: true, configurable: true });
     }
   }

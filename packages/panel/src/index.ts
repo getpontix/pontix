@@ -6,6 +6,7 @@ import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
+import { mcpServersRoot } from "./mcp-server-test.js";
 import { startModuleLayer } from "./layer-start.js";
 import { type Sources } from "./modules.js";
 import { StartupInstaller, installedFromCli } from "./startup-install.js";
@@ -150,6 +151,8 @@ async function main(): Promise<void> {
       ? {}
       : { sourceUrl: process.env["PONTIX_PANEL_SOURCE_URL"] }),
     configPath,
+    // The directory `pontix serve` installs external MCP servers under, so a test installs into the same place.
+    mcpServersDir: mcpServersRoot(process.env),
     // The same directory the server writes into; the container entrypoint sets it for both.
     // Only the directory and retention: a malformed size limit is the server's to refuse, not a reason for the panel not to start.
     files: readFilesServing(process.env, homedir()),
