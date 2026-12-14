@@ -5,24 +5,29 @@ import type { Logger, McpStdioServerConfig } from "@pontix/core";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { scrubSecrets } from "./client.js";
 import type { InstalledServer } from "./install.js";
-import { serverDir } from "./install.js";
+import { PRIVATE_DIR, serverDir } from "./install.js";
 
 /**
  * How an external stdio server is started (issue #176, Security model).
  *
  * The child gets an environment built from scratch, not Pontix's: only what the
- * owner declared for it, `PATH`, `NODE_ENV` and a `HOME` of its own. Pontix's
- * secret key and every other secret stay out of reach even of a hostile
- * package. The child's stdout is the protocol's, so nothing here ever writes to
- * Pontix's stdout; its stderr is read line by line, cut and scrubbed, and goes
- * to the logger.
+ * owner declared for it, `PATH`, `NODE_ENV` and a `HOME` of its own. That keeps
+ * Pontix's secret key and the other servers' secrets out of the child's own
+ * environment and off its command line. It is process separation, NOT a
+ * sandbox: the child runs as the same user as Pontix, so a hostile package can
+ * still read `/proc/<ppid>/environ` and every file under the data directory.
+ * The threat model is a trusted, pinned package (exact version, integrity
+ * checked, no install scripts); the per-server directories are mode 0700 only
+ * to keep other local users out. The child's stdout is the protocol's, so
+ * nothing here ever writes to Pontix's stdout; its stderr is read line by line,
+ * cut and scrubbed, and goes to the logger.
  */
 
 /** Longest stderr line kept, so a server that prints a megabyte cannot flood the log. */
 export const MAX_STDERR_LINE_CHARS = 500;
 
 /** A line that never ends is cut here instead of growing the buffer without bound. */
-const MAX_PENDING_STDERR_CHARS = 8_192;
+export const MAX_PENDING_STDERR_CHARS = 8_192;
 
 /**
  * Names the SDK's stdio transport copies from Pontix's own environment unless
@@ -59,6 +64,8 @@ export interface StdioLaunchOptions {
   readonly rootDir: string;
   /** Where `PATH` and `NODE_ENV` are read from. Defaults to `process.env`. */
   readonly parentEnv?: Readonly<Record<string, string | undefined>>;
+  /** Longest unterminated stderr line held before it is cut. Tests lower it. */
+  readonly maxPendingStderrChars?: number;
 }
 
 export interface StdioLaunch {
@@ -100,8 +107,17 @@ export async function buildChildEnv(
   return { env, secrets };
 }
 
-/** Splits a chunk stream into lines; a trailing partial line waits for its newline or the end. */
-function lineSplitter(onLine: (line: string) => void): { push(chunk: string): void; end(): void } {
+/**
+ * Splits a chunk stream into lines; a trailing partial line waits for its
+ * newline or the end. A line that outgrows `maxPending` is cut, but never
+ * through a secret: the buffer is scrubbed first, and the last `hold`
+ * characters (one fewer than the longest secret) stay pending, so a secret that
+ * straddles the cut is completed by the next chunk and scrubbed then.
+ */
+function lineSplitter(
+  onLine: (line: string) => void,
+  { scrub, hold, maxPending }: { scrub: (text: string) => string; hold: number; maxPending: number },
+): { push(chunk: string): void; end(): void } {
   let pending = "";
   return {
     push(chunk) {
@@ -112,9 +128,11 @@ function lineSplitter(onLine: (line: string) => void): { push(chunk: string): vo
         pending = pending.slice(newline + 1);
         newline = pending.indexOf("\n");
       }
-      if (pending.length > MAX_PENDING_STDERR_CHARS) {
-        onLine(pending);
-        pending = "";
+      if (pending.length > maxPending) {
+        const clean = scrub(pending);
+        const cut = Math.max(clean.length - hold, 1);
+        onLine(clean.slice(0, cut));
+        pending = clean.slice(cut);
       }
     },
     end() {
@@ -126,7 +144,7 @@ function lineSplitter(onLine: (line: string) => void): { push(chunk: string): vo
 
 export async function prepareStdioLaunch(request: StdioLaunchRequest, options: StdioLaunchOptions): Promise<StdioLaunch> {
   const home = join(serverDir(options.rootDir, request.serverId), "home");
-  await mkdir(home, { recursive: true });
+  await mkdir(home, { recursive: true, mode: PRIVATE_DIR });
   const { env, secrets } = await buildChildEnv(request, home, options.parentEnv ?? process.env);
   // The transport merges its own defaults under `env`. An `undefined` value is
   // dropped by the spawn, which is how those names are kept out of the child.
@@ -149,6 +167,10 @@ export async function prepareStdioLaunch(request: StdioLaunchRequest, options: S
         const scrubbed = scrubSecrets(text, secrets);
         const kept = scrubbed.length > MAX_STDERR_LINE_CHARS ? `${scrubbed.slice(0, MAX_STDERR_LINE_CHARS)}...` : scrubbed;
         request.logger.warn("mcp server stderr", { server: request.serverId, line: kept });
+      }, {
+        scrub: (text) => scrubSecrets(text, secrets),
+        hold: Math.max(0, ...secrets.map((secret) => secret.length - 1)),
+        maxPending: options.maxPendingStderrChars ?? MAX_PENDING_STDERR_CHARS,
       });
       // `stderr` is a PassThrough created with the transport, so it is there before the child starts.
       const stderr = transport.stderr as Readable | null;

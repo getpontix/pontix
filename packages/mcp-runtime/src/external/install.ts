@@ -36,9 +36,14 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const SERVER_ID = /^[a-z0-9-]+$/;
 const MAX_NPM_OUTPUT_CHARS = 500;
 
+/** Only this user reads what Pontix keeps for a server; the mode is a mask for others, not a sandbox. */
+export const PRIVATE_DIR = 0o700;
+
 export type McpInstallErrorKind =
   | "invalid_request"
   | "npm_failed"
+  | "install_incomplete"
+  | "fs_failed"
   | "integrity_mismatch"
   | "integrity_unreadable"
   | "bin_missing"
@@ -106,6 +111,8 @@ export interface InstallOptions {
   readonly timeoutMs?: number;
   /** Where npm's own network settings come from. Defaults to `process.env`; only a few names are read. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Test seams: run between the steps of an install, to force an interleaving. */
+  readonly hooks?: { readonly beforeRename?: () => Promise<void>; readonly afterPublish?: () => Promise<void> };
 }
 
 export interface InstalledServer {
@@ -141,8 +148,32 @@ export function serverDir(rootDir: string, serverId: string): string {
   return join(rootDir, serverId);
 }
 
+/** Installs in this process that are running, by final directory: one at a time per server and version. */
+const inFlight = new Map<string, Promise<unknown>>();
+
+/**
+ * Serializes work on one key. Two installs of the same version in this process
+ * then never race on the directory at all; the rename protocol in `publish`
+ * only has to cope with another process.
+ */
+async function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = inFlight.get(key) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  inFlight.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (inFlight.get(key) === tail) inFlight.delete(key);
+  }
+}
+
 export async function installStdioServer(request: InstallRequest, options: InstallOptions): Promise<InstalledServer> {
   validate(request);
+  return await serialized(join(serverDir(options.rootDir, request.serverId), request.version), () => install(request, options));
+}
+
+async function install(request: InstallRequest, options: InstallOptions): Promise<InstalledServer> {
   const base = serverDir(options.rootDir, request.serverId);
   const finalDir = join(base, request.version);
 
@@ -153,10 +184,11 @@ export async function installStdioServer(request: InstallRequest, options: Insta
     return { ...(await resolveEntry(finalDir, request)), integrity: existing.integrity, reused: true };
   }
 
-  await mkdir(base, { recursive: true });
+  await mkdir(base, { recursive: true, mode: PRIVATE_DIR });
   const staging = join(base, `.staging-${request.version}-${randomBytes(6).toString("hex")}`);
+  let outcome: "published" | "existing";
   try {
-    await mkdir(staging);
+    await mkdir(staging, { mode: PRIVATE_DIR });
     // A kept lockfile from an earlier install of this very version makes the
     // rebuild reproducible; without one this is the first install.
     const lock = await readFile(join(finalDir, LOCKFILE), "utf8").catch(() => undefined);
@@ -175,31 +207,63 @@ export async function installStdioServer(request: InstallRequest, options: Insta
     const marker: Marker = { package: request.package, version: request.version, integrity };
     await writeFile(join(staging, MARKER), `${JSON.stringify(marker)}\n`);
 
-    await publish(staging, finalDir, request);
-  } catch (error) {
+    outcome = await publish(staging, finalDir, base, request, options.hooks);
+  } finally {
+    // After a successful rename there is nothing left here; after a lost race or a failure this is the debris.
     await rm(staging, { recursive: true, force: true });
-    if (!(error instanceof RenameLost)) throw error;
-    // A concurrent install of the same version won the rename: use its result.
-    const winner = await completedInstall(finalDir, request);
-    if (winner === undefined) throw new McpInstallError("npm_failed", "Another install of this version is in the way and is not complete.");
-    await rejectIfPinned(request, winner.integrity, finalDir);
-    return { ...(await resolveEntry(finalDir, request)), integrity: winner.integrity, reused: true };
   }
+  await options.hooks?.afterPublish?.();
   const done = await completedInstall(finalDir, request);
-  if (done === undefined) throw new McpInstallError("npm_failed", "The install finished but is not complete.");
-  return { ...(await resolveEntry(finalDir, request)), integrity: done.integrity, reused: false };
+  if (done === undefined) {
+    throw new McpInstallError("install_incomplete", "The install finished but is not complete: its marker or package could not be read back.");
+  }
+  if (outcome === "existing") await rejectIfPinned(request, done.integrity, finalDir);
+  return { ...(await resolveEntry(finalDir, request)), integrity: done.integrity, reused: outcome === "existing" };
 }
 
-class RenameLost extends Error {}
+function isExistsError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOTEMPTY" || code === "EEXIST";
+}
 
-/** Moves the finished staging directory into place. An incomplete leftover is cleared; a complete one (a concurrent winner) is not. */
-async function publish(staging: string, finalDir: string, request: InstallRequest): Promise<void> {
-  if ((await completedInstall(finalDir, request)) === undefined) await rm(finalDir, { recursive: true, force: true });
-  try {
-    await rename(staging, finalDir);
-  } catch {
-    throw new RenameLost();
+function fsFailed(what: string, error: unknown): McpInstallError {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code ?? "unknown";
+  return new McpInstallError("fs_failed", `Could not ${what} (${code}).`);
+}
+
+/**
+ * Moves the finished staging directory into place without ever deleting an
+ * install that is complete. A rename onto a populated directory fails, so a
+ * complete install that another process put there first is simply used. An
+ * incomplete one is renamed aside (atomic) and removed, then the rename is
+ * tried once more.
+ */
+async function publish(
+  staging: string,
+  finalDir: string,
+  base: string,
+  request: InstallRequest,
+  hooks: InstallOptions["hooks"],
+): Promise<"published" | "existing"> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await hooks?.beforeRename?.();
+    try {
+      await rename(staging, finalDir);
+      return "published";
+    } catch (error) {
+      if (!isExistsError(error)) throw fsFailed("move the finished install into place", error);
+    }
+    if ((await completedInstall(finalDir, request)) !== undefined) return "existing";
+    const trash = join(base, `.trash-${randomBytes(6).toString("hex")}`);
+    try {
+      await rename(finalDir, trash);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw fsFailed("move an incomplete install aside", error);
+      continue;
+    }
+    await rm(trash, { recursive: true, force: true });
   }
+  throw new McpInstallError("install_incomplete", "An incomplete install of this version keeps reappearing; nothing was kept.");
 }
 
 function validate(request: InstallRequest): void {
@@ -241,7 +305,7 @@ async function completedInstall(dir: string, request: InstallRequest): Promise<M
 
 async function runNpm(args: readonly string[], cwd: string, base: string, options: InstallOptions): Promise<void> {
   const home = join(base, ".npm-home");
-  await mkdir(home, { recursive: true });
+  await mkdir(home, { recursive: true, mode: PRIVATE_DIR });
   const result = await (options.run ?? runCommand)(options.npm ?? "npm", args, {
     cwd,
     env: npmEnv(home, options.env ?? process.env),

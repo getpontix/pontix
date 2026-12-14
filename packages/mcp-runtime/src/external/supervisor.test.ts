@@ -133,8 +133,8 @@ describe("StdioSupervisor", () => {
     await supervisor.stop();
   });
 
-  it("resets the backoff after a successful connect", async () => {
-    // Fails twice (1s, 2s), connects, drops, and must wait 1s again, not 4s.
+  it("resets the backoff once a connection has stayed up for the stable period", async () => {
+    // Fails twice (1s, 2s), connects and stays up 30s, drops, and must wait 1s again, not 4s.
     const { supervisor, clients } = setup((attempt) => {
       if (attempt < 2) throw down();
     });
@@ -142,11 +142,58 @@ describe("StdioSupervisor", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(supervisor.status.state).toBe("ready");
+    await vi.advanceTimersByTimeAsync(30_000);
     clients[2]!.drop();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(clients).toHaveLength(4);
     expect(supervisor.status.state).toBe("ready");
     await supervisor.stop();
+  });
+
+  it("keeps growing the backoff for a server that connects and drops at once (a crash loop)", async () => {
+    const { supervisor, clients } = setup();
+    await supervisor.start();
+    const waits: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      // Up for a second, well short of the stable period, then gone.
+      await vi.advanceTimersByTimeAsync(1_000);
+      clients[clients.length - 1]!.drop();
+      const expected = Math.min(1_000 * 2 ** i, 60_000);
+      waits.push(expected);
+      const before = clients.length;
+      await vi.advanceTimersByTimeAsync(expected - 1);
+      expect(clients).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(clients).toHaveLength(before + 1);
+    }
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000]);
+    await supervisor.stop();
+  });
+
+  it("a drop during the handshake followed by the connect rejecting schedules one retry", async () => {
+    const clients: FakeClient[] = [];
+    // This client reports a drop while still connecting, then rejects.
+    const twice = new StdioSupervisor({
+      serverId: "dokploy",
+      prepare: async () => launch,
+      logger,
+      createClient: (_make, options) => {
+        const client = new FakeClient(options, async () => {
+          client.drop();
+          throw down();
+        });
+        clients.push(client);
+        return client as unknown as UpstreamClient;
+      },
+    });
+    await twice.start();
+    expect(twice.status.state).toBe("unavailable");
+    expect(clients).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // One timer, so one new attempt; the second timer of the bug would make two.
+    expect(clients).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(1);
+    await twice.stop();
   });
 
   it.each([

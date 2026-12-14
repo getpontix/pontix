@@ -12,4 +12,12 @@ const secret = process.env.FIXTURE_TOKEN ?? "";
 process.stderr.write(`plain line\n`);
 process.stderr.write(`leaks ${secret} here\n`);
 process.stderr.write(`${"x".repeat(2000)}\n`);
+if (process.env.FIXTURE_SPLIT !== undefined) {
+  // A line with no newline whose secret is split across two writes, so the
+  // launcher's forced flush falls in the middle of it.
+  const [head, tail] = process.env.FIXTURE_SPLIT.split("|");
+  process.stderr.write(head);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  process.stderr.write(`${tail}\n`);
+}
 await server.connect(new StdioServerTransport());

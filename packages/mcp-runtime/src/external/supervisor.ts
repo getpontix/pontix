@@ -17,6 +17,8 @@ import { prepareStdioLaunch, type StdioLaunchOptions } from "./stdio.js";
 
 export const INITIAL_BACKOFF_MS = 1_000;
 export const MAX_BACKOFF_MS = 60_000;
+/** How long a connection must stay up before the backoff starts over: a server that connects and dies at once is a crash loop. */
+export const STABLE_AFTER_MS = 30_000;
 
 export type SupervisorState = "starting" | "ready" | "unavailable" | "stopped";
 
@@ -46,6 +48,7 @@ export interface StdioSupervisorOptions {
   readonly client?: Pick<UpstreamClientOptions, "connectTimeoutMs" | "callTimeoutMs">;
   readonly initialBackoffMs?: number;
   readonly maxBackoffMs?: number;
+  readonly stableAfterMs?: number;
   /** Injected so tests need no real waiting. */
   readonly timers?: {
     readonly setTimeout: (fn: () => void, ms: number) => unknown;
@@ -64,6 +67,9 @@ export class StdioSupervisor {
   private retryAt: number | undefined;
   private current: UpstreamClient | undefined;
   private timer: unknown;
+  private stableTimer: unknown;
+  /** The attempt whose outcome still counts. Cleared by the first failure, so a second report of the same one is ignored. */
+  private active: symbol | undefined;
   private failures = 0;
   /** Bumped by `start()` and `stop()`: an attempt from an older generation must not touch anything. */
   private generation = 0;
@@ -71,12 +77,14 @@ export class StdioSupervisor {
   private readonly listeners = new Set<ReadyListener>();
   private readonly initialMs: number;
   private readonly maxMs: number;
+  private readonly stableMs: number;
   private readonly timers: NonNullable<StdioSupervisorOptions["timers"]>;
   private readonly now: () => number;
 
   constructor(private readonly options: StdioSupervisorOptions) {
     this.initialMs = options.initialBackoffMs ?? INITIAL_BACKOFF_MS;
     this.maxMs = options.maxBackoffMs ?? MAX_BACKOFF_MS;
+    this.stableMs = options.stableAfterMs ?? STABLE_AFTER_MS;
     this.timers = options.timers ?? {
       setTimeout: (fn, ms) => {
         // A pending retry must not keep the process alive past a shutdown.
@@ -127,6 +135,7 @@ export class StdioSupervisor {
   /** Stops retrying and closes the client, which ends the child. Safe to call twice, and while a start is pending. */
   async stop(): Promise<void> {
     this.generation++;
+    this.active = undefined;
     this.cancelRetry();
     this.state = "stopped";
     this.error = undefined;
@@ -137,6 +146,8 @@ export class StdioSupervisor {
 
   private async attempt(generation: number): Promise<void> {
     this.setState("starting");
+    const token = Symbol("attempt");
+    this.active = token;
     let client: UpstreamClient | undefined;
     try {
       const launch = await this.options.prepare();
@@ -148,7 +159,7 @@ export class StdioSupervisor {
         onClose: () => {
           if (generation !== this.generation || this.current !== client) return;
           this.current = undefined;
-          this.fail(generation, new PontixError("upstream_unavailable", "The connection to the server dropped.", { adapterId: this.options.serverId }), true);
+          this.fail(generation, token, new PontixError("upstream_unavailable", "The connection to the server dropped.", { adapterId: this.options.serverId }), true);
         },
         onError: (error) => this.options.logger.warn("mcp server transport error", { server: this.options.serverId, code: error.code, message: error.message }),
       };
@@ -157,11 +168,16 @@ export class StdioSupervisor {
       // Held while connecting so `stop()` can close a handshake in flight.
       this.current = created;
       const info = await created.connect();
-      if (generation !== this.generation) {
+      if (generation !== this.generation || this.active !== token) {
+        // Stopped, or reported dropped during the handshake: either way this client is not kept.
         await created.close();
         return;
       }
-      this.failures = 0;
+      // The backoff starts over only once the connection has proved stable.
+      this.stableTimer = this.timers.setTimeout(() => {
+        this.stableTimer = undefined;
+        if (generation === this.generation && this.active === token) this.failures = 0;
+      }, this.stableMs);
       this.error = undefined;
       this.retryAt = undefined;
       this.setState("ready");
@@ -180,12 +196,16 @@ export class StdioSupervisor {
       }
       if (this.current === client) this.current = undefined;
       await client?.close();
-      this.fail(generation, error, error instanceof PontixError);
+      this.fail(generation, token, error, error instanceof PontixError);
     }
   }
 
-  private fail(generation: number, error: unknown, retry: boolean): void {
-    if (generation !== this.generation) return;
+  private fail(generation: number, token: symbol, error: unknown, retry: boolean): void {
+    // Idempotent per attempt: a drop during the handshake and the connect that
+    // then rejects both land here, and must schedule one retry, not two.
+    if (generation !== this.generation || this.active !== token) return;
+    this.active = undefined;
+    this.cancelRetry();
     const message = error instanceof Error ? error.message : String(error);
     this.error = { code: error instanceof PontixError ? error.code : (error as { kind?: string }).kind ?? "config_error", message };
     this.setState("unavailable");
@@ -211,6 +231,8 @@ export class StdioSupervisor {
   }
 
   private cancelRetry(): void {
+    if (this.stableTimer !== undefined) this.timers.clearTimeout(this.stableTimer);
+    this.stableTimer = undefined;
     if (this.timer !== undefined) this.timers.clearTimeout(this.timer);
     this.timer = undefined;
     this.retryAt = undefined;

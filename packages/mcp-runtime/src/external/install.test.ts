@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -135,16 +135,87 @@ describe("installStdioServer", () => {
     expect(result.reused).toBe(false);
   });
 
-  it("two concurrent installs of one version leave one complete install", async () => {
+  it("two concurrent installs of one version run npm once and share the result", async () => {
     const npm = fakeNpm();
     const [a, b] = await Promise.all([
       installStdioServer(request(), { rootDir: root, run: npm.run }),
       installStdioServer(request(), { rootDir: root, run: npm.run }),
     ]);
+    // Serialized in this process: the second finds the first's complete install.
+    expect(npm.calls).toHaveLength(1);
+    expect([a.reused, b.reused].sort()).toEqual([false, true]);
     expect(a.entry).toBe(b.entry);
     expect(existsSync(a.entry)).toBe(true);
-    expect(a.integrity).toBe(INTEGRITY);
-    expect(existsSync(join(root, "dokploy", "1.0.0", ".pontix-install.json"))).toBe(true);
+  });
+
+  it("never deletes a complete install that another process put in place just before the rename", async () => {
+    const npm = fakeNpm();
+    const final = join(root, "dokploy", "1.0.0");
+    const hooks = {
+      // The interleaving that broke: between this install's checks and its
+      // rename, another process finishes the same version.
+      beforeRename: async () => {
+        await mkdir(join(final, "node_modules", "some-mcp", "bin"), { recursive: true });
+        await writeFile(join(final, "node_modules", "some-mcp", "package.json"), JSON.stringify({ name: "some-mcp", bin: { tool: "bin/tool.js" } }));
+        await writeFile(join(final, "node_modules", "some-mcp", "bin", "tool.js"), "");
+        await writeFile(join(final, "winner.txt"), "mine");
+        await writeFile(join(final, ".pontix-install.json"), JSON.stringify({ package: "some-mcp", version: "1.0.0", integrity: INTEGRITY }));
+      },
+    };
+    const result = await installStdioServer(request(), { rootDir: root, run: npm.run, hooks });
+    expect(result.reused).toBe(true);
+    expect(await readFile(join(final, "winner.txt"), "utf8")).toBe("mine");
+    expect((await readdir(join(root, "dokploy"))).filter((n) => n.startsWith(".staging") || n.startsWith(".trash"))).toEqual([]);
+  });
+
+  it("moves an incomplete leftover aside and publishes over it", async () => {
+    const npm = fakeNpm();
+    const final = join(root, "dokploy", "1.0.0");
+    let planted = false;
+    const hooks = {
+      beforeRename: async () => {
+        if (planted) return;
+        planted = true;
+        await mkdir(final, { recursive: true });
+        await writeFile(join(final, "junk.txt"), "half");
+      },
+    };
+    const result = await installStdioServer(request(), { rootDir: root, run: npm.run, hooks });
+    expect(result.reused).toBe(false);
+    expect(existsSync(join(final, "junk.txt"))).toBe(false);
+    expect(existsSync(join(final, ".pontix-install.json"))).toBe(true);
+    expect((await readdir(join(root, "dokploy"))).filter((n) => n.startsWith(".trash"))).toEqual([]);
+  });
+
+  it("reports a filesystem failure on the rename as fs_failed, not as another install in the way", async () => {
+    const hooks = {
+      // Makes the rename fail with ENOENT: the staging directory is gone.
+      beforeRename: async () => {
+        for (const name of await readdir(join(root, "dokploy"))) {
+          if (name.startsWith(".staging")) await rm(join(root, "dokploy", name), { recursive: true });
+        }
+      },
+    };
+    const error = await installStdioServer(request(), { rootDir: root, run: fakeNpm().run, hooks }).catch((e: unknown) => e);
+    expect((error as McpInstallError).kind).toBe("fs_failed");
+    expect((error as McpInstallError).message).toContain("ENOENT");
+  });
+
+  it("reports an install that cannot be read back as install_incomplete, not npm_failed", async () => {
+    const hooks = {
+      // The marker vanishes between the rename and the read-back.
+      afterPublish: async () => rm(join(root, "dokploy", "1.0.0", ".pontix-install.json")),
+    };
+    const error = await installStdioServer(request(), { rootDir: root, run: fakeNpm().run, hooks }).catch((e: unknown) => e);
+    expect((error as McpInstallError).kind).toBe("install_incomplete");
+  });
+
+  it("creates what it keeps for a server with mode 0700", async () => {
+    if (process.platform === "win32") return;
+    await installStdioServer(request(), { rootDir: join(root, "fresh"), run: fakeNpm().run });
+    for (const dir of [join(root, "fresh", "dokploy"), join(root, "fresh", "dokploy", "1.0.0"), join(root, "fresh", "dokploy", ".npm-home")]) {
+      expect((await stat(dir)).mode & 0o777).toBe(0o700);
+    }
   });
 
   it("reports npm's failure with its output and keeps nothing", async () => {

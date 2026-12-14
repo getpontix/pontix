@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -140,6 +140,41 @@ describe("the child's stderr and stdout", () => {
     // The protocol runs on the child's stdout pipe; none of it, and none of
     // the stderr, may surface on Pontix's own stdout.
     expect(written).not.toHaveBeenCalled();
+  });
+});
+
+describe("a secret split across a forced flush", () => {
+  it("never reaches the log, whole or in part", async () => {
+    const secret = "Zq9-KV7m-P3wL-8dYh";
+    // 31 filler characters and the first ten of the secret make 41, one past the
+    // lowered limit of 40, so the buffer is cut with half the secret in it.
+    const split = `${"x".repeat(31)}${secret.slice(0, 10)}|${secret.slice(10)}`;
+    const logs: { message: string; meta: unknown }[] = [];
+    const launch = await prepareStdioLaunch(
+      request({ env: { FIXTURE_TOKEN: { secret: "k" }, FIXTURE_SPLIT: { value: split } }, resolveSecret: () => secret }, logs),
+      { rootDir: root, maxPendingStderrChars: 40 },
+    );
+    const client = new UpstreamClient(launch.makeTransport, { serverId: "fixture", secrets: launch.secrets });
+    open.push(client);
+    await client.connect();
+    await childEnv(client);
+    await vi.waitFor(() => expect(logs.map((l) => (l.meta as { line: string }).line).join("")).toContain("[redacted]"));
+
+    const lines = logs.map((l) => (l.meta as { line: string }).line);
+    // No logged line holds any run of four or more characters of the secret.
+    for (const line of lines) {
+      for (let i = 0; i + 4 <= secret.length; i++) expect(line).not.toContain(secret.slice(i, i + 4));
+    }
+    expect(lines.join("")).not.toContain(secret);
+  });
+});
+
+describe("private directories", () => {
+  it.skipIf(process.platform === "win32")("creates the server's home with mode 0700", async () => {
+    await prepareStdioLaunch(request(), { rootDir: join(root, "fresh") });
+    for (const dir of [join(root, "fresh", "fixture"), join(root, "fresh", "fixture", "home")]) {
+      expect((await stat(dir)).mode & 0o777).toBe(0o700);
+    }
   });
 });
 
