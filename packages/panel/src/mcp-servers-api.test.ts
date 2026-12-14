@@ -725,6 +725,24 @@ describe("MCP servers API: test connection", () => {
     expect(again.body.runId).not.toBe(first.body.runId);
   });
 
+  it("starts a new run instead of joining one that tests a version the owner has since changed", async () => {
+    const fake = fakes({ hold: true });
+    const client = await withServer({ mcpTestDeps: fake.deps });
+
+    const first = await client.send("POST", "/api/mcp-servers/dokploy/test");
+    await vi.waitFor(() => expect(fake.installs).toHaveLength(1));
+    expect((await client.send("PUT", "/api/mcp-servers/dokploy", { version: "9.9.9" })).status).toBe(200);
+    const second = await client.send("POST", "/api/mcp-servers/dokploy/test");
+
+    expect(second.status).toBe(202);
+    expect(second.body.runId).not.toBe(first.body.runId);
+    expect(await client.get("/api/mcp-servers/dokploy/test")).toMatchObject({
+      status: 200,
+      body: { state: "running", runId: second.body.runId },
+    });
+    fake.release();
+  });
+
   it("has no result for a server never tested, or tested before it changed, or removed", async () => {
     const fake = fakes();
     const client = await withServer({ mcpTestDeps: fake.deps });

@@ -472,8 +472,18 @@ export class McpServersApi {
     if (stdio !== undefined && rootDir === undefined) {
       throw new McpApiError(501, "no_data_dir", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so the panel has somewhere to install the server.");
     }
+    // Join a run only while it tests what the file names now. A run of a package
+    // or version the owner has since changed is left to finish unseen: a new run
+    // replaces it, and its outcome is dropped when it lands.
     const running = this.#runs.get(id);
-    if (running !== undefined && running.outcome === undefined) return running;
+    if (
+      running !== undefined &&
+      running.outcome === undefined &&
+      running.package === stdio?.package &&
+      running.version === stdio?.version
+    ) {
+      return running;
+    }
 
     const run: Run = { runId: randomUUID(), package: stdio?.package, version: stdio?.version, startedAt: Date.now() };
     this.#runs.set(id, run);
