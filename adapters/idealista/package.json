@@ -15,7 +15,7 @@
   "pontix": {
     "displayName": "idealista",
     "category": "marketplace",
-    "icon": "https://www.idealista.com/favicon.ico",
+    "icon": "https://st3.idealista.com/static/common/icons/favicon.ico",
     "browserOrigins": [
       "https://www.idealista.com"
     ],
