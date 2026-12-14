@@ -12,6 +12,12 @@
 // every other failure is an error.
 //
 // Needs `pnpm build` first: it uses the panel's own URL and byte checks.
+// In CI (`CI` set) the request comes from a datacenter address, which bot
+// protection refuses far more often than the home network a panel runs on. A
+// bot-style refusal or a redirect chain there is a warning, not a failure:
+// run it from home (`pnpm check:icons`) for the verdict that matters. A 404,
+// a body that is not an image or a URL the panel will not request still fails.
+//
 // Private packages never ship and a manifest without `pontix.icon` has no tile
 // icon to check, so both are skipped.
 // Usage: node scripts/check-icons.mjs [adapters/<id> ...]   (default: all)
@@ -41,7 +47,7 @@ async function check(url) {
   for (let hop = 0; ; hop += 1) {
     const response = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (response.status >= 300 && response.status < 400) {
-      if (hop > 0) return { reason: "more than one redirect" };
+      if (hop > 0) return { reason: "more than one redirect", kind: BOT_REFUSAL, origin: new URL(target).origin };
       const next = new URL(response.headers.get("location") ?? "", target);
       if (next.protocol !== "https:" || !isFetchableIconUrl(next.href)) return { reason: `redirects to ${next.href}, which the panel will not follow` };
       target = next.href;
@@ -72,6 +78,7 @@ async function checkWithRetry(url) {
   }
 }
 
+const IN_CI = process.env.CI !== undefined && process.env.CI !== "";
 let failed = 0;
 let browserOnly = 0;
 for (const dir of dirs) {
@@ -88,13 +95,16 @@ for (const dir of dirs) {
     // Only a bot-style refusal on an origin the connector's browser visits can be rescued by the panel's browser.
     browserOnly += 1;
     console.log(`WARN  ${manifest.name}  ${icon}\n      browser only: ${result.reason}; shows once the panel's browser has passed the site's check`);
+  } else if (result.kind === BOT_REFUSAL && IN_CI) {
+    browserOnly += 1;
+    console.log(`WARN  ${manifest.name}  ${icon}\n      refused from CI: ${result.reason}; confirm with pnpm check:icons from home`);
   } else {
     failed += 1;
     const hint = result.kind === BOT_REFUSAL ? " (bot protection? use the static host the site's own <link rel=\"icon\"> names)" : "";
     console.log(`FAIL  ${manifest.name}  ${icon}\n      ${result.reason}${hint}`);
   }
 }
-if (browserOnly > 0) console.log(`\n${browserOnly} icon(s) show only through the panel's browser; prefer a static icon host when the site has one.`);
+if (browserOnly > 0) console.log(`\n${browserOnly} icon(s) were refused like bot protection would; prefer a static icon host when the site has one.`);
 if (failed > 0) {
   console.error(`\n${failed} connector icon(s) would not show in the panel.`);
   process.exit(1);

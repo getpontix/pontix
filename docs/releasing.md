@@ -102,7 +102,10 @@ Rules that make the PR right:
   of that kind (a 403, or a web page where the image belongs) on an origin the
   connector declares in `browserOrigins` is only a warning (`browser only`):
   that icon shows once the panel's browser has passed the site's check. A
-  network error or a 5xx is tried once more before it counts.
+  network error or a 5xx is tried once more before it counts. In CI, which
+  requests from a datacenter address that bot protection refuses far more
+  often, any bot-style refusal is only a warning: run `pnpm check:icons` from
+  home before releasing a connector for the verdict that matters.
 
 ### One-time setup
 
