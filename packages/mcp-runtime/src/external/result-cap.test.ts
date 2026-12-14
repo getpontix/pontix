@@ -54,6 +54,18 @@ describe("capResult", () => {
     expect(capped._meta).toEqual({ trace: "t", truncated: true });
   });
 
+  it("stays within the cap when the upstream sends a large _meta or unknown keys", () => {
+    const result = {
+      content: [text("a".repeat(5000))],
+      _meta: { trace: "m".repeat(4000) },
+      extra: "x".repeat(4000),
+    } as CallToolResult;
+    const capped = capResult(result, 2000);
+    expect(bytes(capped)).toBeLessThanOrEqual(2000);
+    expect(capped._meta).toEqual({ truncated: true });
+    expect("extra" in capped).toBe(false);
+  });
+
   it("still says it truncated when the cap is smaller than the note's own room", () => {
     const capped = capResult({ content: [text("x".repeat(500))] }, 50);
     expect(capped._meta).toMatchObject({ truncated: true });
