@@ -6,9 +6,10 @@
 // The browser fallback is not counted as a pass: it only works on a panel whose
 // browser has already passed the site's bot check, so an icon behind one can be
 // missing on a fresh install. Point the manifest at the host the site's own
-// <link rel="icon"> uses instead (a static or asset host). Only when no such
-// host exists, and the connector declares `browserOrigins` covering the icon,
-// is a plain failure a warning (`browser only`) instead of an error.
+// <link rel="icon"> uses instead (a static or asset host). A bot-style refusal
+// (a 403, 429 or 503, or a web page where the image belongs) from an origin
+// the connector declares in `browserOrigins` is a warning (`browser only`);
+// every other failure is an error.
 //
 // Needs `pnpm build` first: it uses the panel's own URL and byte checks.
 // Private packages never ship and a manifest without `pontix.icon` has no tile
@@ -20,16 +21,20 @@ import { isFetchableIconUrl, sniff } from "../packages/panel/dist/icon-fetch.js"
 import { MAX_ICON_BYTES } from "../packages/panel/dist/icons.js";
 
 const TIMEOUT_MS = 10_000;
+/** The pause before the one retry after a network error or a 5xx. */
+const RETRY_DELAY_MS = 3_000;
 const dirs = process.argv.slice(2).length > 0
   ? process.argv.slice(2)
   : readdirSync("adapters").map((name) => join("adapters", name)).filter((dir) => existsSync(join(dir, "package.json")));
 
-/** A refusal of the kind bot protection gives: a 403, or a web page where the image belongs. */
+/** A refusal of the kind bot protection gives: a 403, a 429 or 503 challenge page, or a web page where the image belongs. */
 const BOT_REFUSAL = Symbol("bot refusal");
 
 /**
  * One plain GET with the panel's rules: https, at most one redirect and only to a URL the panel would request,
- * 200, a raster type the bytes confirm, within the size limit. Returns null when the icon would show, else why not.
+ * 200, a raster type the bytes confirm, within the size limit. Returns null when the icon would show, else
+ * `{reason, kind?, transient?, origin}`: why not, whether it looks like bot protection, whether it is worth one retry,
+ * and the origin that answered (after a redirect, not necessarily the declared one).
  */
 async function check(url) {
   let target = url;
@@ -42,15 +47,19 @@ async function check(url) {
       target = next.href;
       continue;
     }
-    if (response.status === 403) return { reason: "HTTP 403", kind: BOT_REFUSAL };
-    if (response.status !== 200) return { reason: `HTTP ${response.status}`, transient: response.status >= 500 };
+    const origin = new URL(target).origin;
+    const html = (response.headers.get("content-type") ?? "").toLowerCase().includes("html");
+    if (response.status === 403 || ((response.status === 429 || response.status === 503) && html)) {
+      return { reason: `HTTP ${response.status}`, kind: BOT_REFUSAL, origin };
+    }
+    if (response.status !== 200) return { reason: `HTTP ${response.status}`, transient: response.status >= 500, origin };
     const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > MAX_ICON_BYTES) return { reason: `${declared} bytes, over the ${MAX_ICON_BYTES} limit` };
+    if (declared > MAX_ICON_BYTES) return { reason: `${declared} bytes, over the ${MAX_ICON_BYTES} limit`, origin };
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > MAX_ICON_BYTES) return { reason: `${bytes.length} bytes, over the ${MAX_ICON_BYTES} limit` };
+    if (bytes.length > MAX_ICON_BYTES) return { reason: `${bytes.length} bytes, over the ${MAX_ICON_BYTES} limit`, origin };
     if (sniff(bytes) !== undefined) return null;
     const type = response.headers.get("content-type") ?? "no content type";
-    return { reason: `not a PNG, ICO, JPEG or WebP (got ${type})`, kind: type.includes("html") ? BOT_REFUSAL : undefined };
+    return { reason: `not a PNG, ICO, JPEG or WebP (got ${type})`, kind: html ? BOT_REFUSAL : undefined, origin };
   }
 }
 
@@ -59,7 +68,7 @@ async function checkWithRetry(url) {
   for (let attempt = 0; ; attempt += 1) {
     const result = await check(url).catch((error) => ({ reason: `request failed: ${error.message}`, transient: true }));
     if (result === null || !result.transient || attempt === 1) return result;
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
   }
 }
 
@@ -75,7 +84,7 @@ for (const dir of dirs) {
     : { reason: "not a URL the panel will request (https, a named host, a raster extension)" };
   const origins = manifest.pontix?.browserOrigins ?? [];
   if (result === null) console.log(`ok    ${manifest.name}  ${icon}`);
-  else if (result.kind === BOT_REFUSAL && origins.includes(new URL(icon).origin)) {
+  else if (result.kind === BOT_REFUSAL && origins.includes(result.origin)) {
     // Only a bot-style refusal on an origin the connector's browser visits can be rescued by the panel's browser.
     browserOnly += 1;
     console.log(`WARN  ${manifest.name}  ${icon}\n      browser only: ${result.reason}; shows once the panel's browser has passed the site's check`);
