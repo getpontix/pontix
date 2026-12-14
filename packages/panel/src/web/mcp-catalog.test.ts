@@ -49,6 +49,19 @@ describe("the MCP catalog", () => {
           if (field.required) expect(field.default).toBeUndefined();
         }
       });
+      it("offers a closed list only with distinct, labelled values that include the default", () => {
+        for (const field of entry.env) {
+          if (field.options === undefined) continue;
+          expect(field.kind).toBe("plain");
+          const values = field.options.map((option) => option.value);
+          expect(new Set(values).size).toBe(values.length);
+          if (field.default !== undefined) expect(values).toContain(field.default);
+          for (const option of field.options) {
+            expect(option.label.en.trim()).not.toBe("");
+            expect(option.label.es.trim()).not.toBe("");
+          }
+        }
+      });
     });
   }
 });

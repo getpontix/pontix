@@ -26,6 +26,13 @@ export interface CatalogEnvField {
   readonly label: CatalogText;
   readonly hint: CatalogText;
   readonly placeholder?: string;
+  /** A closed list of values, shown as a dropdown instead of a text box. Includes `default` when there is one. */
+  readonly options?: readonly CatalogOption[];
+}
+
+export interface CatalogOption {
+  readonly value: string;
+  readonly label: CatalogText;
 }
 
 export interface CatalogEntry {
@@ -82,11 +89,48 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
         kind: "plain",
         required: false,
         default: "deploy",
-        label: { en: "Tool set", es: "Conjunto de herramientas" },
+        label: { en: "Which tools to offer", es: "Qué herramientas ofrecer" },
         hint: {
-          en: "deploy exposes the 119 tools for projects, applications, compose, domains and deployments, instead of all 604.",
-          es: "deploy expone las 119 herramientas de proyectos, aplicaciones, compose, dominios y despliegues, en lugar de las 604.",
+          en: "Dokploy has 604 tools. Fewer tools keep your AI focused; you can still switch each one on or off after testing the connection.",
+          es: "Dokploy tiene 604 herramientas. Con menos, tu IA se centra mejor; después de probar la conexión igual eliges una a una cuáles activar.",
         },
+        // Counted from the tags in @dokploy/mcp 0.30.7 (build/server.js TOOL_PRESETS). An unknown value
+        // falls back to all 604 there, which is why this is a closed list.
+        options: [
+          {
+            value: "deploy",
+            label: {
+              en: "Deploying apps (recommended): projects, environments, servers, applications, compose, domains and deployments. 119 tools",
+              es: "Desplegar apps (recomendado): proyectos, entornos, servidores, aplicaciones, compose, dominios y despliegues. 119 herramientas",
+            },
+          },
+          {
+            value: "minimal",
+            label: { en: "Minimal: projects and applications only. 43 tools", es: "Mínimo: solo proyectos y aplicaciones. 43 herramientas" },
+          },
+          {
+            value: "core",
+            label: { en: "Core: projects, servers and applications. 62 tools", es: "Básico: proyectos, servidores y aplicaciones. 62 herramientas" },
+          },
+          {
+            value: "databases",
+            label: {
+              en: "Databases: Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL. 94 tools",
+              es: "Bases de datos: Postgres, MySQL, MariaDB, MongoDB, Redis y libSQL. 94 herramientas",
+            },
+          },
+          {
+            value: "git",
+            label: {
+              en: "Git and registries: GitHub, GitLab, Bitbucket, Gitea, registries and SSH keys. 46 tools",
+              es: "Git y registros: GitHub, GitLab, Bitbucket, Gitea, registros y claves SSH. 46 herramientas",
+            },
+          },
+          {
+            value: "all",
+            label: { en: "Everything: all 604 tools, including settings, users and backups", es: "Todo: las 604 herramientas, incluidos ajustes, usuarios y copias de seguridad" },
+          },
+        ],
       },
     ],
   },
