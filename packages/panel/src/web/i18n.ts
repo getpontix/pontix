@@ -38,6 +38,7 @@ export interface Strings {
     readonly catalog: string;
     readonly connect: string;
     readonly files: string;
+    readonly mcp: string;
   };
   readonly language: string;
   readonly licence: string;
@@ -276,6 +277,131 @@ export interface Strings {
   readonly connectCloud: string;
 
   // Files
+  readonly activitySourceMcp: string;
+  readonly activitySourceConnector: string;
+  readonly mcp: {
+    readonly title: string;
+    readonly explain: string;
+    readonly notSandbox: string;
+    readonly loading: string;
+    readonly loadFailed: string;
+    readonly add: string;
+    readonly empty: string;
+    readonly statusUnavailable: string;
+    readonly invalidTitle: string;
+    readonly invalidWhy: string;
+    readonly invalidReason: string;
+    readonly edit: string;
+    readonly test: string;
+    readonly remove: string;
+    readonly removeAria: string;
+    readonly enableAria: string;
+    readonly stateReady: string;
+    readonly stateStarting: string;
+    readonly stateUnavailable: string;
+    readonly stateStopped: string;
+    readonly stateOff: string;
+    readonly stateNotReported: string;
+    readonly toolsOne: string;
+    readonly toolsMany: string;
+    readonly needsConsent: string;
+    readonly listingProblem: string;
+    readonly httpSoon: string;
+    readonly formAddTitle: string;
+    readonly formEditTitle: string;
+    readonly fId: string;
+    readonly fIdHint: string;
+    readonly fTransport: string;
+    readonly transportStdio: string;
+    readonly transportHttp: string;
+    readonly fPackage: string;
+    readonly fVersion: string;
+    readonly fVersionHint: string;
+    readonly fBin: string;
+    readonly fEnv: string;
+    readonly envNone: string;
+    readonly envAdd: string;
+    readonly envName: string;
+    readonly envKind: string;
+    readonly envKindValue: string;
+    readonly envKindSecret: string;
+    readonly envValue: string;
+    readonly envValueOf: string;
+    readonly envNewSecretOf: string;
+    readonly envRemove: string;
+    readonly envRemoveAria: string;
+    readonly envReplace: string;
+    readonly envReplaceAria: string;
+    readonly envClear: string;
+    readonly envClearAria: string;
+    readonly envIsSet: string;
+    readonly envNotSet: string;
+    readonly envWillRemove: string;
+    readonly envUndo: string;
+    readonly versionChangeNote: string;
+    readonly codeWarnTitle: string;
+    readonly codeWarn: string;
+    readonly ackLabel: string;
+    readonly save: string;
+    readonly saving: string;
+    readonly cancel: string;
+    readonly saved: string;
+    readonly removed: string;
+    readonly errId: string;
+    readonly errPackage: string;
+    readonly errVersion: string;
+    readonly errBin: string;
+    readonly errAck: string;
+    readonly errEnvName: string;
+    readonly errEnvDuplicate: string;
+    readonly errEnvSecret: string;
+    readonly errCollision: string;
+    readonly errExists: string;
+    readonly errUnknownField: string;
+    readonly errNoStore: string;
+    readonly errSecretName: string;
+    readonly errConfigUnreadable: string;
+    readonly errConnectors: string;
+    readonly errNetwork: string;
+    readonly errSignedOut: string;
+    readonly errNoDataDir: string;
+    readonly errNoTest: string;
+    readonly errGeneric: string;
+    readonly testRunning: string;
+    readonly testStop: string;
+    readonly testStopped: string;
+    readonly testServer: string;
+    readonly testFailed: string;
+    readonly integrity: string;
+    readonly integrityPinned: string;
+    readonly integrityObserved: string;
+    readonly pin: string;
+    readonly pinned: string;
+    readonly pickerTitle: string;
+    readonly pickerWhy: string;
+    readonly search: string;
+    readonly readOnlyOnly: string;
+    readonly badgeRead: string;
+    readonly badgeWrites: string;
+    readonly badgeDestructive: string;
+    readonly toolAria: string;
+    readonly rowNeedsConfirm: string;
+    readonly rowConfirm: string;
+    readonly pickerEmpty: string;
+    readonly saveTools: string;
+    readonly noChanges: string;
+    readonly pickerSaved: string;
+    readonly pickerRetest: string;
+    readonly consentTitle: string;
+    readonly consentWarn: string;
+    readonly consentDescription: string;
+    readonly consentAnnotations: string;
+    readonly consentNone: string;
+    readonly consentConfirm: string;
+    readonly removeTitle: string;
+    readonly removeBody: string;
+    readonly removeInvalidBody: string;
+  };
   readonly filesTitle: string;
   readonly filesSub: string;
   readonly filesLoading: string;
@@ -431,7 +557,7 @@ export const STRINGS: Record<Locale, Strings> = {
       pinned: "If your deployment pins the image by digest, update by changing the pinned digest instead.",
       restart: "The panel never updates itself. Run this yourself, then restart your MCP client.",
     },
-    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect", files: "Files" },
+    nav: { modules: "Modules", activity: "Activity", catalog: "Catalog", connect: "Connect", files: "Files", mcp: "MCP servers" },
     language: "Language",
     licence: "AGPL-3.0",
     source: "Source code",
@@ -700,6 +826,131 @@ export const STRINGS: Record<Locale, Strings> = {
     connectCloud:
       "Claude.ai and ChatGPT web connectors run in the vendor's cloud and cannot reach localhost, so they cannot use this address.",
 
+    activitySourceMcp: "MCP server: {a}",
+    activitySourceConnector: "connector",
+    mcp: {
+      title: "MCP servers",
+      explain: "Third-party MCP servers whose tools Pontix passes on to your AI. You choose which tools to expose; write tools stay off until you confirm each one.",
+      notSandbox: "A server is third-party code that runs on this machine with your permissions. Pontix pins its version and checks its integrity, but this is not a sandbox: only add servers you trust.",
+      loading: "Reading the MCP servers...",
+      loadFailed: "Could not read the MCP servers.",
+      add: "Add MCP server",
+      empty: "No MCP servers yet. Add one to offer its tools to your AI.",
+      statusUnavailable: "Live status is not available yet: it appears once Pontix is serving.",
+      invalidTitle: "Entries that could not be read",
+      invalidWhy: "These entries in panel.json do not validate, so they are not used. Fix them by hand or remove them here.",
+      invalidReason: "Not used: {a}",
+      edit: "Edit",
+      test: "Test connection",
+      remove: "Remove",
+      removeAria: "Remove {a}",
+      enableAria: "Turn {a} on or off",
+      stateReady: "Ready",
+      stateStarting: "Starting",
+      stateUnavailable: "Unavailable",
+      stateStopped: "Stopped",
+      stateOff: "Off",
+      stateNotReported: "Not reported yet",
+      toolsOne: "{n} tool",
+      toolsMany: "{n} tools",
+      needsConsent: "Needs your confirmation before it is served: {a}. Open Test connection to review and confirm.",
+      listingProblem: "Tool list: {a}",
+      httpSoon: "Remote (http) servers are coming soon (EXT-9); this one cannot be edited or tested yet.",
+      formAddTitle: "Add an MCP server",
+      formEditTitle: "Edit {a}",
+      fId: "Server id",
+      fIdHint: "Lowercase letters, digits and dashes, starting with a letter.",
+      fTransport: "Kind",
+      transportStdio: "Local (stdio, from npm)",
+      transportHttp: "Remote (http), coming soon (EXT-9)",
+      fPackage: "npm package",
+      fVersion: "Exact version",
+      fVersionHint: "For example 1.2.3. Never a range or a tag.",
+      fBin: "Executable (optional)",
+      fEnv: "Environment",
+      envNone: "No variables.",
+      envAdd: "Add variable",
+      envName: "Name",
+      envKind: "Kind",
+      envKindValue: "Plain value",
+      envKindSecret: "Secret",
+      envValue: "Value",
+      envValueOf: "Value of {a}",
+      envNewSecretOf: "New secret for {a}",
+      envRemove: "Remove",
+      envRemoveAria: "Remove variable {a}",
+      envReplace: "Replace",
+      envReplaceAria: "Replace the secret {a}",
+      envClear: "Clear",
+      envClearAria: "Clear the secret {a}",
+      envIsSet: "set",
+      envNotSet: "not set",
+      envWillRemove: "will be removed when you save",
+      envUndo: "Undo",
+      versionChangeNote: "Changing the package or version clears the pinned integrity; test the connection again to pin the new one.",
+      codeWarnTitle: "Third-party code.",
+      codeWarn: "Saving this installs the package from npm and, once switched on, runs it on this machine as the user running Pontix. It is not sandboxed.",
+      ackLabel: "I understand, and I trust this package",
+      save: "Save",
+      saving: "Saving...",
+      cancel: "Cancel",
+      saved: "Saved.",
+      removed: "Removed.",
+      errId: "Use lowercase letters, digits and dashes, starting with a letter (40 at most).",
+      errPackage: "Enter an npm package name, such as @scope/package.",
+      errVersion: "Enter an exact version such as 1.2.3, not a range or a tag.",
+      errBin: "Use a plain executable name.",
+      errAck: "Confirm that you trust this package.",
+      errEnvName: "Use capital letters, digits and underscores, such as API_KEY.",
+      errEnvDuplicate: "This name is used twice.",
+      errEnvSecret: "A secret cannot be empty.",
+      errCollision: "That id belongs to a connector or is reserved. Choose another.",
+      errExists: "A server with that id already exists.",
+      errUnknownField: "The panel did not accept one of the fields for this kind of server.",
+      errNoStore: "This panel cannot store secrets: set PONTIX_SECRET_KEY.",
+      errSecretName: "That name cannot be used for a stored secret.",
+      errConfigUnreadable: "panel.json cannot be read, so nothing was changed.",
+      errConnectors: "Could not check which connectors are installed. Try again.",
+      errNetwork: "The panel did not answer.",
+      errSignedOut: "Your session ended. Sign in again.",
+      errNoDataDir: "This panel has nowhere to install servers: set PONTIX_DATA_DIR.",
+      errNoTest: "There is no test result for this server's current version. Test again.",
+      errGeneric: "The panel answered with an error ({a}).",
+      testRunning: "Testing the connection. The first install of a version can take a minute.",
+      testStop: "Stop waiting",
+      testStopped: "Stopped waiting. The test keeps running on the server; test again to see its result.",
+      testServer: "Server: {a} v{b}",
+      testFailed: "The test failed ({a}): {b}",
+      integrity: "Integrity",
+      integrityPinned: "pinned",
+      integrityObserved: "not pinned. Observed {a}",
+      pin: "Pin this integrity",
+      pinned: "Integrity pinned.",
+      pickerTitle: "Tools to expose",
+      pickerWhy: "Read-only tools start on. Tools that can write start off, and each one needs your confirmation.",
+      search: "Search tools",
+      readOnlyOnly: "Read-only only",
+      badgeRead: "read-only",
+      badgeWrites: "writes",
+      badgeDestructive: "destructive",
+      toolAria: "Expose {a}",
+      rowNeedsConfirm: "On, but needs your confirmation before it is served.",
+      rowConfirm: "Review and confirm",
+      pickerEmpty: "No tools match.",
+      saveTools: "Save tools",
+      noChanges: "No changes",
+      pickerSaved: "Tools saved.",
+      pickerRetest: "This tool changed, or its confirmation no longer matches. Test the connection again and confirm what it shows now.",
+      consentTitle: "Let the AI run {a}?",
+      consentWarn: "The AI will be able to run this tool, and it may change or delete data on the server.",
+      consentDescription: "What the server says it does",
+      consentAnnotations: "What the server declares about it",
+      consentNone: "(nothing)",
+      consentConfirm: "Allow this tool",
+      removeTitle: "Remove {a}?",
+      removeBody: "This deletes its configuration and the secrets stored for it. The installed files stay on disk.",
+      removeInvalidBody: "This deletes the unreadable entry from panel.json."
+    },
     filesTitle: "Files",
     filesSub: "what connectors saved for you, and what you give them to use",
     filesLoading: "Loading the files…",
@@ -835,7 +1086,7 @@ export const STRINGS: Record<Locale, Strings> = {
       pinned: "Si tu despliegue fija la imagen por digest, actualiza cambiando el digest fijado.",
       restart: "El panel nunca se actualiza solo. Ejecuta esto tú y reinicia tu cliente MCP.",
     },
-    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar", files: "Archivos" },
+    nav: { modules: "Módulos", activity: "Actividad", catalog: "Catálogo", connect: "Conectar", files: "Archivos", mcp: "Servidores MCP" },
     language: "Idioma",
     licence: "AGPL-3.0",
     source: "Código fuente",
@@ -1105,6 +1356,131 @@ export const STRINGS: Record<Locale, Strings> = {
     connectCloud:
       "Los conectores web de Claude.ai y ChatGPT se ejecutan en la nube del proveedor y no pueden llegar a localhost, así que no pueden usar esta dirección.",
 
+    activitySourceMcp: "Servidor MCP: {a}",
+    activitySourceConnector: "conector",
+    mcp: {
+      title: "Servidores MCP",
+      explain: "Servidores MCP de terceros cuyas herramientas Pontix pasa a tu IA. Tú eliges qué herramientas exponer; las que escriben quedan apagadas hasta que confirmes cada una.",
+      notSandbox: "Un servidor es código de terceros que se ejecuta en esta máquina con tus permisos. Pontix fija su versión y comprueba su integridad, pero no es un entorno aislado: añade solo servidores de confianza.",
+      loading: "Leyendo los servidores MCP...",
+      loadFailed: "No se pudieron leer los servidores MCP.",
+      add: "Añadir servidor MCP",
+      empty: "Aún no hay servidores MCP. Añade uno para ofrecer sus herramientas a tu IA.",
+      statusUnavailable: "El estado en vivo aún no está disponible: aparece cuando Pontix está sirviendo.",
+      invalidTitle: "Entradas que no se pudieron leer",
+      invalidWhy: "Estas entradas de panel.json no son válidas, así que no se usan. Corrígelas a mano o quítalas aquí.",
+      invalidReason: "No se usa: {a}",
+      edit: "Editar",
+      test: "Probar conexión",
+      remove: "Quitar",
+      removeAria: "Quitar {a}",
+      enableAria: "Activar o desactivar {a}",
+      stateReady: "Listo",
+      stateStarting: "Arrancando",
+      stateUnavailable: "No disponible",
+      stateStopped: "Detenido",
+      stateOff: "Apagado",
+      stateNotReported: "Sin informar todavía",
+      toolsOne: "{n} herramienta",
+      toolsMany: "{n} herramientas",
+      needsConsent: "Necesita tu confirmación antes de servirse: {a}. Abre Probar conexión para revisarlas y confirmarlas.",
+      listingProblem: "Lista de herramientas: {a}",
+      httpSoon: "Los servidores remotos (http) llegarán pronto (EXT-9); este aún no se puede editar ni probar.",
+      formAddTitle: "Añadir un servidor MCP",
+      formEditTitle: "Editar {a}",
+      fId: "Id del servidor",
+      fIdHint: "Letras minúsculas, dígitos y guiones, empezando por una letra.",
+      fTransport: "Tipo",
+      transportStdio: "Local (stdio, desde npm)",
+      transportHttp: "Remoto (http), próximamente (EXT-9)",
+      fPackage: "Paquete de npm",
+      fVersion: "Versión exacta",
+      fVersionHint: "Por ejemplo 1.2.3. Nunca un rango ni una etiqueta.",
+      fBin: "Ejecutable (opcional)",
+      fEnv: "Entorno",
+      envNone: "Sin variables.",
+      envAdd: "Añadir variable",
+      envName: "Nombre",
+      envKind: "Tipo",
+      envKindValue: "Valor normal",
+      envKindSecret: "Secreto",
+      envValue: "Valor",
+      envValueOf: "Valor de {a}",
+      envNewSecretOf: "Nuevo secreto para {a}",
+      envRemove: "Quitar",
+      envRemoveAria: "Quitar la variable {a}",
+      envReplace: "Reemplazar",
+      envReplaceAria: "Reemplazar el secreto {a}",
+      envClear: "Borrar",
+      envClearAria: "Borrar el secreto {a}",
+      envIsSet: "guardado",
+      envNotSet: "sin guardar",
+      envWillRemove: "se quitará al guardar",
+      envUndo: "Deshacer",
+      versionChangeNote: "Cambiar el paquete o la versión borra la integridad fijada; prueba la conexión de nuevo para fijar la nueva.",
+      codeWarnTitle: "Código de terceros.",
+      codeWarn: "Al guardar se instala el paquete desde npm y, una vez activado, se ejecuta en esta máquina como el usuario que ejecuta Pontix. No está aislado.",
+      ackLabel: "Lo entiendo y confío en este paquete",
+      save: "Guardar",
+      saving: "Guardando...",
+      cancel: "Cancelar",
+      saved: "Guardado.",
+      removed: "Quitado.",
+      errId: "Usa letras minúsculas, dígitos y guiones, empezando por una letra (40 como máximo).",
+      errPackage: "Escribe el nombre de un paquete de npm, como @ambito/paquete.",
+      errVersion: "Escribe una versión exacta como 1.2.3, no un rango ni una etiqueta.",
+      errBin: "Usa un nombre de ejecutable sencillo.",
+      errAck: "Confirma que confías en este paquete.",
+      errEnvName: "Usa mayúsculas, dígitos y guiones bajos, como API_KEY.",
+      errEnvDuplicate: "Este nombre está repetido.",
+      errEnvSecret: "Un secreto no puede estar vacío.",
+      errCollision: "Ese id es de un conector o está reservado. Elige otro.",
+      errExists: "Ya existe un servidor con ese id.",
+      errUnknownField: "El panel no aceptó uno de los campos para este tipo de servidor.",
+      errNoStore: "Este panel no puede guardar secretos: define PONTIX_SECRET_KEY.",
+      errSecretName: "Ese nombre no se puede usar para un secreto guardado.",
+      errConfigUnreadable: "No se puede leer panel.json, así que no se cambió nada.",
+      errConnectors: "No se pudo comprobar qué conectores están instalados. Inténtalo de nuevo.",
+      errNetwork: "El panel no respondió.",
+      errSignedOut: "Tu sesión terminó. Vuelve a iniciarla.",
+      errNoDataDir: "Este panel no tiene dónde instalar servidores: define PONTIX_DATA_DIR.",
+      errNoTest: "No hay resultado de prueba para la versión actual de este servidor. Prueba de nuevo.",
+      errGeneric: "El panel respondió con un error ({a}).",
+      testRunning: "Probando la conexión. La primera instalación de una versión puede tardar un minuto.",
+      testStop: "Dejar de esperar",
+      testStopped: "Has dejado de esperar. La prueba sigue en el servidor; prueba de nuevo para ver su resultado.",
+      testServer: "Servidor: {a} v{b}",
+      testFailed: "La prueba falló ({a}): {b}",
+      integrity: "Integridad",
+      integrityPinned: "fijada",
+      integrityObserved: "sin fijar. Observada {a}",
+      pin: "Fijar esta integridad",
+      pinned: "Integridad fijada.",
+      pickerTitle: "Herramientas a exponer",
+      pickerWhy: "Las herramientas de solo lectura empiezan activadas. Las que pueden escribir empiezan apagadas y cada una necesita tu confirmación.",
+      search: "Buscar herramientas",
+      readOnlyOnly: "Solo lectura",
+      badgeRead: "solo lectura",
+      badgeWrites: "escribe",
+      badgeDestructive: "destructiva",
+      toolAria: "Exponer {a}",
+      rowNeedsConfirm: "Activada, pero necesita tu confirmación antes de servirse.",
+      rowConfirm: "Revisar y confirmar",
+      pickerEmpty: "Ninguna herramienta coincide.",
+      saveTools: "Guardar herramientas",
+      noChanges: "Sin cambios",
+      pickerSaved: "Herramientas guardadas.",
+      pickerRetest: "Esta herramienta cambió, o su confirmación ya no coincide. Prueba la conexión de nuevo y confirma lo que muestra ahora.",
+      consentTitle: "¿Dejar que la IA ejecute {a}?",
+      consentWarn: "La IA podrá ejecutar esta herramienta, y puede cambiar o borrar datos en el servidor.",
+      consentDescription: "Lo que el servidor dice que hace",
+      consentAnnotations: "Lo que el servidor declara sobre ella",
+      consentNone: "(nada)",
+      consentConfirm: "Permitir esta herramienta",
+      removeTitle: "¿Quitar {a}?",
+      removeBody: "Esto borra su configuración y los secretos guardados para él. Los archivos instalados se quedan en disco.",
+      removeInvalidBody: "Esto borra la entrada ilegible de panel.json."
+    },
     filesTitle: "Archivos",
     filesSub: "lo que los conectores guardaron para ti y lo que les das para usar",
     filesLoading: "Cargando los archivos…",

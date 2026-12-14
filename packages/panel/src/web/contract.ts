@@ -49,7 +49,7 @@ export function serverState(activity: ActivityReport): ServerState {
 }
 
 /** Which pane is showing. */
-export type Section = "modules" | "activity" | "catalog" | "connect" | "files";
+export type Section = "modules" | "mcp" | "activity" | "catalog" | "connect" | "files";
 
 /**
  * What `GET /api/connect` answers. Only the available shape carries the token,

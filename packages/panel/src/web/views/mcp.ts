@@ -1,0 +1,314 @@
+import { esc } from "../format.js";
+import { format as fmt, type Strings } from "../i18n.js";
+import { refusalText } from "../mcp-controller.js";
+import {
+  needsConfirmation,
+  runsNewCode,
+  visibleTools,
+  changedTools,
+  type McpEnvRow,
+  type McpForm,
+  type McpPicker,
+  type McpServerView,
+  type McpTestState,
+  type TestedTool,
+} from "../mcp-types.js";
+import { stringsFor, type AppState } from "../state.js";
+
+/**
+ * The MCP servers pane: third-party servers whose tools Pontix passes on.
+ *
+ * Rendered to a string like every other pane. Everything an upstream server
+ * wrote (a tool's name, title and description, a server's name and its problem
+ * text) goes through `esc` and is only ever text: those words are an injection
+ * surface, and nothing here puts them anywhere but between tags or inside a
+ * quoted attribute. No secret value is ever in this markup: a saved secret shows
+ * only whether it is set, and a password box is never given a value.
+ */
+
+const LAMPS: Readonly<Record<string, "live" | "bad" | "dark">> = { ready: "live", unavailable: "bad", starting: "dark", stopped: "dark" };
+
+/** How a server's state reads: from what `pontix serve` reported, else from whether it is switched on. */
+function stateOf(t: Strings["mcp"], server: McpServerView): { label: string; lamp: "live" | "bad" | "dark" } {
+  const live = server.status;
+  if (live === undefined) return { label: server.enabled ? t.stateNotReported : t.stateOff, lamp: "dark" };
+  const labels: Readonly<Record<string, string>> = { ready: t.stateReady, starting: t.stateStarting, unavailable: t.stateUnavailable, stopped: t.stateStopped };
+  return { label: labels[live.state] ?? live.state, lamp: LAMPS[live.state] ?? "dark" };
+}
+
+function origin(server: McpServerView): string {
+  return server.transport === "stdio" ? `${server.package ?? ""}@${server.version ?? ""}` : (server.url ?? "");
+}
+
+// -- Form -------------------------------------------------------------------------
+
+function fieldError(t: Strings["mcp"], form: McpForm, field: string): string {
+  const key = form.errors[field] as keyof Strings["mcp"] | undefined;
+  return key === undefined ? "" : `<span class="ferr" role="alert" id="mcp-err-${esc(field)}">${esc(t[key])}</span>`;
+}
+
+function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
+  const k = row.key;
+  const err = fieldError(t, form, `env:${k}`);
+  const described = err === "" ? "" : ` aria-invalid="true" aria-describedby="mcp-err-env:${k}"`;
+  const removed = row.action === "clear";
+  if (row.existing === null) {
+    return (
+      `<div class="envrow" data-env-row="${k}">` +
+      `<label class="sr" for="mcp-env-name-${k}">${esc(t.envName)}</label>` +
+      `<input id="mcp-env-name-${k}" data-env-name="${k}" value="${esc(row.name)}" placeholder="API_KEY" autocomplete="off" spellcheck="false"${described}>` +
+      `<label class="sr" for="mcp-env-kind-${k}">${esc(t.envKind)}</label>` +
+      `<select id="mcp-env-kind-${k}" data-env-kind="${k}"><option value="value"${row.kind === "value" ? " selected" : ""}>${esc(t.envKindValue)}</option>` +
+      `<option value="secret"${row.kind === "secret" ? " selected" : ""}>${esc(t.envKindSecret)}</option></select>` +
+      `<label class="sr" for="mcp-env-value-${k}">${esc(t.envValue)}</label>` +
+      `<input id="mcp-env-value-${k}" data-env-value="${k}" type="${row.kind === "secret" ? "password" : "text"}" ` +
+      `${row.kind === "secret" ? 'autocomplete="new-password" ' : 'autocomplete="off" '}value="${row.kind === "secret" ? "" : esc(row.value)}"${described}>` +
+      `<button type="button" class="quiet narrow" data-env-drop="${k}" aria-label="${esc(fmt(t.envRemoveAria, { a: row.name === "" ? t.envName : row.name }))}">${esc(t.envRemove)}</button>` +
+      `${err}</div>`
+    );
+  }
+  const name = `<code class="envname">${esc(row.name)}</code>`;
+  if (removed) {
+    return (
+      `<div class="envrow" data-env-row="${k}">${name}<span class="faint">${esc(t.envWillRemove)}</span>` +
+      `<button type="button" class="quiet narrow" data-env-keep="${k}">${esc(t.envUndo)}</button></div>`
+    );
+  }
+  if (row.existing === "value") {
+    return (
+      `<div class="envrow" data-env-row="${k}">${name}` +
+      `<label class="sr" for="mcp-env-value-${k}">${esc(fmt(t.envValueOf, { a: row.name }))}</label>` +
+      `<input id="mcp-env-value-${k}" data-env-value="${k}" value="${esc(row.value)}" autocomplete="off"${described}>` +
+      `<button type="button" class="quiet narrow" data-env-clear="${k}" aria-label="${esc(fmt(t.envRemoveAria, { a: row.name }))}">${esc(t.envRemove)}</button>${err}</div>`
+    );
+  }
+  // A saved secret: whether it is set, and nothing else. Replace opens an empty password box.
+  const status = `<span class="${row.secretSet ? "set" : "unset"}">${esc(row.secretSet ? t.envIsSet : t.envNotSet)}</span>`;
+  if (row.action === "replace") {
+    return (
+      `<div class="envrow" data-env-row="${k}">${name}${status}` +
+      `<label class="sr" for="mcp-env-value-${k}">${esc(fmt(t.envNewSecretOf, { a: row.name }))}</label>` +
+      `<input id="mcp-env-value-${k}" data-env-value="${k}" type="password" autocomplete="new-password" value=""${described}>` +
+      `<button type="button" class="quiet narrow" data-env-keep="${k}">${esc(t.cancel)}</button>${err}</div>`
+    );
+  }
+  return (
+    `<div class="envrow" data-env-row="${k}">${name}${status}` +
+    `<button type="button" class="quiet narrow" data-env-replace="${k}" aria-label="${esc(fmt(t.envReplaceAria, { a: row.name }))}">${esc(t.envReplace)}</button>` +
+    `<button type="button" class="quiet narrow" data-env-clear="${k}" aria-label="${esc(fmt(t.envClearAria, { a: row.name }))}">${esc(t.envClear)}</button></div>`
+  );
+}
+
+function formMarkup(state: AppState, form: McpForm): string {
+  const t = stringsFor(state).mcp;
+  const add = form.mode === "add";
+  const field = (name: string, label: string, value: string, extra = "", hint = "") =>
+    `<div class="kv"><label class="k" for="mcp-f-${name}">${esc(label)}</label>` +
+    `<input id="mcp-f-${name}" data-mcp-f="${name}" value="${esc(value)}" autocomplete="off" spellcheck="false"${extra}` +
+    `${form.errors[name] === undefined ? "" : ` aria-invalid="true" aria-describedby="mcp-err-${name}"`}>` +
+    `${fieldError(t, form, name)}${hint === "" ? "" : `<span class="hint inline">${esc(hint)}</span>`}</div>`;
+  const rows = form.env.map((row) => envRow(t, form, row)).join("");
+  const ack = runsNewCode(form)
+    ? `<div class="note warn" role="note"><strong>${esc(t.codeWarnTitle)}</strong> ${esc(t.codeWarn)}</div>` +
+      `<label class="check"><input type="checkbox" data-mcp-ack${form.ack ? " checked" : ""}` +
+      `${form.errors["ack"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-ack"'}> ${esc(t.ackLabel)}</label>` +
+      fieldError(t, form, "ack")
+    : "";
+  return (
+    `<form class="mform" data-mcp-form="${add ? "add" : esc(form.id)}" novalidate aria-label="${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}">` +
+    `<h2>${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}</h2>` +
+    (form.refusal === null ? "" : `<p class="note" role="alert">${esc(form.refusal.message)}</p>`) +
+    (add ? field("id", t.fId, form.id, ' maxlength="40"', t.fIdHint) : "") +
+    `<div class="kv"><span class="k" id="mcp-transport-label">${esc(t.fTransport)}</span>` +
+    `<div role="radiogroup" aria-labelledby="mcp-transport-label" class="transports">` +
+    `<label class="check"><input type="radio" name="mcp-transport" value="stdio" checked> ${esc(t.transportStdio)}</label>` +
+    `<label class="check"><input type="radio" name="mcp-transport" value="http" disabled> ${esc(t.transportHttp)}</label></div></div>` +
+    field("package", t.fPackage, form.package, ' placeholder="@scope/package"') +
+    field("version", t.fVersion, form.version, ' placeholder="1.2.3"', t.fVersionHint) +
+    field("bin", t.fBin, form.bin) +
+    `<fieldset class="envset"><legend>${esc(t.fEnv)}</legend>${rows === "" ? `<p class="hint inline">${esc(t.envNone)}</p>` : rows}` +
+    `<button type="button" class="quiet narrow" data-env-add>${esc(t.envAdd)}</button></fieldset>` +
+    (add ? "" : `<p class="hint">${esc(t.versionChangeNote)}</p>`) +
+    ack +
+    `<div class="macts"><button type="submit" class="primary narrow" data-mcp-save${form.saving ? " disabled" : ""}>${esc(form.saving ? t.saving : t.save)}</button>` +
+    `<button type="button" class="quiet narrow" data-mcp-cancel>${esc(t.cancel)}</button></div></form>`
+  );
+}
+
+// -- Test and tool picker ------------------------------------------------------------
+
+function badges(t: Strings["mcp"], tool: TestedTool): string {
+  return (
+    `<span class="pill ${tool.access === "read-only" ? "live" : "warnpill"}">${esc(tool.access === "read-only" ? t.badgeRead : t.badgeWrites)}</span>` +
+    (tool.destructive ? `<span class="pill badpill">${esc(t.badgeDestructive)}</span>` : "")
+  );
+}
+
+/** One tool's row. Its description is upstream text and is escaped like any other. */
+export function pickerRow(t: Strings["mcp"], id: string, picker: McpPicker, tool: TestedTool): string {
+  const checked = picker.selected[tool.name] === true;
+  const stale = needsConfirmation(tool) && checked && picker.consents[tool.name] === undefined;
+  const key = `mcp-tool-${id}-${tool.name}`;
+  return (
+    `<li class="trow" data-tool-row="${esc(tool.name)}">` +
+    `<input type="checkbox" id="${esc(key)}" data-tool="${esc(tool.name)}"${checked ? " checked" : ""} aria-label="${esc(fmt(t.toolAria, { a: tool.name }))}">` +
+    `<div class="tbody"><label for="${esc(key)}"><span class="tname">${esc(tool.name)}</span>` +
+    `${tool.title === undefined ? "" : ` <span class="ttitle">${esc(tool.title)}</span>`}</label> ${badges(t, tool)}` +
+    (tool.description === undefined || tool.description === "" ? "" : `<p class="tdesc">${esc(tool.description)}</p>`) +
+    (stale
+      ? `<p class="note">${esc(t.rowNeedsConfirm)} <button type="button" class="quiet narrow" data-tool-confirm="${esc(tool.name)}">${esc(t.rowConfirm)}</button></p>`
+      : "") +
+    `</div></li>`
+  );
+}
+
+export function pickerRows(state: AppState, id: string): string {
+  const t = stringsFor(state).mcp;
+  const picker = state.mcp.pickers[id];
+  if (picker === undefined) return "";
+  const shown = visibleTools(picker);
+  return shown.length === 0 ? `<li class="empty">${esc(t.pickerEmpty)}</li>` : shown.map((tool) => pickerRow(t, id, picker, tool)).join("");
+}
+
+function pickerMarkup(t: Strings["mcp"], state: AppState, id: string, picker: McpPicker): string {
+  const changed = changedTools(picker).length;
+  return (
+    `<section class="picker" aria-label="${esc(t.pickerTitle)}"><h3>${esc(t.pickerTitle)}</h3><p class="hint">${esc(t.pickerWhy)}</p>` +
+    `<div class="pfilter"><label class="sr" for="mcp-search-${esc(id)}">${esc(t.search)}</label>` +
+    `<input id="mcp-search-${esc(id)}" type="search" data-tool-search="${esc(id)}" placeholder="${esc(t.search)}" value="${esc(picker.query)}" autocomplete="off">` +
+    `<label class="check"><input type="checkbox" data-tool-readonly="${esc(id)}"${picker.readOnlyOnly ? " checked" : ""}> ${esc(t.readOnlyOnly)}</label></div>` +
+    `<ul class="tlist" data-picker-rows="${esc(id)}">${pickerRows(state, id)}</ul>` +
+    (picker.failure === null ? "" : `<p class="note" role="alert">${esc(picker.failure.message)}</p>`) +
+    `<div class="macts"><button type="button" class="primary narrow" data-tools-save="${esc(id)}"${changed === 0 || picker.saving ? " disabled" : ""}>` +
+    `${esc(picker.saving ? t.saving : changed === 0 ? t.noChanges : t.saveTools)}</button></div></section>`
+  );
+}
+
+function testMarkup(state: AppState, server: McpServerView, test: McpTestState): string {
+  const t = stringsFor(state).mcp;
+  const id = esc(server.id);
+  if (test.phase === "running") {
+    return (
+      `<div class="mtest" role="status" aria-live="polite"><span class="spin" aria-hidden="true"></span> ${esc(t.testRunning)} ` +
+      `<button type="button" class="quiet narrow" data-test-stop="${id}">${esc(t.testStop)}</button></div>`
+    );
+  }
+  if (test.phase === "stopped") return `<p class="note" role="status">${esc(t.testStopped)}</p>`;
+  if (test.phase === "failed") {
+    return `<p class="note" role="alert">${esc(refusalText(stringsFor(state), test.code ?? "", ""))}</p>`;
+  }
+  const outcome = test.outcome;
+  if (outcome === undefined) return "";
+  if (!outcome.ok) {
+    return `<p class="note" role="alert">${esc(fmt(t.testFailed, { a: outcome.error.code, b: outcome.error.message }))}</p>`;
+  }
+  const { pinned, observed } = outcome.integrity;
+  const pin =
+    pinned === observed
+      ? `<span class="set">${esc(t.integrityPinned)}</span>`
+      : `<span class="hint inline">${esc(fmt(t.integrityObserved, { a: observed }))}</span> ` +
+        `<button type="button" class="quiet narrow" data-pin="${id}"${test.pinning ? " disabled" : ""}>${esc(t.pin)}</button>`;
+  const picker = state.mcp.pickers[server.id];
+  return (
+    `<div class="mtest ok" role="status"><p>${esc(fmt(t.testServer, { a: outcome.server.name, b: outcome.server.version }))} · ` +
+    `${esc(fmt(outcome.toolCount === 1 ? t.toolsOne : t.toolsMany, { n: outcome.toolCount }))}</p>` +
+    `<p class="integ"><span class="k">${esc(t.integrity)}</span> ${pin}</p></div>` +
+    (picker === undefined ? "" : pickerMarkup(t, state, server.id, picker))
+  );
+}
+
+// -- List -------------------------------------------------------------------------
+
+function card(state: AppState, server: McpServerView): string {
+  const t = stringsFor(state).mcp;
+  const form = state.mcp.form;
+  const editing = form !== null && form.mode === "edit" && form.id === server.id;
+  const { label, lamp } = stateOf(t, server);
+  const live = server.status;
+  const http = server.transport !== "stdio";
+  const test = state.mcp.tests[server.id];
+  const id = esc(server.id);
+  const tools = live?.toolCount ?? 0;
+  const busy = state.mcp.busy.includes(server.id);
+  const needs = live?.needsConsent ?? [];
+  return (
+    `<article class="mcard${server.enabled ? "" : " off"}" data-mcp-card="${id}">` +
+    `<div class="mhead"><div class="mtitle"><span class="id">${id}</span> <code class="mpkg">${esc(origin(server))}</code></div>` +
+    `<span class="state"><span class="lamp ${lamp}" aria-hidden="true"></span>${esc(label)}</span>` +
+    `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: server.id }))}">` +
+    `<input type="checkbox" data-mcp-enable="${id}"${server.enabled ? " checked" : ""}${busy ? " disabled" : ""}><span class="track"></span><span class="knob"></span></label></div>` +
+    (live === undefined ? "" : `<p class="mmeta">${esc(fmt(tools === 1 ? t.toolsOne : t.toolsMany, { n: tools }))}</p>`) +
+    (live?.problem === undefined ? "" : `<p class="note">${esc(live.problem)}</p>`) +
+    (live?.listing === undefined ? "" : `<p class="note">${esc(fmt(t.listingProblem, { a: live.listing }))}</p>`) +
+    (needs.length === 0
+      ? ""
+      : `<p class="note" role="status">${esc(fmt(t.needsConsent, { a: needs.join(", ") }))}</p>`) +
+    (http ? `<p class="hint">${esc(t.httpSoon)}</p>` : "") +
+    (editing && form !== null
+      ? formMarkup(state, form)
+      : `<div class="macts"><button type="button" class="quiet narrow" data-mcp-edit="${id}"${http ? " disabled" : ""}>${esc(t.edit)}</button>` +
+        `<button type="button" class="quiet narrow" data-mcp-test="${id}"${http || test?.phase === "running" ? " disabled" : ""}>${esc(t.test)}</button>` +
+        `<button type="button" class="quiet narrow" data-mcp-remove="${id}" aria-label="${esc(fmt(t.removeAria, { a: server.id }))}">${esc(t.remove)}</button></div>`) +
+    (test === undefined ? "" : testMarkup(state, server, test)) +
+    `</article>`
+  );
+}
+
+function invalidCard(t: Strings["mcp"], entry: { readonly id: string; readonly reason: string }): string {
+  return (
+    `<article class="mcard bad" data-mcp-invalid="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.id)}</span></div></div>` +
+    `<p class="note" role="status">${esc(fmt(t.invalidReason, { a: entry.reason }))}</p>` +
+    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-remove="${esc(entry.id)}" aria-label="${esc(fmt(t.removeAria, { a: entry.id }))}">${esc(t.remove)}</button></div></article>`
+  );
+}
+
+export function mcpView(state: AppState): string {
+  const t = stringsFor(state).mcp;
+  const list = state.mcp.list;
+  const adding = state.mcp.form?.mode === "add" ? state.mcp.form : null;
+  const head =
+    `<div class="bar"><h1>${esc(t.title)}</h1>` +
+    `<div class="summary"><button type="button" class="primary narrow" data-mcp-add${adding === null ? "" : " disabled"}>${esc(t.add)}</button></div></div>` +
+    `<p class="sub">${esc(t.explain)}</p><p class="note" role="note">${esc(t.notSandbox)}</p>`;
+  if (list === null) return `${head}<p class="empty">${esc(state.mcp.failed ? t.loadFailed : t.loading)}</p>`;
+
+  const cards = list.servers.map((server) => card(state, server)).join("");
+  const invalid =
+    list.invalid.length === 0
+      ? ""
+      : `<h2 class="caption">${esc(t.invalidTitle)}</h2><p class="hint">${esc(t.invalidWhy)}</p>${list.invalid.map((entry) => invalidCard(t, entry)).join("")}`;
+  return (
+    head +
+    (list.runtime.reported ? "" : `<p class="hint" role="status">${esc(t.statusUnavailable)}</p>`) +
+    (adding === null ? "" : formMarkup(state, adding)) +
+    (list.servers.length === 0 && list.invalid.length === 0 && adding === null ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
+    invalid
+  );
+}
+
+/** The confirm dialog, or nothing. Built from the test the owner is looking at, so it shows what they would be confirming. */
+export function mcpDialogMarkup(state: AppState): string {
+  const dialog = state.mcp.dialog;
+  if (dialog === null) return "";
+  const t = stringsFor(state).mcp;
+  if (dialog.kind === "remove") {
+    return (
+      `<div class="dialog" role="document"><header><h2 id="mcpDialogTitle">${esc(fmt(t.removeTitle, { a: dialog.id }))}</h2></header>` +
+      `<p>${esc(dialog.invalid ? t.removeInvalidBody : t.removeBody)}</p>` +
+      `<div class="macts"><button type="button" class="primary narrow" data-dialog-confirm>${esc(t.remove)}</button>` +
+      `<button type="button" class="quiet narrow" data-dialog-cancel>${esc(t.cancel)}</button></div></div>`
+    );
+  }
+  const tool = state.mcp.pickers[dialog.id]?.tools.find((candidate) => candidate.name === dialog.tool);
+  if (tool === undefined) return "";
+  const annotations = Object.keys(tool.annotations).length === 0 ? t.consentNone : JSON.stringify(tool.annotations, null, 2);
+  return (
+    `<div class="dialog" role="document"><header><h2 id="mcpDialogTitle">${esc(fmt(t.consentTitle, { a: tool.name }))}</h2></header>` +
+    `<p class="note"><strong>${esc(t.consentWarn)}</strong></p>` +
+    `<p>${badges(t, tool)}</p>` +
+    `<h3>${esc(t.consentDescription)}</h3><p class="tdesc">${esc(tool.description ?? t.consentNone)}</p>` +
+    `<h3>${esc(t.consentAnnotations)}</h3><pre>${esc(annotations)}</pre>` +
+    `<div class="macts"><button type="button" class="primary narrow" data-dialog-confirm>${esc(t.consentConfirm)}</button>` +
+    `<button type="button" class="quiet narrow" data-dialog-cancel>${esc(t.cancel)}</button></div></div>`
+  );
+}

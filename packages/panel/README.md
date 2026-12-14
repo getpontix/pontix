@@ -130,6 +130,19 @@ Behind the same session and CSRF checks as every other route. Writes need the `x
 
 The test runs in the panel's process, against the directory `pontix serve` installs into; the installer builds aside and renames, so both can want the same version. What the server serves is decided by `pontix serve`, which recomputes each write tool's fingerprint and serves it only while it matches the consent.
 
+## The MCP servers view
+
+The **MCP servers** section sits next to Connectors and is separate from them. It manages third-party MCP servers whose tools Pontix passes on to your AI. A server is code someone else wrote, run on this machine with your permissions; Pontix pins the version and checks the integrity, but this is not a sandbox. Only add servers you trust.
+
+The flow, using the API above:
+
+1. **Add.** Pick an id (`[a-z0-9-]`), the npm package and an exact version, and optionally the executable and environment variables. A variable is a plain value or a secret. Secrets are typed into a password box, go to the credential store, and are never shown again: an existing secret shows only `set` or `not set`, with Replace and Clear. Saving a new server, or a new package or version, needs you to tick that you trust the package. Remote (`http`) servers are shown but disabled until they are supported.
+2. **Test connection.** Starts a background run and polls it; you can stop waiting at any time (the run continues on the server). On success it shows the server's name and version, how many tools it lists and the observed integrity, with **Pin this integrity** when it is not pinned or differs from the pin.
+3. **Choose tools.** Read-only tools start on; tools that can write start off. Turning a write tool on opens a confirmation naming the tool, its description and annotations, and saying the AI will be able to run it. Confirming sends the fingerprint seen in the test along with the save. If the tool changed since, the save is refused and the view asks you to test again. Tool names and descriptions come from the server: they are shown as text only.
+4. **Switch on or off, edit, remove.** The state badge (`ready`, `starting`, `unavailable`, `stopped`) and the list of tools awaiting confirmation come from what `pontix serve` last reported; without a report the view says the status is not available yet. Entries of `panel.json` that do not validate are listed with the reason and can be removed.
+
+Calls in the Activity view are labelled `MCP server: <id>` or `connector`.
+
 ## Update checks, and what the panel contacts on the network
 
 The panel's update checks contact two hosts, both public, both read-only.

@@ -43,6 +43,9 @@ import { CATALOG_RESULTS_ID, catalogResults, catalogView } from "./views/catalog
 import { connectView, partToCopy, urlFor } from "./views/connect.js";
 import { createFilesController } from "./files-controller.js";
 import { filesView } from "./views/files.js";
+import { mcpApi } from "./mcp-api.js";
+import { createMcpController, type FormFields } from "./mcp-controller.js";
+import { mcpDialogMarkup, mcpView, pickerRows } from "./views/mcp.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
@@ -83,6 +86,10 @@ function goTo(section: Section): void {
   renderView();
   if (section === "files") {
     void filesPane.refresh();
+    return;
+  }
+  if (section === "mcp") {
+    void mcpPane.refresh();
     return;
   }
   if (section !== "connect") return;
@@ -126,6 +133,138 @@ const filesPane = createFilesController({
     if (state.section === "files") renderView();
   },
 });
+
+/** The MCP servers pane's actions. What they decide lives in mcp-controller.ts; this only gives it the page. */
+const mcpPane = createMcpController({
+  state,
+  api: mcpApi,
+  t: () => stringsFor(state),
+  toast,
+  redraw: () => {
+    // What was typed into the open form is taken into the state before the markup is replaced.
+    syncMcpForm();
+    renderNav();
+    if (state.section === "mcp") renderView();
+    renderMcpDialog();
+  },
+});
+
+/** Reads the open form's inputs, when the page is showing that form. */
+function syncMcpForm(): void {
+  const form = state.mcp.form;
+  const root = document.querySelector<HTMLElement>("[data-mcp-form]");
+  if (form === null || root === null || root.getAttribute("data-mcp-form") !== (form.mode === "add" ? "add" : form.id)) return;
+  const input = (name: string): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`[data-mcp-f="${name}"]`);
+  const fields: FormFields = {
+    ...(input("id") === null ? {} : { id: input("id")?.value ?? "" }),
+    package: input("package")?.value ?? form.package,
+    version: input("version")?.value ?? form.version,
+    bin: input("bin")?.value ?? form.bin,
+    ack: root.querySelector<HTMLInputElement>("[data-mcp-ack]")?.checked ?? form.ack,
+    rows: [...root.querySelectorAll<HTMLElement>("[data-env-row]")].flatMap((row) => {
+      const key = Number(row.getAttribute("data-env-row"));
+      const kind = row.querySelector<HTMLSelectElement>("[data-env-kind]")?.value === "secret" ? ("secret" as const) : ("value" as const);
+      const stored = form.env.find((candidate) => candidate.key === key);
+      return [
+        {
+          key,
+          name: row.querySelector<HTMLInputElement>("[data-env-name]")?.value ?? stored?.name ?? "",
+          kind: row.querySelector("[data-env-kind]") === null ? (stored?.kind ?? kind) : kind,
+          value: row.querySelector<HTMLInputElement>("[data-env-value]")?.value ?? stored?.value ?? "",
+        },
+      ];
+    }),
+  };
+  mcpPane.syncForm(fields);
+}
+
+/** The confirm dialog, written only from markup the view escaped. */
+function renderMcpDialog(): void {
+  const dialog = el("mcpDialog");
+  const markup = mcpDialogMarkup(state);
+  dialog.innerHTML = markup;
+  dialog.classList.toggle("hidden", markup === "");
+  dialog.querySelector("[data-dialog-confirm]")?.addEventListener("click", () => void mcpPane.confirmDialog());
+  dialog.querySelector("[data-dialog-cancel]")?.addEventListener("click", () => mcpPane.closeDialog());
+  // The safe choice has the focus, so Enter does not confirm by accident.
+  dialog.querySelector<HTMLElement>("[data-dialog-cancel]")?.focus();
+}
+
+el("mcpDialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) mcpPane.closeDialog();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.mcp.dialog !== null) mcpPane.closeDialog();
+});
+
+function wirePickerRows(view: HTMLElement, id: string): void {
+  for (const box of view.querySelectorAll<HTMLInputElement>(`[data-picker-rows="${id}"] [data-tool]`)) {
+    box.addEventListener("change", () => mcpPane.toggleTool(id, box.getAttribute("data-tool") ?? "", box.checked));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>(`[data-picker-rows="${id}"] [data-tool-confirm]`)) {
+    button.addEventListener("click", () => mcpPane.askConsent(id, button.getAttribute("data-tool-confirm") ?? ""));
+  }
+}
+
+function wireMcp(view: HTMLElement): void {
+  const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
+  view.querySelector("[data-mcp-add]")?.addEventListener("click", () => mcpPane.openAdd());
+  view.querySelector("[data-mcp-form]")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    syncMcpForm();
+    void mcpPane.submitForm();
+  });
+  view.querySelector("[data-mcp-cancel]")?.addEventListener("click", () => mcpPane.closeForm());
+  view.querySelector("[data-env-add]")?.addEventListener("click", () => mcpPane.addRow());
+  for (const [selector, run] of [
+    ["data-env-drop", (key: number) => mcpPane.removeNewRow(key)],
+    ["data-env-clear", (key: number) => mcpPane.setRow(key, { action: "clear" })],
+    ["data-env-keep", (key: number) => mcpPane.setRow(key, { action: "keep" })],
+    ["data-env-replace", (key: number) => mcpPane.setRow(key, { action: "replace" })],
+  ] as const) {
+    for (const button of view.querySelectorAll<HTMLElement>(`[${selector}]`)) {
+      button.addEventListener("click", () => run(Number(attr(button, selector))));
+    }
+  }
+  for (const select of view.querySelectorAll<HTMLSelectElement>("[data-env-kind]")) {
+    select.addEventListener("change", () => mcpPane.setRow(Number(attr(select, "data-env-kind")), { kind: select.value === "secret" ? "secret" : "value" }));
+  }
+  for (const box of view.querySelectorAll<HTMLInputElement>("[data-mcp-enable]")) {
+    box.addEventListener("change", () => void mcpPane.toggleEnabled(attr(box, "data-mcp-enable"), box.checked));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-edit]")) {
+    button.addEventListener("click", () => mcpPane.openEdit(attr(button, "data-mcp-edit")));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-test]")) {
+    button.addEventListener("click", () => void mcpPane.startTest(attr(button, "data-mcp-test")));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-remove]")) {
+    button.addEventListener("click", () => mcpPane.askRemove(attr(button, "data-mcp-remove")));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-test-stop]")) {
+    button.addEventListener("click", () => mcpPane.stopWaiting(attr(button, "data-test-stop")));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-pin]")) {
+    button.addEventListener("click", () => void mcpPane.pin(attr(button, "data-pin")));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-tools-save]")) {
+    button.addEventListener("click", () => void mcpPane.saveTools(attr(button, "data-tools-save")));
+  }
+  for (const box of view.querySelectorAll<HTMLInputElement>("[data-tool-readonly]")) {
+    box.addEventListener("change", () => mcpPane.setReadOnlyOnly(attr(box, "data-tool-readonly"), box.checked));
+  }
+  for (const search of view.querySelectorAll<HTMLInputElement>("[data-tool-search]")) {
+    const id = attr(search, "data-tool-search");
+    search.addEventListener("input", () => {
+      mcpPane.setQuery(id, search.value);
+      // Only the rows are redrawn: replacing the box would take the focus from the person typing in it.
+      const rows = view.querySelector(`[data-picker-rows="${id}"]`);
+      if (rows !== null) rows.innerHTML = pickerRows(state, id);
+      wirePickerRows(view, id);
+    });
+  }
+  for (const id of Object.keys(state.mcp.pickers)) wirePickerRows(view, id);
+}
 
 function wireFiles(view: HTMLElement): void {
   view.querySelector<HTMLSelectElement>("[data-upload-area]")?.addEventListener("change", (event) => {
@@ -194,7 +333,9 @@ function renderView(): void {
           ? connectView(state)
           : state.section === "files"
             ? filesView(state)
-            : catalogView(state);
+            : state.section === "mcp"
+              ? mcpView(state)
+              : catalogView(state);
   // A login running in a row survives the redraw: its state is not in the DOM.
   // Other panes have no rows, and the login keeps running until the operator
   // comes back or presses Cancel.
@@ -299,6 +440,10 @@ function renderView(): void {
   }
   if (state.section === "files") {
     wireFiles(view);
+    return;
+  }
+  if (state.section === "mcp") {
+    wireMcp(view);
     return;
   }
   if (state.section !== "modules") return;
@@ -1272,6 +1417,8 @@ el("out").addEventListener("click", () => {
     state.token = null;
     forgetConnect();
     filesPane.reset();
+    mcpPane.reset();
+    renderMcpDialog();
     show("gate");
   });
 });

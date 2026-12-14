@@ -69,6 +69,7 @@ ${STYLES}
 
 <div class="updatebar hidden" id="updateBar"></div>
 <div class="modal hidden" id="updateDialog" role="dialog" aria-modal="true" aria-labelledby="pontixUpdateTitle"></div>
+<div class="modal hidden" id="mcpDialog" role="dialog" aria-modal="true" aria-labelledby="mcpDialogTitle"></div>
 <div class="toast" id="toast"></div>
 
 

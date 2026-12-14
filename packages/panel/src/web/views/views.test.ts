@@ -1143,11 +1143,11 @@ describe("the sidebar", () => {
     expect(html).not.toContain('data-go="health"');
   });
 
-  it("draws its own five icons and no service's artwork", () => {
+  it("draws its own six icons and no service's artwork", () => {
     // The rule this pins: a connector is drawn from lettering and colours
     // sampled off a real asset, never from artwork traced by hand. Five SVGs
     // is the whole nav; a sixth means somebody drew a logo from memory.
-    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(5);
+    expect((navMarkup(state()).match(/<svg/g) ?? []).length).toBe(6);
     for (const pane of [modulesView(state()), catalogView(state())]) {
       expect(pane).not.toContain("<svg");
     }
