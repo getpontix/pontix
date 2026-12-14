@@ -1,6 +1,6 @@
 import { PontixError, type BrowserAuthSpec } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BROWSER_FETCH_MAX_BYTES, BrowserPool, SIGNED_OUT_MEMORY_MS, TOKEN_RENEW_TIMEOUT_MS, type PwModule } from "./browser.js";
+import { BROWSER_FETCH_MAX_BYTES, BrowserPool, SIGNED_OUT_MEMORY_MS, TOKEN_RENEW_TIMEOUT_MS, TOKEN_SETTLE_MS, type PwModule } from "./browser.js";
 
 const APP = "https://app.example.test";
 const API = "https://api.example.test";
@@ -248,13 +248,32 @@ describe("a declared browser token", () => {
     expect(fake.seen).toHaveLength(0);
   });
 
-  it("retries at once with a still-valid, unchanged token after a 401, without waiting for the site to renew it", async () => {
+  it("gives the site a short window to replace a still-valid token after a 401, then retries with the same one", async () => {
     const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, respond: (_seen, count) => ({ status: count === 1 ? 401 : 200 }) });
+    vi.useFakeTimers();
     const page = await open(fake);
-    // Real timers: waiting out the renewal deadline would time this test out.
-    expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+    const result = page.fetch(`${API}/v1/lines`);
+    // Well under the full renewal deadline.
+    await vi.advanceTimersByTimeAsync(TOKEN_SETTLE_MS + 500);
+    expect((await result).status).toBe(200);
+    expect(TOKEN_SETTLE_MS).toBeLessThan(TOKEN_RENEW_TIMEOUT_MS);
     expect(fake.reload).toHaveBeenCalledTimes(1);
     expect(fake.seen.map(authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
+  });
+
+  it("retries as soon as the site replaces the token inside that window", async () => {
+    const fake = setup({
+      storage: { [KEY]: stored(TOKEN, inFuture()) },
+      respond: ({ init }) => ((init.headers as Record<string, string>)["authorization"] === `Bearer ${NEW_TOKEN}` ? { status: 200 } : { status: 401 }),
+    });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const result = page.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(600);
+    fake.storage.set(KEY, stored(NEW_TOKEN, inFuture() + 60));
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await result).status).toBe(200);
+    expect(fake.seen.map(authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
   });
 
   it("shares one renewal between parallel fetches that are both refused", async () => {
@@ -296,17 +315,54 @@ describe("a declared browser token", () => {
     expect(fake.seen.map(authorization)).toEqual([`Bearer ${NEW_TOKEN}`, `Bearer ${NEW_TOKEN}`]);
   });
 
-  it("treats a page that reloaded onto another declared origin as signed out, without reading its storage", async () => {
+  it("polls without reading storage while the reloaded page is off the declared origin, and fails only at the deadline", async () => {
     const fake = setup({
       storage: { [KEY]: stored(TOKEN, inPast()) },
       onReload: (_storage, moveTo) => moveTo(`${OTHER}/login`),
     });
+    vi.useFakeTimers();
     const page = await open(fake);
     const readsBefore = fake.reads.count;
-    await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+    const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    await expect(failure).resolves.toMatchObject({ code: "auth_required" });
     // One read to find the token expired, none after the reload moved the page.
     expect(fake.reads.count - readsBefore).toBe(1);
     expect(fake.seen).toHaveLength(0);
+  });
+
+  it("waits out a silent renewal that passes through another page and comes back with a new token", async () => {
+    let moveBack: (url: string) => void = () => undefined;
+    const fake = setup({
+      storage: { [KEY]: stored(TOKEN, inPast()) },
+      onReload: (_storage, moveTo) => {
+        moveTo("https://login.example.test/hop");
+        moveBack = moveTo;
+      },
+    });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const result = page.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(2000);
+    fake.storage.set(KEY, stored(NEW_TOKEN, inFuture()));
+    moveBack(`${APP}/`);
+    await vi.advanceTimersByTimeAsync(500);
+    expect((await result).status).toBe(200);
+    expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
+  });
+
+  it("hands every fetch waiting on a renewal that fails the same error, with one reload", async () => {
+    const fake = setup({});
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const first = page.fetch(`${API}/v1/a`).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = page.fetch(`${API}/v1/b`).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toMatchObject({ code: "auth_required" });
+    expect(b).toBe(a);
+    expect(fake.reload).toHaveBeenCalledTimes(1);
   });
 
   it("remembers a signed-out outcome for a minute, so the next call fails at once, and forgets it for a fresh token or a reopened page", async () => {
@@ -475,5 +531,25 @@ describe("the size cap of a page fetch", () => {
     const asBytes = setup({ respond: () => ({ status: 200, chunks }) });
     const result = await capped(asBytes, { responseType: "base64" });
     expect(Buffer.from(result.base64 ?? "", "base64").toString()).toBe("hello world");
+  });
+});
+
+describe("the host-side size check", () => {
+  it.each([
+    ["text", { status: 200, contentType: null, text: "x".repeat(BROWSER_FETCH_MAX_BYTES + 1) }, undefined],
+    ["base64", { status: 200, contentType: null, text: "", base64: "A".repeat(Math.ceil(((BROWSER_FETCH_MAX_BYTES + 1) * 4) / 3)) }, "base64"],
+  ] as const)("refuses an oversized %s even when the page reports no problem", async (_label, returned, responseType) => {
+    const fake = setup({});
+    const page = await open(fake);
+    fake.page.evaluate.mockImplementationOnce(async () => returned);
+    await expect(page.fetch("/f", responseType === undefined ? {} : { responseType })).rejects.toMatchObject({ code: "upstream_changed" });
+  });
+
+  it("measures a no-stream text body in bytes, not characters", async () => {
+    // 6 characters, 18 bytes: over a cap of 16 only when bytes are counted.
+    const fake = setup({ respond: () => ({ status: 200, body: "\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac" }) });
+    const page = await open(fake);
+    fake.page.evaluate.mockImplementationOnce(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn({ ...(arg as object), maxBytes: 16 }));
+    await expect(page.fetch("/f")).rejects.toMatchObject({ code: "upstream_changed" });
   });
 });

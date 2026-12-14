@@ -543,8 +543,8 @@ page of `origin`, is signed. Open a page of `origin`, then
 `page.fetch("https://api.example.test/v1/x")`; an `authorization` header you pass
 is replaced. When the token has expired or the API answers 401, the runtime
 reloads the page once (one reload shared by parallel fetches) and retries once;
-a still-valid token is used at once, a missing or expired one is waited for up to
-15 s. Storage is read only while the page is exactly on `origin`. With no usable
+a new token is used at once, a still-valid unchanged one gets 2 s to be replaced,
+and a missing or expired one is waited for up to 15 s. Storage is read only while the page is exactly on `origin`. With no usable
 token the call fails with `auth_required` (the owner signs in to the site in the
 Pontix browser), and that is remembered for 60 s per opened page so later calls
 fail fast. The token never appears in a result,

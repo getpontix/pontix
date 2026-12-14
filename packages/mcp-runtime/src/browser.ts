@@ -206,7 +206,7 @@ const pageFetch = async (args: PageFetchArgs): Promise<PageFetchResult> => {
     // No stream to count on (it has none to offer): the whole body is read, then measured.
     if (args.responseType === "text") {
       const text = await response.text();
-      return text.length > args.maxBytes ? refused : { status: response.status, contentType, text };
+      return new TextEncoder().encode(text).byteLength > args.maxBytes ? refused : { status: response.status, contentType, text };
     }
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength > args.maxBytes) return refused;
@@ -266,6 +266,8 @@ export const TOKEN_RENEW_TIMEOUT_MS = 15_000;
 export const TOKEN_RENEW_POLL_MS = 250;
 /** After a sign-in is found missing, how long later calls on the same page fail at once instead of reloading and waiting again. */
 export const SIGNED_OUT_MEMORY_MS = 60_000;
+/** After a 401 on a token that is still valid and unchanged, how long to give the site to replace it before retrying with the same one. */
+export const TOKEN_SETTLE_MS = 2_000;
 
 /** What `BrowserPool.fetchBytes` hands back: the body as bytes, or `tooLarge` when it passed the limit. */
 export interface BrowserBytesResult {
@@ -640,7 +642,10 @@ class RealBrowserPage implements BrowserPage {
   /** Runs the fixed in-page fetch. Only a GET is retried on a navigation: a POST may already have reached the site, and sending it twice is not this host's call to make. */
   async #run(args: PageFetchArgs): Promise<BrowserFetchResult> {
     const result = await this.#evaluate(pageFetch, args, args.method === "GET");
-    if (result.tooLarge === true) {
+    // The in-page cap runs in the site's realm, where page script can patch what it relies on, so the
+    // size is checked again here on what actually came back (base64 is 4 characters per 3 bytes).
+    const returned = result.base64 === undefined ? Buffer.byteLength(result.text) : Math.floor((result.base64.length * 3) / 4);
+    if (result.tooLarge === true || returned > BROWSER_FETCH_MAX_BYTES) {
       throw new PontixError("upstream_changed", `The response was larger than ${BROWSER_FETCH_MAX_BYTES} bytes, which a page fetch does not return.`);
     }
     return {
@@ -682,7 +687,7 @@ class RealBrowserPage implements BrowserPage {
     let token = await this.#readToken(auth);
     let renewed = false;
     if (token === undefined || (token.expiresAtMs !== undefined && token.expiresAtMs <= Date.now())) {
-      token = await this.#renewToken(auth);
+      token = await this.#renewToken(auth, token);
       renewed = true;
     } else {
       // A usable token is there, so an earlier "signed out" no longer holds.
@@ -691,7 +696,7 @@ class RealBrowserPage implements BrowserPage {
     const generation = this.#renewals;
     let result = await this.#runWith(auth, args, token);
     if (result.status === 401 && !renewed) {
-      token = this.#renewals !== generation && this.#renewed !== undefined ? this.#renewed : await this.#renewToken(auth);
+      token = this.#renewals !== generation && this.#renewed !== undefined ? this.#renewed : await this.#renewToken(auth, token);
       result = await this.#runWith(auth, args, token);
     }
     return result;
@@ -723,10 +728,10 @@ class RealBrowserPage implements BrowserPage {
   }
 
   /** One renewal at a time per page; see `#doRenew`. A sign-in found missing is remembered for `SIGNED_OUT_MEMORY_MS`. */
-  #renewToken(auth: BrowserAuthSpec): Promise<BrowserToken> {
+  #renewToken(auth: BrowserAuthSpec, previous: BrowserToken | undefined): Promise<BrowserToken> {
     if (this.#renewal !== undefined) return this.#renewal;
     if (Date.now() < this.#signedOutUntil) return Promise.reject(signedOut(auth));
-    const renewal = this.#doRenew(auth).then(
+    const renewal = this.#doRenew(auth, previous).then(
       (token) => {
         this.#renewals += 1;
         this.#renewed = token;
@@ -749,28 +754,37 @@ class RealBrowserPage implements BrowserPage {
 
   /**
    * Reloads the page so the site renews its own token (its script and cookies do
-   * it, as for a person), then reads the declared storage key. A token that is
-   * not expired is used at once, changed or not: after a 401 on a token that is
-   * still valid there is nothing to wait for. Only a token that is missing or
-   * expired is polled for, bounded by `TOKEN_RENEW_TIMEOUT_MS`. The page must be
-   * exactly on the declared `origin` before storage is read, since that is the
-   * only origin whose storage holds the token; anywhere else, or with nothing
-   * usable at the deadline, the owner is signed out: `auth_required`.
+   * it, as for a person), then reads the declared storage key. Storage is read
+   * only while the page is exactly on the declared `origin`, the one origin
+   * whose storage holds the token; while it is elsewhere (a silent renewal can
+   * pass through a sign-in hop and come back) it is polled without reading, and
+   * only the deadline ends that. A token that is not expired is used at once when
+   * it differs from `previous`. One that is unchanged (a 401 on a token that is
+   * still valid) gets `TOKEN_SETTLE_MS` for the site to replace it, then is used
+   * as it is. A token that is missing or expired is waited for until
+   * `TOKEN_RENEW_TIMEOUT_MS`. With nothing usable then, the owner is signed out:
+   * `auth_required`.
    */
-  async #doRenew(auth: BrowserAuthSpec): Promise<BrowserToken> {
+  async #doRenew(auth: BrowserAuthSpec, previous: BrowserToken | undefined): Promise<BrowserToken> {
     const page = this.#page;
     if (page.reload !== undefined) await page.reload({ waitUntil: "load" }).catch(() => undefined);
     else await page.goto(this.url, { waitUntil: "load" }).catch(() => undefined);
     const deadline = Date.now() + TOKEN_RENEW_TIMEOUT_MS;
+    const authOrigin = new URL(auth.origin).origin;
+    let settleUntil: number | undefined;
     for (;;) {
-      const current = this.#page.url?.() ?? "";
-      if (!isAllowedBrowserOrigin(this.#origins, current)) {
-        throw new PontixError("upstream_unavailable", `The page moved to ${safeOrigin(current)}, which is not a declared origin.`);
+      if (safeOrigin(this.#page.url?.() ?? "") === authOrigin) {
+        const token = await this.#readToken(auth);
+        if (token !== undefined && (token.expiresAtMs === undefined || token.expiresAtMs > Date.now())) {
+          const unchanged =
+            previous !== undefined &&
+            token.value === previous.value &&
+            (token.expiresAtMs === undefined || previous.expiresAtMs === undefined || token.expiresAtMs <= previous.expiresAtMs);
+          if (!unchanged) return token;
+          settleUntil ??= Date.now() + TOKEN_SETTLE_MS;
+          if (Date.now() >= settleUntil) return token;
+        }
       }
-      // Declared, but not where the token lives (a sign-in redirect, say): signed out, and no storage is read.
-      if (safeOrigin(current) !== new URL(auth.origin).origin) throw signedOut(auth);
-      const token = await this.#readToken(auth);
-      if (token !== undefined && (token.expiresAtMs === undefined || token.expiresAtMs > Date.now())) return token;
       if (Date.now() >= deadline) throw signedOut(auth);
       await new Promise((resolve) => setTimeout(resolve, TOKEN_RENEW_POLL_MS));
     }
