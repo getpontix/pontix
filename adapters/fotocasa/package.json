@@ -15,7 +15,7 @@
   "pontix": {
     "displayName": "Fotocasa",
     "category": "marketplace",
-    "icon": "https://www.fotocasa.es/favicon.ico",
+    "icon": "https://frtassets.fotocasa.es/statics/img/favicon-96x96.png",
     "descriptions": {
       "en": "Searches homes for rent or sale in a place on Fotocasa, with filters, and reads one listing, as a visitor sees them.",
       "es": "Busca viviendas en alquiler o en venta en un lugar de Fotocasa, con filtros, y lee un anuncio, como lo ve un visitante."
