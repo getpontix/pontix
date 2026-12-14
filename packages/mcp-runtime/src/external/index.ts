@@ -8,3 +8,16 @@ export {
   type UpstreamInfo,
   type UpstreamTool,
 } from "./client.js";
+export {
+  McpInstallError,
+  installStdioServer,
+  mcpServersDir,
+  runCommand,
+  serverDir,
+  type CommandResult,
+  type CommandRunner,
+  type InstallOptions,
+  type InstallRequest,
+  type InstalledServer,
+  type McpInstallErrorKind,
+} from "./install.js";
