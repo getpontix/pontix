@@ -643,8 +643,8 @@ class RealBrowserPage implements BrowserPage {
   async #run(args: PageFetchArgs): Promise<BrowserFetchResult> {
     const result = await this.#evaluate(pageFetch, args, args.method === "GET");
     // The in-page cap runs in the site's realm, where page script can patch what it relies on, so the
-    // size is checked again here on what actually came back (base64 is 4 characters per 3 bytes).
-    const returned = result.base64 === undefined ? Buffer.byteLength(result.text) : Math.floor((result.base64.length * 3) / 4);
+    // size is checked again here on what actually came back (base64 is decoded size, padding included).
+    const returned = result.base64 === undefined ? Buffer.byteLength(result.text) : Buffer.byteLength(result.base64, "base64");
     if (result.tooLarge === true || returned > BROWSER_FETCH_MAX_BYTES) {
       throw new PontixError("upstream_changed", `The response was larger than ${BROWSER_FETCH_MAX_BYTES} bytes, which a page fetch does not return.`);
     }

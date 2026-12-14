@@ -545,6 +545,15 @@ describe("the host-side size check", () => {
     await expect(page.fetch("/f", responseType === undefined ? {} : { responseType })).rejects.toMatchObject({ code: "upstream_changed" });
   });
 
+  it("accepts a base64 body of exactly the cap, padding included", async () => {
+    // 20 MiB is not a multiple of 3, so its base64 ends in "=": counting 3 bytes per 4 characters would overshoot.
+    const fake = setup({});
+    const page = await open(fake);
+    const base64 = Buffer.alloc(BROWSER_FETCH_MAX_BYTES).toString("base64");
+    fake.page.evaluate.mockImplementationOnce(async () => ({ status: 200, contentType: null, text: "", base64 }));
+    await expect(page.fetch("/f", { responseType: "base64" })).resolves.toMatchObject({ status: 200 });
+  });
+
   it("measures a no-stream text body in bytes, not characters", async () => {
     // 6 characters, 18 bytes: over a cap of 16 only when bytes are counted.
     const fake = setup({ respond: () => ({ status: 200, body: "\u20ac\u20ac\u20ac\u20ac\u20ac\u20ac" }) });
