@@ -34,8 +34,9 @@ describe("the manifest", () => {
     expect(manifest.pontix.category).toBe(adapter.category);
   });
 
-  it("starts at 0.1.0, depends only on core as a peer, and keeps the tile text to one short sentence each", () => {
-    expect(manifest.version).toBe("0.1.0");
+  it("is past 0.0.x, depends only on core as a peer, and keeps the tile text to one short sentence each", () => {
+    // release-please moves the version on; it must only never be a 0.0.x one, which npm treats as unstable.
+    expect(manifest.version).toMatch(/^(0\.[1-9]\d*|[1-9]\d*\.\d+)\.\d+$/);
     expect(manifest.dependencies).toBeUndefined();
     expect(Object.keys(manifest.peerDependencies)).toEqual(["@pontix/core"]);
     for (const locale of ["en", "es"]) {
