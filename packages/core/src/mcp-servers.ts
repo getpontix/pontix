@@ -1,0 +1,326 @@
+import { MODULE_ID } from "./third-party-consent.js";
+
+/**
+ * Configuration of the external MCP servers Pontix connects to as a client
+ * (issue #176). It lives in `panel.json` under `mcpServers`, so the control
+ * panel writes it and `pontix serve` reads it through this one parser.
+ *
+ * Non-secret by construction: a credential appears only as a *reference*
+ * (`{ secret: "mcp.<serverId>.<name>" }`) into the `SecretStore`, never as a
+ * value. Nothing in this module ever receives or returns a secret value.
+ */
+
+/** An env var or header the operator typed in the clear (a URL, a region). */
+export interface McpPlainValue {
+  readonly value: string;
+}
+
+/** An env var whose value comes from the `SecretStore`. */
+export interface McpEnvSecret {
+  readonly secret: string;
+}
+
+/** A header whose value comes from the `SecretStore`, with an optional literal prefix (`Bearer `). */
+export interface McpHeaderSecret {
+  readonly secret: string;
+  readonly prefix?: string;
+}
+
+export interface McpLimits {
+  readonly callTimeoutMs?: number;
+  readonly maxResultBytes?: number;
+  readonly requestsPerMinute?: number;
+}
+
+/**
+ * The owner's confirmation for one write tool, with the upstream's annotations
+ * as they were at that moment, so a later change can invalidate the consent.
+ */
+export interface McpWriteConsent {
+  readonly confirmedAt: string;
+  readonly annotations: Readonly<Record<string, unknown>>;
+}
+
+interface McpServerCommon {
+  /** Off until the owner turns it on; a new server never starts by itself. */
+  readonly enabled: boolean;
+  /** Upstream tool name to whether it is exposed. A tool absent from the map falls back to the read-only default. */
+  readonly tools: Readonly<Record<string, boolean>>;
+  readonly limits?: McpLimits;
+  /** Keyed by upstream tool name. */
+  readonly writeConsent?: Readonly<Record<string, McpWriteConsent>>;
+}
+
+export interface McpStdioServerConfig extends McpServerCommon {
+  readonly transport: "stdio";
+  readonly package: string;
+  /** Exact semver. Never a range or a tag: the owner's tool choices are only valid for these bytes. */
+  readonly version: string;
+  /** The registry's `sha512-...` hash, recorded at install and checked on every one after. */
+  readonly integrity?: string;
+  /** Which of the package's bins to run, when it ships more than one. */
+  readonly bin?: string;
+  readonly env: Readonly<Record<string, McpPlainValue | McpEnvSecret>>;
+}
+
+export interface McpHttpServerConfig extends McpServerCommon {
+  readonly transport: "http";
+  readonly url: string;
+  readonly headers: Readonly<Record<string, McpPlainValue | McpHeaderSecret>>;
+}
+
+export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig;
+
+export interface McpServerError {
+  readonly id: string;
+  readonly reason: string;
+}
+
+export interface ParsedMcpServers {
+  readonly servers: Readonly<Record<string, McpServerConfig>>;
+  readonly errors: readonly McpServerError[];
+}
+
+/** Thrown by `validateMcpServer`; the message is safe to show the owner. */
+export class McpServerConfigError extends Error {
+  constructor(
+    readonly id: string,
+    readonly reason: string,
+  ) {
+    super(`MCP server "${id}": ${reason}`);
+    this.name = "McpServerConfigError";
+  }
+}
+
+/** `pontix` is the name of Pontix's own MCP server; a proxied server may not shadow it. */
+const RESERVED_IDS: ReadonlySet<string> = new Set(["pontix"]);
+
+/** What follows `mcp.<serverId>.` in a secret key. */
+export const MCP_SECRET_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+/** An RFC 9110 header field name: a token. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** Scoped or not, lowercase as the registry requires. */
+const NPM_PACKAGE = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+/** A bin name is a file name in the package's `bin` map, never a path. */
+const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/**
+ * Exactly `MAJOR.MINOR.PATCH` with optional prerelease and build. No leading
+ * `v`, no `^`/`~`, no `x`/`*` wildcards, no ranges and no tags such as `latest`.
+ */
+const EXACT_SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+const LIMIT_BOUNDS = {
+  callTimeoutMs: 600_000,
+  maxResultBytes: 16 * 1024 * 1024,
+  requestsPerMinute: 10_000,
+} as const;
+
+/** The `SecretStore` key for a server's secret. The only place the namespace is spelled. */
+export function mcpSecretKey(serverId: string, name: string): string {
+  return `mcp.${serverId}.${name}`;
+}
+
+/** Whether `id` is already used by a connector. The caller passes the ids it knows. */
+export function collidesWithConnector(id: string, connectorIds: Iterable<string>): boolean {
+  for (const connectorId of connectorIds) if (connectorId === id) return true;
+  return false;
+}
+
+/**
+ * The servers a `panel.json` value holds. Never throws: the file is writable by
+ * whoever holds the volume, so one malformed entry is dropped and reported and
+ * the rest still load. Unknown fields inside an entry are dropped.
+ */
+export function parseMcpServers(raw: unknown): ParsedMcpServers {
+  const servers: Record<string, McpServerConfig> = {};
+  const errors: McpServerError[] = [];
+  if (raw === undefined) return { servers, errors };
+  if (!isRecord(raw)) return { servers, errors: [{ id: "mcpServers", reason: "must be an object" }] };
+  for (const [id, entry] of Object.entries(raw)) {
+    try {
+      put(servers, id, validateMcpServer(id, entry));
+    } catch (error) {
+      errors.push({ id, reason: error instanceof McpServerConfigError ? error.reason : "could not be read" });
+    }
+  }
+  return { servers, errors };
+}
+
+/** Strict form for the panel API: returns the cleaned config or throws `McpServerConfigError`. */
+export function validateMcpServer(id: string, raw: unknown): McpServerConfig {
+  const fail = (reason: string): never => {
+    throw new McpServerConfigError(id, reason);
+  };
+  if (!MODULE_ID.test(id)) fail("id must be lowercase letters, digits and dashes, starting with a letter (40 at most)");
+  if (RESERVED_IDS.has(id)) fail(`"${id}" is reserved`);
+  if (!isRecord(raw)) return fail("must be an object");
+
+  const enabled = raw["enabled"] ?? false;
+  if (typeof enabled !== "boolean") fail("enabled must be true or false");
+  const common = {
+    enabled: enabled as boolean,
+    tools: readTools(raw["tools"], fail),
+    ...readLimits(raw["limits"], fail),
+    ...readWriteConsent(raw["writeConsent"], fail),
+  };
+
+  if (raw["transport"] === "stdio") {
+    const pkg = raw["package"];
+    if (typeof pkg !== "string" || pkg.length > 214 || !NPM_PACKAGE.test(pkg)) fail("package must be an npm package name");
+    const version = raw["version"];
+    if (typeof version !== "string" || !EXACT_SEMVER.test(version)) {
+      fail("version must be an exact semver such as 1.2.3, not a range or a tag");
+    }
+    const integrity = raw["integrity"];
+    if (integrity !== undefined && (typeof integrity !== "string" || !integrity.startsWith("sha512-"))) {
+      fail("integrity must be a sha512- hash");
+    }
+    const bin = raw["bin"];
+    if (bin !== undefined && (typeof bin !== "string" || !BIN_NAME.test(bin))) fail("bin must be a plain bin name");
+    return {
+      transport: "stdio",
+      package: pkg as string,
+      version: version as string,
+      ...(integrity === undefined ? {} : { integrity: integrity as string }),
+      ...(bin === undefined ? {} : { bin: bin as string }),
+      env: readReferences(id, raw["env"], "env", ENV_NAME, false, fail) as McpStdioServerConfig["env"],
+      ...common,
+    };
+  }
+
+  if (raw["transport"] === "http") {
+    const url = raw["url"];
+    if (typeof url !== "string") return fail("url must be a string");
+    const problem = urlProblem(url);
+    if (problem !== undefined) fail(problem);
+    return {
+      transport: "http",
+      url,
+      headers: readReferences(id, raw["headers"], "headers", HEADER_NAME, true, fail) as McpHttpServerConfig["headers"],
+      ...common,
+    };
+  }
+  return fail('transport must be "stdio" or "http"');
+}
+
+type Fail = (reason: string) => never;
+
+/** `https`, or `http` only to loopback. Private ranges are allowed on purpose: Dokploy lives on one. */
+function urlProblem(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "url is not a valid URL";
+  }
+  // A credential in the URL would land in panel.json in the clear.
+  if (url.username !== "" || url.password !== "") return "url must not carry a username or password";
+  if (url.protocol === "https:") return undefined;
+  if (url.protocol === "http:") return isLoopback(url.hostname) ? undefined : "http is allowed only to localhost; use https";
+  return "url must be https";
+}
+
+function isLoopback(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+function readTools(value: unknown, fail: Fail): Record<string, boolean> {
+  const tools: Record<string, boolean> = {};
+  if (value === undefined) return tools;
+  if (!isRecord(value)) return fail("tools must be an object");
+  for (const [name, on] of Object.entries(value)) {
+    if (typeof on !== "boolean") fail(`tools.${name} must be true or false`);
+    put(tools, name, on as boolean);
+  }
+  return tools;
+}
+
+function readLimits(value: unknown, fail: Fail): { limits?: McpLimits } {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return fail("limits must be an object");
+  const limits: { -readonly [K in keyof McpLimits]: McpLimits[K] } = {};
+  for (const key of Object.keys(LIMIT_BOUNDS) as (keyof typeof LIMIT_BOUNDS)[]) {
+    const limit = value[key];
+    if (limit === undefined) continue;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > LIMIT_BOUNDS[key]) {
+      fail(`limits.${key} must be a whole number from 1 to ${LIMIT_BOUNDS[key]}`);
+    }
+    limits[key] = limit as number;
+  }
+  return Object.keys(limits).length === 0 ? {} : { limits };
+}
+
+function readWriteConsent(value: unknown, fail: Fail): { writeConsent?: Record<string, McpWriteConsent> } {
+  if (value === undefined) return {};
+  if (!isRecord(value)) return fail("writeConsent must be an object");
+  const consent: Record<string, McpWriteConsent> = {};
+  for (const [tool, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) return fail(`writeConsent.${tool} must be an object`);
+    const confirmedAt = entry["confirmedAt"];
+    if (typeof confirmedAt !== "string" || Number.isNaN(Date.parse(confirmedAt))) {
+      fail(`writeConsent.${tool}.confirmedAt must be a date`);
+    }
+    if (!isRecord(entry["annotations"])) fail(`writeConsent.${tool}.annotations must be an object`);
+    put(consent, tool, {
+      confirmedAt: confirmedAt as string,
+      annotations: { ...(entry["annotations"] as Record<string, unknown>) },
+    });
+  }
+  return Object.keys(consent).length === 0 ? {} : { writeConsent: consent };
+}
+
+/**
+ * Env vars or headers: each a literal `{ value }` or a `{ secret }` reference
+ * into this server's own namespace. Never both, and never another server's key.
+ */
+function readReferences(
+  serverId: string,
+  value: unknown,
+  field: "env" | "headers",
+  nameRule: RegExp,
+  allowPrefix: boolean,
+  fail: Fail,
+): Record<string, McpPlainValue | McpHeaderSecret> {
+  const out: Record<string, McpPlainValue | McpHeaderSecret> = {};
+  if (value === undefined) return out;
+  if (!isRecord(value)) return fail(`${field} must be an object`);
+  for (const [name, entry] of Object.entries(value)) {
+    if (!nameRule.test(name)) fail(`${field}.${name} is not a valid name`);
+    if (!isRecord(entry)) return fail(`${field}.${name} must be an object`);
+    const hasValue = "value" in entry;
+    const hasSecret = "secret" in entry;
+    if (hasValue === hasSecret) return fail(`${field}.${name} must have either value or secret`);
+    if (hasValue) {
+      if (typeof entry["value"] !== "string") fail(`${field}.${name}.value must be a string`);
+      put(out, name, { value: entry["value"] as string });
+      continue;
+    }
+    const secret = entry["secret"];
+    const prefix = entry["prefix"];
+    if (typeof secret !== "string" || !isOwnSecretKey(serverId, secret)) {
+      fail(`${field}.${name}.secret must be ${mcpSecretKey(serverId, "<name>")}`);
+    }
+    if (allowPrefix && prefix !== undefined && typeof prefix !== "string") fail(`${field}.${name}.prefix must be a string`);
+    put(out, name, {
+      secret: secret as string,
+      ...(allowPrefix && typeof prefix === "string" ? { prefix } : {}),
+    });
+  }
+  return out;
+}
+
+function isOwnSecretKey(serverId: string, key: string): boolean {
+  const head = mcpSecretKey(serverId, "");
+  return key.startsWith(head) && MCP_SECRET_NAME.test(key.slice(head.length));
+}
+
+/** Assigns without ever hitting the `__proto__` setter: these keys come from a file anyone can edit. */
+function put<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);

@@ -85,7 +85,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_PANEL_NO_AUTH` | `false` | `true` serves with no front door. Loopback only. |
 | `PONTIX_PANEL_HOST` | `127.0.0.1` | A container must bind `0.0.0.0` to be reachable. |
 | `PONTIX_PANEL_PORT` | `7801` | |
-| `PONTIX_PANEL_CONFIG` | `~/.config/pontix/panel.json` | Which module ids are enabled. The session key sits beside it. |
+| `PONTIX_PANEL_CONFIG` | `~/.config/pontix/panel.json` | Which module ids are enabled, and the `mcpServers` key (below). The session key sits beside it. |
 | `PONTIX_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
 | `PONTIX_PANEL_SECURE_COOKIES` | — | Required. `true` behind a proxy that terminates TLS, `false` for plain loopback use. Unset or anything else refuses to start, so the insecure choice is always stated. |
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
@@ -102,6 +102,10 @@ decorative, and the panel no longer needs it.
 | `PONTIX_HTTP_TOKEN_FILE` | — | File holding the MCP bearer token the Connect pane shows. Set by the Docker image. |
 | `PONTIX_STATUS_FILE` | `~/.config/pontix/status.json` | What a `pontix serve` run publishes. Pass the same path to `pontix serve --status-file`. |
 | `PONTIX_CONFIRMATIONS_FILE` | `~/.config/pontix/confirmations.json` | What a read-only `pontix capture` against your own account found, per connector. Written by the panel after a passing check or sign-in; never contains a credential. |
+
+### `mcpServers` in `panel.json`
+
+`panel.json` also carries an optional `mcpServers` key for the upcoming MCP servers feature ([#176](https://github.com/getpontix/pontix/issues/176)): external MCP servers Pontix will connect to as a client. Nothing reads it yet; the schema and its validation live in `@pontix/core` (`parseMcpServers`). It holds **no secrets**: a credential is only a reference (`{ "secret": "mcp.<serverId>.<name>" }`) into the secret store. A stdio server needs an exact pinned `version` (no ranges or tags). An entry that does not validate is dropped on read and the rest of the file still loads; unknown keys elsewhere in the file are kept on write.
 
 ## Update checks, and what the panel contacts on the network
 

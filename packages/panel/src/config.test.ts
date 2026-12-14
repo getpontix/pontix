@@ -117,6 +117,85 @@ describe("third-party consent in the panel config", () => {
   });
 });
 
+const SERVER = {
+  transport: "stdio",
+  package: "@dokploy/mcp",
+  version: "1.2.3",
+  env: { DOKPLOY_API_KEY: { secret: "mcp.dokploy.DOKPLOY_API_KEY" } },
+  enabled: true,
+  tools: { "project-all": true },
+} as const;
+
+describe("MCP servers in the panel config", () => {
+  it("round-trips, and the file holds the reference, not a value", () => {
+    const path = join(dir, "panel.json");
+    const config = { enabled: ["fuel"], mcpServers: { dokploy: SERVER } };
+
+    writeConfig(path, config);
+
+    expect(readConfig(path)).toEqual(config);
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers.dokploy.env.DOKPLOY_API_KEY).toEqual({
+      secret: "mcp.dokploy.DOKPLOY_API_KEY",
+    });
+  });
+
+  it("keeps the other keys while it rewrites this one", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: [], futureKey: { a: 1 }, mcpServers: { dokploy: SERVER } }));
+
+    writeConfig(path, { enabled: ["fuel"], mcpServers: readConfig(path).mcpServers! });
+
+    const document = JSON.parse(readFileSync(path, "utf8"));
+    expect(document.futureKey).toEqual({ a: 1 });
+    expect(document.enabled).toEqual(["fuel"]);
+    expect(Object.keys(document.mcpServers)).toEqual(["dokploy"]);
+  });
+
+  it("omits the key when there are none", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: [], mcpServers: { dokploy: SERVER } }));
+
+    writeConfig(path, { enabled: [], mcpServers: {} });
+
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: [] });
+  });
+
+  it("leaves the servers alone when a write does not name them", () => {
+    const path = join(dir, "panel.json");
+    const loose = { ...SERVER, version: "latest" };
+    writeFileSync(path, JSON.stringify({ enabled: [], mcpServers: { dokploy: SERVER, loose } }));
+
+    writeConfig(path, toggle(readConfig(path), "fuel", true));
+    writeConfig(path, { enabled: ["fuel"] });
+
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers).toEqual({ dokploy: SERVER, loose });
+  });
+
+  it("carries an entry it could not parse through a write that names the others", () => {
+    const path = join(dir, "panel.json");
+    const loose = { ...SERVER, version: "latest" };
+    writeFileSync(path, JSON.stringify({ enabled: [], mcpServers: { dokploy: SERVER, loose } }));
+
+    writeConfig(path, { enabled: [], mcpServers: {} });
+
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers).toEqual({ loose });
+  });
+
+  it("drops a bad entry on read and still reads the file as ok", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(
+      path,
+      JSON.stringify({ enabled: ["fuel"], mcpServers: { dokploy: SERVER, loose: { ...SERVER, version: "latest" }, pontix: SERVER } }),
+    );
+
+    const read = inspectConfig(path);
+
+    expect(read.state).toBe("ok");
+    expect(read.config.enabled).toEqual(["fuel"]);
+    expect(Object.keys(read.config.mcpServers ?? {})).toEqual(["dokploy"]);
+  });
+});
+
 describe("telling a missing file from an unreadable one", () => {
   const path = () => join(dir, "panel.json");
 
