@@ -148,6 +148,9 @@ export interface IconFetcherOptions {
   readonly browserTimeoutMs?: number;
 }
 
+/** One failure entry per id and URL: neither contains a space (ids are package-name segments, URLs are checked). */
+const failureKey = (id: string, url: string): string => `${id} ${url}`;
+
 export class IconFetcher {
   readonly #dir: string;
   readonly #fetch: typeof fetch;
@@ -157,8 +160,12 @@ export class IconFetcher {
   readonly #browser: IconBrowser;
   readonly #browserTimeoutMs: number;
   readonly #inFlight = new Map<string, Promise<void>>();
-  /** `browser`: whether the failed attempt could fall back to the browser; `url`: the URL that failed. */
-  readonly #failed = new Map<string, { until: number; browser: boolean; url: string }>();
+  /**
+   * Failed attempts by id and URL, so a URL the manifest names anew is tried at once while each failed one waits
+   * out its hour (an installed version and the registry's latest can name different URLs for the same id).
+   * `browser`: whether the failed attempt could fall back to the browser.
+   */
+  readonly #failed = new Map<string, { until: number; browser: boolean }>();
   #warnedAboutDir = false;
 
   constructor(options: IconFetcherOptions) {
@@ -188,9 +195,8 @@ export class IconFetcher {
     if (this.#inFlight.has(id)) return;
     const origins = readBrowserOrigins(browserOrigins);
     const canBrowse = origins !== undefined && isAllowedBrowserOrigin(origins, url);
-    const failed = this.#failed.get(id);
-    // A new URL is a fix to the manifest (a release moved the icon somewhere that works): try it now, not in an hour.
-    if (failed !== undefined && failed.until > this.#now() && failed.url === url && (failed.browser || !canBrowse)) return;
+    const failed = this.#failed.get(failureKey(id, url));
+    if (failed !== undefined && failed.until > this.#now() && (failed.browser || !canBrowse)) return;
     if (hasIconFile(this.#dir, id)) return;
 
     const run = this.#download(id, url, origins)
@@ -218,7 +224,9 @@ export class IconFetcher {
   }
 
   #fail(id: string, url: string, error: unknown, browser: boolean): void {
-    this.#failed.set(id, { until: this.#now() + FAILURE_TTL_MS, browser, url });
+    // Expired entries are dropped as new ones come in, so the map holds only what still blocks a retry.
+    for (const [key, entry] of this.#failed) if (entry.until <= this.#now()) this.#failed.delete(key);
+    this.#failed.set(failureKey(id, url), { until: this.#now() + FAILURE_TTL_MS, browser });
     if (error instanceof BrowserFailure) {
       this.#log(`could not fetch the ${id} icon through the browser (${error.message}); showing lettering instead`);
     } else if (error instanceof DirectoryError) {

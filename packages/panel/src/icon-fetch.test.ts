@@ -257,6 +257,17 @@ describe("retrying", () => {
     expect(existsSync(join(icons, "svc.png"))).toBe(true);
   });
 
+  it("waits out each failed URL even when two keep alternating for the same id", async () => {
+    // The installed version and the registry's latest can name different URLs, and a page asks with both.
+    const other = "https://static.example.test/other.png";
+    const { instance, calls } = fetcher(() => new Response("gone", { status: 404 }));
+    for (let round = 0; round < 3; round += 1) {
+      await run(instance, "svc", URL_PNG);
+      await run(instance, "svc", other);
+    }
+    expect(calls).toEqual([URL_PNG, other]);
+  });
+
   it("asks once for concurrent requests for the same id", async () => {
     let release: (response: Response) => void = () => undefined;
     const { instance, fetchFn } = fetcher(() => new Promise<Response>((resolve) => (release = resolve)));
