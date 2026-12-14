@@ -94,6 +94,19 @@ export interface Adapter<TSession extends AdapterSession = AdapterSession> {
    */
   readonly humanCheck?: HumanCheckSpec;
   /**
+   * Where a site's own page keeps the token its API calls are signed with, so
+   * the runtime can sign `BrowserPage.fetch` calls with it. For a site whose
+   * single-page app holds an access token in `localStorage` or `sessionStorage`
+   * and sends it to its API as `Authorization`.
+   *
+   * Optional, and absent means the runtime adds no header. Requires
+   * `browserOrigins` (the page and every host must be declared there). Declared
+   * as data: the runtime reads exactly this storage key inside the page and adds
+   * the header itself, so **the adapter never sees the token**. See
+   * `BrowserAuthSpec`; `validateBrowserAuth` (in `@pontix/core`) enforces it.
+   */
+  readonly browserAuth?: BrowserAuthSpec;
+  /**
    * Whether the service allows only one live connection per account.
    *
    * Declared by a connector whose upstream kills a session that is used from
@@ -239,6 +252,46 @@ export interface HumanCheckSpec {
    * passed (`"cf_clearance"` for Cloudflare). Letters, digits and `_-.` only.
    */
   readonly cookie: string;
+}
+
+/**
+ * The token a site's page keeps for its own API, and which hosts the runtime may
+ * send it to. The owner signs in to the site in the Pontix browser as usual; the
+ * runtime then reads the value the site stored and signs the connector's
+ * `BrowserPage.fetch` calls with it. It is data, not code: the runtime reads
+ * only `key` (and the fields named below) and the adapter is never handed the
+ * value, which is what makes this safe for a connector written by someone else.
+ */
+export interface BrowserAuthSpec {
+  /** The origin of the page that keeps the token: a bare https origin, one of `browserOrigins`. The fetch must run on a page of it. */
+  readonly origin: string;
+  /** Which Web Storage area holds it. */
+  readonly storage: "localStorage" | "sessionStorage";
+  /** The storage key, 1-128 characters of letters, digits and `_ . : @ $ -`. */
+  readonly key: string;
+  /**
+   * Where the token is inside the value, when the value is JSON: dot-separated
+   * member names, at most 5 deep (`"accessToken"`, `"auth.accessToken"`).
+   * Absent means the value itself is the token.
+   */
+  readonly jsonPath?: string;
+  /**
+   * Where the token's expiry is in that JSON value (same path syntax; needs
+   * `jsonPath`). Read as unix seconds or milliseconds (a number below 1e11 is
+   * seconds), or as an ISO 8601 date string. When it has passed, the runtime
+   * reloads the page once, waits for the site to renew the token, and retries.
+   */
+  readonly expiresPath?: string;
+  /** The header that carries it. Only `"authorization"`, which is also the default. */
+  readonly header?: "authorization";
+  /** The word before the token (`"Bearer"`). Absent means the raw token is sent. */
+  readonly scheme?: string;
+  /**
+   * The https origins that receive the header, 1 to 4, each also listed in
+   * `browserOrigins`, each a real domain name (no IP address, no `localhost`).
+   * A fetch to any other origin goes without it.
+   */
+  readonly hosts: readonly string[];
 }
 
 /**
@@ -446,6 +499,12 @@ export interface BrowserFetchInit {
   readonly method?: "GET" | "POST";
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
+  /**
+   * How the response body comes back: `"text"` (the default) in `text`, or
+   * `"base64"` in `base64`, for a body that is not text (a PDF, an image).
+   * Over 20 MiB either way is refused with `upstream_changed`.
+   */
+  readonly responseType?: "text" | "base64";
 }
 
 /** What `BrowserPage.fetch` answers with: the response as the page saw it. */
@@ -453,8 +512,13 @@ export interface BrowserFetchResult {
   readonly status: number;
   /** The `Content-Type` header, or null when the response had none. */
   readonly contentType: string | null;
-  /** The body as text. A non-2xx status is returned, not thrown. */
+  /**
+   * The body as text. A non-2xx status is returned, not thrown. Empty (not
+   * absent, so existing code keeps working) when `responseType` was `"base64"`.
+   */
   readonly text: string;
+  /** The body's bytes, base64-encoded, present only when `responseType` was `"base64"`. */
+  readonly base64?: string;
 }
 
 /** A page of the real browser, on one of the connector's declared origins. */
@@ -471,6 +535,12 @@ export interface BrowserPage {
    * of the declared `browserOrigins`: a cross-origin (CORS) request the page
    * itself makes, sent without credentials. Any other target throws
    * `invalid_input`.
+   *
+   * When the connector declared `browserAuth`, the runtime adds the site's own
+   * token as the `authorization` header to a fetch to one of its `hosts`, from
+   * a page of its `origin`; any `authorization` header passed here is replaced.
+   * With no token in the page it throws `auth_required` (the owner has to sign
+   * in to the site in the Pontix browser).
    */
   fetch(target: string, init?: BrowserFetchInit): Promise<BrowserFetchResult>;
   /** Closes this page. The browser and its cookies stay for the next call. */
