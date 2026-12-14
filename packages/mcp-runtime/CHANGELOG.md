@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.13.0...@pontix/mcp-runtime@0.14.0) (2026-12-14)
+
+
+### Features
+
+* **core:** let a connector sign browser calls with the site's own token ([#173](https://github.com/getpontix/pontix/issues/173)) ([be90713](https://github.com/getpontix/pontix/commit/be90713cc60692229a04065f4a8b761063242480))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.10.0
+
 ## [0.13.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.12.0...@pontix/mcp-runtime@0.13.0) (2026-12-12)
 
 

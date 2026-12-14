@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/getpontix/pontix/compare/pontix@0.27.1...pontix@0.28.0) (2026-12-14)
+
+
+### Features
+
+* **core:** let a connector sign browser calls with the site's own token ([#173](https://github.com/getpontix/pontix/issues/173)) ([be90713](https://github.com/getpontix/pontix/commit/be90713cc60692229a04065f4a8b761063242480))
+* **masmovil:** add a read-only MásMóvil connector ([#174](https://github.com/getpontix/pontix/issues/174)) ([c1013d6](https://github.com/getpontix/pontix/commit/c1013d656465f116d6391d5ff9f03e26cfe71be3))
+
 ## [0.27.1](https://github.com/getpontix/pontix/compare/pontix@0.27.0...pontix@0.27.1) (2026-12-14)
 
 
