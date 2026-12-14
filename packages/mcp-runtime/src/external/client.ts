@@ -76,8 +76,10 @@ export class UpstreamClient {
     this.secrets = options.secrets ?? [];
     this.client = new Client({ name: "pontix", version: "0.0.0" }, { capabilities: {} });
     this.client.onclose = () => {
-      // Our own `close()` also lands here; only an unexpected end is news.
-      if (!this.closing) options.onClose?.();
+      // Our own `close()` also lands here; only an unexpected end is news. So
+      // does a failed handshake, which the SDK closes itself before `connect()`
+      // throws: a drop means a connection that was up, never one that never was.
+      if (!this.closing && this.connected) options.onClose?.();
     };
     this.client.onerror = (error) => options.onError?.(this.map(error, { mayWrite: false, phase: "connect" }));
   }
@@ -86,7 +88,13 @@ export class UpstreamClient {
     try {
       await this.client.connect(this.makeTransport(), { timeout: this.connectTimeoutMs });
     } catch (error) {
-      // A half-open transport (a spawned child, an open socket) must not outlive a failed handshake.
+      // A half-open transport (a spawned child, an open socket) must not outlive a
+      // failed handshake. The caller already gets the thrown error, so this must
+      // not also reach `onClose` as a drop: a supervisor that reconnects on both
+      // would reconnect twice. A failed client stays closed; the supervisor
+      // makes a new one.
+      this.closing = true;
+      this.listeners.clear();
       await this.client.close().catch(() => undefined);
       throw this.map(error, { mayWrite: false, phase: "connect" });
     }
@@ -173,6 +181,11 @@ export class UpstreamClient {
       if (status === 401 || status === 403) return make("auth_failed", `The server refused the credentials (HTTP ${status}).`, { upstreamStatus: status });
       // The SDK does not hand over response headers, so Retry-After is not available here.
       if (status === 429) return make("rate_limited", "The server is rate limiting Pontix (HTTP 429).", { upstreamStatus: 429 });
+      // 401, 403 and 429 are refusals before any work. Any other status on a
+      // write (a 502 from a gateway, a 504) does not say whether the upstream ran it.
+      if (phase === "call" && mayWrite) {
+        return make("outcome_unknown", `The server answered HTTP ${status ?? "?"} after the call was sent; it may have been carried out. Check the server before repeating it.`, status === undefined ? {} : { upstreamStatus: status });
+      }
       return make("upstream_unavailable", `The server answered HTTP ${status}: ${text}`, status === undefined ? {} : { upstreamStatus: status });
     }
     if (error instanceof McpError) {
@@ -197,6 +210,11 @@ export class UpstreamClient {
     // fails is a server that changed, not one that is down.
     if (error instanceof Error && "issues" in error && Array.isArray(error.issues)) {
       return make("upstream_changed", "The server sent a reply that does not match the protocol.");
+    }
+    // Anything else on a write is a transport failure after the request left
+    // (a reset socket, a dead child): it may have been carried out.
+    if (phase === "call" && mayWrite) {
+      return make("outcome_unknown", `The call failed after it was sent: ${text}. It may have been carried out; check the server before repeating it.`);
     }
     return make("upstream_unavailable", phase === "connect" && !this.connected ? `Could not connect to the server: ${text}` : `The server failed: ${text}`);
   }

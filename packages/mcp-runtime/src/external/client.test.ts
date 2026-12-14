@@ -83,6 +83,19 @@ describe("connect", () => {
     expect(error.code).toBe("upstream_unavailable");
     expect(error.adapterId).toBe("dokploy");
   });
+
+  it("does not also report a failed handshake as a drop", async () => {
+    let drops = 0;
+    const [clientSide] = InMemoryTransport.createLinkedPair();
+    const client = new UpstreamClient(() => clientSide, {
+      serverId: "dokploy",
+      connectTimeoutMs: 30,
+      onClose: () => drops++,
+    });
+    open.push(client);
+    await rejection(client.connect());
+    expect(drops).toBe(0);
+  });
 });
 
 describe("listTools", () => {
@@ -164,6 +177,19 @@ describe("callTool", () => {
     const hang = () => new Promise<CallToolResult>(() => undefined);
     const { client } = await setup({ onCall: hang }, { callTimeoutMs: 40 });
     await client.connect();
+    const write = await rejection(client.callTool("t", {}, { mayWrite: true }));
+    const read = await rejection(client.callTool("t", {}, { mayWrite: false }));
+    expect(write.code).toBe("outcome_unknown");
+    expect(read.code).toBe("upstream_unavailable");
+  });
+
+  it("calls a transport failure on a write outcome_unknown, and on a read upstream_unavailable", async () => {
+    const { client } = await setup({}, {});
+    await client.connect();
+    // Reach the transport the client is using and make the next send fail the
+    // way a reset socket does: after the caller handed the request over.
+    const transport = (client as unknown as { client: { transport: { send: (message: unknown) => Promise<void> } } }).client.transport;
+    transport.send = () => Promise.reject(new Error("socket reset"));
     const write = await rejection(client.callTool("t", {}, { mayWrite: true }));
     const read = await rejection(client.callTool("t", {}, { mayWrite: false }));
     expect(write.code).toBe("outcome_unknown");
