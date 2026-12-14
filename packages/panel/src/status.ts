@@ -3,8 +3,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 /** One tool call, as `pontix serve` recorded it. */
 export interface CallEvent {
   readonly at: number;
+  /** The connector's id, or for a proxied tool the external MCP server's id. */
   readonly module: string;
   readonly tool: string;
+  /** What `module` names. Absent means a connector, as in a report written before MCP servers existed. */
+  readonly source?: "mcp-server" | "connector";
   readonly outcome: "ok" | "error" | "cached";
   readonly durationMs: number;
   readonly code?: string;

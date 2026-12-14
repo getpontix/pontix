@@ -68,6 +68,18 @@ function driftPanel(drifted: readonly CallEvent[], t: Strings): string {
   );
 }
 
+/**
+ * Where a call came from: an external MCP server, or a connector. `source` is
+ * absent in a report written before MCP servers existed, which means a connector.
+ */
+export function sourceBadge(event: CallEvent, t: Strings): string {
+  const mcp = event.source === "mcp-server";
+  return (
+    `<span class="origin${mcp ? " mcp" : ""}" data-source="${mcp ? "mcp-server" : "connector"}">` +
+    `${esc(mcp ? fmt(t.activitySourceMcp, { a: event.module }) : t.activitySourceConnector)}</span>`
+  );
+}
+
 function calls(events: readonly CallEvent[], t: Strings): string {
   if (events.length === 0) return `<p class="empty">${esc(t.noCalls)}</p>`;
 
@@ -75,7 +87,7 @@ function calls(events: readonly CallEvent[], t: Strings): string {
     .map((event) => {
       const cls = event.outcome === "ok" ? "ok" : event.outcome === "cached" ? "cached" : "bad";
       return (
-        `<tr><td class="tool">${esc(event.tool)}</td>` +
+        `<tr><td class="tool">${esc(event.tool)}${sourceBadge(event, t)}</td>` +
         `<td class="${cls}">${esc(event.outcome)}` +
         `${event.code === undefined ? "" : ` · ${esc(event.code)}`}</td>` +
         `<td class="num">${esc(event.durationMs)}</td>` +

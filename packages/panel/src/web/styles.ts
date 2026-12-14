@@ -245,6 +245,58 @@ export const STYLES = `
   .snip-bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-bottom:.3rem}
   .snip pre{margin:0;padding:.8rem 1rem;background:var(--ground);border:1px solid var(--hairline-strong);border-radius:2px;font-family:var(--mono);font-size:.78rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
 
+  /* ── MCP servers ─────────────────────────────────────────────────────── */
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .mcard{margin:0 0 .9rem;padding:1rem 1.1rem;background:var(--rail);border:1px solid var(--hairline);border-radius:2px}
+  .mcard.off .id,.mcard.off .mpkg{opacity:.6}
+  .mcard.bad{border-color:var(--bad)}
+  .mhead{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.9rem}
+  .mtitle{min-width:0;overflow-wrap:anywhere}
+  .mmeta{margin:.4rem 0 0;font-family:var(--mono);font-size:.74rem;color:var(--ink-soft)}
+  .macts{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.8rem 0 0}
+  .macts .quiet.narrow,.macts .primary.narrow{margin:0}
+  .mform{margin:.8rem 0 0;padding:.9rem 1rem;border:1px solid var(--hairline-strong);border-radius:2px;background:var(--ground)}
+  .mform h2{margin:0 0 .6rem;font-size:1rem}
+  .mform .kv input{flex:1;min-width:12rem}
+  .mform .kv .check input{flex:none;min-width:0}
+  .mform .hint.inline,.mcard .hint.inline{margin:0;font-size:.74rem}
+  .mform fieldset{margin:.8rem 0;padding:.6rem .8rem;border:1px solid var(--hairline-strong);border-radius:2px}
+  .mform legend{font-family:var(--mono);font-size:.72rem;color:var(--ink-faint);padding:0 .3rem}
+  .envrow{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.4rem 0}
+  .envrow input,.envrow select{flex:1;min-width:8rem;font-family:var(--mono);font-size:.78rem;padding:.3rem .45rem;background:var(--ground);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px}
+  .envrow select{flex:0 0 auto}
+  .envrow .quiet.narrow{margin:0}
+  .envname{font-family:var(--mono)}
+  .ferr{display:block;width:100%;color:var(--bad);font-family:var(--mono);font-size:.74rem}
+  [aria-invalid="true"]{border-color:var(--bad)!important}
+  .check{display:flex;align-items:center;gap:.5rem;font-family:var(--display);font-size:.82rem;color:var(--ink);margin:.4rem 0}
+  .check input{width:auto}
+  .note.warn{margin:.8rem 0 .4rem}
+  .faint{color:var(--ink-faint);font-size:.78rem}
+  .mtest{margin:.8rem 0 0;padding:.7rem .9rem;border:1px solid var(--hairline-strong);border-radius:2px;font-size:.82rem}
+  .mtest p{margin:.2rem 0}
+  .mtest .k{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+  .spin{display:inline-block;width:.8rem;height:.8rem;border:2px solid var(--hairline-strong);border-top-color:var(--accent-bright);border-radius:50%;animation:spin 1s linear infinite;vertical-align:-.1rem}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .picker{margin:1rem 0 0}
+  .picker h3{margin:0 0 .2rem;font-size:.95rem}
+  .picker .hint{margin:0 0 .6rem}
+  .pfilter{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;margin:0 0 .6rem}
+  .pfilter input[type=search]{flex:1;min-width:12rem}
+  .tlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--hairline)}
+  .trow{display:flex;gap:.7rem;padding:.6rem 0;border-bottom:1px solid var(--hairline)}
+  .trow>input{width:auto;margin-top:.3rem;flex:none}
+  .tbody{min-width:0;flex:1}
+  .tbody label{display:inline;margin:0;color:var(--ink)}
+  .tname{font-family:var(--mono);font-size:.85rem}
+  .ttitle{color:var(--ink-soft);font-size:.8rem}
+  .tdesc{margin:.25rem 0 0;font-size:.8rem;color:var(--ink-soft);white-space:pre-wrap;overflow-wrap:anywhere}
+  .pill.warnpill{border-color:var(--warn);color:var(--warn)}
+  .pill.badpill{border-color:var(--bad);color:var(--bad);margin-left:.3rem}
+  .origin.mcp{color:var(--accent-bright)}
+  #mcpDialog .dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;padding:.6rem .8rem;background:var(--ground);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.76rem}
+  #mcpDialog .dialog p{overflow-wrap:anywhere}
+
   /* ── Pontix update ──────────────────────────────────────────────────── */
   .updatebar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.4rem .8rem;padding:.55rem 1rem;background:var(--raised);border-top:1px solid var(--accent);font-family:var(--mono);font-size:.78rem;color:var(--ink);z-index:5}
   .updatebar .quiet.narrow{margin:0;padding:.15rem .6rem}

@@ -1,6 +1,7 @@
 import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId, Platform } from "./client-snippets.js";
+import { emptyPane, type McpPane } from "./mcp-types.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section, StartupInstallStatus } from "./contract.js";
 
 /**
@@ -83,6 +84,8 @@ export interface AppState {
   filesArea: string;
   /** Whether an upload is running, so the form says so and cannot be sent twice. */
   filesUploading: boolean;
+  /** The MCP servers pane: what the panel listed, the form being filled in, the tests and tool pickers open. */
+  mcp: McpPane;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -120,6 +123,7 @@ export function emptyState(locale: Locale): AppState {
     filesFailed: false,
     filesArea: "",
     filesUploading: false,
+    mcp: emptyPane(),
   };
 }
 
