@@ -49,9 +49,12 @@ export interface McpWriteConsent {
 }
 
 /**
- * A stable hash of what the owner read when confirming a write tool: its input
- * schema, its annotations and its description. The runtime recomputes it from
+ * A stable hash of what the owner read when confirming a write tool: its title,
+ * input schema, annotations and description. The runtime recomputes it from
  * the tool as currently listed, and consent holds only while the two match.
+ *
+ * The title is in too, top-level and inside the annotations (`annotations.title`,
+ * which the annotations already carry): the model is shown it as well.
  *
  * The description is in on purpose. It is text the model is shown and acts on,
  * so it is the injection surface: a tool whose behaviour is unchanged but whose
@@ -63,11 +66,13 @@ export interface McpWriteConsent {
  * The panel (EXT-7) must call this same function when recording a consent.
  */
 export function toolFingerprint(tool: {
+  readonly title?: string | undefined;
   readonly description?: string | undefined;
   readonly inputSchema: unknown;
   readonly annotations?: unknown;
 }): string {
   const canonical = canonicalJson({
+    title: tool.title ?? null,
     description: tool.description ?? null,
     inputSchema: tool.inputSchema ?? null,
     annotations: tool.annotations ?? null,

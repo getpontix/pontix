@@ -246,6 +246,17 @@ describe("toolFingerprint", () => {
     expect(toolFingerprint({ ...tool, inputSchema: { ...tool.inputSchema, required: [] } })).not.toBe(base);
   });
 
+  it("changes with the title, top-level or in the annotations", () => {
+    const base = toolFingerprint(tool);
+    expect(toolFingerprint({ ...tool, title: "Redeploy" })).not.toBe(base);
+    expect(toolFingerprint({ ...tool, title: "Redeploy" })).not.toBe(toolFingerprint({ ...tool, title: "Redeploy now" }));
+    expect(toolFingerprint({ ...tool, annotations: { ...tool.annotations, title: "Redeploy" } })).not.toBe(base);
+    // Still independent of key order with a title present.
+    expect(toolFingerprint({ title: "T", description: "d", inputSchema: {}, annotations: { a: 1, b: 2 } })).toBe(
+      toolFingerprint({ annotations: { b: 2, a: 1 }, inputSchema: {}, description: "d", title: "T" }),
+    );
+  });
+
   it("treats an absent description or annotations as equal to none, not to an empty one", () => {
     const bare = { inputSchema: { type: "object" } };
     expect(toolFingerprint(bare)).toBe(toolFingerprint({ ...bare, description: undefined, annotations: undefined }));

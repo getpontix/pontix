@@ -8,6 +8,7 @@ import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type Third
 import { describeError } from "./describe-error.js";
 import { mcpServersDir } from "./external/install.js";
 import { ExternalHub, mcpSecretResolver, stdioSupervisors, type ExternalServerStatus } from "./external/hub.js";
+import { fileReadOnlyMemory } from "./external/state.js";
 import { installProxyHandlers } from "./external/proxy-handlers.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
@@ -256,18 +257,20 @@ export async function startModules(
   // External MCP servers: a second kind of module, served next to connectors.
   // Their tools are not registered on each `McpServer`; each request reads the
   // hub (see proxy-handlers.ts), so the hub only has to say when that changed.
+  const mcpRoot = options.mcpServersDir ?? mcpServersDir(env);
   const hub = new ExternalHub({
     logger,
     options,
     reporter,
     // What a proxied tool may not be called: a connector's tool, or our own.
     reserved: () => new Set([...currentModules().flatMap((module) => module.tools), qualifiedToolName("pontix", "status")]),
+    memory: mcpRoot === undefined ? undefined : fileReadOnlyMemory(mcpRoot),
     onStatus: () => reporter?.mcpServers(hub.statuses()),
     onChange: () => {
       for (const server of connected.keys()) server.sendToolListChanged();
     },
     createSupervisor: options.mcpSupervisors ?? stdioSupervisors({
-      rootDir: options.mcpServersDir ?? mcpServersDir(env),
+      rootDir: mcpRoot,
       logger,
       resolveSecret: mcpSecretResolver(options, (id) => slots.has(id), logger),
     }),

@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecretStore, mcpSecretModule } from "@pontix/core";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fileReadOnlyMemory } from "./state.js";
 import { ExternalHub, RELIST_BACKOFF_MS, mcpSecretResolver, type SupervisorLike } from "./hub.js";
 import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
 
@@ -358,5 +359,71 @@ describe("mcpSecretResolver", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("another server's secret"), { server: "dokploy", owner: "fuel" });
     // And its own still works.
     expect(resolve("dokploy", "mcp.dokploy.API_KEY")).toBe("the-api-key");
+  });
+});
+
+describe("remembering read-only tools across runs", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const root = () => {
+    const dir = mkdtempSync(join(tmpdir(), "pontix-state-"));
+    dirs.push(dir);
+    return dir;
+  };
+  const hubOn = (rootDir: string, upstream: FakeUpstream) => {
+    const supervisors = fakeSupervisors({ s: upstream });
+    return new ExternalHub({
+      logger: logger(),
+      options: { allowWrites: false },
+      reserved: () => new Set(),
+      onChange: vi.fn(),
+      createSupervisor: supervisors.create,
+      memory: fileReadOnlyMemory(rootDir),
+    });
+  };
+
+  it("reports a tool that lost its hint while Pontix was down, in a new hub", async () => {
+    const rootDir = root();
+    const first = hubOn(rootDir, new FakeUpstream([readOnly("x"), readOnly("y")]));
+    await first.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(first.has("s_x")).toBe(true));
+    await first.close();
+
+    const second = hubOn(rootDir, new FakeUpstream([tool("x"), readOnly("y")]));
+    await second.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(second.statuses()[0]?.needsConsent).toEqual(["x"]));
+    expect(second.has("s_y")).toBe(true);
+    expect(second.definitions().map((t) => t.name)).toEqual(["s_y"]);
+    await second.close();
+  });
+
+  it("does not report a tool that was never seen read-only", async () => {
+    const rootDir = root();
+    const hub = hubOn(rootDir, new FakeUpstream([tool("x")]));
+    await hub.setServers({ s: stdioConfig() }, new Set());
+    await vi.waitFor(() => expect(hub.statuses()[0]?.state).toBe("ready"));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(hub.statuses()[0]?.needsConsent).toEqual([]);
+    await hub.close();
+  });
+
+  it("keeps only tool names, privately, and treats a missing or corrupt file as empty", () => {
+    const rootDir = root();
+    const memory = fileReadOnlyMemory(rootDir);
+    expect(memory.load("s")).toEqual([]);
+
+    memory.save("s", ["b", "a"]);
+    const file = join(rootDir, "s", "state.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ readOnlyTools: ["a", "b"] });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(memory.load("s")).toEqual(["a", "b"]);
+
+    writeFileSync(file, "{ half");
+    expect(memory.load("s")).toEqual([]);
+    mkdirSync(join(rootDir, "t"));
+    writeFileSync(join(rootDir, "t", "state.json"), JSON.stringify({ readOnlyTools: ["ok", 5, null] }));
+    expect(memory.load("t")).toEqual(["ok"]);
   });
 });

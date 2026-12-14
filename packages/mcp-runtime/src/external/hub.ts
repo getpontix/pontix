@@ -6,6 +6,7 @@ import type { StatusReporter } from "../report.js";
 import type { UpstreamClient, UpstreamTool } from "./client.js";
 import { qualifiedToolName } from "../tools.js";
 import { errorResult, forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
+import type { ReadOnlyMemory } from "./state.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
 
 /**
@@ -45,6 +46,8 @@ export interface ExternalHubDeps {
   readonly onStatus?: () => void;
   /** Throws when the server cannot be set up at all, which the hub reports as its problem. */
   readonly createSupervisor: (id: string, config: McpStdioServerConfig) => SupervisorLike;
+  /** Where the names last seen read-only are kept between runs. Absent: remembered for this run only. */
+  readonly memory?: ReadOnlyMemory | undefined;
   /** Injected so tests need no real waiting. Used for re-list retries. */
   readonly timers?: {
     readonly setTimeout: (fn: () => void, ms: number) => unknown;
@@ -320,7 +323,7 @@ export class ExternalHub {
       return failed(error instanceof Error ? error.message : String(error));
     }
     this.loggedProblems.delete(id);
-    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0, relistRetries: 0, wasReadOnly: new Set() };
+    const entry: Entry = { id, config, key, supervisor, upstream: [], listing: 0, relistRetries: 0, wasReadOnly: new Set(this.deps.memory?.load(id)) };
     // Each reconnect is a new client, so the subscription to its list changes is
     // made again and the list is read again: tools that appeared or went while
     // the server was away show up here.
@@ -360,6 +363,7 @@ export class ExternalHub {
       const listed = new Set(tools.map((tool) => tool.name));
       for (const name of [...entry.wasReadOnly]) if (!listed.has(name)) entry.wasReadOnly.delete(name);
       for (const tool of tools) if (tool.annotations?.readOnlyHint === true) entry.wasReadOnly.add(tool.name);
+      this.remember(entry);
       delete entry.listProblem;
       entry.relistRetries = 0;
     } catch (error) {
@@ -379,6 +383,18 @@ export class ExternalHub {
       return;
     }
     this.announce();
+  }
+
+  /** Kept for the next run, so a hint lost while Pontix was down is still noticed. */
+  private remember(entry: Entry): void {
+    try {
+      this.deps.memory?.save(entry.id, [...entry.wasReadOnly]);
+    } catch (error) {
+      this.deps.logger.warn("could not remember an mcp server's read-only tools", {
+        server: entry.id,
+        problem: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private cancelRelist(entry: Entry): void {

@@ -86,11 +86,11 @@ External MCP servers (`mcpServers` in `panel.json`) go through a write gate of
 their own. A tool the upstream marks `readOnlyHint: true` is served unless the
 owner switched it off. Any other tool is served only when the owner switched it
 on **and** confirmed it as a write: the confirmation records a fingerprint of
-the tool's input schema, annotations and description, and counts only while the
+the tool's title, input schema, annotations and description, and counts only while the
 tool as listed now still matches it. Global `allowWrites` still opens such a
 tool without a confirmation, as it does for connectors. A tool whose
 confirmation stopped matching (or that stopped being read-only) is withdrawn and
-reported as `needsConsent` in `pontix_status`, and the call is refused rather
+reported as `needsConsent` in `pontix_status` (the names last seen read-only are kept per server in `state.json` under its install directory, so a hint lost while Pontix was down is still noticed), and the call is refused rather
 than forwarded; the runtime never edits `panel.json`, the panel asks again.
 
 #### Several accounts of one module
