@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
-import type { ThirdPartyConsent, createLogger } from "@pontix/core";
-import { defaultConfigPath, readPanelChoice, selectEnabled } from "./enabled.js";
+import type { McpServerConfig, ThirdPartyConsent, createLogger } from "@pontix/core";
+import { defaultConfigPath, readMcpServers, readPanelChoice, selectEnabled } from "./enabled.js";
 
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
 const POLL_MS = 2_000;
@@ -43,6 +43,12 @@ export function watchEnabled(args: {
    */
   readonly thirdPartyConsent?: ThirdPartyConsent;
   readonly setThirdPartyConsent?: (consent: ThirdPartyConsent) => Promise<void>;
+  /**
+   * The external MCP servers being run now, so an unchanged `mcpServers` is not
+   * applied again. With `setMcpServers` it makes the watcher follow that key too.
+   */
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
+  readonly setMcpServers?: (servers: Readonly<Record<string, McpServerConfig>>) => Promise<void>;
   readonly logger: ReturnType<typeof createLogger>;
   readonly path?: string;
   readonly pollMs?: number;
@@ -57,6 +63,7 @@ export function watchEnabled(args: {
   let seen = args.since ?? stamp(path);
   let current = key(args.applied);
   let currentConsent = JSON.stringify(sorted(args.thirdPartyConsent ?? {}));
+  let currentMcp = JSON.stringify(args.mcpServers ?? {});
   let running = false;
   const listInstalled = (): readonly string[] =>
     typeof args.installed === "function" ? args.installed() : args.installed;
@@ -81,7 +88,12 @@ export function watchEnabled(args: {
     const consentKey = JSON.stringify(sorted(consent));
     const enabledChanged = key(wanted) !== current;
     const consentChanged = args.setThirdPartyConsent !== undefined && consentKey !== currentConsent;
-    if (!enabledChanged && !consentChanged) return;
+    // Unreadable here is not "none": the file was readable a moment ago, so a
+    // half-written one is not a reason to stop servers that are running.
+    const mcp = args.setMcpServers === undefined ? undefined : readMcpServers(path);
+    const mcpKey = mcp === undefined ? undefined : JSON.stringify(mcp.servers);
+    const mcpChanged = mcpKey !== undefined && mcpKey !== currentMcp;
+    if (!enabledChanged && !consentChanged && !mcpChanged) return;
 
     running = true;
     void (async () => {
@@ -106,6 +118,19 @@ export function watchEnabled(args: {
           args.logger.info("third-party consent changed");
         } catch (error) {
           args.logger.warn("could not apply the panel's third-party consent", {
+            problem: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      // After the modules, so a server's id is checked against the connectors as they are now.
+      if (mcpChanged && mcp !== undefined && mcpKey !== undefined) {
+        for (const problem of mcp.errors) args.logger.warn("an MCP server entry in the panel config is not valid", { id: problem.id, reason: problem.reason });
+        try {
+          await args.setMcpServers?.(mcp.servers);
+          currentMcp = mcpKey;
+          args.logger.info("mcp servers changed", { servers: Object.keys(mcp.servers).join(",") });
+        } catch (error) {
+          args.logger.warn("could not apply the panel's MCP servers", {
             problem: error instanceof Error ? error.message : String(error),
           });
         }

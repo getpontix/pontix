@@ -29,6 +29,7 @@ import { storeFor } from "./store.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
 import { mayStartEmpty, resolveModules } from "./resolve-modules.js";
+import { readMcpServers } from "./enabled.js";
 import { followLayerAndPanel, type Served } from "./follow.js";
 import { discoverAdapterIds, adapterMappersPath, describeCliInstall, describeInstall, loadAdapter } from "./registry.js";
 
@@ -192,9 +193,16 @@ async function main(argv: readonly string[]): Promise<void> {
   // Nothing installed yet is a valid start only when a module layer can add
   // connectors while this runs; a checkout whose modules all fail to import
   // still refuses, as before.
+  // The external MCP servers the panel configured. An entry that does not parse
+  // is left out and said so here, once: it never stops the rest from starting.
+  const mcp = readMcpServers() ?? { servers: {}, errors: [] };
+  for (const problem of mcp.errors) {
+    createLogger(logLevel, "pontix").warn("an MCP server entry in the panel config is not valid", { id: problem.id, reason: problem.reason });
+  }
   const serveOptions = {
     ...shared,
     thirdPartyConsent,
+    mcpServers: mcp.servers,
     ...(enabled === undefined ? {} : { enabled }),
     ...(mayStartEmpty() ? { allowEmpty: true } : {}),
   };
@@ -210,6 +218,7 @@ async function main(argv: readonly string[]): Promise<void> {
       enabled,
       since,
       thirdPartyConsent,
+      mcpServers: mcp.servers,
       logger: createLogger(logLevel, "pontix"),
     });
 

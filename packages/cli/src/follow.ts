@@ -1,4 +1,4 @@
-import type { Adapter, AdapterSession, ThirdPartyConsent, createLogger } from "@pontix/core";
+import type { Adapter, AdapterSession, McpServerConfig, ThirdPartyConsent, createLogger } from "@pontix/core";
 import type { AdapterEntry } from "./registry.js";
 import { watchEnabled } from "./watch-enabled.js";
 import { watchModuleLayer } from "./watch-layer.js";
@@ -10,6 +10,7 @@ export interface Served {
   readonly replaceModule: (id: string, adapter: Adapter<AdapterSession>) => Promise<void>;
   readonly addModule: (adapter: Adapter<AdapterSession>) => Promise<void>;
   readonly removeModule: (id: string) => Promise<void>;
+  readonly setMcpServers?: (servers: Readonly<Record<string, McpServerConfig>>) => Promise<void>;
 }
 
 /** The two watchers; a test hands in recorders. */
@@ -43,6 +44,8 @@ export function followLayerAndPanel(args: {
   readonly enabled: readonly string[] | undefined;
   readonly since: string | undefined;
   readonly thirdPartyConsent: ThirdPartyConsent;
+  /** The external MCP servers being run now. */
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
   readonly logger: ReturnType<typeof createLogger>;
   readonly watchers?: Watchers;
 }): () => void {
@@ -84,6 +87,7 @@ export function followLayerAndPanel(args: {
         setEnabled: served.setEnabled,
         thirdPartyConsent: args.thirdPartyConsent,
         setThirdPartyConsent: served.setThirdPartyConsent,
+        ...(served.setMcpServers === undefined ? {} : { setMcpServers: served.setMcpServers, mcpServers: args.mcpServers ?? {} }),
         logger: args.logger,
       })
     : () => undefined;

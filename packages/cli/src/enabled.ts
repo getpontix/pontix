@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseThirdPartyConsent, type ThirdPartyConsent } from "@pontix/core";
+import { parseMcpServers, parseThirdPartyConsent, type ParsedMcpServers, type ThirdPartyConsent } from "@pontix/core";
 
 /**
  * Which modules the operator chose to run.
@@ -80,6 +80,26 @@ const ids = (document: Record<string, unknown>): string[] =>
   (Array.isArray(document["enabled"]) ? document["enabled"] : []).filter(
     (id): id is string => typeof id === "string" && id !== "",
   );
+
+/**
+ * The external MCP servers the panel recorded (`mcpServers`), parsed.
+ *
+ * Its own reader rather than a field of `PanelChoice`, because it answers a
+ * different question: the choice is about connectors, this is about servers
+ * Pontix connects to as a client. An absent file or key is "none configured";
+ * a file that cannot be read is `undefined`, which a running server takes as
+ * "change nothing" and a starting one as none, the way `readPanelChoice` does.
+ * An entry that does not parse is left out and named in `errors`.
+ */
+export function readMcpServers(path = defaultConfigPath()): ParsedMcpServers | undefined {
+  if (!existsSync(path)) return { servers: {}, errors: [] };
+  try {
+    const document = readDocument(path);
+    return document === undefined ? undefined : parseMcpServers(document["mcpServers"]);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The consent recorded now, for a server that reads it once at startup.

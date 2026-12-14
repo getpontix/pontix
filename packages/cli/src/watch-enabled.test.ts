@@ -211,6 +211,83 @@ describe("following the panel's third-party consent", () => {
   });
 });
 
+describe("following the panel's MCP servers", () => {
+  let servers: unknown[];
+  const entry = (tools: Record<string, boolean>) => ({
+    transport: "stdio",
+    package: "@dokploy/mcp",
+    version: "1.2.3",
+    enabled: true,
+    tools,
+  });
+  const writeServers = (mcpServers: unknown) =>
+    write({ enabled: ["alpha"], mcpServers, note: "x".repeat(JSON.stringify(mcpServers).length) });
+
+  function watchServers(initial: Record<string, never> = {}): void {
+    servers = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+      mcpServers: initial,
+      setMcpServers: async (next) => {
+        servers.push(next);
+      },
+    });
+  }
+
+  it("delivers a changed server set without touching the modules", async () => {
+    watchServers();
+
+    writeServers({ dokploy: entry({ "project-all": true }) });
+
+    await vi.waitFor(() => expect(servers).toHaveLength(1));
+    expect(servers[0]).toMatchObject({ dokploy: { transport: "stdio", tools: { "project-all": true } } });
+    expect(applied).toEqual([]);
+  });
+
+  it("delivers the removal of every server when the key goes", async () => {
+    watchServers();
+    writeServers({ dokploy: entry({}) });
+    await vi.waitFor(() => expect(servers).toHaveLength(1));
+
+    write({ enabled: ["alpha"], note: "no servers any more" });
+
+    await vi.waitFor(() => expect(servers).toEqual([expect.anything(), {}]));
+  });
+
+  it("keeps the running servers for an unreadable file, and does not deliver an unchanged set", async () => {
+    watchServers();
+    write('{ "enabled": ["alp');
+    await new Promise((done) => setTimeout(done, 100));
+    write({ enabled: ["alpha"], note: "same, nothing configured" });
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(servers).toEqual([]);
+  });
+
+  it("is not followed when the host offers no way to apply it", async () => {
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+    writeServers({ dokploy: entry({}) });
+    await new Promise((done) => setTimeout(done, 100));
+    expect(applied).toEqual([]);
+  });
+});
+
 describe("a list of modules that grows while the server runs", () => {
   const follow = (installed: string[], initial: string[]): void => {
     stop = watchEnabled({

@@ -76,6 +76,26 @@ describe("when the panel's choice is followed", () => {
     expect(layer.removeModule).toBeTypeOf("function");
   });
 
+  it("hands the panel watcher the means to apply the external MCP servers, with what is running now", () => {
+    const setMcpServers = vi.fn(async () => undefined);
+    const watchPanel = vi.fn(() => () => undefined);
+    followLayerAndPanel({
+      served: { ...setup({ follow: true, enabled: ["alpha"] }).served, setMcpServers },
+      adapters: [adapter("alpha")],
+      loadedEntries: new Map([["alpha", entry]]),
+      follow: true,
+      enabled: ["alpha"],
+      since: undefined,
+      thirdPartyConsent: {},
+      mcpServers: {},
+      logger: createLogger("error", "test"),
+      watchers: { watchLayer: vi.fn(() => () => undefined), watchPanel } as unknown as Watchers,
+    });
+    const args = (watchPanel.mock.calls[0] as unknown as [Parameters<Watchers["watchPanel"]>[0]])[0];
+    expect(args.setMcpServers).toBe(setMcpServers);
+    expect(args.mcpServers).toEqual({});
+  });
+
   it("keeps the set the panel selects from in step with what the server loaded", async () => {
     const wired = setup({ follow: true, enabled: ["alpha"] });
     const installed = wired.panelArgs().installed as () => readonly string[];
