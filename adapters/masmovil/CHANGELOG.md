@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.1.0...@pontix/adapter-masmovil@0.2.0) (2026-12-14)
+
+
+### Features
+
+* **masmovil:** add a read-only MásMóvil connector ([#174](https://github.com/getpontix/pontix/issues/174)) ([c1013d6](https://github.com/getpontix/pontix/commit/c1013d656465f116d6391d5ff9f03e26cfe71be3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.10.0
+  * peerDependencies
+    * @pontix/core bumped to 0.10.0

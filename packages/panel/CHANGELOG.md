@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.22.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.21.1...@pontix/panel@0.22.0) (2026-12-14)
+
+
+### Features
+
+* **masmovil:** add a read-only MásMóvil connector ([#174](https://github.com/getpontix/pontix/issues/174)) ([c1013d6](https://github.com/getpontix/pontix/commit/c1013d656465f116d6391d5ff9f03e26cfe71be3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.10.0
+    * @pontix/mcp-runtime bumped to 0.14.0
+  * devDependencies
+    * @pontix/cli bumped to 0.27.0
+
 ## [0.21.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.21.0...@pontix/panel@0.21.1) (2026-12-14)
 
 

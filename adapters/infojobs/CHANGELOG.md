@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-infojobs@0.6.2...@pontix/adapter-infojobs@0.6.3) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.10.0
+  * peerDependencies
+    * @pontix/core bumped to 0.10.0
+
 ## [0.6.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-infojobs@0.6.1...@pontix/adapter-infojobs@0.6.2) (2026-12-12)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.9.0...@pontix/core@0.10.0) (2026-12-14)
+
+
+### Features
+
+* **core:** let a connector sign browser calls with the site's own token ([#173](https://github.com/getpontix/pontix/issues/173)) ([be90713](https://github.com/getpontix/pontix/commit/be90713cc60692229a04065f4a8b761063242480))
+
 ## [0.9.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.8.0...@pontix/core@0.9.0) (2026-12-12)
 
 

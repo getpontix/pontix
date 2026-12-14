@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-datadis@0.2.1...@pontix/adapter-datadis@0.2.2) (2026-12-14)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.10.0
+  * peerDependencies
+    * @pontix/core bumped to 0.10.0
+
 ## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-datadis@0.2.0...@pontix/adapter-datadis@0.2.1) (2026-12-12)
 
 
