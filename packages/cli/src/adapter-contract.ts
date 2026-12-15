@@ -253,6 +253,7 @@ const CATEGORIES: Readonly<Record<AdapterCategory, true>> = {
   calendar: true,
   messaging: true,
   jobs: true,
+  developer: true,
   other: true,
 };
 

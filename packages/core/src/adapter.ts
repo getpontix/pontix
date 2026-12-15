@@ -404,6 +404,7 @@ export type AdapterCategory =
   | "calendar"
   | "messaging"
   | "jobs"
+  | "developer"
   | "other";
 
 /**
