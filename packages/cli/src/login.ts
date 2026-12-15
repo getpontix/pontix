@@ -2,8 +2,14 @@ import {
   accountEnvName,
   assertPersistable,
   matchesBrowserLoginResponse,
+  normalizeServerUrl,
   performLogin,
+  planCredentialWrite,
+  readCapturedValue,
+  resolveBrowserLogin,
   resolveClientId,
+  ServerUrlError,
+  serverUrlField,
   validateBrowserLoginSpec,
   type Adapter,
   type AdapterSession,
@@ -238,7 +244,9 @@ async function runLoginIn(
     // or nothing. The browser step is the only thing that differs.
     return runInteractiveLogin(
       adapter,
-      browserSignIn(declared, deps.captureField ?? browserCaptureField, deps.env ?? process.env),
+      // The terminal confirms the address each time; the panel has just had it
+      // saved by the person, so it is only asked for when none is.
+      browserSignIn(adapter, declared, deps.captureField ?? browserCaptureField, deps.env ?? process.env, account, session === undefined),
       account,
       deps,
       io,
@@ -501,7 +509,7 @@ async function runInteractiveLogin(
         toWrite.push([field, value]);
         continue;
       }
-      if (current[field] === value) continue;
+      if (sameValue(adapter, field, current[field], value)) continue;
       io.err(
         `${field} is set by ${envName} to a different value than this login produced. Unset ${envName} and run pontix login ${id} again. Nothing was stored.`,
       );
@@ -510,6 +518,30 @@ async function runInteractiveLogin(
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
     return 1;
+  }
+
+  // A connector with a server URL is written in one locked step that also drops
+  // what belonged to a previous address: its token must not be sent to the new
+  // one. A single write is all or nothing by itself.
+  const dropped: string[] = [];
+  if (serverUrlField(adapter.credentials) !== undefined && toWrite.length > 0) {
+    try {
+      store.update(id, account, (read) => {
+        const plan = planCredentialWrite(adapter.credentials, Object.fromEntries(toWrite), read);
+        for (const field of plan.forget) if (read(field) !== undefined) dropped.push(field);
+        return plan;
+      });
+    } catch (error) {
+      io.err(`Could not store the credentials: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`);
+      return 1;
+    }
+    const kept = entries.filter(([field]) => !toWrite.some(([written]) => written === field));
+    io.out(
+      `Signed in. Stored ${toWrite.map(([field]) => field).join(", ")} for ${id}${forAccount}.` +
+        (dropped.length === 0 ? "" : ` Discarded ${dropped.join(", ")}, saved for the previous server.`) +
+        (kept.length === 0 ? "" : ` Left ${kept.map(([field]) => field).join(", ")} in the environment.`),
+    );
+    return 0;
   }
 
   // All or nothing: a write that fails part-way puts back the fields already
@@ -550,19 +582,46 @@ async function runInteractiveLogin(
   return 0;
 }
 
+/** Whether a value a login produced is the one already supplied; a server URL is compared as normalised. */
+function sameValue(adapter: Adapter<AdapterSession>, field: string, supplied: string | undefined, produced: string): boolean {
+  if (supplied === produced) return true;
+  if (supplied === undefined || serverUrlField(adapter.credentials)?.name !== field) return false;
+  try {
+    return normalizeServerUrl(supplied) === produced;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The interactive step of a connector that signs in on its own website: say what
- * is about to happen, wait for the one declared response, and hand back the one
- * declared field. What it returns is never printed.
+ * The interactive step of a connector that signs in on its own website: settle
+ * the server address first when the connector has one, say what is about to
+ * happen, wait for the one declared response, and hand back what it captured.
+ * What it returns is never printed.
+ *
+ * The address comes back with the captured value, so the two are stored in one
+ * step: a sign-in that fails leaves the old address and the old token as they
+ * were, never a new address beside a token that belongs to another server.
  */
 function browserSignIn(
-  spec: BrowserLoginSpec,
+  adapter: Adapter<AdapterSession>,
+  declared: BrowserLoginSpec,
   captureField: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>,
   env: NodeJS.ProcessEnv,
+  account: string | undefined,
+  confirmAddress: boolean,
 ): NonNullable<Adapter<AdapterSession>["interactiveLogin"]> {
-  return async (io) => {
-    const host = new URL(spec.startUrl).host;
+  return async (io, current) => {
     const es = io.locale.toLowerCase().startsWith("es");
+    const urlField = serverUrlField(adapter.credentials);
+    let serverUrl: string | undefined;
+    if (urlField !== undefined) {
+      const variable = account === undefined ? urlField.env : accountEnvName(urlField.env, account);
+      const fixed = (env[variable] ?? "") !== "" && current[urlField.name] === env[variable];
+      serverUrl = await settleServerUrl(io, current[urlField.name], fixed ? variable : undefined, confirmAddress, es);
+    }
+    const spec = resolveBrowserLogin(declared, adapter.credentials, serverUrl);
+    const host = new URL(spec.startUrl as string).host;
     // With a sidecar the window is not on this machine, so "a window will open"
     // would send the person looking in the wrong place. The panel shows the
     // view address as a link; a terminal user gets it from this line.
@@ -574,8 +633,73 @@ function browserSignIn(
           ? `Se abrirá una ventana del navegador en ${host}. Inicia sesión allí; la ventana se cerrará sola cuando termines.`
           : `A browser window will open on ${host}. Sign in there; the window closes by itself when you are done.`,
     );
-    return { [spec.capture.into]: await captureField(spec, io.signal) };
+    const captured = await captureField(spec, io.signal);
+    return {
+      [spec.capture.into]: captured,
+      ...(urlField === undefined || serverUrl === undefined ? {} : { [urlField.name]: serverUrl }),
+    };
   };
+}
+
+/** How many times a mistyped address is asked for again before the login gives up. */
+const ADDRESS_ATTEMPTS = 3;
+
+/**
+ * The normalised server address to sign in against.
+ *
+ * One set by an environment variable is used as it is, and cannot be changed
+ * here. Otherwise the saved one is used without a question when the caller said
+ * it was confirmed already (the panel), and asked about when it was not (a
+ * terminal): Enter keeps it, anything else replaces it. The address is checked
+ * by core before anything opens, and a wrong one is asked for again.
+ */
+async function settleServerUrl(
+  io: LoginIO,
+  saved: string | undefined,
+  pinnedBy: string | undefined,
+  confirm: boolean,
+  es: boolean,
+): Promise<string> {
+  const reject = (error: unknown): Error =>
+    new Error(
+      error instanceof ServerUrlError
+        ? error.message
+        : es
+          ? "La dirección del servidor no es válida."
+          : "The server URL is not valid.",
+    );
+  if (saved !== undefined && (pinnedBy !== undefined || !confirm)) {
+    try {
+      return normalizeServerUrl(saved);
+    } catch (error) {
+      const why = reject(error).message;
+      throw new Error(
+        pinnedBy !== undefined
+          ? `${why} ${es ? `Corrige ${pinnedBy}.` : `Fix ${pinnedBy}.`}`
+          : `${why} ${es ? "Guarda una dirección nueva y vuelve a intentarlo." : "Save a new address and try again."}`,
+      );
+    }
+  }
+  let keep: string | undefined;
+  try {
+    keep = saved === undefined ? undefined : normalizeServerUrl(saved);
+  } catch {
+    keep = undefined;
+  }
+  for (let attempt = 0; attempt < ADDRESS_ATTEMPTS; attempt += 1) {
+    const prompt = es
+      ? `Dirección del servidor, por ejemplo https://ci.ejemplo.com${keep === undefined ? "" : ` (Intro para mantener ${keep})`}: `
+      : `Server address, for example https://ci.example.com${keep === undefined ? "" : ` (press Enter to keep ${keep})`}: `;
+    const answer = (await io.ask(prompt)).trim();
+    if (io.signal.aborted) throw new Error("Login aborted.");
+    if (answer === "" && keep !== undefined) return keep;
+    try {
+      return normalizeServerUrl(answer);
+    } catch (error) {
+      io.say(reject(error).message);
+    }
+  }
+  throw new Error(es ? "No se dio una dirección de servidor válida. No se guardó nada." : "No valid server address was given. Nothing was stored.");
 }
 
 /**
@@ -764,6 +888,9 @@ export async function captureFieldWithBrowser(
   signal: AbortSignal,
 ): Promise<string> {
   if (signal.aborted) throw new Error("Login aborted.");
+  // Only a resolved declaration has an address to open.
+  if (typeof spec.startUrl !== "string") throw new Error("The sign-in address was not resolved.");
+  const startUrl = spec.startUrl;
   const { page, close } = await openLoginPage(pw);
 
   try {
@@ -799,14 +926,11 @@ export async function captureFieldWithBrowser(
         void response
           .text()
           .then((body) => {
-            const value = readField(body, spec.capture.field);
-            finish(
-              value ??
-                new Error(
-                  `The sign-in answered, but its response had no "${spec.capture.field}" field, so nothing was stored. ` +
-                    `The service may have changed.`,
-                ),
-            );
+            // The content type is only looked at for a text capture; the value
+            // is never in a message, so a refusal cannot leak what it refused.
+            const contentType = spec.capture.body === "text" ? response.headers()["content-type"] : undefined;
+            const captured = readCapturedValue(spec, { body, contentType });
+            finish(captured.ok ? captured.value : new Error(captured.message));
           })
           .catch(() => {
             // A body that cannot be read (a redirect, a closed page) is not the
@@ -815,23 +939,9 @@ export async function captureFieldWithBrowser(
       });
       page.on("close", () => finish(new Error("The browser window was closed before the sign-in finished.")));
     });
-    void page.goto(spec.startUrl).catch(() => undefined);
+    void page.goto(startUrl).catch(() => undefined);
     return await captured;
   } finally {
     await close();
   }
-}
-
-/** A top-level string field of a JSON object body; anything else is nothing. */
-function readField(body: string, field: string): string | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  if (!Object.hasOwn(parsed, field)) return undefined;
-  const value = (parsed as Record<string, unknown>)[field];
-  return typeof value === "string" && value !== "" ? value : undefined;
 }

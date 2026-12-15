@@ -589,6 +589,9 @@ async function describeModule(id: string) {
       // Present only when the login produces it, so the panel can show it as
       // set or unset without offering an input.
       ...(field.setBy === undefined ? {} : { setBy: field.setBy }),
+      // The address of a self-hosted service. The panel reads it to ask for the
+      // address first and to say so when none is saved; an older panel ignores it.
+      ...(field.kind === undefined ? {} : { kind: field.kind }),
       // Env-only stub override: reported so a front end can leave it out.
       ...(field.testOnly === undefined ? {} : { testOnly: true }),
     })),
