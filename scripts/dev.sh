@@ -7,6 +7,8 @@
 #     restarts the container when their dist/ changes (scripts/dev-restart.mjs).
 #  3. Runs `docker compose watch`, which rebuilds the image when packages/
 #     changes.
+# No environment variable is needed. On the first start read the panel's setup
+# code with `docker compose -f compose.yaml -f compose.dev.yaml logs pontix`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

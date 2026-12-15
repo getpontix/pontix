@@ -3,6 +3,12 @@
 # starts compose.yaml (plus compose.e2e.yaml) under a throwaway project name and
 # checks what an operator relies on. Nothing signs in to anything.
 #
+# It runs two stacks: one with a passphrase (the path an existing install
+# keeps), and beside it one with no variable at all (the zero-config path: the
+# setup code is read from the log, the owner account is created and survives a
+# restart, and deleting its file is the way back in). The zero-config checks
+# need no npm registry. The setup code and the passwords are never printed.
+#
 # The image ships no connector, so the test also walks the real path a connector
 # takes: it installs the official `renfe` connector (anonymous, no account) from
 # the npm registry through the panel, enables it, sees its tools over MCP, and
@@ -20,10 +26,12 @@
 #   scripts/e2e-docker.sh
 #
 # Needs Docker with Compose 2.24 or later, curl and jq. Ports used on 127.0.0.1:
-# 17800 (MCP), 17801 (panel), 13000 and 13001 (sign-in browser); override with
-# E2E_MCP_PORT, E2E_PANEL_PORT, PONTIX_BROWSER_PORT, PONTIX_BROWSER_HTTPS_PORT.
+# 17800 (MCP), 17801 (panel), 13000 and 13001 (sign-in browser) for the
+# passphrase stack, and 17802 and 17803 for the zero-config one; override with
+# E2E_MCP_PORT, E2E_PANEL_PORT, PONTIX_BROWSER_PORT, PONTIX_BROWSER_HTTPS_PORT,
+# E2E_ZERO_MCP_PORT, E2E_ZERO_PANEL_PORT.
 # PROJECT sets the compose project name and must start with pontix-e2e-; the
-# stack and its volumes are always removed on exit.
+# stacks (the second is PROJECT-zero) and their volumes are always removed on exit.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -49,6 +57,18 @@ export PONTIX_PANEL_SECURE_COOKIES=false
 
 compose() { docker compose -p "$project" -f compose.yaml -f compose.e2e.yaml "$@"; }
 
+# The zero-config stack: its own project and ports, and no variable. An empty
+# env file and empty values stop a `.env` in the checkout from leaking in, so
+# this really is what a first-time user gets. Only the `pontix` service runs.
+zero_project="$project-zero"
+zero_mcp_port="${E2E_ZERO_MCP_PORT:-17802}"
+zero_panel_port="${E2E_ZERO_PANEL_PORT:-17803}"
+zero() {
+  E2E_MCP_PORT="$zero_mcp_port" E2E_PANEL_PORT="$zero_panel_port" \
+    PONTIX_PANEL_PASSPHRASE='' PONTIX_PANEL_SECURE_COOKIES='' PONTIX_PANEL_PUBLIC_URL='' \
+    docker compose --env-file /dev/null -p "$zero_project" -f compose.yaml -f compose.e2e.yaml "$@"
+}
+
 failed=0
 cleanup() {
   status=$?
@@ -58,6 +78,12 @@ cleanup() {
     echo "--- compose logs (last 200 lines per service) ---"
     compose logs --no-color --tail 200 || true
   fi
+  # Its log holds the setup code: the code is hidden before anything is shown.
+  if [ "$status" -ne 0 ] || [ "$failed" -ne 0 ]; then
+    echo "--- zero-config stack logs (last 200 lines, setup code hidden) ---"
+    zero logs --no-color --tail 200 2>&1 | sed -E 's/(Setup code: +)[A-Za-z0-9-]+/\1<hidden>/' || true
+  fi
+  zero down -v --remove-orphans || true
   compose down -v --remove-orphans || true
   rm -rf "$icons" || true
 }
@@ -128,6 +154,129 @@ check "sign-in browser returns 401 with a wrong password" 401 \
   "$(printf 'user = "pontix:wrong-%s"\n' "$$" | code -K - "$viewer")"
 check "sign-in browser returns 200 with the generated password" 200 \
   "$(printf 'user = "pontix:%s"\n' "$password" | code -K - "$viewer")"
+
+# ---- A passphrase never reaches the MCP server --------------------------------
+
+# Which processes of the container hold the passphrase in their environment. The
+# entrypoint and the panel do; `pontix serve` must not. `/proc` is read from
+# inside the container, and only the command lines are brought out.
+# shellcheck disable=SC2016 # the variables are the container shell's, not ours
+holders="$(compose exec -T pontix sh -c '
+  for p in /proc/[0-9]*; do
+    if tr "\0" "\n" <"$p/environ" 2>/dev/null | grep -q "^PONTIX_PANEL_PASSPHRASE="; then
+      tr "\0" " " <"$p/cmdline"; echo
+    fi
+  done')"
+case "$holders" in
+  *"panel/dist/index.js"*) pass "the panel holds the passphrase" ;;
+  *) fail "the panel holds the passphrase (no process holds it: the probe is broken)" ;;
+esac
+# The server must be there to be checked, or the next check proves nothing.
+# shellcheck disable=SC2016 # expanded by the container's shell
+servers="$(compose exec -T pontix sh -c '
+  for p in /proc/[0-9]*; do
+    if [ -r "$p/environ" ]; then tr "\0" " " <"$p/cmdline"; echo; fi
+  done' | grep -c 'cli/dist/index.js serve' || true)"
+if [ "$servers" -ge 1 ]; then pass "the MCP server process is running and readable"; else fail "the MCP server process is running and readable"; fi
+case "$holders" in
+  *"cli/dist/index.js serve"*) fail "the MCP server process does not receive the passphrase" ;;
+  *) pass "the MCP server process does not receive the passphrase" ;;
+esac
+
+# ---- Zero-config start: no variable, an account made from the page -----------
+
+echo "Starting the zero-config stack as project $zero_project (no variable set)"
+zero up -d --build --wait --wait-timeout 420 pontix
+check "zero-config: pontix is healthy with no variable" "pontix=healthy" \
+  "$(zero ps --format '{{.Service}}={{.Health}}' pontix)"
+
+zp="http://127.0.0.1:$zero_panel_port"
+zjar="$icons/zero-cookies.txt"
+zero_password="e2e-zero-password-$$-$RANDOM"
+zero_username="owner"
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$zero_password"; fi
+
+# The setup code in the log, read last-first so a restart's new code is the one
+# used. Printed nowhere; masked in CI as soon as it is known.
+setup_code() {
+  zero logs --no-color --no-log-prefix pontix 2>/dev/null | sed -n 's/.*Setup code: *//p' | tail -n 1 | tr -d '\r '
+}
+setup_blocks() { zero logs --no-color --no-log-prefix pontix 2>/dev/null | grep -c 'FIRST-RUN SETUP' || true; }
+zero_wait_healthy() {
+  local _
+  for _ in $(seq 1 60); do
+    [ "$(zero ps --format '{{.Health}}' pontix)" = "healthy" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+# The body goes to curl on stdin. (jq still takes the throwaway values as
+# arguments; they guard nothing outside this run.) Sends the panel's own Origin, as the page does.
+zpost() {
+  local path="$1" body="$2"
+  shift 2
+  printf '%s' "$body" | curl -sS --max-time 20 -H 'Content-Type: application/json' -H "Origin: $zp" -d @- "$@" "$zp$path"
+}
+zlogin() {
+  zpost /api/login "$(jq -cn --arg u "$zero_username" --arg p "$1" '{username:$u,password:$p}')" \
+    -o /dev/null -w '%{http_code}'
+}
+
+check "zero-config: the log shows one setup block" 1 "$(setup_blocks)"
+# The default compose ports: the address in the block is the one to open.
+# Not `grep -q`: it stops at the match, and with pipefail the cut pipe is a failure.
+if zero logs --no-color --no-log-prefix pontix 2>/dev/null | grep 'Open http://localhost:7801 and create your account' >/dev/null; then
+  pass "zero-config: the setup block names http://localhost:7801"
+else
+  fail "zero-config: the setup block names http://localhost:7801"
+fi
+zero_code="$(setup_code)"
+if [ -z "$zero_code" ]; then
+  echo "could not read the setup code from the log" >&2
+  exit 1
+fi
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$zero_code"; fi
+
+check "zero-config: the page answers before setup" 200 "$(code "$zp/")"
+check "zero-config: the session reports the setup door" "setup" "$(curl -sS --max-time 20 "$zp/api/session" | jq -r .door)"
+check "zero-config: the API refuses everything else before setup" 401 "$(code "$zp/api/modules")"
+check "zero-config: a wrong setup code is refused" 401 \
+  "$(zpost /api/setup "$(jq -cn --arg u "$zero_username" --arg p "$zero_password" '{code:"AAAA-AAAA-AAAA-AAAA-AAAA",username:$u,password:$p}')" -o /dev/null -w '%{http_code}')"
+check "zero-config: sign-in is refused before an account exists" 401 "$(zlogin "$zero_password")"
+check "zero-config: setup with the code from the log succeeds" 200 \
+  "$(zpost /api/setup "$(jq -cn --arg c "$zero_code" --arg u "$zero_username" --arg p "$zero_password" '{code:$c,username:$u,password:$p}')" -c "$zjar" -o /dev/null -w '%{http_code}')"
+check "zero-config: the new session can use the API" 200 "$(code -b "$zjar" "$zp/api/modules")"
+check "zero-config: a second setup is refused" 409 \
+  "$(zpost /api/setup "$(jq -cn --arg c "$zero_code" --arg u "$zero_username" --arg p "$zero_password" '{code:$c,username:$u,password:$p}')" -o /dev/null -w '%{http_code}')"
+check "zero-config: sign-in works with the new account" 200 "$(zlogin "$zero_password")"
+check "zero-config: a wrong password is refused" 401 "$(zlogin "wrong-$zero_password")"
+check "zero-config: the account file is private and owned by the container user" "600 node" \
+  "$(zero exec -T pontix stat -c '%a %U' /data/state/owner.json | tr -d '\r')"
+
+# The account lives on the volume: a new container process still has it, asks
+# for no setup and prints no code.
+zero restart pontix >/dev/null
+zero_wait_healthy || fail "zero-config: pontix is healthy after the restart"
+check "zero-config: the account survives a restart" 200 "$(zlogin "$zero_password")"
+check "zero-config: the session reports the account door after the restart" "account" \
+  "$(curl -sS --max-time 20 "$zp/api/session" | jq -r .door)"
+check "zero-config: no setup block is printed after the restart" 1 "$(setup_blocks)"
+
+# The way back in after a forgotten password, as the README gives it: remove the
+# account file, restart, read the new code.
+zero exec -T pontix rm /data/state/owner.json
+zero restart pontix >/dev/null
+zero_wait_healthy || fail "zero-config: pontix is healthy after the recovery restart"
+check "zero-config: removing the account file and restarting reopens setup" "setup" \
+  "$(curl -sS --max-time 20 "$zp/api/session" | jq -r .door)"
+check "zero-config: the old password no longer signs in" 401 "$(zlogin "$zero_password")"
+check "zero-config: the recovery prints a new setup block" 2 "$(setup_blocks)"
+zero_code="$(setup_code)"
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$zero_code"; fi
+zero_password="e2e-zero-again-$$-$RANDOM"
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$zero_password"; fi
+check "zero-config: a new account can be made with the new code" 200 \
+  "$(zpost /api/setup "$(jq -cn --arg c "$zero_code" --arg u "$zero_username" --arg p "$zero_password" '{code:$c,username:$u,password:$p}')" -o /dev/null -w '%{http_code}')"
 
 # ---- Connectors come from npm, not from the image ---------------------------
 

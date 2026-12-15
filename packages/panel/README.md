@@ -10,9 +10,12 @@ reads; the panel only ever reports whether a variable is **set**.
 ## Running it
 
 ```sh
-PONTIX_PANEL_PASSPHRASE='at-least-twelve-characters' PONTIX_PANEL_SECURE_COOKIES=false pontix-panel
+PONTIX_PANEL_PASSPHRASE='at-least-twelve-characters' pontix-panel
 # → http://127.0.0.1:7801
 ```
+
+`PONTIX_PANEL_SECURE_COOKIES` is optional (see the variable table). With no
+passphrase the panel starts in setup state; see "First run" below.
 
 ### First run, without a passphrase
 
@@ -48,7 +51,12 @@ hash, never the password). Rules worth knowing:
   path and the reason. It is never treated as "no account".
 - Deleting `owner.json` while the panel runs does **not** reopen setup: it stays
   locked until restart, so removing a file cannot reopen the claim window.
-  After a restart with no file, setup is open again with a new code.
+  After a restart with no file, setup is open again with a new code. That is the
+  way back in after a forgotten password. In the container it is
+  `docker compose exec pontix rm /data/state/owner.json`, then
+  `docker compose restart pontix` and `docker compose logs pontix` for the code.
+  Connectors and credentials are untouched; sessions of the old account stop
+  working.
 - An `owner.json` created by another process during setup ends setup, and
   sign-in works without a restart.
 
@@ -328,8 +336,11 @@ The root `compose.yaml` runs the panel (7801) and `pontix serve --http` (7800)
 from one image, with one volume at `/data`:
 
 ```sh
-PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+docker compose up -d
+docker compose logs pontix   # the one-time setup code; then open http://localhost:7801
 ```
+
+No variable is needed. `PONTIX_PANEL_PASSPHRASE` still works and takes precedence.
 
 - `/data/secrets` holds the credential store, `/data/key` the key that opens it
   (`secret.key`) and the MCP bearer token (`http-token`), `/data/state` the
@@ -343,10 +354,14 @@ PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up 
   introduced in that version per the Compose file reference).
 - Tags of `ghcr.io/getpontix/pontix`: `latest`, `X.Y.Z` (the `@pontix/cli`
   version) and `sha-<commit>`, for linux/amd64 and linux/arm64.
-- The compose file's `${PONTIX_PANEL_PASSPHRASE:?}` and
-  `${PONTIX_PANEL_SECURE_COOKIES:?}` are filled from the shell or a `.env` file
-  next to it, not from `env_file:`. Using `env_file:` instead? Replace those two
-  lines with it, as the root README shows.
+- The compose file passes `${PONTIX_PANEL_PASSPHRASE:-}` and
+  `${PONTIX_PANEL_SECURE_COOKIES:-}` on, filled from the shell or a `.env` file
+  next to it, not from `env_file:`; empty counts as unset. Using `env_file:`
+  instead? Delete those two lines, as the root README shows.
+- The owner account (`owner.json`) and the session key (`panel.json.key`) live in
+  `/data/state` on the volume, mode 0600 and owned by `node`, so they survive
+  restarts and image updates. The MCP server process never receives the
+  passphrase and does not read the account.
 - Mercadona and Wallapop sign in through a real browser, and the image has none:
   see "Browser sign-in in Docker" below.
 - Migrating a volume from the old panel-only image: see the root README's
@@ -380,8 +395,8 @@ ssh -L 7801:127.0.0.1:7801 user@docker-host
 ```
 
 This needs the compose default, which publishes the panel on the host's
-`127.0.0.1:7801`, and `PONTIX_PANEL_SECURE_COOKIES=false` for that session (it is
-meant for plain loopback use; with `true` the panel expects HTTPS). The callback
+`127.0.0.1:7801`, and `PONTIX_PANEL_SECURE_COOKIES` unset or `false` for that session
+(with `true` the panel expects HTTPS). The callback
 route does not need the panel's session cookie; the one-time `state` protects it.
 A "Desktop app" client allows that loopback redirect.
 

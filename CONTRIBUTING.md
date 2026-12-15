@@ -61,10 +61,12 @@ connectors next to its workspace, so the panel lists and switches your local
 connectors. Two limits: a connector whose npm copy in the module layer is newer
 than your checkout still loads from npm, and telegram, the one connector with
 third-party dependencies, starts from the mount but its tools fail, because those
-dependencies are not in the image. It needs `PONTIX_PANEL_PASSPHRASE` and
-`PONTIX_PANEL_SECURE_COOKIES=false` in your shell or in a `.env` file at the root
-(ignored by git), and leaves its data in the `pontix-data` volume between
-restarts.
+dependencies are not in the image. It needs no variable: the first start prints a setup
+code (`docker compose logs pontix`) and the panel at <http://localhost:7801>
+creates your account from it. To sign in with a passphrase instead, put
+`PONTIX_PANEL_PASSPHRASE` in your shell or in a `.env` file at the root (ignored
+by git). Its data stays in the `pontix-data` volume between restarts, account
+included.
 
 Without Docker, build the workspace and run the CLI from this checkout:
 `node packages/cli/dist/index.js inspect <id>` checks a connector loads and lists

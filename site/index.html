@@ -306,13 +306,13 @@
             <figure class="term">
               <div class="term-bar"><span>shell</span></div>
 <pre><span class="p">$ </span>curl -O https://raw.githubusercontent.com/getpontix/pontix/main/compose.yaml
-<span class="p">$ </span>PONTIX_PANEL_PASSPHRASE='a-long-passphrase' \
-  PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d</pre>
+<span class="p">$ </span>docker compose up -d
+<span class="p">$ </span>docker compose logs pontix</pre>
             </figure>
           </div>
           <div>
             <h3>2. Open the panel and connect your client</h3>
-            <p class="small">Go to <code>http://localhost:7801</code>, sign in with the passphrase, switch on the modules you want and sign in to each service. Then open <strong>Connect</strong> and copy the snippet for your client: Claude Code, Codex, VS Code, Cursor, or Claude Desktop through <code>mcp-remote</code>.</p>
+            <p class="small">The log shows a one-time setup code. Go to <code>http://localhost:7801</code>, enter the code and create your account (a passphrase in <code>PONTIX_PANEL_PASSPHRASE</code> still works and takes precedence). Switch on the modules you want and sign in to each service. Finally, open <strong>Connect</strong> and copy the snippet for your client: Claude Code, Codex, VS Code, Cursor, or Claude Desktop through <code>mcp-remote</code>.</p>
           </div>
         </div>
 
