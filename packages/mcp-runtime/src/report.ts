@@ -51,8 +51,39 @@ export interface StatusReport {
    * older one, which a reader must take as "not known", not as "off".
    */
   readonly allowThirdPartyData?: boolean;
+  /**
+   * MCP clients that completed the handshake with this server since it started.
+   * Written by every server that knows how to count them, so a reader can tell
+   * "nobody has connected" (count 0) from an older server that cannot say
+   * (absent). Metadata only: never a token, an address, a header or an argument.
+   */
+  readonly clients?: ClientsReport;
   /** Most recent first. Bounded, because this file is written on every call. */
   readonly events: readonly CallEvent[];
+}
+
+export interface ClientsReport {
+  readonly count: number;
+  /** When the latest handshake finished. */
+  readonly lastAt?: number;
+  /** What that client called itself: its own claim, cleaned and shortened here, never trusted. */
+  readonly lastName?: string;
+}
+
+const MAX_CLIENT_NAME = 64;
+
+/**
+ * A client's self-declared name, made safe to write down.
+ *
+ * It is whatever the client chose to send, so it is bounded and stripped of
+ * control and direction characters before it reaches the file. The reader cleans
+ * it again: the file is not trusted either.
+ */
+export function cleanClientName(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+  const shortened = [...cleaned].slice(0, MAX_CLIENT_NAME).join("").trim();
+  return shortened === "" ? undefined : shortened;
 }
 
 /** Enough to see a pattern; small enough to rewrite on every call without thinking. */
@@ -77,6 +108,7 @@ export class StatusReporter {
   readonly #audit: AuditLog | undefined;
   #mcpServers: readonly ExternalServerStatus[] = [];
   #events: CallEvent[] = [];
+  #clients: ClientsReport = { count: 0 };
 
   constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined; readonly audit?: AuditLog | undefined } = {}) {
     this.#path = path;
@@ -93,6 +125,23 @@ export class StatusReporter {
   mcpServers(servers: readonly ExternalServerStatus[]): void {
     if (JSON.stringify(servers) === JSON.stringify(this.#mcpServers)) return;
     this.#mcpServers = servers;
+    this.#flush();
+  }
+
+  /**
+   * A client finished the handshake. Called from the one place that knows it was
+   * authenticated (the transport already accepted its token), so a health check,
+   * a refused request or a probe that never initialises never gets here. One
+   * write per connecting client, which is no more often than the calls it will
+   * make; nothing but the time and its self-declared name is kept.
+   */
+  clientConnected(name?: unknown): void {
+    const cleaned = cleanClientName(name);
+    this.#clients = {
+      count: this.#clients.count + 1,
+      lastAt: Date.now(),
+      ...(cleaned === undefined ? {} : { lastName: cleaned }),
+    };
     this.#flush();
   }
 
@@ -119,6 +168,7 @@ export class StatusReporter {
       modules: this.#modules,
       ...(this.#mcpServers.length === 0 ? {} : { mcpServers: this.#mcpServers }),
       ...(this.#allowThirdPartyData === undefined ? {} : { allowThirdPartyData: this.#allowThirdPartyData }),
+      clients: this.#clients,
       events: this.#events,
     };
 
