@@ -84,7 +84,7 @@ describe("the markup of each door", () => {
   });
 
   it("speaks Spanish when asked", () => {
-    expect(gateMarkup(freshView("setup"), es)).toContain("Cree su cuenta");
+    expect(gateMarkup(freshView("setup"), es)).toContain("Crea tu cuenta");
     expect(gateMarkup(freshView("setup"), es)).toContain("<code>docker compose logs pontix</code>");
     expect(gateMarkup(freshView("account"), es)).toContain("Usuario");
   });
