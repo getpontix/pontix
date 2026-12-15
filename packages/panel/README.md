@@ -395,8 +395,8 @@ ssh -L 7801:127.0.0.1:7801 user@docker-host
 ```
 
 This needs the compose default, which publishes the panel on the host's
-`127.0.0.1:7801`, and no `PONTIX_PANEL_SECURE_COOKIES=true` for that session (it is
-meant for plain loopback use; with `true` the panel expects HTTPS). The callback
+`127.0.0.1:7801`, and `PONTIX_PANEL_SECURE_COOKIES` unset or `false` for that session
+(with `true` the panel expects HTTPS). The callback
 route does not need the panel's session cookie; the one-time `state` protects it.
 A "Desktop app" client allows that loopback redirect.
 

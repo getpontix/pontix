@@ -224,7 +224,8 @@ zlogin() {
 
 check "zero-config: the log shows one setup block" 1 "$(setup_blocks)"
 # The default compose ports: the address in the block is the one to open.
-if zero logs --no-color --no-log-prefix pontix 2>/dev/null | grep -q 'Open http://localhost:7801 and create your account'; then
+# Not `grep -q`: it stops at the match, and with pipefail the cut pipe is a failure.
+if zero logs --no-color --no-log-prefix pontix 2>/dev/null | grep 'Open http://localhost:7801 and create your account' >/dev/null; then
   pass "zero-config: the setup block names http://localhost:7801"
 else
   fail "zero-config: the setup block names http://localhost:7801"
