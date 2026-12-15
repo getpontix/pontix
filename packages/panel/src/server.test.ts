@@ -1759,6 +1759,46 @@ describe("panel activity", () => {
     expect(body.drift[0]?.detail).toContain("pedidos");
   });
 
+  it("lists persisted calls after a restart, and keeps drift to this run", async () => {
+    // A fresh run has no events; the audit still has the calls from before.
+    publish([]);
+    const old = Date.now() - 3 * 86_400_000;
+    writeFileSync(
+      join(dir, "audit.jsonl"),
+      [
+        { ts: new Date(old).toISOString(), source: "connector", module: "mercadona", tool: "mercadona_list_orders", outcome: "error", durationMs: 4, errorCode: "upstream_changed" },
+        { ts: new Date(old + 1000).toISOString(), source: "connector", module: "mercadona", tool: "mercadona_get_customer", outcome: "ok", durationMs: 3 },
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join("\n") + "\n",
+    );
+    const { cookie } = await signIn();
+
+    const body = (await (await fetch(`${base}/api/activity`, { headers: { cookie } })).json()) as {
+      events: { tool: string; code?: string }[];
+      drift: unknown[];
+    };
+
+    expect(body.events.map((e) => e.tool)).toEqual(["mercadona_get_customer", "mercadona_list_orders"]);
+    expect(body.events[1]?.code).toBe("upstream_changed");
+    // An old upstream_changed must not raise the red alert again.
+    expect(body.drift).toEqual([]);
+  });
+
+  it("does not list a call twice when it is in this run and in the audit", async () => {
+    const at = Date.now();
+    publish([{ at, module: "mercadona", tool: "t", outcome: "ok", durationMs: 2 }]);
+    writeFileSync(
+      join(dir, "audit.jsonl"),
+      JSON.stringify({ ts: new Date(at).toISOString(), source: "connector", module: "mercadona", tool: "t", outcome: "ok", durationMs: 2 }) + "\n",
+    );
+    const { cookie } = await signIn();
+
+    const body = (await (await fetch(`${base}/api/activity`, { headers: { cookie } })).json()) as { events: unknown[] };
+
+    expect(body.events).toHaveLength(1);
+  });
+
   it("survives a status file that is being written as it is read", async () => {
     writeFileSync(join(dir, "status.json"), '{"events":[{"tool":"half');
     const { cookie } = await signIn();

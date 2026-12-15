@@ -3,7 +3,7 @@ import { ago, esc } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
 
-/** What the last `pontix serve` run recorded, and what drifted while it ran. */
+/** The latest calls, kept across restarts, and what drifted during the current run. */
 export function activityView(state: AppState): string {
   const t = stringsFor(state);
   const activity = state.activity;
@@ -14,13 +14,19 @@ export function activityView(state: AppState): string {
   // is the first thing anybody opening this pane wants to know.
   const lamp = activity.drift.length > 0 ? "bad" : state_ === "serving" ? "live" : "dark";
 
+  const newest = activity.events[0];
+  const shown = activity.events.length;
   const head =
     `<div class="bar"><h1>${esc(t.activityTitle)}</h1>` +
-    (activity.reported
+    (activity.reported || shown > 0
       ? `<div class="summary"><span class="lamp ${lamp}"></span>` +
-        `${esc(state_ === "serving" ? t.serving : t.notServing)} · ` +
-        esc(fmt(activity.events.length === 1 ? t.callsOne : t.callsMany, { n: activity.events.length })) +
-        (activity.ageMs === undefined ? "" : ` · ${esc(ago(activity.ageMs, t))}`) +
+        `${esc(state_ === "serving" ? t.serving : t.notServing)}` +
+        // The age is a call's, never the status file's: that one moves when the
+        // server starts, and "0 calls, 12h ago" read as a call twelve hours old.
+        (newest === undefined
+          ? ""
+          : ` · ${esc(fmt(shown === 1 ? t.callsOne : t.callsMany, { n: shown }))}` +
+            ` · ${esc(fmt(t.lastCall, { a: ago(Math.max(0, Date.now() - newest.at), t) }))}`) +
         `</div>`
       : "") +
     `</div><p class="sub">${esc(t.activitySub)}</p>` +
@@ -31,11 +37,13 @@ export function activityView(state: AppState): string {
   // Nothing recorded is not zero calls. A server that has never run and a
   // server that ran and did nothing are different things, and reporting the
   // first as the second sends somebody looking for a bug in the second.
-  if (!activity.reported) {
+  if (!activity.reported && shown === 0) {
     return `${head}<p class="empty">${esc(t.nothingRecorded)}</p>`;
   }
 
-  return head + driftPanel(activity.drift, t) + `<p class="caption">${esc(t.everyCall)}</p>` + calls(activity.events, t);
+  // Past calls are listed even when no server has reported or it has stopped:
+  // they come from the audit, which outlives the run.
+  return head + driftPanel(activity.drift, t) + (shown === 0 ? "" : `<p class="caption">${esc(t.everyCall)}</p>`) + calls(activity.events, t);
 }
 
 /**
@@ -83,6 +91,7 @@ export function sourceBadge(event: CallEvent, t: Strings): string {
 function calls(events: readonly CallEvent[], t: Strings): string {
   if (events.length === 0) return `<p class="empty">${esc(t.noCalls)}</p>`;
 
+  const now = Date.now();
   const rows = events
     .map((event) => {
       const cls = event.outcome === "ok" ? "ok" : event.outcome === "cached" ? "cached" : "bad";
@@ -90,6 +99,7 @@ function calls(events: readonly CallEvent[], t: Strings): string {
         `<tr><td class="tool">${esc(event.tool)}${sourceBadge(event, t)}</td>` +
         `<td class="${cls}">${esc(event.outcome)}` +
         `${event.code === undefined ? "" : ` · ${esc(event.code)}`}</td>` +
+        `<td class="when" title="${esc(new Date(event.at).toISOString())}">${esc(ago(Math.max(0, now - event.at), t))}</td>` +
         `<td class="num">${esc(event.durationMs)}</td>` +
         // Detail only for a failure: on a call that worked it is noise, and on
         // one that did not it is the only thing anybody came here to read.
@@ -100,7 +110,7 @@ function calls(events: readonly CallEvent[], t: Strings): string {
 
   return (
     `<table><thead><tr><th>${esc(t.colTool)}</th><th>${esc(t.colOutcome)}</th>` +
-    `<th class="num">ms</th><th>${esc(t.colDetail)}</th></tr></thead>` +
+    `<th>${esc(t.colWhen)}</th><th class="num">ms</th><th>${esc(t.colDetail)}</th></tr></thead>` +
     `<tbody>${rows}</tbody></table>`
   );
 }

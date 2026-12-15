@@ -83,6 +83,7 @@ export const STYLES = `
   table{width:100%;border-collapse:collapse;font-size:.8rem}
   th,td{text-align:left;padding:.4rem .8rem .4rem 0;border-bottom:1px solid var(--hairline)}
   th{font-size:.72rem;color:var(--ink-faint);font-weight:600}
+  td.when{font-family:var(--mono);color:var(--ink-soft);white-space:nowrap}
   td.env,td.tool,td.num{font-family:var(--mono)}
   table.tools td:first-child{width:1%;white-space:nowrap;padding-right:1.4rem}
   table.tools td:nth-child(2){width:1%;white-space:nowrap;padding-right:1.4rem;vertical-align:top}

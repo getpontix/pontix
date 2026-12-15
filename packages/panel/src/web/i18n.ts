@@ -556,6 +556,9 @@ export interface Strings {
   readonly agoSeconds: string;
   readonly agoMinutes: string;
   readonly agoHours: string;
+  readonly agoDays: string;
+  readonly colWhen: string;
+  readonly lastCall: string;
 }
 
 /**
@@ -1037,20 +1040,20 @@ export const STRINGS: Record<Locale, Strings> = {
     filesIncomplete: "Interrupted upload (not usable; delete it to free the space)",
 
     activityTitle: "Activity",
-    activitySub: "what the last server run recorded",
+    activitySub: "the latest calls (up to 200), kept across restarts",
     callsOne: "{n} call",
     callsMany: "{n} calls",
-    nothingRecorded: "Nothing recorded yet. Run pontix serve from your MCP client and call a tool.",
+    nothingRecorded: "No call has been recorded yet. Calls appear here when your AI uses a tool; pontix serve runs from your MCP client.",
     serving: "serving",
     notServing: "not serving",
     notServingWhy:
       "Your AI client starts and stops pontix; this panel cannot. Check the MCP server list there.",
-    noCalls: "The run started but recorded no calls.",
+    noCalls: "No call has been recorded yet. Calls appear here when your AI uses a tool.",
     driftTitle: "Upstream drift",
     driftWhy:
       "A response no longer matches what the mapper expects. These are the keys the service actually sent — the fix is to teach the mapper those keys.",
     driftKeys: "keys received",
-    everyCall: "Every call, most recent first",
+    everyCall: "Latest calls, most recent first",
     colTool: "Tool",
     colOutcome: "Outcome",
     colDetail: "Detail",
@@ -1112,6 +1115,9 @@ export const STRINGS: Record<Locale, Strings> = {
     agoSeconds: "{n}s ago",
     agoMinutes: "{n}m ago",
     agoHours: "{n}h ago",
+    agoDays: "{n}d ago",
+    colWhen: "When",
+    lastCall: "last call {a}",
   },
 
   es: {
@@ -1589,21 +1595,21 @@ export const STRINGS: Record<Locale, Strings> = {
     filesIncomplete: "Subida interrumpida (no se puede usar; bórrala para liberar el espacio)",
 
     activityTitle: "Actividad",
-    activitySub: "lo que registró la última ejecución del servidor",
+    activitySub: "las últimas llamadas (hasta 200), conservadas entre reinicios",
     callsOne: "{n} llamada",
     callsMany: "{n} llamadas",
     nothingRecorded:
-      "Todavía no hay registro. Ejecuta pontix serve desde tu cliente MCP y llama a una herramienta.",
+      "Todavía no se ha registrado ninguna llamada. Las llamadas aparecen aquí cuando tu IA usa una herramienta; pontix serve se ejecuta desde tu cliente MCP.",
     serving: "sirviendo",
     notServing: "no está sirviendo",
     notServingWhy:
       "Pontix lo arranca y lo para tu cliente de IA; este panel no puede. Míralo en su lista de servidores MCP.",
-    noCalls: "La ejecución arrancó pero no registró ninguna llamada.",
+    noCalls: "Todavía no se ha registrado ninguna llamada. Las llamadas aparecen aquí cuando tu IA usa una herramienta.",
     driftTitle: "Cambio en el servicio",
     driftWhy:
       "Una respuesta ya no coincide con lo que espera el mapeador. Estas son las claves que el servicio envió realmente — la solución es enseñarle al mapeador esas claves.",
     driftKeys: "claves recibidas",
-    everyCall: "Todas las llamadas, la más reciente primero",
+    everyCall: "Últimas llamadas, la más reciente primero",
     colTool: "Herramienta",
     colOutcome: "Resultado",
     colDetail: "Detalle",
@@ -1665,6 +1671,9 @@ export const STRINGS: Record<Locale, Strings> = {
     agoSeconds: "hace {n}s",
     agoMinutes: "hace {n}min",
     agoHours: "hace {n}h",
+    agoDays: "hace {n}d",
+    colWhen: "Cuándo",
+    lastCall: "última llamada {a}",
   },
 };
 

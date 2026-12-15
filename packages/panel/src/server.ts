@@ -29,6 +29,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { IconFetcher } from "./icon-fetch.js";
 import { findIcon, listIcons } from "./icons.js";
+import { auditPathFor, mergeHistory, readAuditTail } from "./history.js";
 import { drift, humanCheckNeeded, readActivity, type CallEvent } from "./status.js";
 import { HumanChecks, type CheckRunner } from "./human-check.js";
 import { APP_DIR, page } from "./page.js";
@@ -843,7 +844,10 @@ async function handle(
 
   if (request.method === "GET" && url.pathname === "/api/activity") {
     const activity = readActivity(options.sources.statusFile);
-    send(response, 200, { ...activity, drift: drift(activity.events) });
+    // Drift is read from this run only: an `upstream_changed` from before a fix
+    // must not raise the alert again. History is for the table.
+    const history = mergeHistory(activity.events, readAuditTail(auditPathFor(options.sources.statusFile)));
+    send(response, 200, { ...activity, events: history, drift: drift(activity.events) });
     return;
   }
 

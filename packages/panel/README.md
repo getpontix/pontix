@@ -141,7 +141,7 @@ The flow, using the API above:
 3. **Choose tools.** Read-only tools start on; tools that can write start off. Turning a write tool on opens a confirmation naming the tool, its description and annotations, and saying the AI will be able to run it. Confirming sends the fingerprint seen in the test along with the save. If the tool changed since, the save is refused and the view asks you to test again. Tool names and descriptions come from the server: they are shown as text only.
 4. **Switch on or off, edit, remove.** The state badge (`ready`, `starting`, `unavailable`, `stopped`) and the list of tools awaiting confirmation come from what `pontix serve` last reported; without a report the view says the status is not available yet. Entries of `panel.json` that do not validate are listed with the reason and can be removed.
 
-Calls in the Activity view are labelled `MCP server: <id>` or `connector`.
+The Activity view lists the latest 200 calls, kept across restarts: it merges this run (which carries error detail) with the tail of `audit.jsonl` beside the status file. The red drift alert comes from the current run only. While the section is open and the tab visible it refreshes every 10 seconds. Calls are labelled `MCP server: <id>` or `connector`.
 
 ## Update checks, and what the panel contacts on the network
 

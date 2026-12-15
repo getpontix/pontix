@@ -115,6 +115,15 @@ export async function loadAll(): Promise<Loaded | typeof SIGNED_OUT> {
   };
 }
 
+/** The activity alone, for the pane to refresh while it is open. Null on any failure: the next tick asks again. */
+export async function loadActivity(): Promise<ActivityReport | null> {
+  try {
+    return await readOrNull<ActivityReport>("/api/activity");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What npm says about the installed connectors, or null when it cannot be read.
  *
