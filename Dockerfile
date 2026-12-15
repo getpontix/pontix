@@ -41,11 +41,14 @@ COPY --from=build /app /app
 COPY docker/entrypoint.mjs /usr/local/bin/pontix-entrypoint.mjs
 
 # The panel shells out to the CLI rather than importing adapter code, so the
-# CLI has to be executable in the image.
+# CLI has to be executable in the image. PONTIX_PANEL_CONFIG is what the
+# entrypoint sets too: here it also reaches `docker compose exec`, so
+# `pontix-panel reset-password` finds the account.
 ENV PONTIX_PANEL_HOST=0.0.0.0 \
     PONTIX_PANEL_PORT=7801 \
     PONTIX_CLI=/app/packages/cli/dist/index.js \
-    PONTIX_DATA_DIR=/data
+    PONTIX_DATA_DIR=/data \
+    PONTIX_PANEL_CONFIG=/data/state/panel.json
 
 # A fresh named volume mounts root-owned unless the image already owns the
 # path, and nothing here runs as root. The entrypoint creates the subdirectories
@@ -54,6 +57,7 @@ ENV PONTIX_PANEL_HOST=0.0.0.0 \
 # panel downloads each connector's official icon, so a named volume there has to
 # be writable too (a bind mount keeps the host's ownership either way).
 RUN chmod +x packages/cli/dist/index.js packages/panel/dist/index.js \
+    && ln -s /app/packages/panel/dist/index.js /usr/local/bin/pontix-panel \
     && mkdir -p /data /browser-auth /icons && chown node:node /data /browser-auth /icons
 
 # 7801 is the panel, 7800 the MCP server. A container is only reachable if it
