@@ -129,6 +129,7 @@ docker compose restart pontix
 docker compose logs pontix
 ```
 
+The log keeps older codes too: use the last one.
 Anyone who can read the log can then claim the panel until you do, so do it only
 when you have the machine to yourself.
 

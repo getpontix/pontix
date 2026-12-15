@@ -202,10 +202,14 @@ async function main(): Promise<void> {
   // Empty unless setup is open. The only place the code is ever written out.
   const block = setupBlock(setupCode(), publicUrl, address);
   if (block !== "") process.stdout.write(`${block}\n`);
-  // Not in a container: it has to bind every interface to be reachable at all,
-  // and compose.yaml publishes the port on the host's loopback only.
-  if (!isLoopback(host) && !container) {
-    process.stdout.write("This panel is bound to a non-loopback address. Put it behind TLS.\n");
+  // A container has to bind every interface to be reachable at all, so there
+  // the warning is about how the port is published, which it cannot see.
+  if (!isLoopback(host)) {
+    process.stdout.write(
+      container
+        ? "If you publish this port beyond this machine, put it behind TLS. The default compose.yaml does not.\n"
+        : "This panel is bound to a non-loopback address. Put it behind TLS.\n",
+    );
   }
 }
 

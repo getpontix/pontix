@@ -3,11 +3,11 @@
 # starts compose.yaml (plus compose.e2e.yaml) under a throwaway project name and
 # checks what an operator relies on. Nothing signs in to anything.
 #
-# It runs the stack twice over: first with no variable at all (the zero-config
-# path: the setup code is read from the log, the owner account is created and
-# survives a restart, and deleting its file is the way back in), then with a
-# passphrase (the path an existing install keeps). Neither part needs the
-# network. The setup code and the passwords are never printed.
+# It runs two stacks: one with a passphrase (the path an existing install
+# keeps), and beside it one with no variable at all (the zero-config path: the
+# setup code is read from the log, the owner account is created and survives a
+# restart, and deleting its file is the way back in). The zero-config checks
+# need no npm registry. The setup code and the passwords are never printed.
 #
 # The image ships no connector, so the test also walks the real path a connector
 # takes: it installs the official `renfe` connector (anonymous, no account) from
@@ -65,7 +65,7 @@ zero_mcp_port="${E2E_ZERO_MCP_PORT:-17802}"
 zero_panel_port="${E2E_ZERO_PANEL_PORT:-17803}"
 zero() {
   E2E_MCP_PORT="$zero_mcp_port" E2E_PANEL_PORT="$zero_panel_port" \
-    PONTIX_PANEL_PASSPHRASE='' PONTIX_PANEL_SECURE_COOKIES='' \
+    PONTIX_PANEL_PASSPHRASE='' PONTIX_PANEL_SECURE_COOKIES='' PONTIX_PANEL_PUBLIC_URL='' \
     docker compose --env-file /dev/null -p "$zero_project" -f compose.yaml -f compose.e2e.yaml "$@"
 }
 
@@ -171,6 +171,13 @@ case "$holders" in
   *"panel/dist/index.js"*) pass "the panel holds the passphrase" ;;
   *) fail "the panel holds the passphrase (no process holds it: the probe is broken)" ;;
 esac
+# The server must be there to be checked, or the next check proves nothing.
+# shellcheck disable=SC2016 # expanded by the container's shell
+servers="$(compose exec -T pontix sh -c '
+  for p in /proc/[0-9]*; do
+    if [ -r "$p/environ" ]; then tr "\0" " " <"$p/cmdline"; echo; fi
+  done' | grep -c 'cli/dist/index.js serve' || true)"
+if [ "$servers" -ge 1 ]; then pass "the MCP server process is running and readable"; else fail "the MCP server process is running and readable"; fi
 case "$holders" in
   *"cli/dist/index.js serve"*) fail "the MCP server process does not receive the passphrase" ;;
   *) pass "the MCP server process does not receive the passphrase" ;;
@@ -203,8 +210,8 @@ zero_wait_healthy() {
   done
   return 1
 }
-# JSON built by jq and sent on stdin, so a code or password never sits in a
-# process list. Sends the panel's own Origin, as the page does.
+# The body goes to curl on stdin. (jq still takes the throwaway values as
+# arguments; they guard nothing outside this run.) Sends the panel's own Origin, as the page does.
 zpost() {
   local path="$1" body="$2"
   shift 2
