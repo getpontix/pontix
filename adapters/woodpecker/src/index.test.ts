@@ -57,3 +57,51 @@ describe("the Woodpecker manifest", () => {
     }
   });
 });
+
+describe("read-only, by behaviour", () => {
+  it("sends nothing but GET requests, to the person's server, whichever tool runs", async () => {
+    const { RateLimiter } = await import("@pontix/core/adapter");
+    const { vi } = await import("vitest");
+    const fixture = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "__fixtures__", name), "utf8");
+    const answers: [RegExp, string][] = [
+      [/\/api\/repos\/lookup\//, fixture("repo-lookup.json")],
+      [/\/api\/user\/repos$/, fixture("repos.json")],
+      [/\/api\/repos\/12\/logs\//, fixture("step-log.json")],
+      [/\/api\/repos\/12\/pipelines\/41$/, fixture("pipeline-failed.json")],
+      [/\/api\/repos\/12\/pipelines/, fixture("pipelines.json")],
+    ];
+    const fetchMock = vi.fn(async (url: string, _init: RequestInit) => {
+      const hit = answers.find(([pattern]) => pattern.test(new URL(url).pathname));
+      return new Response(hit?.[1] ?? "{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const context = {
+        credentials: Object.freeze({ serverUrl: "https://example.test/ci/", token: "wp-token-0123456789abcdef" }),
+        logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        limiter: new RateLimiter(600),
+        persistCredential: async () => undefined,
+        files: { save: () => Promise.reject(new Error("none")), list: () => Promise.reject(new Error("none")), open: () => Promise.reject(new Error("none")) },
+      };
+      const session = await adapter.createSession(context as never);
+      const input: Record<string, Record<string, unknown>> = {
+        list_repos: {},
+        list_pipelines: { repo: "acme/api" },
+        get_pipeline: { repo: "acme/api", number: 41 },
+        why_failed: { repo: "acme/api" },
+      };
+      for (const tool of adapter.tools) {
+        await session.healthcheck();
+        await tool.execute(session as never, tool.input.parse(input[tool.name]) as never, {} as never).catch(() => undefined);
+      }
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(8);
+      for (const [url, init] of fetchMock.mock.calls) {
+        expect(init.method, url).toBe("GET");
+        expect(init.body, url).toBeUndefined();
+        expect(url.startsWith("https://example.test/ci/api/"), url).toBe(true);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
