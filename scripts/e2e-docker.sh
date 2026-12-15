@@ -10,6 +10,13 @@
 # That part needs outbound HTTPS to registry.npmjs.org and
 # tuf-repo-cdn.sigstore.dev, and a published @pontix/adapter-renfe.
 #
+# A release that moves @pontix/core to a new minor has no connector on npm that
+# fits it until it is published, so on the release PR that part cannot run: it
+# is skipped, with a warning, only when the panel refuses the connector as
+# incompatible AND the registry says this checkout's versions are not published.
+# docker.yml runs the whole test with E2E_REQUIRE_CONNECTORS=true, which never
+# skips, once npm has them and before the image is pushed.
+#
 #   scripts/e2e-docker.sh
 #
 # Needs Docker with Compose 2.24 or later, curl and jq. Ports used on 127.0.0.1:
@@ -61,6 +68,16 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1" >&2; failed=1; }
 # check "name" expected actual
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected $2, got $3)"; fi; }
+
+# Ends the run with the verdict so far.
+finish() {
+  if [ "$failed" -ne 0 ]; then
+    echo "Docker stack end-to-end test FAILED" >&2
+    exit 1
+  fi
+  echo "Docker stack end-to-end test passed${1:-}"
+  exit 0
+}
 
 echo "Building the image and starting the stack as project $project"
 # --wait returns once every service is healthy; the sign-in browser waits for
@@ -145,13 +162,42 @@ unavailable() {
   failed=1
 }
 
+# True when npm's version list, which is what the panel chooses from, lacks a
+# version this checkout carries: its release is not out yet. A registry that does
+# not answer with a list is not proof of that.
+release_pending() {
+  local dir name version listed
+  for dir in packages/core "adapters/$connector"; do
+    name="$(jq -r .name "$dir/package.json")"
+    version="$(jq -r .version "$dir/package.json")"
+    listed="$(curl -fsS --max-time 20 "https://registry.npmjs.org/${name/\//%2f}" |
+      jq -r --arg v "$version" '.versions | has($v)' 2>/dev/null || true)"
+    if [ "$listed" = "false" ]; then
+      echo "$name@$version"
+      return 0
+    fi
+  done
+  return 1
+}
+
 offered=""
 for attempt in 0 1 2 3 4; do
-  offered="$(api "$panel/api/catalog" | jq -r --arg id "$connector" '.connectors[] | select(.id == $id) | .install.kind // empty' 2>/dev/null || true)"
+  offered="$(api "$panel/api/catalog" | jq -r --arg id "$connector" '.connectors[] | select(.id == $id) | .install | if .kind == "unfit" then .reason else .kind end // empty' 2>/dev/null || true)"
   [ "$offered" = "layer" ] && break
+  # Another try cannot change this one: the panel remembers it for minutes.
+  # Other reasons (registry_unavailable) are the network's and are retried.
+  [ "$offered" = "no_compatible_version" ] && break
   [ "$attempt" -lt 4 ] && sleep "${backoff[$attempt]}"
 done
-if [ "$offered" = "layer" ]; then
+if [ "$offered" = "no_compatible_version" ]; then
+  if [ "${E2E_REQUIRE_CONNECTORS:-false}" != "true" ] && pending="$(release_pending)"; then
+    skipped="connector install not tested: $pending is not on npm yet, and no published $connector fits this image. docker.yml tests it before the image is pushed"
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::warning::$skipped"; else echo "SKIP $skipped"; fi
+    finish " (connector install skipped)"
+  fi
+  fail "no published version of $connector fits this image's @pontix/core"
+  finish
+elif [ "$offered" = "layer" ]; then
   pass "the catalog offers $connector for install into the layer"
 else
   unavailable "the catalog did not offer $connector (got '${offered:-nothing}')"
@@ -243,8 +289,4 @@ done
 check "the enabled connector is installed again at start" 1 "${again:-0}"
 if [ "$(wait_for_tools)" -gt 0 ]; then pass "MCP serves $connector's tools after the start-up install"; else fail "MCP serves $connector's tools after the start-up install"; fi
 
-if [ "$failed" -ne 0 ]; then
-  echo "Docker stack end-to-end test FAILED" >&2
-  exit 1
-fi
-echo "Docker stack end-to-end test passed"
+finish
