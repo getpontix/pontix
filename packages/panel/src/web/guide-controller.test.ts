@@ -463,6 +463,18 @@ describe("the live signal", () => {
     expect(s.timer.running).toBe(false);
   });
 
+  it("stays connected after Back and Continue, without asking again", async () => {
+    const s = setup();
+    await open(s);
+    s.guideAnswer.value = { pending: true, connection: { supported: true, lastAt: 5, client: "x" } };
+    await s.tick();
+    s.controller.back();
+    const polls = s.log.polls;
+    await s.controller.toStep2();
+    expect(lastBody(s)).toContain('data-guide-conn="connected"');
+    expect(s.log.polls).toBe(polls);
+  });
+
   it("recovers when a server that was still starting begins to report", async () => {
     const s = setup();
     s.guideAnswer.value = { pending: true, connection: { supported: false } };

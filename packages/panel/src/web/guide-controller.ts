@@ -194,11 +194,13 @@ export function createGuideController(deps: GuideDeps) {
     /** Opens step 2: the connection details are asked for now, never earlier. */
     async toStep2(): Promise<void> {
       if (state.guide.running) return;
-      state.guide = { ...state.guide, step: 2, connection: { status: "unknown" } };
+      // What is known about the connection is kept across Back: a client that
+      // stays connected does not shake hands again, so it would be lost.
+      state.guide = { ...state.guide, step: 2 };
       state.connect = null;
       state.revealed = false;
       render("heading");
-      startPolling();
+      if (state.guide.connection.status !== "connected") startPolling();
       const connect = await deps.api.loadConnect();
       // Left again before the answer came back: do not keep what nobody asked for.
       if (state.guide.step !== 2 || !state.guide.active) return;
@@ -210,7 +212,7 @@ export function createGuideController(deps: GuideDeps) {
     back(): void {
       stopPolling?.();
       deps.forgetConnect();
-      state.guide = { ...state.guide, step: 1, connection: { status: "unknown" } };
+      state.guide = { ...state.guide, step: 1 };
       render("heading");
     },
 
