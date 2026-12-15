@@ -1,0 +1,96 @@
+{
+  "$comment": "Where each field is read from. Data, not code. The names come from the Woodpecker v3.21.0 source (server/model/repo.go, pipeline.go, workflow.go, step.go, log.go and pipeline/errors/pipeline.go), not from a live account: nobody has captured them against a running server yet. Timestamps are Unix seconds; the tools turn them into ISO instants. Deliberately absent from every definition: webhook and clone secrets (the API already hides them, and nothing here would read them), pipeline variables, workflow environment, agent ids, changed files, author avatars and forge links. If Woodpecker renames a field, this is the file to correct.",
+  "repoLookup": {
+    "kind": "object",
+    "describe": "A repository looked up by its full name",
+    "fields": {
+      "id": { "from": ["id"], "as": "number", "required": true },
+      "fullName": { "from": ["full_name"], "as": "text", "required": true }
+    }
+  },
+  "repoRow": {
+    "kind": "object",
+    "describe": "A repository in the user's repository list",
+    "$comment": "`GET /user/repos` answers each repository's own fields with a `last_pipeline` object beside them, absent for a repository that never ran one, so those fields are read through `in` and are null without it.",
+    "fields": {
+      "id": { "from": ["id"], "as": "number", "required": true },
+      "fullName": { "from": ["full_name"], "as": "text", "required": true },
+      "defaultBranch": { "from": ["default_branch"], "as": "text" },
+      "private": { "from": ["private"], "as": "flag" },
+      "lastNumber": { "from": ["number"], "as": "number", "in": [["last_pipeline"]] },
+      "lastStatus": { "from": ["status"], "as": "text", "in": [["last_pipeline"]] },
+      "lastEvent": { "from": ["event"], "as": "text", "in": [["last_pipeline"]] },
+      "lastBranch": { "from": ["branch"], "as": "text", "in": [["last_pipeline"]] },
+      "lastCreated": { "from": ["created"], "as": "number", "in": [["last_pipeline"]] },
+      "lastFinished": { "from": ["finished"], "as": "number", "in": [["last_pipeline"]] }
+    }
+  },
+  "repoList": {
+    "kind": "page",
+    "describe": "The user's repository list",
+    "rows": { "from": ["repos"], "of": "repoRow", "into": "repos" }
+  },
+  "pipelineRow": {
+    "kind": "object",
+    "describe": "A pipeline",
+    "fields": {
+      "number": { "from": ["number"], "as": "number", "required": true },
+      "status": { "from": ["status"], "as": "text", "required": true },
+      "event": { "from": ["event"], "as": "text" },
+      "branch": { "from": ["branch"], "as": "text" },
+      "commit": { "from": ["commit"], "as": "text" },
+      "message": { "from": ["message", "title"], "as": "text" },
+      "author": { "from": ["author", "sender"], "as": "text" },
+      "created": { "from": ["created"], "as": "number" },
+      "started": { "from": ["started"], "as": "number" },
+      "finished": { "from": ["finished"], "as": "number" }
+    }
+  },
+  "pipelineError": {
+    "kind": "object",
+    "describe": "A pipeline's configuration error or warning",
+    "$comment": "`data` is deliberately not read: its shape varies by `type` and nothing in it is needed to say what is wrong.",
+    "fields": {
+      "type": { "from": ["type"], "as": "text" },
+      "message": { "from": ["message"], "as": "text", "required": true },
+      "isWarning": { "from": ["is_warning"], "as": "flag" }
+    }
+  },
+  "workflow": {
+    "kind": "object",
+    "describe": "A workflow of a pipeline",
+    "$comment": "`children` are the workflow's steps. `environ`, `agent_id` and `platform` are not read.",
+    "fields": {
+      "name": { "from": ["name"], "as": "text", "required": true },
+      "state": { "from": ["state"], "as": "text", "required": true },
+      "error": { "from": ["error"], "as": "text" },
+      "started": { "from": ["started"], "as": "number" },
+      "finished": { "from": ["finished"], "as": "number" }
+    }
+  },
+  "step": {
+    "kind": "object",
+    "describe": "A step of a workflow",
+    "$comment": "Whether a failure was declared ignorable (`failure: ignore`) is not in the API: the field is `json:\"-\"` on the server.",
+    "fields": {
+      "id": { "from": ["id"], "as": "number", "required": true },
+      "name": { "from": ["name"], "as": "text", "required": true },
+      "state": { "from": ["state"], "as": "text", "required": true },
+      "error": { "from": ["error"], "as": "text" },
+      "exitCode": { "from": ["exit_code"], "as": "number" },
+      "type": { "from": ["type"], "as": "text" },
+      "started": { "from": ["started"], "as": "number" },
+      "finished": { "from": ["finished"], "as": "number" }
+    }
+  },
+  "logEntry": {
+    "kind": "object",
+    "describe": "A line of a step's log",
+    "$comment": "`data` is base64 of the line (Go's encoding of a byte slice). `type` is 0 stdout, 1 stderr, 2 exit code, 3 metadata, 4 progress.",
+    "fields": {
+      "line": { "from": ["line"], "as": "number" },
+      "type": { "from": ["type"], "as": "number" },
+      "data": { "from": ["data"], "as": "text" }
+    }
+  }
+}

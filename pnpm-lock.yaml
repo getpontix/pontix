@@ -142,6 +142,12 @@ importers:
         specifier: workspace:^
         version: link:../../packages/core
 
+  adapters/woodpecker:
+    devDependencies:
+      '@pontix/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+
   packages/cli:
     dependencies:
       '@pontix/core':

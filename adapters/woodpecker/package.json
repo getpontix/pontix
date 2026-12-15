@@ -1,0 +1,56 @@
+{
+  "name": "@pontix/adapter-woodpecker",
+  "version": "0.1.0",
+  "description": "Pontix connector for Woodpecker CI: lists your repos and pipelines, reads one pipeline in full and explains why one failed, read-only, on a server you host.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "woodpecker",
+    "ci"
+  ],
+  "pontix": {
+    "displayName": "Woodpecker CI",
+    "category": "developer",
+    "icon": "https://woodpecker-ci.org/img/favicon.ico",
+    "descriptions": {
+      "en": "Lists your repos and pipelines on your own Woodpecker server and explains why a build failed.",
+      "es": "Lista tus repos y pipelines de tu propio servidor Woodpecker y explica por qué falló una build."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/woodpecker"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "mappers.json",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  }
+}
