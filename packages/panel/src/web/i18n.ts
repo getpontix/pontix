@@ -301,7 +301,16 @@ export interface Strings {
   readonly connectFile: string;
   readonly connectPlatform: string;
   readonly connectPlatformNames: Readonly<Record<"macos" | "linux" | "windows", string>>;
-  readonly connectKeychainHint: string;
+  /** Above the Claude Code command, in order: run it, give it the token, check it. */
+  readonly connectStepRun: string;
+  readonly connectStepTokenMac: string;
+  readonly connectStepTokenLinux: string;
+  /** Where the token ends up. */
+  readonly connectKeychainMac: string;
+  readonly connectKeychainLinux: string;
+  /** Followed by the address the command points to. */
+  readonly connectCommandTarget: string;
+  readonly connectCheckClaude: string;
   readonly connectCursorEnv: string;
   readonly connectDesktopFile: string;
   readonly connectWindowsEnv: string;
@@ -594,6 +603,69 @@ export interface Strings {
   readonly agoDays: string;
   readonly colWhen: string;
   readonly lastCall: string;
+
+  /** Step 2 of the first-run guide. */
+  readonly guideConnect: {
+    readonly title: string;
+    readonly sub: string;
+    readonly waiting: string;
+    readonly waitingHint: string;
+    readonly connected: string;
+    /** `{a}` is the name the client gave itself, which is not verified. */
+    readonly connectedAs: string;
+    readonly unsupported: string;
+    readonly exampleIntro: string;
+    readonly exampleGeneral: string;
+    readonly finish: string;
+    readonly back: string;
+    readonly finishNote: string;
+  };
+
+  // First-run guide
+  readonly guide: {
+    readonly title: string;
+    readonly what: string;
+    /** `{a}` is the step, `{b}` how many there are. */
+    readonly stepOf: string;
+    readonly skip: string;
+    readonly skipLabel: string;
+    readonly language: string;
+    readonly step1Title: string;
+    readonly step1Sub: string;
+    readonly connectors: Readonly<Record<"fuel" | "renfe", { readonly what: string; readonly example: string }>>;
+    /** `{a}` is an example question. */
+    readonly example: string;
+    readonly install: string;
+    readonly installing: string;
+    readonly installHint: string;
+    readonly continueWithout: string;
+    readonly continueOn: string;
+    readonly catalogLink: string;
+    readonly catalogNote: string;
+    readonly offline: string;
+    readonly rowInstalled: string;
+    readonly rowOff: string;
+    readonly rowUnfit: string;
+    readonly rowManual: string;
+    readonly rowOffline: string;
+    readonly rowMissing: string;
+    readonly statusWaiting: string;
+    readonly statusInstalling: string;
+    readonly statusEnabling: string;
+    readonly statusDone: string;
+    readonly statusRestart: string;
+    /** `{a}` is the reason, already in plain words. */
+    readonly statusFailed: string;
+    readonly retry: string;
+    readonly errors: Readonly<Record<"registry_unavailable" | "no_compatible_version" | "unknown_connector" | "network" | "enable" | "other", string>>;
+    /** `{a}` is the connector's name. */
+    readonly announceInstalling: string;
+    readonly announceDone: string;
+    readonly announceRestart: string;
+    readonly announceFailed: string;
+    readonly announceSummary: string;
+    readonly saveFailed: string;
+  };
 }
 
 /**
@@ -908,8 +980,15 @@ export const STRINGS: Record<Locale, Strings> = {
     connectFile: "Add to {a}",
     connectPlatform: "System",
     connectPlatformNames: { macos: "macOS", linux: "Linux", windows: "Windows" },
-    connectKeychainHint:
-      "Copy the token above first: the command asks for it (twice on macOS) and keeps it in your system keychain, never in a file.",
+    connectStepRun: "Copy the command below, paste it in a terminal and press Enter.",
+    connectStepTokenMac:
+      "macOS asks for “password data for new item”. Come back here, copy the token above and paste it there, not a password of your own. Paste it again when it asks you to retype it. Nothing shows while you paste, which is normal.",
+    connectStepTokenLinux:
+      "The terminal asks for a password. Come back here, copy the token above and paste it there, not a password of your own, then press Enter. Nothing shows while you paste, which is normal.",
+    connectKeychainMac: "The token stays in your system keychain, never in a file.",
+    connectKeychainLinux: "The token stays in your system keyring, never in a file.",
+    connectCommandTarget: "This command connects Claude Code to this address. If you run more than one Pontix, check that it is the one you mean:",
+    connectCheckClaude: "To check it worked, type /mcp in Claude Code: pontix should be listed as connected.",
     connectCursorEnv: "Cursor must see PONTIX_AUTH: set it where the app starts, not only in a terminal.",
     connectDesktopFile: "Claude Desktop cannot read the token from elsewhere: it stays in this file. Keep the file private.",
     connectWindowsEnv: "setx stores it for your user; open a new terminal afterwards.",
@@ -1187,6 +1266,78 @@ export const STRINGS: Record<Locale, Strings> = {
     agoDays: "{n}d ago",
     colWhen: "When",
     lastCall: "last call {a}",
+
+    guideConnect: {
+      title: "Connect your AI",
+      sub: "Choose the AI app you use and follow the steps below.",
+      waiting: "Waiting for your AI to connect…",
+      waitingHint: "This changes by itself once your AI app connects. You can finish at any time.",
+      connected: "Connected",
+      connectedAs: "Connected (it calls itself “{a}”)",
+      unsupported: "This version of Pontix cannot tell you when your AI connects. Follow the steps, check in your AI app, then press Finish.",
+      exampleIntro: "Try asking your AI:",
+      exampleGeneral: "What can you do with Pontix?",
+      finish: "Finish",
+      back: "Back",
+      finishNote: "You can come back to these steps at any time from Connect.",
+    },
+
+    guide: {
+      title: "Welcome to Pontix",
+      what: "Pontix lets your AI assistant use real services, such as fuel prices or train times, through connectors you choose.",
+      stepOf: "Step {a} of {b}",
+      skip: "Skip",
+      skipLabel: "Skip this guide and go to Pontix",
+      language: "Language",
+      step1Title: "What do you want to connect?",
+      step1Sub: "These two need no account, no password and no sign-in. Nothing is installed until you press Install.",
+      connectors: {
+        fuel: {
+          what: "Finds the cheapest fuel near a place in Spain, and the prices at one petrol station.",
+          example: "Where is the cheapest diesel near Valencia?",
+        },
+        renfe: {
+          what: "Looks up Renfe train times, fares and how a train is running.",
+          example: "Which trains go from Madrid to Seville tomorrow morning?",
+        },
+      },
+      example: "You could ask: “{a}”",
+      install: "Install",
+      installing: "Installing…",
+      installHint: "Tick the ones you want, or continue without installing.",
+      continueWithout: "Continue without installing",
+      continueOn: "Continue",
+      catalogLink: "See all connectors",
+      catalogNote: "This ends the guide and opens the Catalog.",
+      offline: "Pontix cannot reach the connector catalog right now, so it cannot install anything. You can continue and add connectors later from the Catalog.",
+      rowInstalled: "Already installed and on.",
+      rowOff: "Already installed, not turned on yet. Install will turn it on.",
+      rowUnfit: "No version of this connector works with this Pontix yet.",
+      rowManual: "Pontix cannot install this one for you. Use the Catalog to see how.",
+      rowOffline: "Not available while the catalog is offline.",
+      rowMissing: "Not available in the catalog right now.",
+      statusWaiting: "Waiting…",
+      statusInstalling: "Installing…",
+      statusEnabling: "Turning it on…",
+      statusDone: "Installed and on.",
+      statusRestart: "Installed. Restart Pontix to turn it on.",
+      statusFailed: "Could not finish: {a}",
+      retry: "Try again",
+      errors: {
+        registry_unavailable: "Pontix could not reach the connector catalog. Check your internet connection.",
+        no_compatible_version: "No version of this connector works with this Pontix yet.",
+        unknown_connector: "This connector is not in the catalog.",
+        network: "Pontix did not answer.",
+        enable: "It was installed, but turning it on failed.",
+        other: "Something went wrong while installing it.",
+      },
+      announceInstalling: "Installing {a}…",
+      announceDone: "{a} is installed and on.",
+      announceRestart: "{a} is installed. Restart Pontix to turn it on.",
+      announceFailed: "{a} could not be installed.",
+      announceSummary: "{a} of {b} done.",
+      saveFailed: "Could not save that you finished the guide. It may appear again.",
+    },
   },
 
   es: {
@@ -1497,8 +1648,15 @@ export const STRINGS: Record<Locale, Strings> = {
     connectFile: "Añade a {a}",
     connectPlatform: "Sistema",
     connectPlatformNames: { macos: "macOS", linux: "Linux", windows: "Windows" },
-    connectKeychainHint:
-      "Copia primero el token de arriba: el comando te lo pide (dos veces en macOS) y lo guarda en el llavero del sistema, nunca en un archivo.",
+    connectStepRun: "Copia el comando de abajo, pégalo en una terminal y pulsa Intro.",
+    connectStepTokenMac:
+      "macOS pide «password data for new item» (los datos de la contraseña). Vuelve aquí, copia el token de arriba y pégalo allí, no una contraseña tuya. Pégalo otra vez cuando te pida repetirlo. No se ve nada mientras pegas, y es normal.",
+    connectStepTokenLinux:
+      "La terminal pide una contraseña. Vuelve aquí, copia el token de arriba y pégalo allí, no una contraseña tuya, y pulsa Intro. No se ve nada mientras pegas, y es normal.",
+    connectKeychainMac: "El token se queda en el llavero del sistema, nunca en un archivo.",
+    connectKeychainLinux: "El token se queda en el llavero del sistema, nunca en un archivo.",
+    connectCommandTarget: "Este comando conecta Claude Code a esta dirección. Si usas más de un Pontix, comprueba que es el que quieres:",
+    connectCheckClaude: "Para comprobar que funcionó, escribe /mcp en Claude Code: pontix debería aparecer como conectado.",
     connectCursorEnv: "Cursor debe ver PONTIX_AUTH: defínela donde se inicia la aplicación, no solo en una terminal.",
     connectDesktopFile: "Claude Desktop no puede leer el token de otro sitio: se queda en este archivo. Mantén el archivo privado.",
     connectWindowsEnv: "setx la guarda para tu usuario; abre una terminal nueva después.",
@@ -1777,6 +1935,78 @@ export const STRINGS: Record<Locale, Strings> = {
     agoDays: "hace {n}d",
     colWhen: "Cuándo",
     lastCall: "última llamada {a}",
+
+    guideConnect: {
+      title: "Conecta tu IA",
+      sub: "Elige la aplicación de IA que usas y sigue los pasos de abajo.",
+      waiting: "Esperando a que tu IA se conecte…",
+      waitingHint: "Esto cambia solo cuando tu aplicación de IA se conecta. Puedes terminar en cualquier momento.",
+      connected: "Conectado",
+      connectedAs: "Conectado (se llama a sí mismo «{a}»)",
+      unsupported: "Esta versión de Pontix no puede avisarte cuando tu IA se conecta. Sigue los pasos, compruébalo en tu aplicación de IA y pulsa Terminar.",
+      exampleIntro: "Prueba a preguntarle a tu IA:",
+      exampleGeneral: "¿Qué puedes hacer con Pontix?",
+      finish: "Terminar",
+      back: "Atrás",
+      finishNote: "Puedes volver a estos pasos cuando quieras desde Conectar.",
+    },
+
+    guide: {
+      title: "Te damos la bienvenida a Pontix",
+      what: "Pontix permite que tu asistente de IA use servicios reales, como los precios de los combustibles o los horarios de trenes, mediante los conectores que elijas.",
+      stepOf: "Paso {a} de {b}",
+      skip: "Saltar",
+      skipLabel: "Saltar esta guía e ir a Pontix",
+      language: "Idioma",
+      step1Title: "¿Qué quieres conectar?",
+      step1Sub: "Estos dos no necesitan cuenta, contraseña ni inicio de sesión. No se instala nada hasta que pulses Instalar.",
+      connectors: {
+        fuel: {
+          what: "Encuentra el combustible más barato cerca de un lugar de España y los precios de una gasolinera.",
+          example: "¿Dónde está el diésel más barato cerca de Valencia?",
+        },
+        renfe: {
+          what: "Consulta horarios y tarifas de trenes de Renfe y cómo va un tren.",
+          example: "¿Qué trenes hay de Madrid a Sevilla mañana por la mañana?",
+        },
+      },
+      example: "Podrías preguntar: «{a}»",
+      install: "Instalar",
+      installing: "Instalando…",
+      installHint: "Marca los que quieras, o continúa sin instalar.",
+      continueWithout: "Continuar sin instalar",
+      continueOn: "Continuar",
+      catalogLink: "Ver todos los conectores",
+      catalogNote: "Esto termina la guía y abre el Catálogo.",
+      offline: "Pontix no puede llegar ahora al catálogo de conectores, así que no puede instalar nada. Puedes continuar y añadir conectores más tarde desde el Catálogo.",
+      rowInstalled: "Ya está instalado y activado.",
+      rowOff: "Ya está instalado, pero aún no está activado. Instalar lo activará.",
+      rowUnfit: "Todavía no hay una versión de este conector que funcione con este Pontix.",
+      rowManual: "Pontix no puede instalar este por ti. Mira en el Catálogo cómo hacerlo.",
+      rowOffline: "No disponible mientras el catálogo no responde.",
+      rowMissing: "No disponible en el catálogo en este momento.",
+      statusWaiting: "En espera…",
+      statusInstalling: "Instalando…",
+      statusEnabling: "Activándolo…",
+      statusDone: "Instalado y activado.",
+      statusRestart: "Instalado. Reinicia Pontix para activarlo.",
+      statusFailed: "No se pudo terminar: {a}",
+      retry: "Intentar de nuevo",
+      errors: {
+        registry_unavailable: "Pontix no pudo llegar al catálogo de conectores. Revisa tu conexión a internet.",
+        no_compatible_version: "Todavía no hay una versión de este conector que funcione con este Pontix.",
+        unknown_connector: "Este conector no está en el catálogo.",
+        network: "Pontix no respondió.",
+        enable: "Se instaló, pero no se pudo activar.",
+        other: "Algo salió mal al instalarlo.",
+      },
+      announceInstalling: "Instalando {a}…",
+      announceDone: "{a} está instalado y activado.",
+      announceRestart: "{a} está instalado. Reinicia Pontix para activarlo.",
+      announceFailed: "No se pudo instalar {a}.",
+      announceSummary: "{a} de {b} listos.",
+      saveFailed: "No se pudo guardar que terminaste la guía. Puede que vuelva a aparecer.",
+    },
   },
 };
 

@@ -1,6 +1,6 @@
 import type { FieldConfirmation } from "../confirmations.js";
 import { AREA, REF } from "./download.js";
-import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, StartupInstallStatus, UpdatesAnswer, UploadAnswer } from "./contract.js";
+import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, GuideAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, StartupInstallStatus, UpdatesAnswer, UploadAnswer } from "./contract.js";
 
 export type { LoginEvent };
 
@@ -780,6 +780,40 @@ export async function deleteFile(area: string, kind: "stored" | "upload", ref: s
       method: "DELETE",
       headers: header(token),
     });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the first-run guide is waiting, and the signal that an AI client
+ * connected. Null on any failure, which the page treats as "no guide": a panel
+ * that cannot answer this must still open on its normal screen.
+ */
+export async function loadGuide(): Promise<GuideAnswer | null> {
+  try {
+    const answer = await readOrNull<{ pending?: unknown; connection?: { supported?: unknown; lastAt?: unknown; client?: unknown } }>("/api/guide");
+    if (answer === null || answer.pending !== true) return answer === null ? null : { pending: false };
+    const connection = answer.connection;
+    return {
+      pending: true,
+      // An older panel has no such block: it supports nothing, and says nothing.
+      connection: {
+        supported: connection?.supported === true,
+        ...(typeof connection?.lastAt === "number" ? { lastAt: connection.lastAt } : {}),
+        ...(typeof connection?.client === "string" ? { client: connection.client } : {}),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Ends the guide for good. False when the server could not record it. */
+export async function finishGuide(token: string | null): Promise<boolean> {
+  try {
+    const response = await fetch("/api/guide/finish", { method: "POST", headers: { "content-type": "application/json", ...header(token) }, body: "{}" });
     return response.ok;
   } catch {
     return false;

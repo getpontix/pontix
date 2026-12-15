@@ -363,7 +363,7 @@ describe("the page's own code, served as files", () => {
     // one piece of artwork left in the markup is the static brand mark, and an
     // SVG is a place a script can hide: it may carry neither a script element
     // nor an event-handler attribute.
-    expect(html.match(/<svg/g) ?? []).toHaveLength(2);
+    expect(html.match(/<svg/g) ?? []).toHaveLength(3);
     for (const svg of html.match(/<svg[\s\S]*?<\/svg>/g) ?? []) {
       expect(svg).not.toMatch(/<script|\son[a-z]+=/i);
     }

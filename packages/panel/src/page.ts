@@ -44,6 +44,15 @@ ${STYLES}
   <div id="gateBody"></div>
 </section>
 
+<div class="guide hidden" id="guide">
+  <header class="guide-top">
+    ${MARK}
+    <div class="guide-tools" id="guideTools"></div>
+  </header>
+  <main class="guidebox" id="guideBody"></main>
+  <p class="sr" id="guideLive" role="status" aria-live="polite"></p>
+</div>
+
 <div class="shell hidden" id="shell">
   <aside class="rail">
     ${MARK}

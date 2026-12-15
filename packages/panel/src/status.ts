@@ -38,6 +38,51 @@ export interface Activity {
    * server that does not report it, which is not the same as off: show nothing.
    */
   readonly allowThirdPartyData?: boolean;
+  /**
+   * When an authenticated MCP client last completed the handshake with the
+   * server, and what it called itself. Absent from a server that does not
+   * report it, which is not the same as "nobody connected": say nothing then.
+   */
+  readonly clients?: ClientSignal;
+}
+
+/** What the status file says about MCP clients. Metadata only: no token, address or argument. */
+export interface ClientSignal {
+  /** How many handshakes this server run has seen. */
+  readonly count: number;
+  readonly lastAt?: number;
+  /** The client's own claim about its name: untrusted, already cleaned and shortened. */
+  readonly lastName?: string;
+}
+
+const MAX_CLIENT_NAME = 64;
+
+/**
+ * The client's self-declared name, made safe to keep and to show.
+ *
+ * It is whatever the client chose to send, so it is cleaned again here even
+ * though the server cleaned it: the file is not trusted either. Control and
+ * format characters go (they can hide text or break a line), whitespace
+ * collapses, and the length is capped by characters, not bytes. Markup is not
+ * stripped, because the page escapes everything it draws.
+ */
+export function cleanClientName(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+  const shortened = [...cleaned].slice(0, MAX_CLIENT_NAME).join("").trim();
+  return shortened === "" ? undefined : shortened;
+}
+
+function readClients(raw: unknown): ClientSignal | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { count, lastAt, lastName } = raw as { count?: unknown; lastAt?: unknown; lastName?: unknown };
+  if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return undefined;
+  const name = cleanClientName(lastName);
+  return {
+    count,
+    ...(typeof lastAt === "number" && Number.isFinite(lastAt) ? { lastAt } : {}),
+    ...(name === undefined ? {} : { lastName: name }),
+  };
 }
 
 /**
@@ -57,8 +102,10 @@ export function readActivity(path: string): Activity {
       updatedAt?: number;
       pid?: number;
       allowThirdPartyData?: unknown;
+      clients?: unknown;
       events?: unknown;
     };
+    const clients = readClients(parsed.clients);
     const events = Array.isArray(parsed.events) ? (parsed.events as CallEvent[]) : [];
     return {
       reported: true,
@@ -66,6 +113,7 @@ export function readActivity(path: string): Activity {
       ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
       ...(typeof parsed.pid === "number" ? { pid: parsed.pid, running: alive(parsed.pid) } : {}),
       ...(typeof parsed.allowThirdPartyData === "boolean" ? { allowThirdPartyData: parsed.allowThirdPartyData } : {}),
+      ...(clients === undefined ? {} : { clients }),
       events,
       ageMs: Date.now() - statSync(path).mtimeMs,
     };

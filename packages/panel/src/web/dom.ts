@@ -83,15 +83,93 @@ export function fillLanguagePicker(locale: Locale): void {
   ).join("");
 }
 
-/** Which of the two top-level screens is showing. */
-export function show(which: "gate" | "shell"): void {
+/** Which of the top-level screens is showing. */
+export function show(which: "gate" | "shell" | "guide"): void {
   el("gate").classList.toggle("hidden", which !== "gate");
   el("shell").classList.toggle("hidden", which !== "shell");
-  // The update bar belongs to the signed-in page only.
-  if (which === "gate") {
+  el("guide").classList.toggle("hidden", which !== "guide");
+  // The update bar belongs to the signed-in panel only.
+  if (which !== "shell") {
     el("updateBar").classList.add("hidden");
     el("updateDialog").classList.add("hidden");
   }
+}
+
+/** What identifies a control across a redraw: its own id, or the attribute that says what it does. */
+const FOCUS_ATTRIBUTES = [
+  "data-guide-pick",
+  "data-guide-retry",
+  "data-guide-install",
+  "data-guide-continue",
+  "data-guide-finish",
+  "data-guide-back",
+  "data-guide-skip",
+  "data-guide-catalog",
+  "data-client",
+  "data-platform",
+  "data-reveal",
+  "data-copy-url",
+  "data-copy-token",
+  "data-copy-part",
+] as const;
+
+/** A selector that finds the same control again after its markup was replaced, or null when there is none to find. */
+function focusSelector(element: Element | null): string | null {
+  if (element === null) return null;
+  if (element.id !== "") return `#${CSS.escape(element.id)}`;
+  for (const name of FOCUS_ATTRIBUTES) {
+    const value = element.getAttribute(name);
+    if (value !== null) return `[${name}="${CSS.escape(value)}"]`;
+  }
+  return null;
+}
+
+/**
+ * Draws the first-run guide.
+ *
+ * Replacing markup drops focus, so where it goes is decided here: to the step's
+ * heading when the step changed, back to the same control after a redraw (the
+ * heading when that control is gone or has become disabled), and to the first
+ * thing left to do after an install run. Scroll is put back, and a redraw never
+ * scrolls to bring focus into view: a poll must not move the page.
+ */
+export function paintGuide(markup: { readonly tools: string; readonly body: string }, focus: "heading" | "keep" | "next"): void {
+  const root = el("guide");
+  const body = el("guideBody");
+  const inside = root.contains(document.activeElement);
+  const before = inside ? focusSelector(document.activeElement) : null;
+  const scrolled = window.scrollY;
+
+  el("guideTools").innerHTML = markup.tools;
+  body.innerHTML = markup.body;
+
+  const heading = body.querySelector<HTMLElement>("#guide-step-title");
+  const usable = (target: HTMLElement | null): target is HTMLElement => target !== null && (target as HTMLButtonElement).disabled !== true;
+  if (focus === "heading") {
+    window.scrollTo(0, 0);
+    heading?.focus();
+    return;
+  }
+  if (focus === "next") {
+    const next = body.querySelector<HTMLElement>("[data-guide-retry]") ?? body.querySelector<HTMLElement>("[data-guide-continue]");
+    if (usable(next)) next.focus({ preventScroll: true });
+  } else if (inside) {
+    const same = before === null ? null : root.querySelector<HTMLElement>(before);
+    if (usable(same)) same.focus({ preventScroll: true });
+    else heading?.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, scrolled);
+}
+
+/** Replaces one element's contents and nothing else, so focus and scroll are untouched. */
+export function patchGuide(id: string, markup: string): void {
+  const target = document.getElementById(id);
+  if (target !== null) target.innerHTML = markup;
+}
+
+/** Says something to a screen reader without moving focus. */
+export function announce(text: string): void {
+  el("guideLive").textContent = text;
 }
 
 /**

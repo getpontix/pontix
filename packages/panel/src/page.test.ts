@@ -98,11 +98,12 @@ describe("the document and the code that runs in it", () => {
     // Matching the visible text with the markup removed is what catches that.
     const visible = html.replace(/<[^>]+>/g, "").toLowerCase();
     expect(visible).not.toContain("conduit");
-    expect(html.match(/class="mark"/g) ?? []).toHaveLength(2);
+    // The sign-in gate, the first-run guide and the rail each carry the mark.
+    expect(html.match(/class="mark"/g) ?? []).toHaveLength(3);
     expect(visible.match(/pontix/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
     // The mark is a flex row, and a word split across two of its children is
     // drawn with the row's gap in the middle of it: "PON  TIX".
-    expect(html.match(/<span class="name">pon<span>tix<\/span><\/span>/g) ?? []).toHaveLength(2);
+    expect(html.match(/<span class="name">pon<span>tix<\/span><\/span>/g) ?? []).toHaveLength(3);
   });
 
   it("draws its mark inline, so the image policy has nothing to allow", () => {
@@ -112,7 +113,7 @@ describe("the document and the code that runs in it", () => {
     // image fetch, so the mark needs no change to the policy.
     expect(html).not.toMatch(/src="data:/);
     const logos = html.match(/<svg class="logo"[^>]*>/g) ?? [];
-    expect(logos).toHaveLength(2);
+    expect(logos).toHaveLength(3);
     // Each one, not merely somewhere on the page: the word beside it already
     // says the name, and a screen reader should not announce a drawing too.
     for (const logo of logos) {

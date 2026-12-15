@@ -2,6 +2,7 @@ import type { Locale } from "./i18n.js";
 import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId, Platform } from "./client-snippets.js";
 import { emptyPane, type McpPane } from "./mcp-types.js";
+import { emptyGuide, type GuideState } from "./guide.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section, StartupInstallStatus } from "./contract.js";
 
 /**
@@ -86,6 +87,8 @@ export interface AppState {
   filesUploading: boolean;
   /** The MCP servers pane: what the panel listed, the form being filled in, the tests and tool pickers open. */
   mcp: McpPane;
+  /** The first-run guide: whether it is showing, which step, what was ticked and how the installs went. */
+  guide: GuideState;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -124,6 +127,7 @@ export function emptyState(locale: Locale): AppState {
     filesArea: "",
     filesUploading: false,
     mcp: emptyPane(),
+    guide: emptyGuide(),
   };
 }
 
