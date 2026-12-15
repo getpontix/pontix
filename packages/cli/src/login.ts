@@ -9,6 +9,7 @@ import {
   resolveBrowserLogin,
   resolveClientId,
   ServerUrlError,
+  type ServerUrlProblem,
   serverUrlField,
   validateBrowserLoginSpec,
   type Adapter,
@@ -54,7 +55,7 @@ export interface RunLoginDeps {
    * Replaces the browser of a `browserLogin` connector: resolves with the value
    * of the declared response field, or rejects. Tests inject one.
    */
-  readonly captureField?: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>;
+  readonly captureField?: (spec: BrowserLoginSpec, signal: AbortSignal, options?: CaptureOptions) => Promise<string>;
   readonly io?: LoginIo;
   /** Opens the authorization URL of a loopback sign-in; tests inject one so no browser starts. */
   readonly openUrl?: (url: string) => void;
@@ -79,6 +80,15 @@ export interface RunLoginDeps {
 }
 
 export { resolveCdpEndpoint };
+
+/** How a browser capture treats a page it cannot open. */
+export interface CaptureOptions {
+  /** The address is the person's own: a server that cannot be reached ends the wait with a message. */
+  readonly selfHosted?: boolean;
+}
+
+/** Navigation errors that mean the server cannot be reached, as opposed to an aborted navigation (a redirect). */
+const UNREACHABLE = /ERR_(NAME_NOT_RESOLVED|CONNECTION_REFUSED|CONNECTION_TIMED_OUT|CONNECTION_RESET|ADDRESS_UNREACHABLE|NETWORK_UNREACHABLE|INTERNET_DISCONNECTED|CERT_|SSL_|TLS_)|NS_ERROR_(UNKNOWN_HOST|CONNECTION_REFUSED|NET_)|SEC_ERROR|SSL_ERROR/;
 
 /** Where the person watches that browser; only used to say so. */
 const VIEW_URL = "PONTIX_LOGIN_VIEW_URL";
@@ -505,7 +515,10 @@ async function runInteractiveLogin(
     for (const [field, value] of entries) {
       assertPersistable(id, adapter.credentials, field, value);
       const envName = fromEnv.get(field);
-      if (envName === undefined) {
+      // The address is always recorded, even when the environment supplied it:
+      // the token is only good for the server it came from, and the store must
+      // say which, so a change of address can drop what belonged to the other.
+      if (envName === undefined || field === serverUrlField(adapter.credentials)?.name) {
         toWrite.push([field, value]);
         continue;
       }
@@ -524,15 +537,24 @@ async function runInteractiveLogin(
   // what belonged to a previous address: its token must not be sent to the new
   // one. A single write is all or nothing by itself.
   const dropped: string[] = [];
-  if (serverUrlField(adapter.credentials) !== undefined && toWrite.length > 0) {
+  const urlName = serverUrlField(adapter.credentials)?.name;
+  if (urlName !== undefined && toWrite.length > 0) {
     try {
       store.update(id, account, (read) => {
+        // A sign-in can last minutes. If the saved address changed meanwhile
+        // (saved in the panel, say), this login belongs to the old one and must
+        // not overwrite the newer save or its secrets.
+        if (read(urlName) !== previous.get(urlName)) throw new StaleLogin();
         const plan = planCredentialWrite(adapter.credentials, Object.fromEntries(toWrite), read);
         for (const field of plan.forget) if (read(field) !== undefined) dropped.push(field);
         return plan;
       });
     } catch (error) {
-      io.err(`Could not store the credentials: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`);
+      io.err(
+        error instanceof StaleLogin
+          ? `The saved server address changed while you were signing in. Nothing was stored: run pontix login ${id} again.`
+          : `Could not store the credentials: ${error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
+      );
       return 1;
     }
     const kept = entries.filter(([field]) => !toWrite.some(([written]) => written === field));
@@ -582,6 +604,9 @@ async function runInteractiveLogin(
   return 0;
 }
 
+/** The saved server address is not the one this login started from. */
+class StaleLogin extends Error {}
+
 /** Whether a value a login produced is the one already supplied; a server URL is compared as normalised. */
 function sameValue(adapter: Adapter<AdapterSession>, field: string, supplied: string | undefined, produced: string): boolean {
   if (supplied === produced) return true;
@@ -606,7 +631,7 @@ function sameValue(adapter: Adapter<AdapterSession>, field: string, supplied: st
 function browserSignIn(
   adapter: Adapter<AdapterSession>,
   declared: BrowserLoginSpec,
-  captureField: (spec: BrowserLoginSpec, signal: AbortSignal) => Promise<string>,
+  captureField: (spec: BrowserLoginSpec, signal: AbortSignal, options?: CaptureOptions) => Promise<string>,
   env: NodeJS.ProcessEnv,
   account: string | undefined,
   confirmAddress: boolean,
@@ -621,7 +646,7 @@ function browserSignIn(
       serverUrl = await settleServerUrl(io, current[urlField.name], fixed ? variable : undefined, confirmAddress, es);
     }
     const spec = resolveBrowserLogin(declared, adapter.credentials, serverUrl);
-    const host = new URL(spec.startUrl as string).host;
+    const host = new URL(spec.startUrl).host;
     // With a sidecar the window is not on this machine, so "a window will open"
     // would send the person looking in the wrong place. The panel shows the
     // view address as a link; a terminal user gets it from this line.
@@ -633,13 +658,28 @@ function browserSignIn(
           ? `Se abrirá una ventana del navegador en ${host}. Inicia sesión allí; la ventana se cerrará sola cuando termines.`
           : `A browser window will open on ${host}. Sign in there; the window closes by itself when you are done.`,
     );
-    const captured = await captureField(spec, io.signal);
+    // Only an address the person typed can be wrong: a connector's own fixed
+    // address keeps the behaviour it always had.
+    const captured =
+      urlField === undefined ? await captureField(spec, io.signal) : await captureField(spec, io.signal, { selfHosted: true });
     return {
       [spec.capture.into]: captured,
       ...(urlField === undefined || serverUrl === undefined ? {} : { [urlField.name]: serverUrl }),
     };
   };
 }
+
+const SERVER_URL_ES: Record<ServerUrlProblem, string> = {
+  empty: "La dirección del servidor está vacía. Escribe la de tu servidor, por ejemplo https://ci.ejemplo.com.",
+  not_url: "La dirección del servidor no es una dirección. Escríbela completa, por ejemplo https://ci.ejemplo.com.",
+  not_https: "La dirección del servidor debe empezar por https://. No se admite http sin cifrar.",
+  userinfo: "La dirección del servidor no puede incluir usuario ni contraseña.",
+  query: "La dirección del servidor no puede incluir parámetros (?...).",
+  fragment: "La dirección del servidor no puede incluir un fragmento (#...).",
+  bad_path:
+    "La ruta de la dirección del servidor no está permitida: sin segmentos vacíos, ni . ni .., ni barras invertidas, barras codificadas o puntos codificados.",
+  too_long: "La dirección del servidor es demasiado larga.",
+};
 
 /** How many times a mistyped address is asked for again before the login gives up. */
 const ADDRESS_ATTEMPTS = 3;
@@ -660,10 +700,13 @@ async function settleServerUrl(
   confirm: boolean,
   es: boolean,
 ): Promise<string> {
+  // Said by the stable code core gives, in the language the prompt speaks.
   const reject = (error: unknown): Error =>
     new Error(
       error instanceof ServerUrlError
-        ? error.message
+        ? es
+          ? SERVER_URL_ES[error.code]
+          : error.message
         : es
           ? "La dirección del servidor no es válida."
           : "The server URL is not valid.",
@@ -865,9 +908,9 @@ export async function captureWithBrowser(
 }
 
 /** Real capture for a `browserLogin` connector: Playwright, built lazily like the OAuth one. */
-async function browserCaptureField(spec: BrowserLoginSpec, signal: AbortSignal): Promise<string> {
+async function browserCaptureField(spec: BrowserLoginSpec, signal: AbortSignal, options?: CaptureOptions): Promise<string> {
   const pw = await loadPlaywright();
-  return captureFieldWithBrowser(pw, spec, signal);
+  return captureFieldWithBrowser(pw, spec, signal, options);
 }
 
 /**
@@ -886,6 +929,7 @@ export async function captureFieldWithBrowser(
   pw: PwModule,
   spec: BrowserLoginSpec,
   signal: AbortSignal,
+  options: CaptureOptions = {},
 ): Promise<string> {
   if (signal.aborted) throw new Error("Login aborted.");
   // Only a resolved declaration has an address to open.
@@ -938,8 +982,20 @@ export async function captureFieldWithBrowser(
           });
       });
       page.on("close", () => finish(new Error("The browser window was closed before the sign-in finished.")));
+      let loaded = false;
+      page.on("load", () => {
+        loaded = true;
+      });
+      void page.goto(startUrl).catch((error: unknown) => {
+        // Swallowed for a fixed address, as it always was. For one the person
+        // typed, a server that cannot be reached would otherwise leave the wait
+        // running to the timeout with nothing said. An aborted navigation (a
+        // redirect) and anything after the first page are not that. The address
+        // is not in the message.
+        if (options.selfHosted !== true || loaded || !UNREACHABLE.test(String((error as Error | undefined)?.message ?? ""))) return;
+        finish(new Error("Could not reach the server. Check the address, that the server is running, and its certificate. Nothing was stored."));
+      });
     });
-    void page.goto(startUrl).catch(() => undefined);
     return await captured;
   } finally {
     await close();

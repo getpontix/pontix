@@ -227,8 +227,42 @@ describe("pontix login against a self-hosted server", () => {
     expect(t.asked).toEqual([]);
     expect(captured.mock.calls[0]?.[0].startUrl).toBe("https://ci.example.com/sub/user/cli-and-api");
     expect(store.get("ci", "token")).toBe(TOKEN);
-    // The environment keeps supplying the address; nothing shadows it.
-    expect(store.get("ci", "serverUrl")).toBeUndefined();
+    // The address the token came from is recorded, normalised, so a later change of address can drop it.
+    expect(store.get("ci", "serverUrl")).toBe("https://ci.example.com/sub/");
+  });
+
+  it("drops what was saved for another address when the login was pinned to the environment's", async () => {
+    store.set("ci", "backupToken", "for-nobody-in-particular");
+    const h = harness();
+    expect(await login(h, terminal([]), async () => TOKEN, { env: { PONTIX_CI_SERVER_URL: "https://b.example.com" } })).toBe(0);
+    expect(store.get("ci", "serverUrl")).toBe("https://b.example.com/");
+    expect(store.get("ci", "token")).toBe(TOKEN);
+    expect(store.get("ci", "backupToken")).toBeUndefined();
+  });
+
+  it("stores nothing when the saved address changed while the sign-in was open", async () => {
+    store.set("ci", "serverUrl", "https://a.example.com/");
+    store.set("ci", "token", "for-a");
+    const h = harness();
+    const code = await login(h, terminal([""]), async () => {
+      // Saved in the panel meanwhile.
+      store.update("ci", undefined, () => ({ set: { serverUrl: "https://b.example.com/" }, forget: ["token"] }));
+      store.set("ci", "backupToken", "for-b");
+      return TOKEN;
+    });
+    expect(code).toBe(1);
+    expect(h.err.join("\n")).toContain("changed while you were signing in");
+    expect(store.get("ci", "serverUrl")).toBe("https://b.example.com/");
+    expect(store.get("ci", "token")).toBeUndefined();
+    expect(store.get("ci", "backupToken")).toBe("for-b");
+    expect(h.err.join("\n")).not.toContain(TOKEN);
+  });
+
+  it("refuses an address in Spanish by its code, not in English", async () => {
+    const t = terminal(["http://ci.example.com", "https://ci.example.com"], "es");
+    await login(harness(), t, async () => TOKEN);
+    expect(t.said.join("\n")).toContain("debe empezar por https://");
+    expect(t.said.join("\n")).not.toContain("must start with");
   });
 
   it("refuses a bad address in the environment before opening a browser", async () => {
@@ -447,6 +481,61 @@ describe("the browser capture of a text token", () => {
     expect(outcome.error).toBeInstanceOf(Error);
     expect(outcome.error?.message).not.toContain(TOKEN);
     expect(outcome.error?.message).toContain("nothing was stored");
+  });
+
+  describe("a server that cannot be reached", () => {
+    const failing = (message: string) => {
+      const page = new FakePage();
+      page.goto = async () => {
+        throw new Error(message);
+      };
+      const pw = {
+        chromium: { launch: async () => ({ newPage: async () => page, close: async () => undefined }) },
+      } as unknown as Parameters<typeof captureFieldWithBrowser>[0];
+      return { page, pw };
+    };
+
+    it.each(["net::ERR_NAME_NOT_RESOLVED at https://ci.example.com/", "net::ERR_CONNECTION_REFUSED", "net::ERR_CERT_AUTHORITY_INVALID"])(
+      "ends the wait with a message that has no address in it, for %s",
+      async (message) => {
+        const { pw } = failing(message);
+        const error = await captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal, { selfHosted: true }).catch((e: Error) => e);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toContain("Could not reach the server");
+        expect((error as Error).message).not.toContain("ci.example.com");
+      },
+    );
+
+    it("keeps waiting after an aborted navigation, which a redirect causes", async () => {
+      const { page, pw } = failing("net::ERR_ABORTED");
+      const result = captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal, { selfHosted: true });
+      const settled = result.then((value) => ({ value }), (error: Error) => ({ error }));
+      await tick();
+      page.emit("response", response("POST", URL_OK, 200, TOKEN));
+      expect(await settled).toEqual({ value: TOKEN });
+    });
+
+    it("keeps waiting once a page has loaded", async () => {
+      const { page, pw } = failing("net::ERR_CONNECTION_RESET");
+      page.goto = async () => {
+        page.emit("load");
+        throw new Error("net::ERR_CONNECTION_RESET");
+      };
+      const result = captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal, { selfHosted: true });
+      const settled = result.then((value) => ({ value }), (error: Error) => ({ error }));
+      await tick();
+      page.emit("response", response("POST", URL_OK, 200, TOKEN));
+      expect(await settled).toEqual({ value: TOKEN });
+    });
+
+    it("is swallowed for a connector's own fixed address, as before", async () => {
+      const { page, pw } = failing("net::ERR_NAME_NOT_RESOLVED");
+      const result = captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal);
+      const settled = result.then((value) => ({ value }), (error: Error) => ({ error }));
+      await tick();
+      page.emit("response", response("POST", URL_OK, 200, TOKEN));
+      expect(await settled).toEqual({ value: TOKEN });
+    });
   });
 
   it("refuses a declaration that was never resolved", async () => {

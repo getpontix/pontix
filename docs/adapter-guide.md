@@ -515,8 +515,18 @@ saved address Connect says so. The address and the token are stored together.
 different one (or is cleared), every secret and every `setBy: "login"` value
 saved with it is dropped in the same write, in the panel, in `pontix login` and
 per account. Otherwise the old server's token would be sent to the new address.
-A failed sign-in stores nothing, so the old address keeps its old token. A secret
-set by an environment variable is not the store's to drop: change both together.
+A failed sign-in stores nothing, so the old address keeps its old token, and a
+sign-in that ends after the saved address changed (saved in the panel while the
+browser was open) stores nothing either. The sign-in always records the address
+its token came from, **also when that address came from an environment
+variable**, so a later change drops the token with it. If the environment names
+an address that differs from the saved one, the saved secrets and login-made
+values are not used and the error says to sign in again; secrets the environment
+itself supplies are still used.
+
+When the page cannot reach a server the person typed (name not found,
+connection refused, a certificate error), the sign-in ends with a message that
+does not repeat the address. A connector with a fixed `startUrl` behaves as before.
 
 `pontix inspect` reports the field's `kind`, so the panel never loads adapter
 code. An older panel or CLI that does not know the kind shows a plain field.

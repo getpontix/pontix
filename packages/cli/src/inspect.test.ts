@@ -200,6 +200,35 @@ describe("pontix inspect", () => {
     }
   });
 
+  it("reports a server URL field's kind, and nothing for an ordinary field", async () => {
+    const fixture = plantInstalledFixture(
+      "inspect-server-url",
+      `export default {
+  id: "server-url-probe",
+  displayName: "Server URL probe",
+  homepage: "https://www.example.test",
+  sourceKind: "private_api",
+  category: "other",
+  credentials: { fields: [
+    { name: "serverUrl", env: "PONTIX_PROBE_SERVER_URL", description: "u", secret: false, required: true, kind: "serverUrl" },
+    { name: "token", env: "PONTIX_PROBE_TOKEN", description: "t", secret: true, required: true },
+  ] },
+  tools: [],
+  createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }),
+};
+`,
+    );
+    try {
+      const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+      const modules = (JSON.parse(stdout) as { modules: { id: string; credentials: { name: string; kind?: string }[] }[] }).modules;
+      const fields = modules.find((m) => m.id === "server-url-probe")?.credentials ?? [];
+      expect(fields.find((f) => f.name === "serverUrl")?.kind).toBe("serverUrl");
+      expect(fields.find((f) => f.name === "token")).not.toHaveProperty("kind");
+    } finally {
+      fixture.remove();
+    }
+  });
+
   it("says where the CLI itself is installed, for installing connectors beside it", async () => {
     const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
     const cli = (JSON.parse(stdout) as { cli: { install: string; installRoot: string | null } }).cli;
