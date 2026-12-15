@@ -73,7 +73,7 @@ export function commandSteps(state: AppState): string {
   if (state.client !== "claude-code" || state.platform === "windows") return "";
   const t = stringsFor(state);
   const steps = [t.connectStepRun, state.platform === "macos" ? t.connectStepTokenMac : t.connectStepTokenLinux, t.connectCheckClaude];
-  return `<ol class="steps">${steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>`;
+  return `<ol class="snip-steps">${steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>`;
 }
 
 /**

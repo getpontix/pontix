@@ -255,7 +255,7 @@ export const STYLES = `
   .tab{font-family:var(--mono);font-size:.76rem;padding:.35rem .8rem;border-radius:2px;cursor:pointer;background:none;border:1px solid var(--hairline-strong);color:var(--ink-soft)}
   .tab[aria-selected="true"]{border-color:var(--accent);color:var(--accent-bright);background:var(--accent-soft)}
   .snip{margin:0 0 1rem}
-  .steps{margin:0 0 1rem;padding-left:1.4rem;display:grid;gap:.45rem;font-size:.88rem;color:var(--ink-soft)}
+  .snip-steps{margin:0 0 1rem;padding:.8rem 1rem .8rem 1.5rem;border:1px solid var(--hairline-strong);border-radius:2px;background:var(--ground);display:grid;gap:.45rem;font-size:.88rem;color:var(--ink-soft)}
   .snip-bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin-bottom:.3rem}
   .snip pre{margin:0;padding:.8rem 1rem;background:var(--ground);border:1px solid var(--hairline-strong);border-radius:2px;font-family:var(--mono);font-size:.78rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
 
