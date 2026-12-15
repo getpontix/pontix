@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.31.0](https://github.com/getpontix/pontix/compare/pontix@0.30.0...pontix@0.31.0) (2026-12-15)
+
+
+### Features
+
+* **panel:** guide the first run through connectors and connecting an AI ([#197](https://github.com/getpontix/pontix/issues/197)) ([5bf8e87](https://github.com/getpontix/pontix/commit/5bf8e87178b3b5f469c51234010692c5855ecf82))
+* **panel:** reset a forgotten password with one command ([#206](https://github.com/getpontix/pontix/issues/206)) ([fddd80e](https://github.com/getpontix/pontix/commit/fddd80e23cedbd1cf75991beab1ec82082380c7c))
+
+
+### Bug Fixes
+
+* **docker:** store connector icons in a named volume by default ([#199](https://github.com/getpontix/pontix/issues/199)) ([3a611c1](https://github.com/getpontix/pontix/commit/3a611c17b7f49a87f370285ddd33b4fea1bb7363))
+
 ## [0.30.0](https://github.com/getpontix/pontix/compare/pontix@0.29.0...pontix@0.30.0) (2026-12-15)
 
 

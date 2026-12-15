@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.15.0...@pontix/mcp-runtime@0.16.0) (2026-12-15)
+
+
+### Features
+
+* **panel:** guide the first run through connectors and connecting an AI ([#197](https://github.com/getpontix/pontix/issues/197)) ([5bf8e87](https://github.com/getpontix/pontix/commit/5bf8e87178b3b5f469c51234010692c5855ecf82))
+
 ## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.14.0...@pontix/mcp-runtime@0.15.0) (2026-12-15)
 
 
