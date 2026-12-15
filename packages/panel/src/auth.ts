@@ -36,7 +36,7 @@ export interface FrontDoor {
   accepts(cookie: string | undefined): boolean;
 }
 
-function wrongAnswerDelay(): Promise<void> {
+export function wrongAnswerDelay(): Promise<void> {
   return new Promise((wait) => setTimeout(wait, WRONG_PASSPHRASE_DELAY_MS));
 }
 
@@ -148,8 +148,14 @@ export class AccountAuth implements FrontDoor {
   readonly #store: OwnerAccountStore;
   readonly #signer: SessionSigner;
   readonly #logger: Pick<Logger, "warn"> | undefined;
-  /** The last state reported, so a change is logged once and not on every request. */
-  #reported = "valid";
+  /**
+   * The last state reported, so a change is logged once and not on every
+   * request. Undefined until the first look: a file that is valid the first
+   * time anyone looks says nothing, and one that was never valid here must not
+   * later be described as "usable again".
+   */
+  #reported: string | undefined;
+  #everValid = false;
 
   constructor(store: OwnerAccountStore, keyPath?: string, logger?: Pick<Logger, "warn">) {
     this.#store = store;
@@ -193,10 +199,17 @@ export class AccountAuth implements FrontDoor {
     if (state !== this.#reported) {
       const was = this.#reported;
       this.#reported = state;
-      if (this.#logger !== undefined) {
-        const meta = { path: this.#store.path, state, was };
+      const wasEverValid = this.#everValid;
+      if (state === "valid") this.#everValid = true;
+      // Silent only for the very first look finding a good file.
+      if (this.#logger !== undefined && !(state === "valid" && was === undefined)) {
+        const meta = { path: this.#store.path, state, ...(was === undefined ? {} : { was }) };
         this.#logger.warn(
-          state === "valid" ? "pontix-panel: owner account file is usable again" : "pontix-panel: owner account file is not usable, sign-in is refused",
+          state !== "valid"
+            ? "pontix-panel: owner account file is not usable, sign-in is refused"
+            : wasEverValid
+              ? "pontix-panel: owner account file is usable again"
+              : "pontix-panel: owner account file is now usable",
           meta,
         );
       }
@@ -207,6 +220,17 @@ export class AccountAuth implements FrontDoor {
   accepts(cookie: string | undefined): boolean {
     const record = this.#look();
     return record.state === "valid" && this.#signer.accepts(cookie, record.fingerprint);
+  }
+
+  /**
+   * A session for the account as it is on disk now, without asking for the
+   * password again: for the one caller that has just proved more than a
+   * password (the setup code) and created the record. Undefined unless the file
+   * is valid, so it can never mint a session for a state it did not check.
+   */
+  startSession(): Session | undefined {
+    const record = this.#look();
+    return record.state === "valid" ? this.#signer.issue(record.fingerprint) : undefined;
   }
 }
 

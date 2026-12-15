@@ -54,6 +54,18 @@ export const STYLES = `
   .primary:hover{background:var(--accent-bright);border-color:var(--accent-bright);color:#02121c}
   .quiet{background:none;color:var(--accent-bright);border:1px solid var(--hairline-strong);border-radius:2px;padding:.4rem .8rem;font-size:.8rem;cursor:pointer}
   .hint{margin-top:1.2rem;font-size:.78rem;color:var(--ink-faint)}
+  .gate form>label{margin-top:1.1rem}
+  .gate .hint.field{margin:0 0 .5rem;line-height:1.5}
+  .gate input+.hint.field{margin:.6rem 0 0}
+  .gate #gateNote{margin:1.2rem 0 0}
+  .gate .gatenote{margin:0 0 1rem;padding:.55rem .7rem;border:1px solid var(--hairline-strong);background:var(--accent-soft);color:var(--ink);border-radius:2px}
+  .gate .fielderr{margin:.4rem 0 0;font-size:.8rem;color:var(--bad)}
+  .gate input[aria-invalid=true]{border-color:var(--bad)}
+  .gate .pwrow{display:flex;gap:.4rem;align-items:stretch}
+  .gate .pwrow input{flex:1;min-width:0}
+  .gate .pwrow .quiet{flex:none;min-width:4.5rem;margin:0}
+  .gate .primary:disabled{opacity:.6;cursor:default}
+  .gate code{display:inline-block;max-width:100%;overflow-wrap:anywhere}
 
   /* ── Shell ───────────────────────────────────────────────────────────── */
   .shell{display:grid;grid-template-columns:14rem minmax(0,1fr);min-height:100vh}

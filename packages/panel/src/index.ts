@@ -6,6 +6,8 @@ import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
+import { OwnerAccountStore, ownerAccountPath } from "./owner-account.js";
+import { setupBlock } from "./setup.js";
 import { mcpServersRoot } from "./mcp-server-test.js";
 import { startModuleLayer } from "./layer-start.js";
 import { type Sources } from "./modules.js";
@@ -67,9 +69,7 @@ async function main(): Promise<void> {
     canWriteCredentials: secrets !== undefined,
   });
 
-  // Decided up front, with the other refusals, so a missing switch stops the
-  // panel before it opens a socket.
-  const secureCookies = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"]);
+  // A bad port stops the panel here, before it opens a socket.
   const port = readPort(process.env["PONTIX_PANEL_PORT"]);
   // Read once: the browser a connector's human check is passed in.
   const cdpUrl = (process.env["PONTIX_LOGIN_CDP_URL"] ?? "").trim();
@@ -88,6 +88,10 @@ async function main(): Promise<void> {
   const mcpUrl = readViewUrl(process.env["PONTIX_MCP_PUBLIC_URL"], "PONTIX_MCP_PUBLIC_URL");
   // Where the operator's browser reaches this panel; the OAuth redirect goes there.
   const publicUrl = readPublicUrl(process.env["PONTIX_PANEL_PUBLIC_URL"]);
+  // Unset is not a refusal: the public URL decides, and with neither set each
+  // sign-in decides from its own Origin (see resolveSecureCookies). A set but
+  // unrecognised value still stops the panel here.
+  const { secure: secureCookies } = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"], publicUrl);
   const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
   const configPath =
     process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
@@ -134,7 +138,14 @@ async function main(): Promise<void> {
         ...(compatible === undefined ? {} : { latest: compatible }),
       })
     : undefined;
-  const { listen } = createPanel({
+  // Beside the config, like the other state files. Used only when no passphrase is set.
+  const ownerAccount = new OwnerAccountStore(ownerAccountPath(configPath));
+  const { listen, setupCode } = createPanel({
+    // One logger, shared: the MCP servers API uses it, and so does the account
+    // door, which reports there that its file is unusable or that setup closed
+    // (path and reason, never contents). Without it those go nowhere.
+    mcpLogger: { warn: (message, meta) => process.stderr.write(`${message}${meta === undefined ? "" : ` ${JSON.stringify(meta)}`}\n`) },
+    ownerAccount,
     container,
     ...(startupInstaller === undefined ? {} : { startupInstalls: startupInstaller }),
     ...(compatible === undefined ? {} : { compatibleVersion: compatible }),
@@ -188,6 +199,9 @@ async function main(): Promise<void> {
       ? "No front door: PONTIX_PANEL_NO_AUTH is set, and this panel is open to anything that can reach loopback.\n"
       : "Sessions survive a restart. Delete the .key file beside the config to sign everyone out.\n",
   );
+  // Empty unless setup is open. The only place the code is ever written out.
+  const block = setupBlock(setupCode(), publicUrl, address);
+  if (block !== "") process.stdout.write(`${block}\n`);
   if (!isLoopback(host)) {
     process.stdout.write(
       "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",

@@ -41,12 +41,7 @@ ${STYLES}
 
 <section class="gate" id="gate">
   ${MARK}
-  <h1 id="signInTitle">Sign in</h1>
-  <p id="signInWhy">This panel decides which connectors run, so it asks first.</p>
-  <label for="pass" id="passLabel">Panel passphrase</label>
-  <input id="pass" type="password" autocomplete="current-password">
-  <button class="primary" id="enter">Unlock</button>
-  <p class="hint" id="gateNote">Set with PONTIX_PANEL_PASSPHRASE.</p>
+  <div id="gateBody"></div>
 </section>
 
 <div class="shell hidden" id="shell">

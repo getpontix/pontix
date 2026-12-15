@@ -7,6 +7,7 @@
  */
 export interface AuthMode {
   readonly openAccess: boolean;
+  /** Present only when the environment sets one. Absent means the owner account is the front door. */
   readonly passphrase?: string;
 }
 
@@ -53,32 +54,42 @@ export function resolveAuthMode(input: {
   }
 
   const passphrase = input.passphrase?.trim() ?? "";
-  if (passphrase === "") {
-    throw new Error(
-      "Set PONTIX_PANEL_PASSPHRASE. The panel decides which connectors run, so it will not start " +
-        "without a front door. For local work, PONTIX_PANEL_NO_AUTH=true serves it open on loopback only.",
-    );
-  }
-  return { openAccess: false, passphrase };
+  // No passphrase is no longer a mistake: it is a first run, and the owner
+  // account (set up from the page with a code from the log) is the front door.
+  // The panel still never serves open: until the account exists every route but
+  // the page and the setup call answers 401.
+  return passphrase === "" ? { openAccess: false } : { openAccess: false, passphrase };
+}
+
+export interface SecureCookies {
+  /** `"auto"` decides per sign-in, from the request; see `startSession`. */
+  readonly secure: boolean | "auto";
 }
 
 /**
  * Whether the session cookie carries the `Secure` attribute.
  *
- * No default, on purpose. Falling back to `false` would silently choose the
- * insecure option for an operator whose TLS-proxy deployment still exports a
- * stale variable name, and nothing would warn them. The insecure choice has to
- * be stated: `false` is valid for loopback use, `true` behind TLS, and anything
- * else, including unset, refuses to start.
+ * An explicit `true` or `false` is taken as stated, and anything else that is
+ * set still refuses to start: a typo must not silently pick a side. Unset used
+ * to refuse too, which stopped a first run before any screen. Now it follows
+ * the public URL when there is one (https means Secure). With none the panel
+ * cannot know which address the browser used, and guessing wrong is silent
+ * either way: Secure over plain http makes sign-in fail with no explanation,
+ * and an unmarked cookie behind HTTPS is weaker than it should be. So the
+ * answer is `"auto"`: each sign-in is marked Secure when its own `Origin`
+ * header is https. That header only decides the caller's own cookie, so a
+ * forged one can at most weaken the forger's own session.
  */
-export function resolveSecureCookies(raw: string | undefined): boolean {
+export function resolveSecureCookies(raw: string | undefined, publicUrl?: string): SecureCookies {
   const value = raw?.trim();
-  if (value === "true") return true;
-  if (value === "false") return false;
-  throw new Error(
-    "Set PONTIX_PANEL_SECURE_COOKIES to true behind a proxy that terminates TLS, or to false for " +
-      `plain loopback use. It has no default, and ${
-        value === undefined || value === "" ? "it is not set" : `"${value}" is not a recognised value`
-      }.`,
-  );
+  if (value === "true") return { secure: true };
+  if (value === "false") return { secure: false };
+  if (value !== undefined && value !== "") {
+    throw new Error(
+      `PONTIX_PANEL_SECURE_COOKIES must be true or false, and "${value}" is not a recognised value. ` +
+        "Set it to true behind a proxy that terminates TLS, or false for plain http, or leave it unset.",
+    );
+  }
+  if (publicUrl !== undefined) return { secure: publicUrl.toLowerCase().startsWith("https://") };
+  return { secure: "auto" };
 }
