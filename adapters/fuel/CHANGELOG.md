@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.5](https://github.com/getpontix/pontix/compare/@pontix/adapter-fuel@0.2.4...@pontix/adapter-fuel@0.2.5) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.11.0
+  * peerDependencies
+    * @pontix/core bumped to 0.11.0
+
 ## [0.2.4](https://github.com/getpontix/pontix/compare/@pontix/adapter-fuel@0.2.3...@pontix/adapter-fuel@0.2.4) (2026-12-14)
 
 

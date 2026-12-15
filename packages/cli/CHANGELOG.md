@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.28.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.27.0...@pontix/cli@0.28.0) (2026-12-15)
+
+
+### Features
+
+* **mcp-runtime:** serve external MCP server tools through the registry ([#181](https://github.com/getpontix/pontix/issues/181)) ([8d97344](https://github.com/getpontix/pontix/commit/8d97344a6fc6dfb4117272cf32060c1d4288a63e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.11.0
+    * @pontix/mcp-runtime bumped to 0.15.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.4
+
 ## [0.27.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.26.0...@pontix/cli@0.27.0) (2026-12-14)
 
 

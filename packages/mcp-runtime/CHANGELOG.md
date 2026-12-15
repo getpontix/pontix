@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.14.0...@pontix/mcp-runtime@0.15.0) (2026-12-15)
+
+
+### Features
+
+* **mcp-runtime:** add an MCP client for external servers ([#179](https://github.com/getpontix/pontix/issues/179)) ([d47f759](https://github.com/getpontix/pontix/commit/d47f759042e3a81ec9571957d5a04566e6498e82))
+* **mcp-runtime:** cap proxied results, rate limit servers and keep a persistent audit ([#183](https://github.com/getpontix/pontix/issues/183)) ([a94e50b](https://github.com/getpontix/pontix/commit/a94e50ba295cff7d7c852212ea38a77e1e5a0673))
+* **mcp-runtime:** gate external write tools on per-tool owner consent ([#182](https://github.com/getpontix/pontix/issues/182)) ([39007ea](https://github.com/getpontix/pontix/commit/39007eaf23eeec67f1cfc4144876650ecf0a3784))
+* **mcp-runtime:** install and supervise stdio MCP servers ([#180](https://github.com/getpontix/pontix/issues/180)) ([be3f6d0](https://github.com/getpontix/pontix/commit/be3f6d075252924fa7e77adcbe0426b006a674eb))
+* **mcp-runtime:** serve external MCP server tools through the registry ([#181](https://github.com/getpontix/pontix/issues/181)) ([8d97344](https://github.com/getpontix/pontix/commit/8d97344a6fc6dfb4117272cf32060c1d4288a63e))
+* **panel:** add the MCP servers API ([#184](https://github.com/getpontix/pontix/issues/184)) ([18a81dd](https://github.com/getpontix/pontix/commit/18a81dd3a8eaa91f2ea9b2dc7346148cec93b721))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.11.0
+
 ## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.13.0...@pontix/mcp-runtime@0.14.0) (2026-12-14)
 
 
