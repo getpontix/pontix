@@ -323,6 +323,8 @@ h1 em { font-style: normal; color: var(--mark-text); }
 }
 .card:hover { border-color: color-mix(in srgb, var(--link) 55%, var(--hairline-strong)); }
 .card h3 { margin: 0.9rem 0 0.15rem; font-family: var(--mono); font-size: 1.05rem; }
+/* A card titled with words, not with a connector's id. */
+.card h3.plain { margin: 0 0 0.5rem; font-family: inherit; }
 .card .what { margin: 0 0 1rem; color: var(--ink); font-size: 0.98rem; }
 .card p { color: var(--ink-soft); font-size: 0.93rem; margin: 0 0 0.9rem; }
 .card p:last-child { margin-bottom: 0; }

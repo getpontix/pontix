@@ -38,6 +38,16 @@ somewhere to write to. Every connector before it only read. It is also the first
 `official_api` connector, so what its documented schema changes about the
 machinery built for undocumented ones is still being found out.
 
+## MCP servers written by others
+
+When a service already publishes an MCP server, you do not need a connector: add
+it under **MCP servers** in the panel and its tools are served through the same
+endpoint. The catalog starts with Dokploy's official server, and any other server
+on npm can be added by hand, pinned to an exact version and hash. Tools that do
+not declare themselves read-only stay off until you confirm them. It is
+third-party code running on your machine and Pontix does not sandbox it: read
+[docs/mcp-servers.md](docs/mcp-servers.md) first.
+
 ## Architecture
 
 ```
