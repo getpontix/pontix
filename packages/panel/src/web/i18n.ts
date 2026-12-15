@@ -392,6 +392,13 @@ export interface Strings {
     readonly rowNeedsConfirm: string;
     readonly rowConfirm: string;
     readonly pickerEmpty: string;
+    readonly pickerSummary: string;
+    readonly groupOther: string;
+    readonly groupCount: string;
+    readonly groupOn: string;
+    readonly groupOff: string;
+    readonly groupOnAria: string;
+    readonly groupOffAria: string;
     readonly saveTools: string;
     readonly noChanges: string;
     readonly pickerSaved: string;
@@ -956,6 +963,13 @@ export const STRINGS: Record<Locale, Strings> = {
       rowNeedsConfirm: "On, but needs your confirmation before it is served.",
       rowConfirm: "Review and confirm",
       pickerEmpty: "No tools match.",
+      pickerSummary: "{a} of {b} tools on, {c} of them write",
+      groupOther: "Other",
+      groupCount: "{a} of {b} on",
+      groupOn: "Turn on read-only",
+      groupOff: "Turn all off",
+      groupOnAria: "Turn on the read-only tools in {a}",
+      groupOffAria: "Turn off all the tools in {a}",
       saveTools: "Save tools",
       noChanges: "No changes",
       pickerSaved: "Tools saved.",
@@ -1501,6 +1515,13 @@ export const STRINGS: Record<Locale, Strings> = {
       rowNeedsConfirm: "Activada, pero necesita tu confirmación antes de servirse.",
       rowConfirm: "Revisar y confirmar",
       pickerEmpty: "Ninguna herramienta coincide.",
+      pickerSummary: "{a} de {b} herramientas activas, {c} de ellas escriben",
+      groupOther: "Otras",
+      groupCount: "{a} de {b} activas",
+      groupOn: "Activar solo lectura",
+      groupOff: "Desactivar todas",
+      groupOnAria: "Activar las herramientas de solo lectura de {a}",
+      groupOffAria: "Desactivar todas las herramientas de {a}",
       saveTools: "Guardar herramientas",
       noChanges: "Sin cambios",
       pickerSaved: "Herramientas guardadas.",

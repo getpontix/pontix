@@ -284,6 +284,15 @@ export const STYLES = `
   .picker .hint{margin:0 0 .6rem}
   .pfilter{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;margin:0 0 .6rem}
   .pfilter input[type=search]{flex:1;min-width:12rem}
+  .psummary{margin:0 0 .6rem;font-size:.85rem;color:var(--ink-soft)}
+  .tgroup{border-bottom:1px solid var(--hairline)}
+  .tgroup>summary{cursor:pointer;padding:.5rem 0;display:flex;gap:.7rem;align-items:baseline}
+  .gname{font-family:var(--mono);font-size:.85rem}
+  .gcount{color:var(--ink-soft);font-size:.8rem}
+  .gacts{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .5rem}
+  .gacts .quiet.narrow{margin:0}
+  .tgroup .tlist{border-top:1px solid var(--hairline)}
+  .tgroup .trow:last-child{border-bottom:0}
   .tlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--hairline)}
   .trow{display:flex;gap:.7rem;padding:.6rem 0;border-bottom:1px solid var(--hairline)}
   .trow>input{width:auto;margin-top:.3rem;flex:none}

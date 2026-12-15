@@ -3,6 +3,12 @@ import { MCP_CATALOG, type CatalogEntry, type CatalogEnvField } from "../mcp-cat
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText } from "../mcp-controller.js";
 import {
+  descriptionText,
+  groupCount,
+  OTHER_GROUP,
+  pickerSummary,
+  titleText,
+  toolGroups,
   needsConfirmation,
   runsNewCode,
   visibleTools,
@@ -236,17 +242,19 @@ function badges(t: Strings["mcp"], tool: TestedTool): string {
   );
 }
 
-/** One tool's row. Its description is upstream text and is escaped like any other. */
+/** One tool's row: name and badges, then a title or description only when it says more than the name. */
 export function pickerRow(t: Strings["mcp"], id: string, picker: McpPicker, tool: TestedTool): string {
   const checked = picker.selected[tool.name] === true;
   const stale = needsConfirmation(tool) && checked && picker.consents[tool.name] === undefined;
   const key = `mcp-tool-${id}-${tool.name}`;
+  const title = titleText(tool);
+  const description = descriptionText(tool);
   return (
     `<li class="trow" data-tool-row="${esc(tool.name)}">` +
     `<input type="checkbox" id="${esc(key)}" data-tool="${esc(tool.name)}"${checked ? " checked" : ""} aria-label="${esc(fmt(t.toolAria, { a: tool.name }))}">` +
     `<div class="tbody"><label for="${esc(key)}"><span class="tname">${esc(tool.name)}</span>` +
-    `${tool.title === undefined ? "" : ` <span class="ttitle">${esc(tool.title)}</span>`}</label> ${badges(t, tool)}` +
-    (tool.description === undefined || tool.description === "" ? "" : `<p class="tdesc">${esc(tool.description)}</p>`) +
+    `${title === "" ? "" : ` <span class="ttitle">${esc(title)}</span>`}</label> ${badges(t, tool)}` +
+    (description === "" ? "" : `<p class="tdesc">${esc(description)}</p>`) +
     (stale
       ? `<p class="note">${esc(t.rowNeedsConfirm)} <button type="button" class="quiet narrow" data-tool-confirm="${esc(tool.name)}">${esc(t.rowConfirm)}</button></p>`
       : "") +
@@ -254,22 +262,47 @@ export function pickerRow(t: Strings["mcp"], id: string, picker: McpPicker, tool
   );
 }
 
+/**
+ * The groups of tools that survive the search and the filter, each a `<details>`.
+ * A group with nothing left is not drawn. Its counts and its two actions are
+ * about the whole group, not about what the search leaves in.
+ */
 export function pickerRows(state: AppState, id: string): string {
   const t = stringsFor(state).mcp;
   const picker = state.mcp.pickers[id];
   if (picker === undefined) return "";
-  const shown = visibleTools(picker);
-  return shown.length === 0 ? `<li class="empty">${esc(t.pickerEmpty)}</li>` : shown.map((tool) => pickerRow(t, id, picker, tool)).join("");
+  const shown = new Set(visibleTools(picker).map((tool) => tool.name));
+  if (shown.size === 0) return `<p class="empty">${esc(t.pickerEmpty)}</p>`;
+  const searching = picker.query.trim() !== "";
+  return toolGroups(picker.tools)
+    .filter((group) => group.tools.some((tool) => shown.has(tool.name)))
+    .map((group) => {
+      const name = group.key === OTHER_GROUP ? t.groupOther : group.key;
+      const { on, total } = groupCount(picker, group);
+      const open = searching || picker.openGroups.has(group.key);
+      return (
+        `<details class="tgroup" data-group="${esc(group.key)}"${open ? " open" : ""}>` +
+        `<summary><span class="gname">${esc(name)}</span> <span class="gcount">${esc(fmt(t.groupCount, { a: on, b: total }))}</span></summary>` +
+        `<div class="gacts">` +
+        `<button type="button" class="quiet narrow" data-group-on="${esc(group.key)}"${picker.saving ? " disabled" : ""} aria-label="${esc(fmt(t.groupOnAria, { a: name }))}">${esc(t.groupOn)}</button>` +
+        `<button type="button" class="quiet narrow" data-group-off="${esc(group.key)}"${picker.saving ? " disabled" : ""} aria-label="${esc(fmt(t.groupOffAria, { a: name }))}">${esc(t.groupOff)}</button></div>` +
+        `<ul class="tlist">${group.tools.filter((tool) => shown.has(tool.name)).map((tool) => pickerRow(t, id, picker, tool)).join("")}</ul>` +
+        `</details>`
+      );
+    })
+    .join("");
 }
 
 function pickerMarkup(t: Strings["mcp"], state: AppState, id: string, picker: McpPicker): string {
   const changed = changedTools(picker).length;
+  const summary = pickerSummary(picker);
   return (
     `<section class="picker" aria-label="${esc(t.pickerTitle)}"><h3>${esc(t.pickerTitle)}</h3><p class="hint">${esc(t.pickerWhy)}</p>` +
     `<div class="pfilter"><label class="sr" for="mcp-search-${esc(id)}">${esc(t.search)}</label>` +
     `<input id="mcp-search-${esc(id)}" type="search" data-tool-search="${esc(id)}" placeholder="${esc(t.search)}" value="${esc(picker.query)}" autocomplete="off">` +
     `<label class="check"><input type="checkbox" data-tool-readonly="${esc(id)}"${picker.readOnlyOnly ? " checked" : ""}> ${esc(t.readOnlyOnly)}</label></div>` +
-    `<ul class="tlist" data-picker-rows="${esc(id)}">${pickerRows(state, id)}</ul>` +
+    `<p class="psummary" role="status">${esc(fmt(t.pickerSummary, { a: summary.on, b: summary.total, c: summary.writes }))}</p>` +
+    `<div class="tgroups" data-picker-rows="${esc(id)}">${pickerRows(state, id)}</div>` +
     (picker.failure === null ? "" : `<p class="note" role="alert">${esc(picker.failure.message)}</p>`) +
     `<div class="macts"><button type="button" class="primary narrow" data-tools-save="${esc(id)}"${changed === 0 || picker.saving ? " disabled" : ""}>` +
     `${esc(picker.saving ? t.saving : changed === 0 ? t.noChanges : t.saveTools)}</button></div></section>`
