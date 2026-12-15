@@ -88,7 +88,9 @@ export interface CaptureOptions {
 }
 
 /** Navigation errors that mean the server cannot be reached, as opposed to an aborted navigation (a redirect). */
-const UNREACHABLE = /ERR_(NAME_NOT_RESOLVED|CONNECTION_REFUSED|CONNECTION_TIMED_OUT|CONNECTION_RESET|ADDRESS_UNREACHABLE|NETWORK_UNREACHABLE|INTERNET_DISCONNECTED|CERT_|SSL_|TLS_)|NS_ERROR_(UNKNOWN_HOST|CONNECTION_REFUSED|NET_)|SEC_ERROR|SSL_ERROR/;
+const UNREACHABLE = /ERR_(NAME_NOT_RESOLVED|CONNECTION_REFUSED|CONNECTION_TIMED_OUT|TIMED_OUT|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE|ADDRESS_UNREACHABLE|NETWORK_UNREACHABLE|INTERNET_DISCONNECTED|CERT_|SSL_|TLS_)|NS_ERROR_(UNKNOWN_HOST|CONNECTION_REFUSED|NET_)|SEC_ERROR|SSL_ERROR/;
+/** Playwright's own limit on a navigation. It also fires on a page that answered but loads slowly, so it only counts when nothing did. */
+const NAVIGATION_TIMEOUT = /Timeout \d+ms exceeded/;
 
 /** Where the person watches that browser; only used to say so. */
 const VIEW_URL = "PONTIX_LOGIN_VIEW_URL";
@@ -952,7 +954,9 @@ export async function captureFieldWithBrowser(
       const onAbort = (): void => finish(new Error("Login aborted."));
       signal.addEventListener("abort", onAbort, { once: true });
 
+      let answered = false;
       page.on("response", (response) => {
+        answered = true;
         // Method, URL and status are cheap and say whether this is the one; the
         // body is read only after that.
         if (settled) return;
@@ -992,7 +996,9 @@ export async function captureFieldWithBrowser(
         // running to the timeout with nothing said. An aborted navigation (a
         // redirect) and anything after the first page are not that. The address
         // is not in the message.
-        if (options.selfHosted !== true || loaded || !UNREACHABLE.test(String((error as Error | undefined)?.message ?? ""))) return;
+        if (options.selfHosted !== true || loaded) return;
+        const reason = String((error as Error | undefined)?.message ?? "");
+        if (!UNREACHABLE.test(reason) && (answered || !NAVIGATION_TIMEOUT.test(reason))) return;
         finish(new Error("Could not reach the server. Check the address, that the server is running, and its certificate. Nothing was stored."));
       });
     });

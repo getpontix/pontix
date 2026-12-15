@@ -495,7 +495,7 @@ describe("the browser capture of a text token", () => {
       return { page, pw };
     };
 
-    it.each(["net::ERR_NAME_NOT_RESOLVED at https://ci.example.com/", "net::ERR_CONNECTION_REFUSED", "net::ERR_CERT_AUTHORITY_INVALID"])(
+    it.each(["net::ERR_NAME_NOT_RESOLVED at https://ci.example.com/", "net::ERR_CONNECTION_REFUSED", "net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TIMED_OUT", "net::ERR_CONNECTION_CLOSED", "net::ERR_EMPTY_RESPONSE", "page.goto: Timeout 30000ms exceeded."])(
       "ends the wait with a message that has no address in it, for %s",
       async (message) => {
         const { pw } = failing(message);
@@ -520,6 +520,19 @@ describe("the browser capture of a text token", () => {
       page.goto = async () => {
         page.emit("load");
         throw new Error("net::ERR_CONNECTION_RESET");
+      };
+      const result = captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal, { selfHosted: true });
+      const settled = result.then((value) => ({ value }), (error: Error) => ({ error }));
+      await tick();
+      page.emit("response", response("POST", URL_OK, 200, TOKEN));
+      expect(await settled).toEqual({ value: TOKEN });
+    });
+
+    it("keeps waiting when the server answered but its page is slow to load", async () => {
+      const { page, pw } = failing("");
+      page.goto = async () => {
+        page.emit("response", response("GET", "https://ci.example.com/", 200, "<html>"));
+        throw new Error("page.goto: Timeout 30000ms exceeded.");
       };
       const result = captureFieldWithBrowser(pw, RESOLVED, new AbortController().signal, { selfHosted: true });
       const settled = result.then((value) => ({ value }), (error: Error) => ({ error }));
