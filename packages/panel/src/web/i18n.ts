@@ -51,6 +51,38 @@ export interface Strings {
   readonly unlock: string;
   readonly passphraseHint: string;
   readonly passphraseRejected: string;
+  // The first-run and account screens of the gate
+  readonly gateSetupTitle: string;
+  readonly gateSetupWhy: string;
+  readonly gateCodeLabel: string;
+  readonly gateCodeWhat: string;
+  readonly gateCodeDocker: string;
+  readonly gateCodeTerminal: string;
+  readonly gateCodeCommand: string;
+  readonly gateUsernameLabel: string;
+  readonly gatePasswordLabel: string;
+  readonly gatePasswordRule: string;
+  readonly gateRepeatLabel: string;
+  readonly gateShow: string;
+  readonly gateHide: string;
+  readonly gateShowLabel: string;
+  readonly gateHideLabel: string;
+  readonly gateCreate: string;
+  readonly gateCreating: string;
+  readonly gateSigningIn: string;
+  readonly gateAccountHint: string;
+  readonly gateAlreadySetUp: string;
+  readonly gateErrCodeEmpty: string;
+  readonly gateErrWrongCode: string;
+  readonly gateErrUsernameEmpty: string;
+  readonly gateErrUsernameLong: string;
+  readonly gateErrUsernameChars: string;
+  readonly gateErrPasswordShort: string;
+  readonly gateErrPasswordLong: string;
+  readonly gateErrMismatch: string;
+  readonly gateErrCredentials: string;
+  readonly gateErrNetwork: string;
+  readonly gateErrUnknown: string;
   readonly signOut: string;
   readonly credentialsNote: string;
 
@@ -593,6 +625,37 @@ export const STRINGS: Record<Locale, Strings> = {
     unlock: "Unlock",
     passphraseHint: "Set with PONTIX_PANEL_PASSPHRASE. Sessions survive a restart.",
     passphraseRejected: "That passphrase was not accepted.",
+    gateSetupTitle: "Create your account",
+    gateSetupWhy: "This is the first start of Pontix here. Create the account you will use to sign in from now on.",
+    gateCodeLabel: "Setup code",
+    gateCodeWhat: "Pontix prints this code in its log when it starts. It proves that you have access to the machine it runs on, and it changes every time Pontix restarts.",
+    gateCodeDocker: "With Docker, find it by running:",
+    gateCodeTerminal: "Without Docker, it is in the terminal where you started the panel.",
+    gateCodeCommand: "docker compose logs pontix",
+    gateUsernameLabel: "Username",
+    gatePasswordLabel: "Password",
+    gatePasswordRule: "At least 12 characters.",
+    gateRepeatLabel: "Repeat password",
+    gateShow: "Show",
+    gateHide: "Hide",
+    gateShowLabel: "Show password",
+    gateHideLabel: "Hide password",
+    gateCreate: "Create account",
+    gateCreating: "Creating the account…",
+    gateSigningIn: "Signing in…",
+    gateAccountHint: "Use the username and password you created when you set up Pontix. Sessions survive a restart.",
+    gateAlreadySetUp: "This panel already has an account. Sign in with it.",
+    gateErrCodeEmpty: "Enter the setup code from Pontix's log.",
+    gateErrWrongCode: "That code is not right. Pontix creates a new one every time it restarts, so copy the most recent one from its log.",
+    gateErrUsernameEmpty: "Enter a username.",
+    gateErrUsernameLong: "That username is too long. Use 64 characters or fewer.",
+    gateErrUsernameChars: "The username contains a character that is not allowed, such as a line break. Use letters, numbers or common symbols.",
+    gateErrPasswordShort: "That password is too short. Use at least 12 characters.",
+    gateErrPasswordLong: "That password is too long. Use 1,024 characters or fewer.",
+    gateErrMismatch: "The two passwords do not match. Type the same password in both boxes.",
+    gateErrCredentials: "That username or password is not right.",
+    gateErrNetwork: "Pontix did not answer. Check that it is running and your connection works, then try again.",
+    gateErrUnknown: "Something went wrong and nothing was saved. Try again, and check Pontix's log if it keeps happening.",
     signOut: "Sign out",
     credentialsNote:
       "Switching a module writes only which ids are enabled. Credentials stay in the environment file pontix serve reads — the panel never holds one.",
@@ -1147,6 +1210,37 @@ export const STRINGS: Record<Locale, Strings> = {
     unlock: "Entrar",
     passphraseHint: "Se define con PONTIX_PANEL_PASSPHRASE. La sesión sobrevive a un reinicio.",
     passphraseRejected: "No se aceptó esa contraseña.",
+    gateSetupTitle: "Crea tu cuenta",
+    gateSetupWhy: "Es el primer inicio de Pontix en este equipo. Crea la cuenta con la que iniciarás sesión a partir de ahora.",
+    gateCodeLabel: "Código de configuración",
+    gateCodeWhat: "Pontix muestra este código en su registro al arrancar. Sirve para comprobar que tienes acceso al equipo donde se ejecuta, y cambia cada vez que Pontix se reinicia.",
+    gateCodeDocker: "Con Docker, búscalo ejecutando:",
+    gateCodeTerminal: "Sin Docker, aparece en la terminal donde iniciaste el panel.",
+    gateCodeCommand: "docker compose logs pontix",
+    gateUsernameLabel: "Usuario",
+    gatePasswordLabel: "Contraseña",
+    gatePasswordRule: "Al menos 12 caracteres.",
+    gateRepeatLabel: "Repite la contraseña",
+    gateShow: "Mostrar",
+    gateHide: "Ocultar",
+    gateShowLabel: "Mostrar contraseña",
+    gateHideLabel: "Ocultar contraseña",
+    gateCreate: "Crear cuenta",
+    gateCreating: "Creando la cuenta…",
+    gateSigningIn: "Iniciando sesión…",
+    gateAccountHint: "Usa el usuario y la contraseña que creaste al configurar Pontix. La sesión sobrevive a un reinicio.",
+    gateAlreadySetUp: "Este panel ya tiene una cuenta. Inicia sesión con ella.",
+    gateErrCodeEmpty: "Escribe el código de configuración del registro de Pontix.",
+    gateErrWrongCode: "Ese código no es correcto. Pontix crea uno nuevo cada vez que se reinicia, así que copia el más reciente de su registro.",
+    gateErrUsernameEmpty: "Escribe un nombre de usuario.",
+    gateErrUsernameLong: "Ese nombre de usuario es demasiado largo. Usa 64 caracteres o menos.",
+    gateErrUsernameChars: "El nombre de usuario contiene un carácter no permitido, como un salto de línea. Usa letras, números o símbolos comunes.",
+    gateErrPasswordShort: "Esa contraseña es demasiado corta. Usa al menos 12 caracteres.",
+    gateErrPasswordLong: "Esa contraseña es demasiado larga. Usa 1.024 caracteres o menos.",
+    gateErrMismatch: "Las dos contraseñas no coinciden. Escribe la misma contraseña en ambos campos.",
+    gateErrCredentials: "Ese usuario o contraseña no es correcto.",
+    gateErrNetwork: "Pontix no respondió. Comprueba que está en marcha y que la conexión funciona, e inténtalo de nuevo.",
+    gateErrUnknown: "Algo salió mal y no se guardó nada. Inténtalo de nuevo y, si se repite, revisa el registro de Pontix.",
     signOut: "Cerrar sesión",
     credentialsNote:
       "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee pontix serve — el panel nunca guarda ninguna.",

@@ -21,6 +21,9 @@ import {
   renamePrimary,
   saveCredentials,
   signIn,
+  signInAccount,
+  setUp,
+  loadDoor,
   SignInError,
   signOut,
   startSignIn,
@@ -31,7 +34,8 @@ import {
   updateModule,
   uploadFile,
 } from "./api.js";
-import { applyLocale, el, fillLanguagePicker, openTab, saveBlob, show, toast } from "./dom.js";
+import { applyLocale, el, fillLanguagePicker, openTab, paintGate, readGate, saveBlob, show, toast } from "./dom.js";
+import { createGate } from "./gate.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
 import { bytes, checkVerdict, layerRefusalText } from "./format.js";
@@ -1360,6 +1364,9 @@ async function load(): Promise<void> {
     const loaded = await loadAll();
     if (loaded === SIGNED_OUT) {
       show("gate");
+      // Which screen depends on the server's front door, so it is asked again
+      // each time: an expired session and a first visit look the same here.
+      void gate.show();
       return;
     }
     // Kept rather than overwritten with null: signing in set it a moment ago,
@@ -1435,25 +1442,36 @@ async function refreshPontixUpdate(): Promise<void> {
   renderPontixUpdate();
 }
 
-async function enter(): Promise<void> {
-  const box = el("pass") as HTMLInputElement;
-  try {
-    const token = await signIn(box.value);
-    if (token === null) {
-      el("gateNote").textContent = stringsFor(state).passphraseRejected;
-      return;
-    }
+/**
+ * The gate. Which screen it draws (setup, account or passphrase) follows what
+ * the server says; the logic is in gate.ts. `signIn` below is the passphrase
+ * call, kept apart from the connector sign-ins that share its name.
+ */
+const gate = createGate({
+  t: () => stringsFor(state),
+  api: {
+    door: loadDoor,
+    passphrase: signIn,
+    account: signInAccount,
+    setUp,
+  },
+  paint: paintGate,
+  read: readGate,
+  signedIn: async (token) => {
     state.token = token;
-    box.value = "";
     await load();
-  } catch {
-    toast(stringsFor(state).noAnswer);
-  }
-}
+  },
+});
 
-el("enter").addEventListener("click", () => void enter());
-el("pass").addEventListener("keydown", (event) => {
-  if ((event as KeyboardEvent).key === "Enter") el("enter").click();
+el("gate").addEventListener("submit", (event) => {
+  // The form never navigates (the page's policy forbids form posts): the same
+  // JavaScript call the page always made, with Enter and password managers
+  // working because it is a real form.
+  event.preventDefault();
+  void gate.submit();
+});
+el("gate").addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-gate-reveal]") !== null) gate.toggleReveal();
 });
 el("lang").addEventListener("change", (event) => {
   setLocale((event.target as HTMLSelectElement).value);
@@ -1466,6 +1484,7 @@ el("out").addEventListener("click", () => {
     mcpPane.reset();
     renderMcpDialog();
     show("gate");
+    void gate.show();
   });
 });
 

@@ -32,11 +32,6 @@ function say(id: string, value: string): void {
 export function applyLocale(locale: Locale, t: Strings): void {
   document.documentElement.lang = locale;
   document.title = t.title;
-  say("signInTitle", t.signIn);
-  say("signInWhy", t.signInWhy);
-  say("passLabel", t.passphrase);
-  say("enter", t.unlock);
-  say("gateNote", t.passphraseHint);
   say("credsNote", t.credentialsNote);
   say("out", t.signOut);
   say("langLabel", t.language);
@@ -45,6 +40,38 @@ export function applyLocale(locale: Locale, t: Strings): void {
   // rather than assumed.
   const source = document.getElementById("sourceLink");
   if (source !== null) source.textContent = t.source;
+}
+
+/**
+ * Draws the gate's contents. The focus is put on `focus`; with none, it stays
+ * where it was (by id), so a redraw while somebody types in a box does not take
+ * the box away from them.
+ */
+export function paintGate(markup: string, focus: string | null): void {
+  const body = el("gateBody");
+  const before = body.contains(document.activeElement) ? document.activeElement?.id : undefined;
+  body.innerHTML = markup;
+  const target = document.getElementById(focus ?? before ?? "");
+  if (target === null || (target as HTMLButtonElement).disabled === true) return;
+  target.focus();
+  if (target instanceof HTMLInputElement && target.type !== "submit") {
+    const end = target.value.length;
+    target.setSelectionRange(end, end);
+  }
+}
+
+/** What the gate's boxes hold, or null when none is drawn. A box the screen does not have reads as empty. */
+export function readGate(): { code: string; username: string; password: string; repeat: string } | null {
+  // Drawn by gate.ts, not part of the document, so it is not looked up by id.
+  if (document.querySelector("#gateForm") === null) return null;
+  const value = (id: string): string => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  return {
+    code: value("gate-code"),
+    username: value("gate-username"),
+    // The passphrase screen has one box, with its own id.
+    password: value("gate-password") || value("pass"),
+    repeat: value("gate-repeat"),
+  };
 }
 
 /** The language picker, in each language's own name for itself. */

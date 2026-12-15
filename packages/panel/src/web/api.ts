@@ -175,6 +175,56 @@ export async function signIn(passphrase: string): Promise<string | null> {
   return response.ok && body.token !== undefined ? body.token : null;
 }
 
+/** Which screen the gate shows. `open` never reaches the gate (nobody is signed out of an open panel). */
+export type Door = "setup" | "account" | "passphrase";
+
+/**
+ * Asks the server what kind of front door it has. An older server answers with
+ * no `door`, and that means the passphrase form it always had. Null only when
+ * the server could not be asked at all, which is not the same as "passphrase".
+ */
+export async function loadDoor(): Promise<Door | null> {
+  try {
+    const response = await fetch("/api/session");
+    if (!response.ok) return null;
+    const body = (await response.json()) as { door?: unknown };
+    return body.door === "setup" || body.door === "account" ? body.door : "passphrase";
+  } catch {
+    return null;
+  }
+}
+
+/** What the server said to a username-and-password call: a session, or a refusal with its code. */
+export type CredentialAnswer =
+  | { readonly ok: true; readonly token: string }
+  | { readonly ok: false; readonly status: number; readonly error: string };
+
+async function credentialCall(path: string, body: Record<string, string>): Promise<CredentialAnswer> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let parsed: { token?: unknown; error?: unknown } = {};
+  try {
+    parsed = (await response.json()) as typeof parsed;
+  } catch {
+    // A body that is not JSON (a proxy's error page) is an unknown refusal, below.
+  }
+  if (response.ok && typeof parsed.token === "string") return { ok: true, token: parsed.token };
+  return { ok: false, status: response.status, error: typeof parsed.error === "string" ? parsed.error : "unknown" };
+}
+
+/** Signs in with the owner's account. Throws when the server cannot be reached. */
+export function signInAccount(username: string, password: string): Promise<CredentialAnswer> {
+  return credentialCall("/api/login", { username, password });
+}
+
+/** Creates the owner's account with the code from the server's log. Throws when the server cannot be reached. */
+export function setUp(code: string, username: string, password: string): Promise<CredentialAnswer> {
+  return credentialCall("/api/setup", { code, username, password });
+}
+
 export async function signOut(token: string | null): Promise<void> {
   await fetch("/api/logout", { method: "POST", headers: header(token) });
 }
