@@ -131,6 +131,10 @@ export async function createSession(context: AdapterContext): Promise<Woodpecker
       const response = await http.request(path, options.query === undefined ? {} : { query: options.query });
       text = await readText(response, options.maxBytes ?? MAX_ANSWER_BYTES, options.what);
     } catch (error) {
+      // A reset or an abort while the body streams is a native error, not a PontixError: the caller still needs a typed one.
+      if (!(error instanceof PontixError)) {
+        throw new PontixError("upstream_unavailable", `The connection to the server failed while ${options.what}.`, { adapterId: ADAPTER_ID, cause: error });
+      }
       throw explain(error, options);
     }
     try {

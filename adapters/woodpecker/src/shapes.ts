@@ -166,18 +166,27 @@ export function toWorkflows(payload: unknown): Workflows {
   return { workflows, omitted };
 }
 
-/** The configuration errors and warnings Woodpecker recorded for a pipeline. */
-export function toPipelineIssues(payload: unknown): PipelineIssue[] {
-  return listAt(payload, "errors")
-    .slice(0, LIMITS.pipelineErrors)
-    .map((entry) => {
-      const mapped = applyMapper(MAPPERS, "pipelineError", entry, ADAPTER_ID);
-      return pipelineIssue.parse({
-        type: oneLine(mapped["type"], LIMITS.name),
-        message: block(mapped["message"], LIMITS.error) ?? "(no message)",
-        isWarning: mapped["isWarning"] === true,
-      });
+export interface Issues {
+  readonly issues: PipelineIssue[];
+  /** Issues beyond the bound, left out. They are warnings first: errors are listed before warnings. */
+  readonly omitted: number;
+}
+
+/**
+ * The configuration errors and warnings Woodpecker recorded for a pipeline, errors first (each group in the server's order)
+ * so that a bound can only ever cut warnings before it cuts the error that explains a failure.
+ */
+export function toPipelineIssues(payload: unknown): Issues {
+  const all = listAt(payload, "errors").map((entry) => {
+    const mapped = applyMapper(MAPPERS, "pipelineError", entry, ADAPTER_ID);
+    return pipelineIssue.parse({
+      type: oneLine(mapped["type"], LIMITS.name),
+      message: block(mapped["message"], LIMITS.error) ?? "(no message)",
+      isWarning: mapped["isWarning"] === true,
     });
+  });
+  const ordered = [...all.filter((issue) => !issue.isWarning), ...all.filter((issue) => issue.isWarning)];
+  return { issues: ordered.slice(0, LIMITS.pipelineErrors), omitted: Math.max(0, ordered.length - LIMITS.pipelineErrors) };
 }
 
 /** Steps that ended badly. `killed` is left out: it is what a step is when a failure elsewhere cancelled it. */

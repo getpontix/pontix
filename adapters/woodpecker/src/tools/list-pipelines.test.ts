@@ -78,6 +78,12 @@ describe("woodpecker_list_pipelines", () => {
     expect(pipeline?.message).toHaveLength(200);
   });
 
+  it("refuses an answer that is not a list with the typed upstream-changed error", () => {
+    for (const payload of [{ pipelines: [] }, null, "<html>"]) {
+      expect(() => toPipelineList(payload, { id: 12, fullName: "acme/api" }, SERVER, { page: 1, limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+    }
+  });
+
   it("raises upstream-changed when a pipeline has lost its number or status", () => {
     for (const row of [{ status: "success" }, { number: 3 }]) {
       expect(() => toPipelineList([row], { id: 12, fullName: "acme/api" }, SERVER, { page: 1, limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));

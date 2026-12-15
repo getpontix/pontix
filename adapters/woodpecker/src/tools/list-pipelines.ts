@@ -1,4 +1,5 @@
-import { defineTool, z } from "@pontix/core/adapter";
+import { defineTool, upstreamChanged, z } from "@pontix/core/adapter";
+import { ADAPTER_ID } from "../mappers.js";
 import { repoName } from "../repo-name.js";
 import type { WoodpeckerSession } from "../session.js";
 import { pipelineSummary, toPipelineSummary, type PipelineSummary, type RepoRef } from "../shapes.js";
@@ -28,7 +29,7 @@ export const pipelineList = z.object({
 export type PipelineList = z.infer<typeof pipelineList>;
 
 export function toPipelineList(payload: unknown, repo: RepoRef, serverUrl: string, input: { page: number; limit: number }): PipelineList {
-  if (!Array.isArray(payload)) throw new Error("The pipeline list was not a list");
+  if (!Array.isArray(payload)) throw upstreamChanged(ADAPTER_ID, "The pipeline list", payload);
   // The server takes `perPage` as a ceiling, never a promise; cutting here keeps the bound ours too.
   const rows = payload.slice(0, input.limit);
   const summaries: PipelineSummary[] = rows.map((row) => toPipelineSummary(row, repo, serverUrl));

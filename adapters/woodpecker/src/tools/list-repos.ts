@@ -1,4 +1,4 @@
-import { applyMapper, defineTool, z } from "@pontix/core/adapter";
+import { applyMapper, defineTool, upstreamChanged, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import type { WoodpeckerSession } from "../session.js";
 import { LIMITS, webUrl } from "../shapes.js";
@@ -42,12 +42,20 @@ export type RepoList = z.infer<typeof repoList>;
 export function toRepoList(payload: unknown, serverUrl: string, input: { filter?: string | undefined; limit: number }): RepoList {
   if (!Array.isArray(payload)) {
     // The list is a bare array; the mapper would also accept an envelope, which this endpoint does not have.
-    throw new Error("The repository list was not a list");
+    throw upstreamChanged(ADAPTER_ID, "The repository list", payload);
   }
   const { repos } = applyMapper(MAPPERS, "repoList", payload, ADAPTER_ID) as { repos: Record<string, unknown>[] };
   const wanted = input.filter?.toLowerCase();
 
   const matching = repos.filter((repo) => wanted === undefined || String(repo["fullName"]).toLowerCase().includes(wanted));
+  // A `last_pipeline` that is there but has lost its number or status is a changed shape, and must not read as "never ran one".
+  payload.forEach((row, index) => {
+    const last = (row as Record<string, unknown> | null)?.["last_pipeline"];
+    const mapped = repos[index];
+    if (last !== undefined && last !== null && (typeof mapped?.["lastNumber"] !== "number" || typeof mapped["lastStatus"] !== "string")) {
+      throw upstreamChanged(ADAPTER_ID, "A repository's last pipeline", last);
+    }
+  });
   const entries = matching.slice(0, input.limit).map((repo) => {
     const id = repo["id"] as number;
     const number = repo["lastNumber"];

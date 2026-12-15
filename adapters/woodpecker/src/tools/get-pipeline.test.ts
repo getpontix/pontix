@@ -58,6 +58,26 @@ describe("woodpecker_get_pipeline", () => {
     expect(detail.omitted).toEqual({ workflows: 10, steps: 200 });
   });
 
+  it("lists errors before warnings, in the server's order within each, and counts what the bound cut", () => {
+    const errors = [
+      ...Array.from({ length: 15 }, (_, index) => ({ type: "deprecation", message: `warn ${index}`, is_warning: true })),
+      { type: "linter", message: "the real error", is_warning: false },
+      ...Array.from({ length: 15 }, (_, index) => ({ type: "deprecation", message: `warn ${index + 15}`, is_warning: true })),
+      { type: "compiler", message: "second error", is_warning: false },
+    ];
+    const detail = toPipelineDetail({ number: 1, status: "error", errors }, repo, SERVER);
+    expect(detail.issues).toHaveLength(20);
+    expect(detail.issues.slice(0, 2).map((issue) => issue.message)).toEqual(["the real error", "second error"]);
+    expect(detail.issues[2]?.message).toBe("warn 0");
+    expect(detail.issues[19]?.message).toBe("warn 17");
+    expect(detail.omittedIssues).toBe(12);
+  });
+
+  it("copes with a pipeline that has no errors key and no workflows key", () => {
+    const detail = toPipelineDetail({ number: 1, status: "success", errors: null }, repo, SERVER);
+    expect(detail).toMatchObject({ issues: [], omittedIssues: 0, workflows: [], omitted: { workflows: 0, steps: 0 } });
+  });
+
   it("copes with a pipeline that has no workflows key at all", () => {
     expect(toPipelineDetail({ number: 1, status: "pending" }, repo, SERVER).workflows).toEqual([]);
   });

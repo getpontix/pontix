@@ -62,8 +62,19 @@ describe("woodpecker_list_repos", () => {
     expect(() => toRepoList([{ id: 1 }], SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
   });
 
-  it("refuses an answer that is not a list", () => {
-    expect(() => toRepoList({ repos: [] }, SERVER, { limit: 5 })).toThrow();
+  it("refuses an answer that is not a list with the typed upstream-changed error", () => {
+    for (const payload of [{ repos: [] }, null, "<html>", 3]) {
+      expect(() => toRepoList(payload, SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+    }
+  });
+
+  it("raises upstream-changed for a last pipeline that lost its number or status, and does not read it as never run", () => {
+    for (const last of [{ status: "success" }, { number: 3 }, {}]) {
+      expect(() => toRepoList([{ id: 1, full_name: "a/b", last_pipeline: last }], SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+    }
+    for (const last of [undefined, null]) {
+      expect(toRepoList([{ id: 1, full_name: "a/b", last_pipeline: last }], SERVER, { limit: 5 }).repos[0]?.lastPipeline).toBeNull();
+    }
   });
 
   it.each([0, 201, 1.5])("refuses the limit %s", (limit) => {

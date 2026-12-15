@@ -34,9 +34,14 @@ describe("the requests", () => {
     const fetchMock = stubFetch(() => json({ login: "alice" }));
     const session = await adapter.createSession(context());
     await session.healthcheck();
-    await (session as unknown as { repo(name: string): Promise<unknown> }).repo("acme/api").catch(() => undefined);
+    // The answer is not a repository, so the lookup rejects; what matters here is the request it sent.
+    await expect((session as unknown as { repo(name: string): Promise<unknown> }).repo("acme/api")).rejects.toMatchObject({ code: "upstream_changed" });
 
-    expect(fetchMock).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [lookupUrl, lookupInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(lookupUrl).toBe("https://ci.example.test/api/repos/lookup/acme/api");
+    expect(lookupInit.method).toBe("GET");
+    expect(lookupInit.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
     for (const [url, init] of fetchMock.mock.calls) {
       expect(new URL(url).origin).toBe("https://ci.example.test");
       expect(init.method).toBe("GET");
@@ -153,6 +158,25 @@ describe("an answer that is not the API", () => {
     const session = await adapter.createSession(context());
     await expect(session.healthcheck()).rejects.toMatchObject({ code: "upstream_unavailable", message: expect.stringMatching(/larger than/) });
     expect(cancel).toHaveBeenCalled();
+  });
+
+  it("maps a connection reset while the body streams to a typed error naming the call, not the address", async () => {
+    let sent = false;
+    const body = new ReadableStream({
+      pull(controller) {
+        if (sent) controller.error(new TypeError("terminated"));
+        else {
+          sent = true;
+          controller.enqueue(new TextEncoder().encode('{"login":'));
+        }
+      },
+    });
+    stubFetch(() => new Response(body, { status: 200 }));
+    const session = await adapter.createSession(context());
+    const error = (await session.healthcheck().then(() => undefined, (caught: unknown) => caught)) as { code: string; message: string; adapterId: string };
+    expect(error).toMatchObject({ code: "upstream_unavailable", adapterId: "woodpecker" });
+    expect(error.message).toMatch(/while checking the sign-in/);
+    expect(error.message).not.toContain("ci.example.test");
   });
 
   it("stops reading an endless stream that declares no size", async () => {

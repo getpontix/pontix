@@ -13,6 +13,8 @@ export const pipelineDetail = z.object({
   pipeline: pipelineSummary,
   /** Configuration errors and warnings Woodpecker recorded for the pipeline. */
   issues: z.array(pipelineIssue),
+  /** Issues beyond the bound of 20, left out (warnings go first). */
+  omittedIssues: z.number().int(),
   workflows: z.array(workflowDetail),
   /** Workflows or steps beyond this tool's bounds, left out. Zero in practice. */
   omitted: z.object({ workflows: z.number().int(), steps: z.number().int() }),
@@ -22,10 +24,12 @@ export type PipelineDetail = z.infer<typeof pipelineDetail>;
 
 export function toPipelineDetail(payload: unknown, repo: RepoRef, serverUrl: string): PipelineDetail {
   const { workflows, omitted } = toWorkflows(payload);
+  const { issues, omitted: omittedIssues } = toPipelineIssues(payload);
   return pipelineDetail.parse({
     repo: repo.fullName,
     pipeline: toPipelineSummary(payload, repo, serverUrl),
-    issues: toPipelineIssues(payload),
+    issues,
+    omittedIssues,
     workflows,
     omitted,
   });

@@ -66,6 +66,7 @@ export const whyFailedResult = z.object({
   /** When looking for the latest failure: the repository's most recent pipeline, to compare with `pipeline`. */
   latestPipeline: z.object({ number: z.number().int(), status: z.string() }).nullable(),
   issues: z.array(pipelineIssue),
+  omittedIssues: z.number().int(),
   workflowErrors: z.array(z.object({ workflow: z.string(), error: z.string() })),
   failedSteps: z.array(failedStep),
   omittedFailedSteps: z.number().int(),
@@ -143,7 +144,7 @@ function describeSteps(failing: readonly Failing[]): string {
 
 export async function whyFailed(session: WoodpeckerSession, input: z.infer<typeof whyFailedInput>): Promise<WhyFailed> {
   const repo = await session.repo(input.repo);
-  const base = { repo: repo.fullName, issues: [], workflowErrors: [], failedSteps: [], omittedFailedSteps: 0, ignoredFailedSteps: 0 } as const;
+  const base = { repo: repo.fullName, issues: [], omittedIssues: 0, workflowErrors: [], failedSteps: [], omittedFailedSteps: 0, ignoredFailedSteps: 0 } as const;
 
   let number = input.number;
   let latestPipeline: { number: number; status: string } | null = null;
@@ -174,9 +175,9 @@ export async function whyFailed(session: WoodpeckerSession, input: z.infer<typeo
   });
   const pipeline = toPipelineSummary(payload, repo, session.serverUrl);
   const { workflows } = toWorkflows(payload);
-  const issues = toPipelineIssues(payload);
+  const { issues, omitted: omittedIssues } = toPipelineIssues(payload);
   const selection = input.number === undefined ? "latest_failed" : "requested";
-  const head = { ...base, selection, pipeline, latestPipeline: selection === "latest_failed" ? latestPipeline : null, issues } as const;
+  const head = { ...base, selection, pipeline, latestPipeline: selection === "latest_failed" ? latestPipeline : null, issues, omittedIssues } as const;
   const label = `Pipeline ${pipeline.number} of ${repo.fullName} (${pipeline.event ?? "unknown event"}${pipeline.branch === null ? "" : ` on ${pipeline.branch}`})`;
   const newer =
     selection === "latest_failed" && latestPipeline !== null && latestPipeline.number > pipeline.number
