@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MCP_CATALOG, catalogEntry } from "./mcp-catalog.js";
-import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID } from "./mcp-types.js";
+import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID, catalogBody, catalogForm } from "./mcp-types.js";
 
 /** The guard that keeps a hand-edited catalog from shipping a malformed pin. */
 describe("the MCP catalog", () => {
@@ -13,6 +13,31 @@ describe("the MCP catalog", () => {
     const dokploy = catalogEntry("dokploy");
     expect(dokploy?.package).toBe("@dokploy/mcp");
     expect(dokploy?.version).toBe("0.30.7");
+  });
+
+  it("starts Sentry with its smallest tool set and its telemetry off", () => {
+    const values = catalogForm(catalogEntry("sentry")!).values;
+    expect(values["MCP_SKILLS"]).toBe("inspect");
+    expect(values["SENTRY_CLI_NO_TELEMETRY"]).toBe("1");
+  });
+
+  it("leaves Sentry's URL out when it is empty, so the program uses sentry.io", () => {
+    const entry = catalogEntry("sentry")!;
+    const form = catalogForm(entry);
+    form.values["SENTRY_AUTH_TOKEN"] = "token-1";
+    expect(catalogBody(form, entry)["env"]).toEqual({
+      SENTRY_AUTH_TOKEN: { secretValue: "token-1" },
+      MCP_SKILLS: { value: "inspect" },
+      SENTRY_CLI_NO_TELEMETRY: { value: "1" },
+    });
+  });
+
+  it("offers Brave's place search, whose definition is huge, only in the full set", () => {
+    const field = catalogEntry("brave-search")!.env.find((candidate) => candidate.name === "BRAVE_MCP_ENABLED_TOOLS")!;
+    const sets = field.options!.map((option) => option.value.split(" "));
+    expect(sets.map((set) => set.length)).toEqual([3, 8, 9]);
+    expect(sets.map((set) => set.includes("brave_place_search"))).toEqual([false, false, true]);
+    for (const set of sets) expect(new Set(set).size).toBe(set.length);
   });
 
   for (const entry of MCP_CATALOG) {

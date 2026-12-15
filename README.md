@@ -81,8 +81,8 @@ names. These services publish no schema, so an unconfirmed connector has
 plausible names and no evidence.
 
 Pontix can also pass through the tools of a third-party MCP server, such as
-Dokploy's, with the tools you choose and write tools off until you confirm
-them. Read [docs/mcp-servers.md](docs/mcp-servers.md) first: it is not a sandbox.
+Dokploy's, Sentry's or Brave Search's, with the tools you choose and write tools
+off until you confirm them. Read [docs/mcp-servers.md](docs/mcp-servers.md) first: it is not a sandbox.
 
 The split is the whole design. An adapter declares **what** it can do — tools,
 inputs, credentials, source kind — and never imports the MCP SDK. The runtime
