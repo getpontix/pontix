@@ -36,9 +36,6 @@ export interface GateView {
 
 export const EMPTY_VALUES: GateValues = { code: "", username: "", password: "", repeat: "" };
 
-/** The server's minimum, said before anyone submits. The server stays the judge. */
-export const PASSWORD_MINIMUM = 12;
-
 const FIELD_ORDER: readonly Field[] = ["code", "username", "password", "repeat"];
 
 export function freshView(door: Door): GateView {
@@ -85,7 +82,7 @@ function passwordField(field: "password" | "repeat", label: string, autocomplete
   const id = fieldId(field);
   const shown = view.revealed;
   const button = toggle
-    ? `<button type="button" class="quiet reveal" data-gate-reveal aria-controls="${controls}" aria-pressed="${shown}" ` +
+    ? `<button type="button" id="gate-reveal" class="quiet reveal" data-gate-reveal aria-controls="${controls}" aria-pressed="${shown}" ` +
       `aria-label="${esc(shown ? t.gateHideLabel : t.gateShowLabel)}">${esc(shown ? t.gateHide : t.gateShow)}</button>`
     : "";
   return (
@@ -158,11 +155,12 @@ export function firstField(door: Door): string {
 
 type Mapped =
   | { readonly kind: "field"; readonly field: Field; readonly message: string }
-  | { readonly kind: "door"; readonly door: Door; readonly notice: string | null }
+  /** The panel is not waiting for an owner any more: ask it what it is now. */
+  | { readonly kind: "ask"; readonly notice: string | null }
   | { readonly kind: "general"; readonly message: string };
 
 /** A refusal to the setup call, in words for the person who typed. */
-export function mapSetupRefusal(status: number, code: string, t: Strings): Mapped {
+export function mapSetupRefusal(code: string, t: Strings): Mapped {
   switch (code) {
     case "wrong_setup_code":
       return { kind: "field", field: "code", message: t.gateErrWrongCode };
@@ -177,13 +175,11 @@ export function mapSetupRefusal(status: number, code: string, t: Strings): Mappe
     case "password_too_long":
       return { kind: "field", field: "password", message: t.gateErrPasswordLong };
     case "already_set_up":
-      return { kind: "door", door: "account", notice: t.gateAlreadySetUp };
-    // The panel is not waiting for an owner any more (a passphrase install, or
-    // a restart changed it): ask what it is now rather than guess.
+      return { kind: "ask", notice: t.gateAlreadySetUp };
     case "setup_not_available":
-      return { kind: "door", door: "passphrase", notice: null };
+      return { kind: "ask", notice: null };
     default:
-      return { kind: "general", message: status === 0 ? t.gateErrNetwork : t.gateErrUnknown };
+      return { kind: "general", message: t.gateErrUnknown };
   }
 }
 
@@ -209,8 +205,6 @@ export interface GateDeps {
 export interface Gate {
   /** Re-reads the door from the server and draws the right screen, keeping nothing typed. */
   show(notice?: string | null): Promise<void>;
-  /** Draws again (a language change), keeping what was typed. */
-  redraw(): void;
   toggleReveal(): void;
   submit(): Promise<void>;
   /** The current view, for tests and for the page to read the door. */
@@ -219,6 +213,8 @@ export interface Gate {
 
 export function createGate(deps: GateDeps): Gate {
   let view: GateView = freshView("passphrase");
+  // The server has not said which door it has, so the screen is only a guess.
+  let doorUnknown = true;
 
   function draw(focus: string | null): void {
     deps.paint(gateMarkup(view, deps.t()), focus);
@@ -238,7 +234,11 @@ export function createGate(deps: GateDeps): Gate {
   }
 
   async function show(notice: string | null = null): Promise<void> {
+    // Nothing to type into until the server has answered: the form that was
+    // there may be the wrong one, and the answer would wipe what was typed.
+    deps.paint("", null);
     const door = await deps.api.door();
+    doorUnknown = door === null;
     // Not the same as an older server: this one could not be asked. Keep the
     // screen there was, and say so.
     view = { ...freshView(door ?? view.door), notice: door === null ? deps.t().gateErrNetwork : notice };
@@ -249,11 +249,6 @@ export function createGate(deps: GateDeps): Gate {
     view: () => view,
     show,
 
-    redraw() {
-      sync();
-      draw(null);
-    },
-
     toggleReveal() {
       sync();
       view = { ...view, revealed: !view.revealed };
@@ -262,6 +257,8 @@ export function createGate(deps: GateDeps): Gate {
 
     async submit() {
       if (view.busy) return;
+      // "Try again" has to mean asking again, not sending a guessed form.
+      if (doorUnknown) return show();
       sync();
       const t = deps.t();
       const { code, username, password, repeat } = view.values;
@@ -287,9 +284,9 @@ export function createGate(deps: GateDeps): Gate {
           // One message for a wrong name and a wrong password, as the server says it.
           return fail(answer.status === 401 ? { password: t.gateErrCredentials } : {}, answer.status === 401 ? null : t.gateErrUnknown);
         }
-        const mapped = mapSetupRefusal(answer.status, answer.error, t);
+        const mapped = mapSetupRefusal(answer.error, t);
         if (mapped.kind === "field") return fail({ [mapped.field]: mapped.message });
-        if (mapped.kind === "door") return await show(mapped.notice);
+        if (mapped.kind === "ask") return await show(mapped.notice);
         return fail({}, mapped.message);
       } catch {
         return fail({}, t.gateErrNetwork);

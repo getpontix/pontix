@@ -296,7 +296,7 @@ describe("when the claim window closes without a claim", () => {
     expect(warn.mock.calls.find((call) => String(call[0]).includes("setup is closed"))?.[1]).toMatchObject({ state: "valid" });
   });
 
-  it("logs for the loser of a race, and not at all for the winner", async () => {
+  it("has one winner in a race, and logs the closing at most once", async () => {
     const warn = vi.fn();
     const { base, code } = await start({ mcpLogger: { warn } });
     const given = code() as string;

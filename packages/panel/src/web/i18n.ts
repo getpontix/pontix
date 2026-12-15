@@ -655,7 +655,7 @@ export const STRINGS: Record<Locale, Strings> = {
     gateErrMismatch: "The two passwords do not match. Type the same password in both boxes.",
     gateErrCredentials: "That username or password is not right.",
     gateErrNetwork: "Pontix did not answer. Check that it is running and your connection works, then try again.",
-    gateErrUnknown: "Something went wrong and nothing was saved. Try again, and check Pontix's log if it keeps happening.",
+    gateErrUnknown: "Something went wrong. Try again, and check Pontix's log if it keeps happening.",
     signOut: "Sign out",
     credentialsNote:
       "Switching a module writes only which ids are enabled. Credentials stay in the environment file pontix serve reads — the panel never holds one.",
@@ -1240,7 +1240,7 @@ export const STRINGS: Record<Locale, Strings> = {
     gateErrMismatch: "Las dos contraseñas no coinciden. Escribe la misma contraseña en ambos campos.",
     gateErrCredentials: "Ese usuario o contraseña no es correcto.",
     gateErrNetwork: "Pontix no respondió. Comprueba que está en marcha y que la conexión funciona, e inténtalo de nuevo.",
-    gateErrUnknown: "Algo salió mal y no se guardó nada. Inténtalo de nuevo y, si se repite, revisa el registro de Pontix.",
+    gateErrUnknown: "Algo salió mal. Inténtalo de nuevo y, si se repite, revisa el registro de Pontix.",
     signOut: "Cerrar sesión",
     credentialsNote:
       "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee pontix serve — el panel nunca guarda ninguna.",

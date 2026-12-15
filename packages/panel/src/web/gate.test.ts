@@ -58,6 +58,8 @@ describe("the markup of each door", () => {
 
   it("setup: the show/hide toggle has an accessible name and flips both boxes", () => {
     const hidden = gateMarkup(freshView("setup"), t);
+    // An id, because a redraw puts the keyboard focus back by id.
+    expect(hidden).toContain('id="gate-reveal"');
     expect(hidden).toMatch(/data-gate-reveal[^>]*aria-pressed="false"[^>]*aria-label="Show password"/);
     expect(hidden.match(/type="password"/g)).toHaveLength(2);
     const shown = gateMarkup({ ...freshView("setup"), revealed: true }, t);
@@ -199,7 +201,7 @@ describe("setting up", () => {
       ["password_too_long", "password", "1,024"],
     ];
     for (const [code, field, words] of cases) {
-      const mapped = mapSetupRefusal(400, code, t);
+      const mapped = mapSetupRefusal(code, t);
       expect(mapped.kind, code).toBe("field");
       if (mapped.kind === "field") {
         expect(mapped.field, code).toBe(field);
@@ -267,7 +269,7 @@ describe("setting up", () => {
       await h.gate.show();
       h.type({ code: "A", username: "Ana", password: "correct horse battery", repeat: "correct horse battery" });
       await h.gate.submit();
-      expect(h.last().markup).toContain("Something went wrong and nothing was saved");
+      expect(h.last().markup).toContain("Something went wrong");
     }
   });
 
@@ -344,5 +346,28 @@ describe("the passphrase gate", () => {
     expect(h.calls.passphrase).toEqual(["wrong", "right passphrase"]);
     expect(h.calls.signedIn).toEqual(["tok"]);
     expect(h.last().markup).not.toContain("right passphrase");
+  });
+});
+
+describe("which door it is", () => {
+  it("asks again on submit when the first lookup failed, and never sends the guessed form", async () => {
+    const answers: Array<Door | null> = [null, "account"];
+    const h = harness(null, { door: async () => answers.shift() ?? null });
+    await h.gate.show();
+    expect(h.last().markup).toContain("did not answer");
+    h.type({ password: "typed into the wrong form" });
+    await h.gate.submit();
+    expect(h.calls.passphrase).toEqual([]);
+    expect(h.last().markup).toContain('id="gate-username"');
+  });
+
+  it("leaves no form to type into or submit while the server is being asked", async () => {
+    let answer: (door: Door) => void = () => undefined;
+    const h = harness(null, { door: () => new Promise((resolve) => (answer = resolve)) });
+    const shown = h.gate.show();
+    expect(h.last().markup).toBe("");
+    answer("setup");
+    await shown;
+    expect(h.last()).toMatchObject({ focus: "gate-code" });
   });
 });

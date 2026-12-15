@@ -86,6 +86,7 @@ describe('secure cookies "auto"', () => {
     await store.create("Ana", PASSWORD);
     const { port } = await start({ secureCookies: "auto" });
     const result = await send(port, "/api/login", { origin: "not a url" }, { username: "Ana", password: PASSWORD });
+    expect(result.status).toBe(200);
     expect(/;\s*Secure/i.test(result.cookie)).toBe(false);
   });
 
