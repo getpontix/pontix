@@ -1,0 +1,55 @@
+{
+  "id": 939,
+  "number": 39,
+  "author": "bob",
+  "parent": 0,
+  "event": "pull_request",
+  "event_reason": [
+    "push"
+  ],
+  "status": "error",
+  "errors": [
+    {
+      "type": "linter",
+      "message": "Invalid or missing field 'steps': at least one step is required",
+      "is_warning": false,
+      "data": {
+        "file": ".woodpecker/ci.yaml",
+        "field": "steps"
+      }
+    },
+    {
+      "type": "deprecation",
+      "message": "Please use 'when.event' instead of 'when.ref'",
+      "is_warning": true,
+      "data": null
+    }
+  ],
+  "created": 1797000000,
+  "updated": 1797000060,
+  "started": 1797000005,
+  "finished": 1797000005,
+  "deploy_to": "",
+  "deploy_task": "",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "branch": "feature/x",
+  "rerun_count": 0,
+  "ref": "refs/heads/feature/x",
+  "refspec": "feature/x:feature/x",
+  "author_avatar": "https://forge.example/avatars/alice.png",
+  "forge_url": "https://forge.example/acme/api/commit/0123456789",
+  "reviewed_by": "",
+  "reviewed": 0,
+  "title": "",
+  "message": "ci: break the config",
+  "timestamp": 1797000000,
+  "sender": "bob",
+  "author_email": "alice@acme.example",
+  "version": "3.21.0",
+  "variables": {
+    "DEPLOY_KEY": "LEAK-variable"
+  },
+  "changed_files": [
+    "src/secret-plan.ts"
+  ]
+}
