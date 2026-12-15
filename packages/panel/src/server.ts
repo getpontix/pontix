@@ -3,7 +3,8 @@ import { createReadStream } from "node:fs";
 import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
-import { PanelAuth, csrfOk, readCookie } from "./auth.js";
+import { AccountAuth, PanelAuth, csrfOk, readCookie, type FrontDoor } from "./auth.js";
+import type { OwnerAccountStore } from "./owner-account.js";
 import {
   ConfigUnreadableError,
   ID,
@@ -57,8 +58,14 @@ import {
 const ICON_GRACE_MS = 800;
 
 export interface PanelOptions {
-  /** Required unless `openAccess` is set. */
+  /** The environment passphrase. One of this or `ownerAccount` is required unless `openAccess` is set. */
   readonly passphrase?: string;
+  /**
+   * Sign in with the owner's stored username and password instead. If both this
+   * and `passphrase` are given the passphrase wins and the account is ignored,
+   * so an install that sets the variable behaves exactly as it always has.
+   */
+  readonly ownerAccount?: OwnerAccountStore;
   readonly configPath: string;
   /**
    * Serve with no front door at all.
@@ -308,11 +315,12 @@ export function createPanel(options: PanelOptions): {
   };
 }
 
-function buildAuth(options: PanelOptions): PanelAuth {
-  if (options.passphrase === undefined || options.passphrase.trim() === "") {
-    throw new Error("A panel with a front door needs a passphrase.");
+function buildAuth(options: PanelOptions): FrontDoor {
+  if (options.passphrase !== undefined && options.passphrase.trim() !== "") {
+    return new PanelAuth(options.passphrase, options.sessionKeyPath);
   }
-  return new PanelAuth(options.passphrase, options.sessionKeyPath);
+  if (options.ownerAccount !== undefined) return new AccountAuth(options.ownerAccount, options.sessionKeyPath, options.mcpLogger);
+  throw new Error("A panel with a front door needs a passphrase or an owner account.");
 }
 
 /**
@@ -366,7 +374,7 @@ function marked(
 async function handle(
   request: IncomingMessage,
   response: ServerResponse,
-  auth: PanelAuth | undefined,
+  auth: FrontDoor | undefined,
   options: PanelOptions,
   flow: OAuthFlow,
   loginsInFlight: Set<string>,
@@ -476,12 +484,12 @@ async function handle(
       return;
     }
     const body = await readJson(request);
-    const passphrase = typeof body?.["passphrase"] === "string" ? body["passphrase"] : "";
-    if (!(await auth.verify(passphrase))) {
-      send(response, 401, { error: "wrong_passphrase" });
+    const session = await auth.signIn(body ?? undefined);
+    if (session === undefined) {
+      // One generic answer per kind of door, whatever was wrong with the body.
+      send(response, 401, { error: auth.kind === "account" ? "wrong_credentials" : "wrong_passphrase" });
       return;
     }
-    const session = auth.issue();
     const attributes = [
       `${COOKIE}=${session.cookie}`,
       "HttpOnly",
