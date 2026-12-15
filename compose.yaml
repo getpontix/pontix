@@ -106,15 +106,15 @@ services:
       # browser service (read-only there) and by the panel, which opens the
       # viewer already signed in. It never appears in a link or in any output.
       - browser-auth:/browser-auth
-      # Connector artwork belongs to whoever runs the panel, so it stays on the
-      # host, and a file you put here always wins. A bind mount keeps the host
-      # directory's ownership, so it must be writable by uid 1000 (the image's
-      # `node` user); a named volume (`pontix-icons:/icons`) works as is, because
-      # the image creates /icons owned by that user. Writable on purpose: the panel
-      # downloads each connector's official icon here once (never over a file of
-      # yours). Mount it `:ro`, or set PONTIX_PANEL_UPDATE_CHECK=off, to stop that;
-      # the panel then shows generated marks for connectors with no file.
-      - ${PONTIX_ICON_DIR:-~/.config/pontix/icons}:/icons
+      # Connector artwork: the panel downloads each connector's official icon
+      # here once. A named volume, because Docker on Linux creates a missing host
+      # directory owned by root, where the image's `node` user (uid 1000) cannot
+      # write and every connector shows a letter. To use artwork of your own, set
+      # PONTIX_ICON_DIR to a host directory writable by uid 1000: a file you put
+      # there always wins over a download. Mount it `:ro`, or set
+      # PONTIX_PANEL_UPDATE_CHECK=off, to stop the downloads; the panel then
+      # shows generated marks for connectors with no file.
+      - ${PONTIX_ICON_DIR:-pontix-icons}:/icons
     read_only: true
     tmpfs:
       - /tmp
@@ -255,4 +255,5 @@ configs:
 
 volumes:
   pontix-data:
+  pontix-icons:
   browser-auth:

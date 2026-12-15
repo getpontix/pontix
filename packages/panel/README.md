@@ -1073,6 +1073,11 @@ connector id into the icon directory:
 ~/.config/pontix/icons/masmovil.svg
 ```
 
+That is the directory outside Docker. With `compose.yaml` the icons are in the
+`pontix-icons` volume; to use your own there, set `PONTIX_ICON_DIR` to a host
+directory that uid 1000 can write to (`PONTIX_ICON_DIR=~/.config/pontix/icons`
+if you used the previous default).
+
 `svg`, `ico`, `png`, `webp`, `jpg` and `jpeg`, up to 512 KB. A file you place is
 never replaced or shadowed by a download, whatever its extension. The panel
 serves everything from its own origin — the CSP allows `img-src 'self'` and
