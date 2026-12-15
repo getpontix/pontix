@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.23.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.22.0...@pontix/panel@0.23.0) (2026-12-15)
+
+
+### Features
+
+* **core:** parse MCP server config in panel.json ([#177](https://github.com/getpontix/pontix/issues/177)) ([cdaac18](https://github.com/getpontix/pontix/commit/cdaac18001d60089903bd835d2dea39be7b99113))
+* **mcp-runtime:** cap proxied results, rate limit servers and keep a persistent audit ([#183](https://github.com/getpontix/pontix/issues/183)) ([a94e50b](https://github.com/getpontix/pontix/commit/a94e50ba295cff7d7c852212ea38a77e1e5a0673))
+* **panel:** add a curated MCP server catalog with Dokploy ([#188](https://github.com/getpontix/pontix/issues/188)) ([5fdd288](https://github.com/getpontix/pontix/commit/5fdd2883cd59807ee80ec594d611ae432e07438f))
+* **panel:** add the MCP servers API ([#184](https://github.com/getpontix/pontix/issues/184)) ([18a81dd](https://github.com/getpontix/pontix/commit/18a81dd3a8eaa91f2ea9b2dc7346148cec93b721))
+* **panel:** add the MCP servers view ([#185](https://github.com/getpontix/pontix/issues/185)) ([7931489](https://github.com/getpontix/pontix/commit/793148975bb164e961cb3a60a80b01cf1504fa2f))
+* **panel:** group the MCP tool picker by area with a summary ([#190](https://github.com/getpontix/pontix/issues/190)) ([b316e9c](https://github.com/getpontix/pontix/commit/b316e9cf149dd4fcb74891c9547359d5c7b87700))
+
+
+### Bug Fixes
+
+* **panel:** explain the MCP server form in plain words ([#187](https://github.com/getpontix/pontix/issues/187)) ([a39ad32](https://github.com/getpontix/pontix/commit/a39ad326834ec640c1f6733eedfd19504ad853da))
+* **panel:** pick the Dokploy tool set from a dropdown ([#189](https://github.com/getpontix/pontix/issues/189)) ([450c15f](https://github.com/getpontix/pontix/commit/450c15f73ede4c7431d29166cb781d55ed7373b8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.11.0
+    * @pontix/mcp-runtime bumped to 0.15.0
+  * devDependencies
+    * @pontix/cli bumped to 0.28.0
+
 ## [0.22.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.21.1...@pontix/panel@0.22.0) (2026-12-14)
 
 

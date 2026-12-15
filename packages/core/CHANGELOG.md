@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.11.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.10.0...@pontix/core@0.11.0) (2026-12-15)
+
+
+### Features
+
+* **core:** parse MCP server config in panel.json ([#177](https://github.com/getpontix/pontix/issues/177)) ([cdaac18](https://github.com/getpontix/pontix/commit/cdaac18001d60089903bd835d2dea39be7b99113))
+* **mcp-runtime:** gate external write tools on per-tool owner consent ([#182](https://github.com/getpontix/pontix/issues/182)) ([39007ea](https://github.com/getpontix/pontix/commit/39007eaf23eeec67f1cfc4144876650ecf0a3784))
+* **mcp-runtime:** serve external MCP server tools through the registry ([#181](https://github.com/getpontix/pontix/issues/181)) ([8d97344](https://github.com/getpontix/pontix/commit/8d97344a6fc6dfb4117272cf32060c1d4288a63e))
+* **panel:** add the MCP servers API ([#184](https://github.com/getpontix/pontix/issues/184)) ([18a81dd](https://github.com/getpontix/pontix/commit/18a81dd3a8eaa91f2ea9b2dc7346148cec93b721))
+
 ## [0.10.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.9.0...@pontix/core@0.10.0) (2026-12-14)
 
 
