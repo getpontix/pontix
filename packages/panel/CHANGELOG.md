@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.25.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.24.0...@pontix/panel@0.25.0) (2026-12-15)
+
+
+### Features
+
+* **panel:** guide the first run through connectors and connecting an AI ([#197](https://github.com/getpontix/pontix/issues/197)) ([5bf8e87](https://github.com/getpontix/pontix/commit/5bf8e87178b3b5f469c51234010692c5855ecf82))
+* **panel:** reset a forgotten password with one command ([#206](https://github.com/getpontix/pontix/issues/206)) ([fddd80e](https://github.com/getpontix/pontix/commit/fddd80e23cedbd1cf75991beab1ec82082380c7c))
+
+
+### Bug Fixes
+
+* **docker:** store connector icons in a named volume by default ([#199](https://github.com/getpontix/pontix/issues/199)) ([3a611c1](https://github.com/getpontix/pontix/commit/3a611c17b7f49a87f370285ddd33b4fea1bb7363))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.16.0
+  * devDependencies
+    * @pontix/cli bumped to 0.28.1
+
 ## [0.24.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.23.0...@pontix/panel@0.24.0) (2026-12-15)
 
 

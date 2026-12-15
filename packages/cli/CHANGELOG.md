@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.28.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.28.0...@pontix/cli@0.28.1) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.16.0
+
 ## [0.28.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.27.0...@pontix/cli@0.28.0) (2026-12-15)
 
 
