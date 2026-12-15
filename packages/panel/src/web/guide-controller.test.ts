@@ -27,6 +27,7 @@ interface Setup {
     said: string[];
     left: Section[];
     toasts: string[];
+    refreshes: number;
     finished: number;
     forgot: number;
     polls: number;
@@ -41,7 +42,7 @@ interface Setup {
 
 function setup(over: Partial<GuideDeps["api"]> = {}, init: Partial<AppState> = {}): Setup {
   const state: AppState = { ...emptyState("en"), token: "csrf", catalog: [catalogItem("fuel"), catalogItem("renfe")], ...init };
-  const log: Setup["log"] = { installs: [], enables: [], paints: [], patches: {}, said: [], left: [], toasts: [], finished: 0, forgot: 0, polls: 0, stops: 0 };
+  const log: Setup["log"] = { installs: [], enables: [], paints: [], patches: {}, said: [], left: [], toasts: [], refreshes: 0, finished: 0, forgot: 0, polls: 0, stops: 0 };
   const timer = { running: false };
   let tickFn: (() => void) | undefined;
   const visible = { value: true };
@@ -92,6 +93,9 @@ function setup(over: Partial<GuideDeps["api"]> = {}, init: Partial<AppState> = {
       state.connect = null;
     },
     toast: (message) => log.toasts.push(message),
+    refresh: () => {
+      log.refreshes += 1;
+    },
   };
   const controller = createGuideController(deps);
   return {
@@ -161,6 +165,52 @@ describe("installing the chosen connectors", () => {
     release();
     await Promise.all([first, second]);
     expect(s.log.installs).toEqual(["fuel"]);
+  });
+
+  it("installs one ticked after an earlier run, without repeating that run", async () => {
+    const s = setup();
+    s.controller.open();
+    s.controller.toggle("fuel", true);
+    await s.controller.install();
+    expect(lastBody(s)).not.toContain("data-guide-install");
+    s.controller.toggle("renfe", true);
+    expect(lastBody(s)).toMatch(/data-guide-install>/);
+    await s.controller.install();
+    expect(s.log.installs).toEqual(["fuel", "renfe"]);
+  });
+
+  it("finishes the run after Skip, and tells the panel instead of the hidden guide", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    const s = setup({ install: async () => (await gate, { ok: true, version: "1", live: true }) });
+    s.controller.open();
+    s.controller.toggle("fuel", true);
+    const run = s.controller.install();
+    await s.controller.leave("modules");
+    const paints = s.log.paints.length;
+    const said = s.log.said.length;
+    release();
+    await run;
+    expect(s.log.enables).toEqual(["fuel"]);
+    expect(s.log.paints.length).toBe(paints);
+    expect(s.log.said.length).toBe(said);
+    expect(s.log.refreshes).toBe(1);
+    expect(s.log.toasts).toEqual(["fuel is installed and on."]);
+  });
+
+  it("stops the run on sign-out and touches nothing afterwards", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    const s = setup({ install: async () => (await gate, { ok: true, version: "1", live: true }) });
+    s.controller.open();
+    s.controller.toggle("fuel", true);
+    const run = s.controller.install();
+    s.controller.reset();
+    release();
+    await run;
+    expect(s.log.enables).toEqual([]);
+    expect(s.state.guide.progress).toEqual({});
+    expect(s.log.toasts).toEqual([]);
   });
 
   it("keeps the others when one fails, with a plain error for that one", async () => {
@@ -408,9 +458,21 @@ describe("the live signal", () => {
     expect(s.state.guide.connection).toEqual({ status: "unsupported" });
     expect(s.log.patches[WAIT_ID]).toContain("cannot tell you when your AI connects");
     expect(s.log.patches[WAIT_ID]).not.toContain("Waiting");
-    expect(s.timer.running).toBe(false);
     await s.controller.leave("modules");
     expect(s.log.left).toEqual(["modules"]);
+    expect(s.timer.running).toBe(false);
+  });
+
+  it("recovers when a server that was still starting begins to report", async () => {
+    const s = setup();
+    s.guideAnswer.value = { pending: true, connection: { supported: false } };
+    await open(s);
+    s.guideAnswer.value = { pending: true, connection: { supported: true } };
+    await s.tick();
+    expect(s.state.guide.connection.status).toBe("waiting");
+    s.guideAnswer.value = { pending: true, connection: { supported: true, lastAt: 5, client: "x" } };
+    await s.tick();
+    expect(s.state.guide.connection).toEqual({ status: "connected", client: "x" });
   });
 
   it("ignores a poll that fails", async () => {

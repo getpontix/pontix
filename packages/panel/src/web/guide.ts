@@ -131,6 +131,11 @@ export function actionableSelection(state: Context, selected: readonly string[])
   return selected.filter((id) => doable.has(id));
 }
 
+/** The ticks no run has tried yet: what Install would do. A failed one has its own retry instead. */
+export function pendingSelection(state: Pick<AppState, "catalog" | "modules" | "registry" | "icons" | "guide">): readonly string[] {
+  return actionableSelection(state, state.guide.selected).filter((id) => state.guide.progress[id] === undefined);
+}
+
 // -- words -------------------------------------------------------------------
 
 /** A failure code in plain words: this guide's own sentence, a module-layer refusal, or the generic one. */
@@ -171,7 +176,10 @@ export function announceFor(t: Strings, name: string, progress: Progress): strin
     case "restart":
       return fmt(t.guide.announceRestart, { a: name });
     case "failed":
-      return `${fmt(t.guide.announceFailed, { a: name })} ${errorText(t, progress.error)}`;
+      // "Could not be installed" would be false when only turning it on failed.
+      return progress.stage === "enable"
+        ? `${name}: ${errorText(t, progress.error)}`
+        : `${fmt(t.guide.announceFailed, { a: name })} ${errorText(t, progress.error)}`;
     case "waiting":
       return "";
   }
@@ -210,7 +218,8 @@ function rowMarkup(row: Row, state: AppState, t: Strings): string {
   const guide = state.guide;
   const progress = guide.progress[row.id];
   const checked = guide.selected.includes(row.id);
-  const free = row.action !== undefined && !guide.running && progress?.phase !== "done" && progress?.phase !== "restart";
+  // Once tried, a row is settled or has its own retry: its box has nothing left to do.
+  const free = row.action !== undefined && !guide.running && progress === undefined;
   const text = t.guide.connectors[row.id];
   const status = statusText(row, progress, t);
   const settled = progress?.phase === "done" || progress?.phase === "restart";
@@ -241,12 +250,13 @@ export function step1Markup(state: AppState): string {
   const attempted = Object.keys(guide.progress).length > 0;
   const anyFailed = Object.values(guide.progress).some((progress) => progress.phase === "failed");
 
-  // After an attempt the way on is "Continue"; before it, installing is the
-  // main action and continuing without it the other way out.
-  const actions = attempted
+  // Installing is the main action while a tick is waiting for it, also after an
+  // earlier run: otherwise "Continue" would silently drop that tick. With
+  // nothing left to install, the way on is "Continue".
+  const actions = attempted && pendingSelection(state).length === 0
     ? `<button type="button" class="${anyFailed ? "quiet" : "primary"} guide-go" data-guide-continue${guide.running ? " disabled" : ""}>${esc(t.guide.continueOn)}</button>`
     : `<button type="button" class="primary guide-go" data-guide-install${ticked.length === 0 || guide.running ? " disabled" : ""}>${esc(guide.running ? t.guide.installing : t.guide.install)}</button>` +
-      `<button type="button" class="quiet guide-go" data-guide-continue${guide.running ? " disabled" : ""}>${esc(t.guide.continueWithout)}</button>`;
+      `<button type="button" class="quiet guide-go" data-guide-continue${guide.running ? " disabled" : ""}>${esc(attempted ? t.guide.continueOn : t.guide.continueWithout)}</button>`;
 
   const body =
     `<p class="guide-sub">${esc(t.guide.step1Sub)}</p>${offline}` +

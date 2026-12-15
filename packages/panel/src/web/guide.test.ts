@@ -187,6 +187,9 @@ describe("how an install run is shown", () => {
     const t = stringsFor(state());
     expect(announceFor(t, "Renfe", { phase: "done" })).toBe("Renfe is installed and on.");
     expect(announceFor(t, "Renfe", { phase: "failed", error: "network" })).toContain("Renfe could not be installed.");
+    const off = announceFor(t, "Renfe", { phase: "failed", stage: "enable", error: "enable" });
+    expect(off).toContain("turning it on failed");
+    expect(off).not.toContain("could not be installed");
     expect(announceFor(t, "Renfe", { phase: "waiting" })).toBe("");
   });
 

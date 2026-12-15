@@ -1395,6 +1395,9 @@ const guidePane = createGuideController({
   },
   forgetConnect,
   toast,
+  refresh: () => {
+    if (state.section === "modules" || state.section === "catalog") redrawKeepingOpen();
+  },
 });
 
 // One listener for the whole guide: its markup is replaced on every step and

@@ -1,6 +1,6 @@
 import type { InstallResult, ModulesAnswer } from "./api.js";
 import type { ConnectAnswer, GuideAnswer, PanelModule, Section } from "./contract.js";
-import { announceFor, emptyGuide, nextConnection, actionableSelection, suggestionRows, guideTools, step1Markup, GUIDE_HEADING, type Progress } from "./guide.js";
+import { announceFor, emptyGuide, nextConnection, pendingSelection, suggestionRows, guideTools, step1Markup, GUIDE_HEADING, type Progress } from "./guide.js";
 import { connectionMarkup, connectionText, exampleMarkup, step2Markup, WAIT_ID, EXAMPLE_ID } from "./guide-connect.js";
 import { format as fmt, type Strings } from "./i18n.js";
 import type { AppState } from "./state.js";
@@ -50,11 +50,15 @@ export interface GuideDeps {
   /** Drops what the Connect view holds (the token) when the guide stops showing it. */
   forgetConnect(): void;
   toast(message: string): void;
+  /** Redraws the panel after a connector settled while the guide was no longer on screen. */
+  refresh(): void;
 }
 
 export function createGuideController(deps: GuideDeps) {
   const { state } = deps;
   let stopPolling: (() => void) | undefined;
+  /** Goes up on reset (sign-out), so an install run started before it stops touching the page. */
+  let session = 0;
 
   function render(focus: GuideFocus): void {
     deps.paint({ tools: guideTools(state), body: state.guide.step === 1 ? step1Markup(state) : step2Markup(state) }, focus);
@@ -76,15 +80,25 @@ export function createGuideController(deps: GuideDeps) {
 
   function note(id: string, progress: Progress): void {
     setProgress(id, progress);
-    render("keep");
     const said = announceFor(deps.t(), nameOf(id), progress);
-    if (said !== "") deps.announce(said);
+    if (state.guide.active) {
+      render("keep");
+      if (said !== "") deps.announce(said);
+      return;
+    }
+    // Skipped while it was installing: the run goes on, because the person asked
+    // for it, so the panel they are looking at shows how it ended.
+    if (progress.phase === "done" || progress.phase === "restart" || progress.phase === "failed") {
+      deps.refresh();
+      deps.toast(said);
+    }
   }
 
   // -- step 1 ---------------------------------------------------------------
 
   /** One connector, from the half that has not worked yet. */
   async function one(id: string, from: "install" | "enable"): Promise<void> {
+    const started = session;
     if (from === "install") {
       note(id, { phase: "installing" });
       let result: InstallResult;
@@ -93,6 +107,7 @@ export function createGuideController(deps: GuideDeps) {
       } catch {
         result = { ok: false, error: "network" };
       }
+      if (started !== session) return;
       // Already there (an earlier attempt got that far): carry on to turning it on.
       if (!result.ok && result.error !== "already_installed") {
         note(id, { phase: "failed", stage: "install", error: result.error });
@@ -110,8 +125,11 @@ export function createGuideController(deps: GuideDeps) {
     }
     note(id, { phase: "enabling" });
     try {
-      state.modules = (await deps.api.enable(id, state.token)).modules;
+      const { modules } = await deps.api.enable(id, state.token);
+      if (started !== session) return;
+      state.modules = modules;
     } catch {
+      if (started !== session) return;
       note(id, { phase: "failed", stage: "enable", error: "enable" });
       return;
     }
@@ -125,8 +143,13 @@ export function createGuideController(deps: GuideDeps) {
     render("keep");
     // One at a time: two package-manager runs in one directory would trip over each other.
     // A failure is that connector's own; the next one still runs.
-    for (const { id, from } of plan) await one(id, from);
+    const started = session;
+    for (const { id, from } of plan) {
+      await one(id, from);
+      if (started !== session) return;
+    }
     state.guide = { ...state.guide, running: false };
+    if (!state.guide.active) return;
     const progress = Object.values(state.guide.progress);
     const done = progress.filter((entry) => entry.phase === "done" || entry.phase === "restart").length;
     render("next");
@@ -152,7 +175,7 @@ export function createGuideController(deps: GuideDeps) {
     },
 
     async install(): Promise<void> {
-      const chosen = actionableSelection(state, state.guide.selected);
+      const chosen = pendingSelection(state);
       const rows = suggestionRows(state);
       await run(
         chosen.map((id) => ({ id, from: rows.find((row) => row.id === id)?.action === "enable" ? ("enable" as const) : ("install" as const) })),
@@ -204,6 +227,7 @@ export function createGuideController(deps: GuideDeps) {
 
     /** Stops everything it started: for sign-out and for a page that closes the guide itself. */
     reset(): void {
+      session += 1;
       stopPolling?.();
       state.guide = emptyGuide();
     },
@@ -231,8 +255,10 @@ export function createGuideController(deps: GuideDeps) {
           deps.patch(EXAMPLE_ID, exampleMarkup(state));
           deps.announce(connectionText(state));
         }
-        // Once connected there is nothing more to learn.
-        if (after.status === "connected" || after.status === "unsupported") stopPolling?.();
+        // Once connected there is nothing more to learn. "Unsupported" is not
+        // final: a server that is still starting has no status file yet and
+        // reads the same as an older one.
+        if (after.status === "connected") stopPolling?.();
       } finally {
         busy = false;
       }
