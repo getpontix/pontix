@@ -53,6 +53,14 @@ describe("readLog", () => {
     expect(log.omittedLines + log.lines.length).toBe(100);
   });
 
+  it("keeps the end of a log that is over the entry cap, and counts what it dropped", () => {
+    const total = LOG_LIMITS.maxEntries + 1234;
+    const entries = logEntries(Array.from({ length: total }, (_, index) => `l${index}`)).reverse();
+    const log = readLog(entries, { ...wanted, lines: 2 });
+    expect(log.lines).toEqual([`l${total - 2}`, `l${total - 1}`]);
+    expect(log).toMatchObject({ status: "ok", totalLines: total, omittedLines: total - 2 });
+  });
+
   it("treats null, an empty list and a log of nothing but empty lines as no log", () => {
     for (const payload of [null, undefined, [], logEntries(["", ""]), logEntries(["x"], 2)]) {
       expect(readLog(payload, wanted)).toMatchObject({ status: "none_stored", totalLines: 0, lines: [] });
@@ -82,6 +90,21 @@ describe("scrub", () => {
     expect(scrub("Authorization: Bearer abcdef0123456789", [])).toBe("Authorization: Bearer [redacted]");
     expect(scrub("curl -H 'authorization: token ghp_abcdef' x", [])).toBe("curl -H 'authorization: token [redacted]' x");
     expect(scrub("sent Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig", [])).toBe("sent Bearer [redacted]");
+  });
+
+  it.each([
+    ["https://TOKEN@forge.example/x.git", "https://[redacted]@forge.example/x.git"],
+    ["https://:pw@forge.example/x.git", "https://[redacted]@forge.example/x.git"],
+    ["http://user:p@ss:w@rd@host/x", "http://[redacted]@host/x"],
+    ["clone https://u:p@h.example/a and https://t@h.example/b", "clone https://[redacted]@h.example/a and https://[redacted]@h.example/b"],
+  ])("redacts any userinfo in %s", (input, expected) => {
+    expect(scrub(input, [])).toBe(expected);
+  });
+
+  it("does not eat an @ that is in a URL's path, query or fragment", () => {
+    for (const line of ["https://registry.example/@scope/pkg", "https://host.example/a?mail=bob@example.com", "https://host.example#@x", "see user@host"]) {
+      expect(scrub(line, [])).toBe(line);
+    }
   });
 
   it("leaves an ordinary line alone", () => {

@@ -11,8 +11,11 @@
 // characters they match are visible in the source instead of invisible in it.
 const OSC = new RegExp("\\u001b\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)?", "g");
 const CSI = new RegExp("\\u001b\\[[0-?]*[ -/]*[@-~]", "g");
-/** `ESC c`, `ESC =` and the other two-character escapes. */
-const SHORT_ESCAPE = new RegExp("\\u001b[@-Z\\\\-_a-z=>]", "g");
+/**
+ * Every other escape: `ESC c`, `ESC 7`, `ESC =`, and those with intermediate bytes such as `ESC ( B` (select a character set).
+ * It runs after the CSI and OSC patterns, which own `ESC [` and `ESC ]`.
+ */
+const SHORT_ESCAPE = new RegExp("\\u001b[ -/]*[0-~]", "g");
 /**
  * What is left of the C0 and C1 controls once tab is kept, plus the line and
  * paragraph separators, the bidirectional overrides and isolates (which can

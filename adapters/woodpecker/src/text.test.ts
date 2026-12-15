@@ -11,6 +11,10 @@ describe("stripTerminal", () => {
     expect(stripTerminal("a\u001b]8;;https://evil.test\u001b\\link\u001b]8;;\u001b\\b")).toBe("alinkb");
   });
 
+  it("removes escapes with an intermediate byte or a digit final", () => {
+    expect(stripTerminal("a\u001b(Bb\u001b7c\u001b8d\u001b)0e\u001b=f\u001bcg")).toBe("abcdefg");
+  });
+
   it("removes control characters but keeps tab", () => {
     expect(stripTerminal("a\u0000b\u0007c\u0008d\te\u007ff\u009bg")).toBe("abcd\tefg");
   });

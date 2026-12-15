@@ -1,4 +1,4 @@
-import { applyMapper } from "@pontix/core/adapter";
+import { applyMapper, upstreamChanged } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 import { clip, stripTerminal } from "./text.js";
 
@@ -46,7 +46,9 @@ export function unreadableLog(status: Exclude<LogStatus, "ok">, note: string): S
 }
 
 /** What a build prints that is shaped like a credential, scrubbed before the line leaves this process. */
-const URL_USERINFO = /\b(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
+// Anything between the scheme and the last `@` that comes before the first `/`, `?` or `#` is userinfo: a user and password, a token alone,
+// or an empty user with a password. An `@` later in the path or query is not, and is left alone.
+const URL_USERINFO = /\b(https?:\/\/)[^\s/?#]*@/gi;
 const AUTH_HEADER = /\b(authorization:\s*(?:bearer|token|basic)\s+)[^\s'"]+/gi;
 const BEARER = /\b(bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi;
 
@@ -85,16 +87,18 @@ function decodeEntry(data: string): string[] {
 export function readLog(payload: unknown, wanted: { lines: number; secrets: readonly string[]; charBudget: number }): StepLog {
   if (payload === null || payload === undefined) return noneStored();
   if (!Array.isArray(payload)) {
-    // Not our own shape error: the caller turns any throw here into an "unavailable" log.
-    throw new Error("The log answer was not a list");
+    throw upstreamChanged(ADAPTER_ID, "The log answer", payload);
   }
   if (payload.length === 0) return noneStored();
 
-  const entries = payload
-    .slice(0, LOG_LIMITS.maxEntries)
+  const ordered = payload
     .map((entry, index) => ({ index, ...applyMapper(MAPPERS, "logEntry", entry, ADAPTER_ID) }) as { index: number; line: number | null; type: number | null; data: string | null })
     .filter((entry) => entry.type === null || entry.type === STDOUT || entry.type === STDERR)
     .sort((a, b) => (a.line ?? a.index) - (b.line ?? b.index) || a.index - b.index);
+  // Order first, then keep the end: the cause of a failure is at the end of a log, so a cap must never keep the start.
+  // An entry is at least one line, so the entries cut off are counted as that many lines omitted.
+  const dropped = Math.max(0, ordered.length - LOG_LIMITS.maxEntries);
+  const entries = ordered.slice(dropped);
 
   const all: string[] = [];
   for (const entry of entries) {
@@ -120,7 +124,7 @@ export function readLog(payload: unknown, wanted: { lines: number; secrets: read
     kept.unshift(tail[i] as string);
   }
   tail = kept;
-  return { status: "ok", totalLines: all.length, omittedLines: all.length - tail.length, lines: tail, note: null };
+  return { status: "ok", totalLines: dropped + all.length, omittedLines: dropped + all.length - tail.length, lines: tail, note: null };
 }
 
 function noneStored(): StepLog {
