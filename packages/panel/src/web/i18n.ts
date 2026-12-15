@@ -373,6 +373,8 @@ export interface Strings {
   };
   readonly saving: string;
   readonly saved: string;
+  /** The server address changed, so these saved values (`{a}`) were removed with it. */
+  readonly savedDiscarded: string;
   readonly saveFailed: string;
   readonly storedHere: string;
   readonly inEnvironment: string;
@@ -1196,6 +1198,7 @@ export const STRINGS: Record<Locale, Strings> = {
     },
     saving: "Saving…",
     saved: "Saved. A running pontix picks it up within a few seconds.",
+    savedDiscarded: "Saved. Because the server address changed, {a} saved for the old server was removed. Sign in again.",
     saveFailed: "Could not save.",
     storedHere: "stored here",
     inEnvironment: "in the environment",
@@ -2031,6 +2034,7 @@ export const STRINGS: Record<Locale, Strings> = {
     },
     saving: "Guardando…",
     saved: "Guardado. Un pontix en marcha lo recoge en unos segundos.",
+    savedDiscarded: "Guardado. Como la dirección del servidor cambió, se eliminó lo guardado para el servidor anterior: {a}. Vuelve a iniciar sesión.",
     saveFailed: "No se pudo guardar.",
     storedHere: "guardada aquí",
     inEnvironment: "en el entorno",

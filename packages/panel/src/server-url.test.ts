@@ -128,6 +128,18 @@ describe("saving a server address in the panel", () => {
     expect(store.get("ci", "label")).toBe("mine");
   });
 
+  it("names what it took away, and nothing else, so the page can say so", async () => {
+    store.set("ci", "serverUrl", "https://old.example.com/");
+    store.set("ci", "token", "old-token");
+    store.set("ci", "backupToken", "old-backup");
+    const changed = (await (await save({ serverUrl: "https://new.example.com", backupToken: "new" })).json()) as { discarded?: string[] };
+    expect(changed.discarded).toEqual(["token"]);
+    expect(JSON.stringify(changed)).not.toContain("old-token");
+
+    const same = (await (await save({ serverUrl: "https://new.example.com" })).json()) as { discarded?: string[] };
+    expect(same).not.toHaveProperty("discarded");
+  });
+
   it("keeps a secret that arrives with the new address", async () => {
     store.set("ci", "serverUrl", "https://old.example.com/");
     store.set("ci", "token", "old-token");

@@ -48,6 +48,7 @@ import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
 import { bytes, checkVerdict, layerRefusalText } from "./format.js";
 import { format as fmt } from "./i18n.js";
+import { fieldLabel } from "./views/modules.js";
 import { downloadStored, takePendingDownload } from "./download.js";
 import { asLocale, browserLanguages, pickLocale, readStoredLocale, storeLocale } from "./locale.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
@@ -1011,7 +1012,11 @@ async function save(id: string, account: string, button: HTMLButtonElement): Pro
     if (answer.canStore !== undefined) state.canStore = answer.canStore;
     dropFulfilledDrafts();
     redrawKeepingOpen();
-    toast(t.saved);
+    toast(
+      answer.discarded === undefined || answer.discarded.length === 0
+        ? t.saved
+        : fmt(t.savedDiscarded, { a: answer.discarded.map((name) => fieldLabel(name, t)).join(", ") }),
+    );
   } catch (error) {
     button.disabled = false;
     button.textContent = t.saveCredentials;

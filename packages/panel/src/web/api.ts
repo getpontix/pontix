@@ -26,6 +26,8 @@ export interface ModulesAnswer {
   readonly modules: readonly PanelModule[];
   /** Absent on older answers; the caller keeps what it had. */
   readonly canStore?: boolean;
+  /** Names of saved values a save took away because the server address changed; absent when none. */
+  readonly discarded?: readonly string[];
 }
 
 export interface Loaded {

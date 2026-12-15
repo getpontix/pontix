@@ -1041,9 +1041,11 @@ async function handle(
     // One locked write that also decides what a changed server address takes
     // with it: the token saved for the old address must not be sent to the new
     // one, and must not be there for another process to read in between.
+    // Names only, of what the write took away that the request did not send.
+    const discarded: string[] = [];
     try {
-      options.secrets.update(id, slot, (read) =>
-        planCredentialWrite(
+      options.secrets.update(id, slot, (read) => {
+        const plan = planCredentialWrite(
           {
             fields: fields.map((field) => ({
               name: field.name,
@@ -1057,8 +1059,10 @@ async function handle(
           },
           incoming,
           read,
-        ),
-      );
+        );
+        for (const field of plan.forget) if (!Object.hasOwn(incoming, field) && read(field) !== undefined) discarded.push(field);
+        return plan;
+      });
     } catch (error) {
       if (error instanceof ServerUrlError) {
         // The code is what the page translates; the address is never echoed.
@@ -1072,6 +1076,7 @@ async function handle(
     // Field names, never values, and never an echo of what was just saved.
     send(response, 200, {
       saved: written.sort(),
+      ...(discarded.length === 0 ? {} : { discarded: discarded.sort() }),
       modules: marked(
         await listModules(readConfig(options.configPath), options.sources, options.secrets),
         registry.confirming,
