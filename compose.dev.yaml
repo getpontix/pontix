@@ -16,9 +16,12 @@
 # layer holds a strictly newer version. telegram, the one connector with
 # third-party dependencies, starts from the mount but its tools fail: its links
 # point into the host's pnpm store, whose packages are not in the image.
-# PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES
-# come from the shell or a `.env` file, as for compose.yaml. Data in the
-# `pontix-data` volume survives the restarts.
+# No variable is needed: read the setup code with
+# `docker compose -f compose.yaml -f compose.dev.yaml logs pontix` on the first
+# start and create the account at http://localhost:7801. Optional
+# PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES come from the shell or
+# a `.env` file, as for compose.yaml. Data in the `pontix-data` volume, the
+# account included, survives the restarts.
 services:
   pontix:
     # A local tag, so a dev build never stands in for the published image.

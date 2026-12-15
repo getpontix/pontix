@@ -202,10 +202,10 @@ async function main(): Promise<void> {
   // Empty unless setup is open. The only place the code is ever written out.
   const block = setupBlock(setupCode(), publicUrl, address);
   if (block !== "") process.stdout.write(`${block}\n`);
-  if (!isLoopback(host)) {
-    process.stdout.write(
-      "This panel is bound to a non-loopback address. Put it behind TLS and set PONTIX_PANEL_SECURE_COOKIES=true.\n",
-    );
+  // Not in a container: it has to bind every interface to be reachable at all,
+  // and compose.yaml publishes the port on the host's loopback only.
+  if (!isLoopback(host) && !container) {
+    process.stdout.write("This panel is bound to a non-loopback address. Put it behind TLS.\n");
   }
 }
 

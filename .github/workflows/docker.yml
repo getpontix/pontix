@@ -21,6 +21,8 @@ on:
       - .dockerignore
       - docker/**
       - compose.yaml
+      - compose.e2e.yaml
+      - scripts/e2e-docker.sh
       - packages/**
       - package.json
       - pnpm-lock.yaml

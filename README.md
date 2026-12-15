@@ -93,27 +93,53 @@ changes what it carries, and never pushed again with other content), plus
 `sha-<commit>` for the commit it was built from. To build it yourself instead, clone the repository and run
 `docker compose up -d --build`.
 
-**1. Start it.** Download the compose file and start it with a passphrase for
-the panel (at least 12 characters):
+**1. Start it.** Download the compose file and start it. No `.env` file and no
+variable is needed:
 
 ```bash
 curl -O https://raw.githubusercontent.com/getpontix/pontix/main/compose.yaml
-PONTIX_PANEL_PASSPHRASE='a-long-passphrase' PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+docker compose up -d
 ```
 
-`PONTIX_PANEL_SECURE_COOKIES=false` is for plain `localhost` use; set it to
-`true` only behind TLS. Instead of inline variables, put the same two lines
-(`PONTIX_PANEL_PASSPHRASE=...`) in a `.env` file next to `compose.yaml`; Compose
-reads it by itself.
+**2. Create your account.** The panel prints a one-time setup code in its log.
+Read it, then open <http://localhost:7801> and enter the code with a username
+and a password (at least 12 characters):
 
-The two variables are required through `${VAR:?}`, which Compose resolves from
-the shell or `.env` only. An `env_file:` on the service sets the container's
-environment but does not feed that interpolation, so Compose stops
-on the missing variable. If you prefer `env_file:`, replace the two
-`${...:?}` lines under `environment:` with it:
+```bash
+docker compose logs pontix
+```
+
+The code only proves you can read the server's log. It is new at every start and
+stops working once the account exists.
+
+Prefer a passphrase? Set `PONTIX_PANEL_PASSPHRASE` (at least 12 characters), in
+the shell or in a `.env` file next to `compose.yaml`, and the panel signs in with
+it instead; the passphrase takes precedence and account setup is off. The
+session cookie follows the address you open the panel from, so
+`PONTIX_PANEL_SECURE_COOKIES` is optional too: leave it unset, or set it to
+`true` or `false` to force one.
+
+**Forgot the password?** The account is one file in the data volume. Delete it
+and restart, and the panel asks for a new account with a new code. Your
+connectors and their credentials are not touched:
+
+```bash
+docker compose exec pontix rm /data/state/owner.json
+docker compose restart pontix
+docker compose logs pontix
+```
+
+Anyone who can read the log can then claim the panel until you do, so do it only
+when you have the machine to yourself.
+
+The variables are passed through by `compose.yaml` from the shell or `.env` only;
+an `env_file:` on the service sets the container's environment but does not feed
+that, and the pass-through lines would override it with an empty value. If you
+prefer `env_file:`, delete the two `PONTIX_PANEL_PASSPHRASE` and
+`PONTIX_PANEL_SECURE_COOKIES` lines under `environment:` and use it instead:
 
 ```yaml
-    env_file: [pontix.env]   # PONTIX_PANEL_PASSPHRASE=... and PONTIX_PANEL_SECURE_COOKIES=true
+    env_file: [pontix.env]   # PONTIX_PANEL_PASSPHRASE=...
 ```
 
 **Behind a reverse proxy (TLS).** Give the panel and the MCP server each a proxy
@@ -137,8 +163,7 @@ changes the address the panel shows in **Connect**; it opens nothing up. The
 proxy must forward the `Host` the client used; the value in the list has to be
 the one the proxy sends upstream.
 
-**2. Set up the services.** Open <http://localhost:7801> and sign in with the
-passphrase. Install the connectors you want from the catalogue (the image has
+**3. Set up the services.** In the panel, install the connectors you want from the catalogue (the image has
 none; each is downloaded from npm and verified), switch them on, then sign in to
 each service from its row. Mercadona and Wallapop sign in through a browser: the panel shows an
 "Open the sign-in browser" link to <http://localhost:3000> (plain HTTP works only on the Docker host; for
@@ -147,7 +172,7 @@ signed in to a password Pontix generated for it, and you sign in there by hand.
 Credentials are typed into the panel and stored encrypted in the
 `pontix-data` volume; the key is generated for you.
 
-**3. Connect your client.** Open **Connect** in the panel and copy the snippet
+**4. Connect your client.** Open **Connect** in the panel and copy the snippet
 for your client. The token stays out of the client's config file wherever the
 client allows it (Claude Code keeps it in your system keychain):
 
@@ -499,14 +524,14 @@ to do. Skipping one does not always fail the same way:
 
 - **Fails loudly:** step 1 (a `CONDUIT_*` variable is ignored, so the module
   reports a missing credential naming the `PONTIX_*` variable), step 4 (the
-  client cannot find `conduit`), and an unset `PONTIX_PANEL_PASSPHRASE` or
-  `PONTIX_PANEL_SECURE_COOKIES` (Compose and `pontix-panel` run directly both
-  refuse to start).
+  client cannot find `conduit`).
 - **Fails quietly:** step 2's panel config (without `~/.config/pontix/panel.json`
   `pontix serve` finds no recorded choice and **starts every installed
   module**, including ones you had switched off), step 3 (the panel comes up
-  with an empty volume and just looks wiped), and a leftover `CONDUIT_HTTP_TOKEN`
-  or `CONDUIT_HTTP_ALLOWED_HOSTS` (see step 1).
+  with an empty volume and just looks wiped), a leftover `CONDUIT_HTTP_TOKEN`
+  or `CONDUIT_HTTP_ALLOWED_HOSTS` (see step 1), and a leftover
+  `CONDUIT_PANEL_PASSPHRASE` (ignored, so the panel asks you to create an account
+  with a setup code instead of your old passphrase).
 
 Do them in this order, with the panel and any `conduit serve` stopped, and
 finish step 2 before you start anything.
@@ -643,12 +668,11 @@ The image keeps its data in three directories of the one volume (`secrets/`,
 to the unprivileged `node` user (uid 1000) the container runs as. The one image
 now also runs the MCP server and generates the secret key on first start.
 
-Then start the panel with `PONTIX_PANEL_PASSPHRASE` and
-`PONTIX_PANEL_SECURE_COOKIES` set (`true` behind a TLS proxy, `false` on
-loopback). The cookie switch has no default any more: a leftover
-`CONDUIT_PANEL_SECURE_COOKIES` would otherwise be ignored and leave the session
-cookie without the `Secure` attribute, so Compose and `pontix-panel` run
-directly both refuse to start until the new name is set to `true` or `false`. Once you have confirmed
+Then start the panel with `PONTIX_PANEL_PASSPHRASE` set to your old passphrase
+(without one the panel asks you to create an account instead). A leftover
+`CONDUIT_PANEL_SECURE_COOKIES` is ignored too: set `PONTIX_PANEL_SECURE_COOKIES`
+to `true` behind a TLS proxy, or leave it unset and the cookie follows the
+address you sign in from. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
 copy. Connector
 icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),

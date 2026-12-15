@@ -1,14 +1,23 @@
 # One image, one volume: the panel on 7801 and the MCP server on 7800.
-#   PONTIX_PANEL_PASSPHRASE=... PONTIX_PANEL_SECURE_COOKIES=false docker compose up -d
+#   docker compose up -d
+#   docker compose logs pontix      # prints the one-time setup code
+# Then open http://localhost:7801 and create your account with that code. No
+# .env file and no variable is needed.
+#
+# To sign in with a passphrase instead (at least 12 characters), set
+# PONTIX_PANEL_PASSPHRASE; it takes precedence and the account setup is off:
+#   PONTIX_PANEL_PASSPHRASE=... docker compose up -d
 #
 # Needs Docker Compose 2.23.1 or later (the `cdp-forward` config below is
 # inline `content`; check with `docker compose version`).
 #
-# The two required variables use `${VAR:?}`, which Compose fills from your shell
-# or from a `.env` file next to this one. An `env_file:` on the service does NOT
-# feed that interpolation (it only sets the container's environment), so with
-# `env_file:` replace those two lines with a plain `env_file: [pontix.env]` and
-# keep PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES in that file.
+# PONTIX_PANEL_PASSPHRASE and PONTIX_PANEL_SECURE_COOKIES are optional and are
+# passed through as they are; empty counts as unset. Compose fills them from
+# your shell or from a `.env` file next to this one. An `env_file:` on the
+# service does NOT feed that interpolation (it only sets the container's
+# environment), and the two pass-through lines below would override it with an
+# empty value. So with `env_file:` delete those two lines and write
+# `env_file: [pontix.env]`, with the variables you want in that file.
 #
 # Without this, Compose names the project after the directory holding the file.
 name: pontix
@@ -17,8 +26,10 @@ services:
     image: ghcr.io/getpontix/pontix:latest
     build: .
     # Loopback only by default. Publishing either port beyond the host means
-    # putting TLS in front of it and setting PONTIX_PANEL_SECURE_COOKIES=true,
-    # because the passphrase and the MCP token then guard someone's real accounts.
+    # putting TLS in front of it and setting PONTIX_PANEL_PUBLIC_URL to its
+    # https address (that also marks the session cookie Secure; or set
+    # PONTIX_PANEL_SECURE_COOKIES=true), because the panel's password or
+    # passphrase and the MCP token then guard someone's real accounts.
     # The panel's port is the same on both sides on purpose: unless
     # PONTIX_PANEL_PUBLIC_URL is set (below), the Google Calendar sign-in
     # redirects to http://127.0.0.1:<the panel's bound port>/oauth/callback.
@@ -28,12 +39,14 @@ services:
       - "127.0.0.1:7801:7801"
       - "127.0.0.1:7800:7800"
     environment:
-      PONTIX_PANEL_PASSPHRASE: ${PONTIX_PANEL_PASSPHRASE:?set a passphrase of at least 12 characters}
-      # No default, on purpose. A default of `false` would silently choose the
-      # insecure option for an operator behind a TLS proxy, and the session
-      # cookie would then lack the Secure attribute. Set it to `true` behind
-      # TLS, or to `false` for plain loopback use.
-      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:?set to true behind TLS, or false on loopback}
+      # Unset (or empty): the panel prints a setup code in its log and you create
+      # the owner account on the page. Set: it is the sign-in, as before.
+      PONTIX_PANEL_PASSPHRASE: ${PONTIX_PANEL_PASSPHRASE:-}
+      # No default value, on purpose: a default of `false` would silently choose
+      # the insecure option behind a TLS proxy. Unset, the panel follows
+      # PONTIX_PANEL_PUBLIC_URL (https means Secure) and otherwise decides at
+      # each sign-in from the browser's Origin. Set `true` or `false` to force it.
+      PONTIX_PANEL_SECURE_COOKIES: ${PONTIX_PANEL_SECURE_COOKIES:-}
       # Reaching the panel by name (a proxy, another host)? Set its external
       # address, e.g. https://pontix.example.com, so OAuth sign-ins redirect
       # there. Empty keeps the loopback redirect.
