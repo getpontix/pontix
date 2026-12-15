@@ -355,8 +355,8 @@ access to `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`).
 A release that moves `@pontix/core` to a new minor has no connector on npm that
 fits it until `release.yml` publishes. On that release PR, and on `main` until the
 publish finishes, `docker-e2e` skips the connector part with a warning. It does so
-only when the panel refuses the connector as incompatible and the registry answers
-404 for this commit's `@pontix/core` or `@pontix/adapter-renfe`; an incompatible
+only when the panel refuses the connector as incompatible and npm does not list
+this commit's version of `@pontix/core` or `@pontix/adapter-renfe`; an incompatible
 connector that is already published still fails. `docker.yml` then runs the whole
 test, with nothing skipped, before it pushes: its `e2e` job waits up to an hour for
 those packages to be on npm, and the publish job needs it green. So approve the

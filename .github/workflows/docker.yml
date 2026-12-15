@@ -75,13 +75,19 @@ jobs:
       - name: Wait for this commit's packages to be on npm
         run: |
           set -euo pipefail
+          # The connector scripts/e2e-docker.sh installs, and the core it needs.
+          # Read from the version list, as the panel does: it can lag behind the
+          # version's own page, and the panel remembers a miss for minutes.
+          # One hour for both, inside the job's 90 minutes.
+          deadline=$((SECONDS + 3600))
           for dir in packages/core adapters/renfe; do
             name=$(jq -r .name "$dir/package.json")
             version=$(jq -r .version "$dir/package.json")
-            for try in $(seq 1 120); do
-              status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://registry.npmjs.org/${name/\//%2f}/$version" || true)
-              if [ "$status" = "200" ]; then echo "$name@$version is on npm"; continue 2; fi
-              if [ "$try" = 1 ]; then echo "waiting for $name@$version (HTTP $status): approve and finish release.yml"; fi
+            said=""
+            while [ "$SECONDS" -lt "$deadline" ]; do
+              listed=$(curl -fsS --max-time 20 "https://registry.npmjs.org/${name/\//%2f}" | jq -r --arg v "$version" '.versions | has($v)' || true)
+              if [ "$listed" = "true" ]; then echo "$name@$version is on npm"; continue 2; fi
+              if [ -z "$said" ]; then echo "waiting for $name@$version to be listed: approve and finish release.yml"; said=1; fi
               sleep 30
             done
             echo "::error::$name@$version is not on npm after an hour. Publish it with release.yml, then re-run this workflow."

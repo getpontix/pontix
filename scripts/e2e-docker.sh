@@ -162,14 +162,17 @@ unavailable() {
   failed=1
 }
 
-# True when the registry answers 404 for a version this checkout carries: its
-# release is not out yet. Any other answer, or none, is not proof of that.
+# True when npm's version list, which is what the panel chooses from, lacks a
+# version this checkout carries: its release is not out yet. A registry that does
+# not answer with a list is not proof of that.
 release_pending() {
-  local dir name version
+  local dir name version listed
   for dir in packages/core "adapters/$connector"; do
     name="$(jq -r .name "$dir/package.json")"
     version="$(jq -r .version "$dir/package.json")"
-    if [ "$(code "https://registry.npmjs.org/${name/\//%2f}/$version" || true)" = "404" ]; then
+    listed="$(curl -fsS --max-time 20 "https://registry.npmjs.org/${name/\//%2f}" |
+      jq -r --arg v "$version" '.versions | has($v)' 2>/dev/null || true)"
+    if [ "$listed" = "false" ]; then
       echo "$name@$version"
       return 0
     fi
@@ -180,9 +183,10 @@ release_pending() {
 offered=""
 for attempt in 0 1 2 3 4; do
   offered="$(api "$panel/api/catalog" | jq -r --arg id "$connector" '.connectors[] | select(.id == $id) | .install | if .kind == "unfit" then .reason else .kind end // empty' 2>/dev/null || true)"
-  # No published version fits this image: another try cannot change that. Other
-  # reasons (registry_unavailable) are the network's and are retried.
-  case "$offered" in layer|no_compatible_version) break ;; esac
+  [ "$offered" = "layer" ] && break
+  # Another try cannot change this one: the panel remembers it for minutes.
+  # Other reasons (registry_unavailable) are the network's and are retried.
+  [ "$offered" = "no_compatible_version" ] && break
   [ "$attempt" -lt 4 ] && sleep "${backoff[$attempt]}"
 done
 if [ "$offered" = "no_compatible_version" ]; then
