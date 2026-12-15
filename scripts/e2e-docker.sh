@@ -270,8 +270,22 @@ check "zero-config: the session reports the account door after the restart" "acc
   "$(curl -sS --max-time 20 "$zp/api/session" | jq -r .door)"
 check "zero-config: no setup block is printed after the restart" 1 "$(setup_blocks)"
 
-# The way back in after a forgotten password, as the README gives it: remove the
-# account file, restart, read the new code.
+# The way back in after a forgotten password, as the README gives it. The new
+# password goes in on stdin, never as an argument.
+zero_old="$zero_password"
+zero_password="e2e-zero-reset-$$-$RANDOM"
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$zero_password"; fi
+if printf '%s\n' "$zero_password" | zero exec -T pontix pontix-panel reset-password >/dev/null; then
+  pass "zero-config: reset-password changes the password"
+else
+  fail "zero-config: reset-password changes the password"
+fi
+check "zero-config: the new password signs in with no restart" 200 "$(zlogin "$zero_password")"
+check "zero-config: the forgotten password no longer signs in" 401 "$(zlogin "$zero_old")"
+check "zero-config: the session made before the reset is closed" 401 "$(code -b "$zjar" "$zp/api/modules")"
+
+# The way back in when the account file itself is unusable: remove it, restart,
+# read the new code.
 zero exec -T pontix rm /data/state/owner.json
 zero restart pontix >/dev/null
 zero_wait_healthy || fail "zero-config: pontix is healthy after the recovery restart"

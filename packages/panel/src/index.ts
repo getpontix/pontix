@@ -7,6 +7,7 @@ import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
 import { OwnerAccountStore, ownerAccountPath } from "./owner-account.js";
+import { resetPassword, terminalIo } from "./reset-password.js";
 import { setupBlock } from "./setup.js";
 import { mcpServersRoot } from "./mcp-server-test.js";
 import { startModuleLayer } from "./layer-start.js";
@@ -45,7 +46,27 @@ function readViewUrl(raw: string | undefined, name = "PONTIX_LOGIN_VIEW_URL"): s
   return url.toString();
 }
 
+function readConfigPath(): string {
+  return process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
+}
+
 async function main(): Promise<void> {
+  const [command] = process.argv.slice(2);
+  if (command === "reset-password") {
+    const io = terminalIo();
+    try {
+      process.exitCode = await resetPassword(new OwnerAccountStore(ownerAccountPath(readConfigPath())), io, {
+        passphrase: process.env["PONTIX_PANEL_PASSPHRASE"],
+        uid: process.getuid?.(),
+      });
+    } finally {
+      io.close();
+    }
+    return;
+  }
+  // A mistyped command must not start a second panel.
+  if (command !== undefined) throw new Error(`Unknown command "${command}". Run pontix-panel with nothing, or pontix-panel reset-password.`);
+
   const host = process.env["PONTIX_PANEL_HOST"] ?? "127.0.0.1";
   // Opened before the front door is decided, because holding the key is what
   // makes a passphrase mandatory.
@@ -93,8 +114,7 @@ async function main(): Promise<void> {
   // unrecognised value still stops the panel here.
   const { secure: secureCookies } = resolveSecureCookies(process.env["PONTIX_PANEL_SECURE_COOKIES"], publicUrl);
   const mcpTokenFile = process.env["PONTIX_HTTP_TOKEN_FILE"]?.trim() || undefined;
-  const configPath =
-    process.env["PONTIX_PANEL_CONFIG"] ?? join(homedir(), ".config", "pontix", "panel.json");
+  const configPath = readConfigPath();
   const sources: Sources = {
     cli: process.env["PONTIX_CLI"] ?? "pontix",
     envFile: process.env["PONTIX_ENV_FILE"] ?? join(homedir(), ".config", "pontix", "pontix.env"),

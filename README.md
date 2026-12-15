@@ -124,19 +124,24 @@ session cookie follows the address you open the panel from, so
 `PONTIX_PANEL_SECURE_COOKIES` is optional too: leave it unset, or set it to
 `true` or `false` to force one.
 
-**Forgot the password?** The account is one file in the data volume. Delete it
-and restart, and the panel asks for a new account with a new code. Your
-connectors and their credentials are not touched:
+**Forgot the password?** Set a new one. It asks for it twice, and nothing shows
+while you type. No restart is needed; your connectors and their credentials are
+not touched, and every open session has to sign in again:
+
+```bash
+docker compose exec pontix pontix-panel reset-password
+```
+
+It also tells you the username. If it says the account file cannot be used,
+delete the file and restart: the panel asks for a new account with a new code
+(the last one in the log; whoever can read the log can claim the panel until you
+do):
 
 ```bash
 docker compose exec pontix rm /data/state/owner.json
 docker compose restart pontix
 docker compose logs pontix
 ```
-
-The log keeps older codes too: use the last one.
-Anyone who can read the log can then claim the panel until you do, so do it only
-when you have the machine to yourself.
 
 The variables are passed through by `compose.yaml` from the shell or `.env` only;
 an `env_file:` on the service sets the container's environment but does not feed

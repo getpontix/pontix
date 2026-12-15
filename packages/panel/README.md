@@ -52,11 +52,17 @@ hash, never the password). Rules worth knowing:
 - Deleting `owner.json` while the panel runs does **not** reopen setup: it stays
   locked until restart, so removing a file cannot reopen the claim window.
   After a restart with no file, setup is open again with a new code. That is the
-  way back in after a forgotten password. In the container it is
+  way back in when the file itself is unusable. In the container it is
   `docker compose exec pontix rm /data/state/owner.json`, then
   `docker compose restart pontix` and `docker compose logs pontix` for the code.
   Connectors and credentials are untouched; sessions of the old account stop
   working.
+- `pontix-panel reset-password` sets a new password for the existing account
+  (`docker compose exec pontix pontix-panel reset-password` in the container). It
+  asks twice without showing it, or reads one line from a pipe. The running
+  panel picks it up with no restart, old sessions stop working, and setup never
+  opens. It refuses to run as a user other than the file's owner, because the
+  panel could not read the result.
 - An `owner.json` created by another process during setup ends setup, and
   sign-in works without a restart.
 
