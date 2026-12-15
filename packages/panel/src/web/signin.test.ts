@@ -459,6 +459,17 @@ describe("interactive (steps carried by a run)", () => {
     await done;
   });
 
+  it("says the server address must be saved first, and opens no window for a login that cannot start", async () => {
+    const s = setup();
+    const { call, carried } = request(s, { start: () => Promise.reject(new SignInError(400, "server_url_missing", "serverUrl")) });
+    await call();
+    expect(s.row.note.shown).toBe(t.connectNeedsServerUrl);
+    expect(s.row.note.tone).toBe("bad");
+    expect(s.row.button.disabled).toBe(false);
+    expect(s.log.at(-1)).toBe("close");
+    expect(carried).toEqual([]);
+  });
+
   it("does nothing when the page already carries a login for this account", async () => {
     const s = setup();
     const { call, carried } = request(s, { isRunning: () => true });

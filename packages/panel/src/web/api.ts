@@ -334,12 +334,26 @@ export async function changePermissions(id: string, request: PermissionRequest, 
   return change(`/api/modules/${encodeURIComponent(id)}/permissions`, request, token);
 }
 
+/** A save refused because the server address in it cannot be used; `reason` is core's code for why. */
+export class ServerUrlRefused extends Error {
+  constructor(readonly reason: string) {
+    super("invalid_server_url");
+    this.name = "ServerUrlRefused";
+  }
+}
+
 async function change(path: string, body: unknown, token: string | null): Promise<ModulesAnswer> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json", ...header(token) },
     body: JSON.stringify(body),
   });
+  if (response.status === 400) {
+    const refusal = (await response.json().catch(() => ({}))) as { error?: unknown; reason?: unknown };
+    if (refusal.error === "invalid_server_url") {
+      throw new ServerUrlRefused(typeof refusal.reason === "string" ? refusal.reason : "generic");
+    }
+  }
   if (response.status === 409) {
     const refusal = (await response.json().catch(() => ({}))) as { error?: unknown; file?: unknown };
     if (refusal.error === "config_unreadable") {

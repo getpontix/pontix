@@ -22,6 +22,7 @@ import {
   renamePrimary,
   revokeToken,
   saveCredentials,
+  ServerUrlRefused,
   signIn,
   startSignIn,
   switchModule,
@@ -197,6 +198,22 @@ describe("changing something", () => {
     serve({ "/api/modules": { status: 403, body: { error: "csrf_check_failed" } } });
 
     return expect(saveCredentials("mercadona", { password: "x" }, "tok")).rejects.toThrow("403");
+  });
+});
+
+describe("saving a server address the server refuses", () => {
+  it("raises an error that carries why, so the page can say it in the reader's language", async () => {
+    serve({ "/api/modules": { status: 400, body: { error: "invalid_server_url", reason: "not_https", message: "x" } } });
+    await expect(saveCredentials("ci", { serverUrl: "http://a" }, "tok")).rejects.toMatchObject({
+      name: "ServerUrlRefused",
+      reason: "not_https",
+    });
+    await expect(saveCredentials("ci", { serverUrl: "http://a" }, "tok")).rejects.toBeInstanceOf(ServerUrlRefused);
+  });
+
+  it("keeps any other 400 as the generic failure", () => {
+    serve({ "/api/modules": { status: 400, body: { error: "no_values" } } });
+    return expect(saveCredentials("ci", { a: "b" }, "tok")).rejects.toThrow("400");
   });
 });
 

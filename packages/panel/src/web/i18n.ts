@@ -316,6 +316,20 @@ export interface Strings {
   readonly connectDone: string;
   readonly connectFailed: string;
   readonly connectBusy: string;
+  /** A connector for a self-hosted service needs its server address saved before it can sign in. */
+  readonly connectNeedsServerUrl: string;
+  /** Why a server address was refused, by the code core gives; `generic` covers any code this page does not know. */
+  readonly serverUrlProblem: {
+    readonly generic: string;
+    readonly empty: string;
+    readonly not_url: string;
+    readonly not_https: string;
+    readonly userinfo: string;
+    readonly query: string;
+    readonly fragment: string;
+    readonly bad_path: string;
+    readonly too_long: string;
+  };
   readonly connectLost: string;
   readonly connectAnswerFailed: string;
   /** Docker: the sign-in browser runs beside the panel, so the page says where to look. */
@@ -1120,6 +1134,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectDone: "Connected",
     connectFailed: "The connection did not complete.",
     connectBusy: "A connection for this account is already running.",
+    connectNeedsServerUrl: "Save the server address above first, then connect.",
+    serverUrlProblem: {
+      generic: "That server address cannot be used. Nothing was saved.",
+      empty: "Enter the address of your server, for example https://ci.example.com.",
+      not_url: "That is not an address. Enter it in full, for example https://ci.example.com.",
+      not_https: "The address must start with https://. Plain http is not supported.",
+      userinfo: "The address must not contain a user name or password.",
+      query: "The address must not contain a query (?...).",
+      fragment: "The address must not contain a fragment (#...).",
+      bad_path: "The path in that address is not allowed: no empty segments, . or .., backslashes, encoded slashes or encoded dots.",
+      too_long: "That address is too long.",
+    },
     connectLost: "The connection is no longer running.",
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     loginViewHint: "The sign-in opens in its own browser. Complete it there:",
@@ -1943,6 +1969,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectDone: "Conectado",
     connectFailed: "La conexión no se completó.",
     connectBusy: "Ya hay una conexión en curso para esta cuenta.",
+    connectNeedsServerUrl: "Guarda primero la dirección del servidor, arriba, y luego conecta.",
+    serverUrlProblem: {
+      generic: "No se puede usar esa dirección de servidor. No se guardó nada.",
+      empty: "Escribe la dirección de tu servidor, por ejemplo https://ci.ejemplo.com.",
+      not_url: "Eso no es una dirección. Escríbela completa, por ejemplo https://ci.ejemplo.com.",
+      not_https: "La dirección debe empezar por https://. No se admite http sin cifrar.",
+      userinfo: "La dirección no puede incluir usuario ni contraseña.",
+      query: "La dirección no puede incluir parámetros (?...).",
+      fragment: "La dirección no puede incluir un fragmento (#...).",
+      bad_path: "La ruta de esa dirección no está permitida: sin segmentos vacíos, ni . ni .., ni barras invertidas, barras codificadas o puntos codificados.",
+      too_long: "Esa dirección es demasiado larga.",
+    },
     connectLost: "La conexión ya no está en curso.",
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     loginViewHint: "El inicio de sesión se abre en su propio navegador. Complétalo allí:",

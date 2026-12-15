@@ -339,7 +339,8 @@ function accountSection(
         ? `<td class="hint">${esc(setByLabel)}</td>`
         : state.canStore
         ? `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
-          ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
+          ` type="${field.secret ? "password" : field.kind === "serverUrl" ? "url" : "text"}" autocomplete="off"` +
+          (field.kind === "serverUrl" ? ` inputmode="url" spellcheck="false" autocapitalize="off"` : "") +
           ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`
         : "";
       return (
@@ -442,7 +443,8 @@ function typedBody(
     field.setBy === "login"
       ? `<td class="hint">${esc(setByLabel)}</td>`
       : `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
-        ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
+        ` type="${field.secret ? "password" : field.kind === "serverUrl" ? "url" : "text"}" autocomplete="off"` +
+        (field.kind === "serverUrl" ? ` inputmode="url" spellcheck="false" autocapitalize="off"` : "") +
         ` aria-label="${esc(label(field))}"` +
         ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`;
 

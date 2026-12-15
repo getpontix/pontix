@@ -26,6 +26,7 @@ import {
   loadDoor,
   loadGuide,
   finishGuide,
+  ServerUrlRefused,
   SignInError,
   signOut,
   startSignIn,
@@ -1011,10 +1012,14 @@ async function save(id: string, account: string, button: HTMLButtonElement): Pro
     dropFulfilledDrafts();
     redrawKeepingOpen();
     toast(t.saved);
-  } catch {
+  } catch (error) {
     button.disabled = false;
     button.textContent = t.saveCredentials;
-    toast(t.saveFailed);
+    // A refused address is said in the person's language, with the rule it broke.
+    if (error instanceof ServerUrlRefused) {
+      const problems: Readonly<Record<string, string>> = t.serverUrlProblem;
+      toast(problems[error.reason] ?? t.serverUrlProblem.generic);
+    } else toast(t.saveFailed);
   }
 }
 
