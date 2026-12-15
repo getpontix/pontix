@@ -205,6 +205,153 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
+    id: "sentry",
+    title: "Sentry",
+    category: "developer",
+    description: {
+      en: "Look into the errors, issues, traces and logs of your Sentry projects from your AI, on sentry.io or self-hosted.",
+      es: "Investiga desde tu IA los errores, incidencias, trazas y registros de tus proyectos de Sentry, en sentry.io o en tu propio servidor.",
+    },
+    source: "https://github.com/getsentry/toolkit",
+    package: "@sentry/mcp-server",
+    version: "4.8.0",
+    integrity: "sha512-XkBXHZ/Cr8TrcaAPfdL0IdDOm6xOFUB2Qz4N3BTUMlCI0t5sKt3frt7ojlByPPXN5DuNtAQ2JL87Va7KwbO7oQ==",
+    env: [
+      {
+        name: "SENTRY_AUTH_TOKEN",
+        kind: "secret",
+        required: true,
+        label: { en: "Auth token", es: "Token de autenticación" },
+        hint: {
+          en: "A personal token, created in your Sentry account settings. Give it read permissions only, unless you plan to turn on write tools. Stored encrypted; never shown again.",
+          es: "Un token personal, creado en los ajustes de tu cuenta de Sentry. Dale solo permisos de lectura, salvo que vayas a activar herramientas de escritura. Se guarda cifrado y no se vuelve a mostrar.",
+        },
+      },
+      {
+        name: "SENTRY_URL",
+        kind: "plain",
+        required: false,
+        label: { en: "Your Sentry URL", es: "La URL de tu Sentry" },
+        hint: {
+          en: "Only if you host Sentry yourself. Leave it empty for sentry.io.",
+          es: "Solo si alojas Sentry tú mismo. Déjala vacía para sentry.io.",
+        },
+        placeholder: "https://sentry.example.com",
+      },
+      {
+        name: "MCP_SKILLS",
+        kind: "plain",
+        required: false,
+        default: "inspect",
+        label: { en: "Which tools to offer", es: "Qué herramientas ofrecer" },
+        hint: {
+          en: "Even the smallest set is large. After testing the connection, switch off the tools you do not need to keep your AI focused.",
+          es: "Incluso el conjunto más pequeño es grande. Después de probar la conexión, desactiva las herramientas que no necesites para que tu IA se centre mejor.",
+        },
+        // Counted with tools/list on @sentry/mcp-server 4.8.0. It refuses to start with an unknown skill,
+        // which is why this is a closed list.
+        options: [
+          {
+            value: "inspect",
+            label: { en: "Looking into problems (recommended). 54 tools", es: "Investigar problemas (recomendado). 54 herramientas" },
+          },
+          {
+            value: "inspect,triage",
+            label: {
+              en: "Looking into problems and updating issues. 58 tools",
+              es: "Investigar problemas y actualizar incidencias. 58 herramientas",
+            },
+          },
+          {
+            value: "inspect,seer,docs,triage,project-management,snapshots",
+            label: {
+              en: "Everything: all 79 tools, including projects, teams, monitors and alerts",
+              es: "Todo: las 79 herramientas, incluidos proyectos, equipos, monitores y alertas",
+            },
+          },
+        ],
+      },
+      {
+        name: "SENTRY_CLI_NO_TELEMETRY",
+        kind: "plain",
+        required: false,
+        default: "1",
+        label: { en: "Usage data", es: "Datos de uso" },
+        hint: {
+          en: "The program can send data about its own errors and usage to Sentry, the company.",
+          es: "El programa puede enviar a Sentry, la empresa, datos sobre sus propios errores y su uso.",
+        },
+        options: [
+          { value: "1", label: { en: "Do not send (recommended)", es: "No enviar (recomendado)" } },
+          { value: "0", label: { en: "Send", es: "Enviar" } },
+        ],
+      },
+    ],
+  },
+  {
+    id: "brave-search",
+    title: "Brave Search",
+    category: "search",
+    description: {
+      en: "Let your AI search the web and the news with your own Brave Search API key.",
+      es: "Deja que tu IA busque en la web y en las noticias con tu propia clave de la API de Brave Search.",
+    },
+    source: "https://github.com/brave/brave-search-mcp-server",
+    package: "@brave/brave-search-mcp-server",
+    version: "2.2.0",
+    integrity: "sha512-1zklLPvVCqQKYN3GsdP4c/EBQ4MrcGHBDv3pFth8naoPEp9AKkJ9ns/2Y+0TUvAkMm73nd1dwXlENJkZZFTjSg==",
+    env: [
+      {
+        name: "BRAVE_API_KEY",
+        kind: "secret",
+        required: true,
+        label: { en: "API key", es: "Clave de API" },
+        hint: {
+          en: "Create it in the Brave Search API dashboard, at api-dashboard.search.brave.com. Searches count against your plan. Stored encrypted; never shown again.",
+          es: "Créala en el panel de la API de Brave Search, en api-dashboard.search.brave.com. Las búsquedas cuentan en tu plan. Se guarda cifrada y no se vuelve a mostrar.",
+        },
+      },
+      {
+        name: "BRAVE_MCP_ENABLED_TOOLS",
+        kind: "plain",
+        required: false,
+        default: "brave_web_search brave_news_search brave_llm_context",
+        label: { en: "Which tools to offer", es: "Qué herramientas ofrecer" },
+        hint: {
+          en: "All of them only read. Summaries and answers need a Brave plan that includes them.",
+          es: "Todas son solo de lectura. Los resúmenes y las respuestas necesitan un plan de Brave que los incluya.",
+        },
+        // Names from tools/list on @brave/brave-search-mcp-server 2.2.0, which refuses to start with an
+        // unknown one. brave_place_search is apart because its definition alone is 86 KB of the 125 KB.
+        options: [
+          {
+            value: "brave_web_search brave_news_search brave_llm_context",
+            label: {
+              en: "Web, news and page content for AI (recommended). 3 tools",
+              es: "Web, noticias y contenido de páginas para IA (recomendado). 3 herramientas",
+            },
+          },
+          {
+            value:
+              "brave_web_search brave_news_search brave_llm_context brave_image_search brave_video_search brave_local_search brave_summarizer brave_answers",
+            label: {
+              en: "Also images, videos, local businesses, summaries and answers. 8 tools",
+              es: "También imágenes, vídeos, negocios locales, resúmenes y respuestas. 8 herramientas",
+            },
+          },
+          {
+            value:
+              "brave_web_search brave_news_search brave_llm_context brave_image_search brave_video_search brave_local_search brave_summarizer brave_answers brave_place_search",
+            label: {
+              en: "Everything: adds place search, which takes a lot of your AI's context. 9 tools",
+              es: "Todo: añade la búsqueda de lugares, que ocupa mucho contexto de tu IA. 9 herramientas",
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "github",
     title: "GitHub",
     category: "developer",

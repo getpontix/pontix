@@ -38,7 +38,7 @@ What it does **not** do:
 The panel keeps a short catalog of servers it knows. Picking an entry means you never type a package, a version or a variable name: you only give what is yours.
 
 1. Open **MCP servers** in the panel. The page lists what is **Installed**, and below it the catalog, always visible and grouped by category: a search box above it finds an entry by name, description, id or package, and the chips show one category at a time.
-2. Choose an entry, such as **Dokploy**. The catalog shows what each one does and links to its source; an entry you already added is marked **Added**, and you can still choose it again for a second instance, such as another Dokploy host.
+2. Choose an entry, such as **Dokploy**, **Sentry** or **Brave Search**. The catalog shows what each one does and links to its source; an entry you already added is marked **Added**, and you can still choose it again for a second instance, such as another Dokploy host.
 3. Fill in the form. The name is suggested; the other fields are the ones that are yours, such as a URL and an API key. A key is stored encrypted and never comes back to the browser; `panel.json` holds only a reference to it.
 4. Tick the acknowledgement that this runs third-party code, and save. A new server starts switched off.
 5. Choose **Test connection**. Pontix installs the package, starts it, lists its tools and stops it. The first install can take a minute. The catalog already pins the integrity, so there is nothing to pin.
@@ -195,10 +195,39 @@ What leaves the machine: your AI's calls go to `developers.hostinger.com`, with 
 
 Todoist publishes `@todoist/mcp` ([source](https://github.com/todoist/todoist-mcp)), version 26.1.0, MIT. The entry runs `todoist-mcp`, the stdio executable, not `todoist-mcp-http`. The one setting is the secret `TODOIST_API_KEY`: in Todoist, go to **Settings → Integrations → Developer** and copy your API token. It acts as you, with access to everything in your account.
 
-- **Node.** The package declares Node `>=24`, and Pontix runs Node 22. It starts and answers on Node 22 (checked: its tool list is byte-identical to Node 24's), so the entry works, and **Test connection** shows the Node notice described above. If a later release really needs Node 24, the test will fail and the notice is the first clue.
+- **Node.** The package declares Node `>=24`, and the Docker image runs Node 24, so no Node notice appears. If you run the CLI on an older Node, **Test connection** shows one.
 - **Size.** It offers **55 tools**, 25 of them read-only, and the list is about 193 KB, which is a lot for your AI to carry in every conversation. Only the 25 read-only tools start on. Narrowing the list is tracked in [#204](https://github.com/getpontix/pontix/issues/204).
 - **What leaves the machine:** your AI's calls go to Todoist's API (`api.todoist.com`), with your token. Nothing else was found sending data.
 - **Write tools.** Creating, completing, moving and deleting tasks and projects are write tools. They stay off until you confirm each one.
+
+## Sentry
+
+[Sentry](https://sentry.io) publishes an official MCP server, `@sentry/mcp-server` ([source](https://github.com/getsentry/toolkit)). These facts come from starting version 4.8.0 and listing its tools:
+
+| Field | Value |
+| --- | --- |
+| Auth token | A personal token from your Sentry account settings. Read permissions are enough for the read-only tools |
+| Your Sentry URL | Only for a self-hosted Sentry. Empty means sentry.io |
+| Which tools to offer | "Looking into problems", already selected |
+| Usage data | "Do not send", already selected. The program sends its own telemetry to Sentry unless told not to |
+
+| Tool set | `MCP_SKILLS` | Tools | Read-only |
+| --- | --- | --- | --- |
+| Looking into problems | `inspect` | 54 | 52 |
+| Also updating issues | `inspect,triage` | 58 | 52 |
+| Everything | all six skills | 79 | 53 |
+
+Even the smallest set is about 220 KB of tool definitions, which your AI client may load into its context. After the test, turn off what you do not use. `search_issues`, `get_issue_details`, `search_errors` and `find_projects` are a good start.
+
+It needs Node 22.15 or later. The Docker image has it; if you run the CLI on an older Node, the connection test fails.
+
+## Brave Search
+
+[Brave Search](https://brave.com/search/api/) publishes an official MCP server, `@brave/brave-search-mcp-server` ([source](https://github.com/brave/brave-search-mcp-server)). Version 2.2.0 offers 9 tools, all of them declared read-only.
+
+Create an API key in the [dashboard](https://api-dashboard.search.brave.com/app/keys) and paste it in the form. Every search your AI makes counts against your Brave plan. The summarizer and answers tools need a plan that includes them.
+
+The form starts with web search, news search and LLM context. `brave_place_search` is only in the full set because its definition alone is 86 KB.
 
 ## Where things live
 
