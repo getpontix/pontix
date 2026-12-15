@@ -1451,10 +1451,14 @@ async function load(): Promise<void> {
     // Asked before the panel is shown, so a first run lands on the guide and
     // not on a flash of the empty Modules view. Any failure reads as "no guide".
     const guide = await loadGuide();
-    if (guide?.pending === true && !state.guide.active) {
+    if (guide?.pending === true || (guide === null && state.guide.active)) {
       show("guide");
-      guidePane.open();
-    } else if (!state.guide.active) {
+      // Already open: the session expired under it and this is the sign-in after.
+      if (state.guide.active) guidePane.repaint();
+      else guidePane.open();
+    } else {
+      // Finished elsewhere (another tab) while this page still had it open.
+      if (state.guide.active) guidePane.reset();
       show("shell");
     }
     redraw();

@@ -160,7 +160,8 @@ describe("POST /api/guide/finish", () => {
     expect(() => readFileSync(join(dir, "first-run-guide.json"))).toThrow();
   });
 
-  it("says so when it cannot save, instead of claiming it finished", async () => {
+  // Root ignores the permission bits this relies on.
+  it.skipIf(process.getuid?.() === 0)("says so when it cannot save, instead of claiming it finished", async () => {
     const first = await start({ ...withAccount(), guideFile: join(dir, "state", "guide.json") });
     const { cookie, token } = await setUp(first.base, first.code() as string);
     // The state directory stops being writable: the rename cannot happen.

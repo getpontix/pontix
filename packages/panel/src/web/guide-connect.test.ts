@@ -28,7 +28,7 @@ describe("step 2", () => {
   });
 
   it("offers Finish whether or not anything connected", () => {
-    for (const connection of [{ status: "unknown" }, { status: "waiting", baseline: 1 }, { status: "connected" }, { status: "unsupported" }] as const) {
+    for (const connection of [{ status: "unknown" }, { status: "waiting", baseline: 1 }, { status: "connected" }, { status: "unsupported", baseline: null }] as const) {
       expect(step2Markup(state(connection))).toContain("data-guide-finish");
     }
     expect(step2Markup(state({ status: "unknown" }))).toContain("data-guide-back");
@@ -75,7 +75,7 @@ describe("the status line", () => {
   });
 
   it("claims neither waiting nor connected for a server that cannot say", () => {
-    const html = connectionMarkup(state({ status: "unsupported" }));
+    const html = connectionMarkup(state({ status: "unsupported", baseline: null }));
     expect(html).toContain("cannot tell you when your AI connects");
     expect(html).not.toContain("Waiting");
     expect(html).not.toContain("Connected");
@@ -85,7 +85,7 @@ describe("the status line", () => {
 describe("the example prompt", () => {
   it("is not shown until something connected", () => {
     expect(exampleMarkup(state({ status: "waiting", baseline: null }))).toBe("");
-    expect(exampleMarkup(state({ status: "unsupported" }))).toBe("");
+    expect(exampleMarkup(state({ status: "unsupported", baseline: null }))).toBe("");
   });
 
   it("fits a connector that is installed and on", () => {

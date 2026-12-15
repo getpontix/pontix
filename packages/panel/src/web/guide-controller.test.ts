@@ -455,7 +455,7 @@ describe("the live signal", () => {
     const s = setup();
     s.guideAnswer.value = { pending: true, connection: { supported: false } };
     await open(s);
-    expect(s.state.guide.connection).toEqual({ status: "unsupported" });
+    expect(s.state.guide.connection).toEqual({ status: "unsupported", baseline: null });
     expect(s.log.patches[WAIT_ID]).toContain("cannot tell you when your AI connects");
     expect(s.log.patches[WAIT_ID]).not.toContain("Waiting");
     await s.controller.leave("modules");

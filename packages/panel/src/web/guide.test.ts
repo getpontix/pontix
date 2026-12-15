@@ -227,7 +227,13 @@ describe("the connection signal", () => {
   });
 
   it("claims nothing when the server does not report it", () => {
-    expect(nextConnection({ status: "unknown" }, { supported: false })).toEqual({ status: "unsupported" });
-    expect(nextConnection({ status: "waiting", baseline: 1 }, { supported: false })).toEqual({ status: "unsupported" });
+    expect(nextConnection({ status: "unknown" }, { supported: false })).toEqual({ status: "unsupported", baseline: null });
+    expect(nextConnection({ status: "waiting", baseline: 1 }, { supported: false })).toEqual({ status: "unsupported", baseline: 1 });
+  });
+
+  it("does not miss a client that connected while the server could not say", () => {
+    expect(nextConnection({ status: "unsupported", baseline: null }, { supported: true, lastAt: 5 }).status).toBe("connected");
+    expect(nextConnection({ status: "unsupported", baseline: 4 }, { supported: true, lastAt: 5 }).status).toBe("connected");
+    expect(nextConnection({ status: "unsupported", baseline: 5 }, { supported: true, lastAt: 5 })).toEqual({ status: "waiting", baseline: 5 });
   });
 });

@@ -32,8 +32,12 @@ export type Connection =
   | { readonly status: "unknown" }
   | { readonly status: "waiting"; readonly baseline: number | null }
   | { readonly status: "connected"; readonly client?: string }
-  /** The server does not report connections: the page says nothing either way. */
-  | { readonly status: "unsupported" };
+  /**
+   * The server does not report connections (yet): the page says nothing either
+   * way. The baseline is kept, so a client that connects before the next good
+   * answer still counts as new.
+   */
+  | { readonly status: "unsupported"; readonly baseline: number | null };
 
 export interface GuideState {
   /** Whether the guide is on screen. */
@@ -66,14 +70,16 @@ export function emptyGuide(): GuideState {
  */
 export function nextConnection(before: Connection, answer: ConnectionSignal): Connection {
   if (before.status === "connected") return before;
-  if (!answer.supported) return { status: "unsupported" };
-  if (before.status === "unknown" || before.status === "unsupported") {
+  // With nothing read before, no connection had been reported when the step
+  // opened, so any one reported later is new.
+  if (!answer.supported) return { status: "unsupported", baseline: before.status === "unknown" ? null : before.baseline };
+  if (before.status === "unknown") {
     return { status: "waiting", baseline: answer.lastAt ?? null };
   }
   if (answer.lastAt !== undefined && (before.baseline === null || answer.lastAt > before.baseline)) {
     return { status: "connected", ...(answer.client === undefined ? {} : { client: answer.client }) };
   }
-  return before;
+  return { status: "waiting", baseline: before.baseline };
 }
 
 // -- the rows ----------------------------------------------------------------
