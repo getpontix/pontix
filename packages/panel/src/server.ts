@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie, type FrontDoor, type Session } from "./auth.js";
 import { OwnerDoor, type DoorKind } from "./setup.js";
+import { GuideStore, guideAnswer } from "./guide.js";
 import type { OwnerAccountStore } from "./owner-account.js";
 import {
   ConfigUnreadableError,
@@ -209,6 +210,11 @@ export interface PanelOptions {
   readonly mcpTestLimits?: Partial<McpTestLimits> | undefined;
   /** Where a failed MCP server test and the child's stderr are logged. Absent: this process's stderr. */
   readonly mcpLogger?: Pick<Logger, "warn"> | undefined;
+  /**
+   * Where the first-run guide's record lives. Default: `first-run-guide.json`
+   * beside the config file, in the same state directory as the owner account.
+   */
+  readonly guideFile?: string;
   /** Limits of the interactive-login sessions. A test shortens them; nothing else sets this. */
   readonly loginSessions?: Partial<LoginSessionLimits>;
 }
@@ -289,8 +295,10 @@ export function createPanel(options: PanelOptions): {
     ...(options.runner === undefined ? {} : { run: options.runner }),
   });
 
+  const guide = new GuideStore(options.guideFile ?? join(dirname(options.configPath), "first-run-guide.json"));
+
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers }).catch((error: unknown) => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers, guide }).catch((error: unknown) => {
       // panel.json turned unreadable between a route's check and its write:
       // writeConfig refused, so the answer is the same refusal, not a 500.
       if (error instanceof ConfigUnreadableError && !response.headersSent) {
@@ -437,6 +445,7 @@ async function handle(
     readonly confirming: BackgroundConfirmations;
     readonly humanChecks: HumanChecks;
     readonly mcpServers: McpServersApi;
+    readonly guide: GuideStore;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -559,6 +568,10 @@ async function handle(
     }
     const result = await auth.claim(await readJson(request, SETUP_BODY_BYTES));
     if (result.kind === "ok") {
+      // Before the answer, so a reload right after setup already finds it. A
+      // failed write is ignored on purpose: the account exists, and the worst
+      // outcome is a panel that does not show the guide.
+      registry.guide.markPending();
       startSession(request, response, result.session, options);
     } else if (result.kind === "wrong_code") {
       send(response, 401, { error: "wrong_setup_code" });
@@ -637,6 +650,26 @@ async function handle(
   if (request.method === "POST" && url.pathname === "/api/logout") {
     response.setHeader("set-cookie", `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
     send(response, 200, { signedIn: false });
+    return;
+  }
+
+  // The first-run guide: whether it is waiting, and the one write that ends it.
+  if (request.method === "GET" && url.pathname === "/api/guide") {
+    send(response, 200, guideAnswer(registry.guide.read(), readActivity(options.sources.statusFile)));
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/guide/finish") {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    // Idempotent, and a no-op for an install that never had a guide: it only
+    // ever writes "finished", which is what that install would read as anyway.
+    if (registry.guide.read() === "pending" && !registry.guide.finish()) {
+      send(response, 500, { error: "guide_not_saved" });
+      return;
+    }
+    send(response, 200, { pending: false });
     return;
   }
 

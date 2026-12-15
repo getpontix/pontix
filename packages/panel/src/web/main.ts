@@ -24,6 +24,8 @@ import {
   signInAccount,
   setUp,
   loadDoor,
+  loadGuide,
+  finishGuide,
   SignInError,
   signOut,
   startSignIn,
@@ -34,8 +36,9 @@ import {
   updateModule,
   uploadFile,
 } from "./api.js";
-import { applyLocale, el, fillLanguagePicker, openTab, paintGate, readGate, saveBlob, show, toast } from "./dom.js";
+import { announce, applyLocale, el, fillLanguagePicker, openTab, paintGate, paintGuide, patchGuide, readGate, saveBlob, show, toast } from "./dom.js";
 import { createGate } from "./gate.js";
+import { createGuideController } from "./guide-controller.js";
 import { isRunning, reattachRuns, startRun } from "./connect.js";
 import { connectSelector } from "./selectors.js";
 import { bytes, checkVerdict, layerRefusalText } from "./format.js";
@@ -314,10 +317,15 @@ function wireFiles(view: HTMLElement): void {
   }
 }
 
-function wireConnect(view: HTMLElement): void {
+/**
+ * Binds the Connect controls inside `view`. `redraw` is what shows a change: the
+ * Connect view redraws itself, and the first-run guide redraws its own step, so
+ * both use the same controls and the same state.
+ */
+function wireConnect(view: HTMLElement, redraw: () => void = renderView): void {
   view.querySelector("[data-reveal]")?.addEventListener("click", () => {
     state.revealed = !state.revealed;
-    renderView();
+    redraw();
   });
   view.querySelector("[data-copy-url]")?.addEventListener("click", () => {
     void copyToClipboard(urlFor(state) ?? undefined);
@@ -330,7 +338,7 @@ function wireConnect(view: HTMLElement): void {
       const chosen = button.getAttribute("data-client") as ClientId;
       if (!CLIENTS.includes(chosen)) return;
       state.client = chosen;
-      renderView();
+      redraw();
     });
   }
   for (const button of view.querySelectorAll<HTMLElement>("[data-platform]")) {
@@ -338,7 +346,7 @@ function wireConnect(view: HTMLElement): void {
       const chosen = button.getAttribute("data-platform") as Platform;
       if (!PLATFORMS.includes(chosen)) return;
       state.platform = chosen;
-      renderView();
+      redraw();
     });
   }
   for (const button of view.querySelectorAll<HTMLElement>("[data-copy-part]")) {
@@ -608,6 +616,7 @@ function setLocale(next: string): void {
   storeLocale(chosen);
   applyLocale(state.locale, stringsFor(state));
   redraw();
+  guidePane.repaint();
 }
 
 /** The account a button or box belongs to, as the page drew it. */
@@ -1359,6 +1368,62 @@ async function refreshActivity(): Promise<void> {
 }
 window.setInterval(() => void refreshActivity(), ACTIVITY_REFRESH_MS);
 
+/**
+ * The first-run guide's actions. What a press does lives in guide-controller.ts;
+ * this only gives it the page: where to draw, how to poll, and how to go back to the panel.
+ */
+const guidePane = createGuideController({
+  state,
+  t: () => stringsFor(state),
+  api: { install: installConnector, enable: (id, token) => switchModule(id, true, token), loadModules, loadConnect, loadGuide, finish: finishGuide },
+  paint: (markup, focus) => {
+    paintGuide(markup, focus);
+    // The Connect controls are bound per draw, like the Connect view's own.
+    wireConnect(el("guideBody"), () => guidePane.repaint());
+  },
+  patch: patchGuide,
+  announce,
+  every: (ms, tick) => {
+    const timer = window.setInterval(tick, ms);
+    return () => window.clearInterval(timer);
+  },
+  visible: () => document.visibilityState === "visible",
+  leave: (section) => {
+    state.section = section;
+    show("shell");
+    redraw();
+  },
+  forgetConnect,
+  toast,
+  refresh: () => {
+    if (state.section === "modules" || state.section === "catalog") redrawKeepingOpen();
+  },
+});
+
+// One listener for the whole guide: its markup is replaced on every step and
+// every poll-free redraw, so nothing is bound to the elements themselves.
+el("guide").addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const on = (name: string): Element | null => target.closest(`[${name}]`);
+  if (on("data-guide-skip") !== null || on("data-guide-finish") !== null) void guidePane.leave("modules");
+  else if (on("data-guide-catalog") !== null) void guidePane.leave("catalog");
+  else if (on("data-guide-install") !== null) void guidePane.install();
+  else if (on("data-guide-continue") !== null) void guidePane.toStep2();
+  else if (on("data-guide-back") !== null) guidePane.back();
+  else {
+    const retry = on("data-guide-retry");
+    if (retry !== null) void guidePane.retry(retry.getAttribute("data-guide-retry") ?? "");
+  }
+});
+el("guide").addEventListener("change", (event) => {
+  const target = event.target as HTMLElement;
+  if (target instanceof HTMLInputElement && target.hasAttribute("data-guide-pick")) {
+    guidePane.toggle(target.getAttribute("data-guide-pick") ?? "", target.checked);
+  } else if (target instanceof HTMLSelectElement && target.id === "guideLang") {
+    setLocale(target.value);
+  }
+});
+
 async function load(): Promise<void> {
   try {
     const loaded = await loadAll();
@@ -1383,7 +1448,19 @@ async function load(): Promise<void> {
     setLoginViewUrl(loaded.loginViewUrl, loaded.loginViewOpenUrl);
     state.activity = loaded.activity;
     state.icons = loaded.icons;
-    show("shell");
+    // Asked before the panel is shown, so a first run lands on the guide and
+    // not on a flash of the empty Modules view. Any failure reads as "no guide".
+    const guide = await loadGuide();
+    if (guide?.pending === true || (guide === null && state.guide.active)) {
+      show("guide");
+      // Already open: the session expired under it and this is the sign-in after.
+      if (state.guide.active) guidePane.repaint();
+      else guidePane.open();
+    } else {
+      // Finished elsewhere (another tab) while this page still had it open.
+      if (state.guide.active) guidePane.reset();
+      show("shell");
+    }
     redraw();
     void refreshUpdates();
     void refreshPontixUpdate();
@@ -1482,6 +1559,7 @@ el("lang").addEventListener("change", (event) => {
 el("out").addEventListener("click", () => {
   void signOut(state.token).then(() => {
     state.token = null;
+    guidePane.reset();
     forgetConnect();
     filesPane.reset();
     mcpPane.reset();

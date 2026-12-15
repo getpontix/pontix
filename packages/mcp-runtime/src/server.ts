@@ -679,6 +679,12 @@ export async function startModules(
       server.server.onclose = () => {
         connected.delete(server);
       };
+      // The client sent `notifications/initialized`: the handshake is done. Not
+      // earlier, so a request that was refused or never finished initialising
+      // is not a connection, and `getClientVersion` holds the name by now.
+      server.server.oninitialized = () => {
+        reporter?.clientConnected(server.server.getClientVersion()?.name);
+      };
       return server;
     },
     close: async () => {

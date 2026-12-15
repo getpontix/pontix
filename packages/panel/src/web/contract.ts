@@ -15,6 +15,7 @@ export type { ModuleUpdate, UpdatesAnswer } from "../updates.js";
 export type { StartupInstallStatus } from "../startup-install.js";
 export type { PontixRelease, PontixUpdateAnswer } from "../pontix-updates.js";
 export type { FilesAnswer, UploadAnswer } from "../files-api.js";
+export type { ConnectionSignal, GuideAnswer } from "../guide.js";
 export type { StoredFileEntry } from "@pontix/core";
 export type { CallEvent } from "../status.js";
 // One definition for both sides of the login-session routes: the server builds

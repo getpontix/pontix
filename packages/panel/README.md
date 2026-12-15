@@ -73,6 +73,57 @@ Sessions survive a restart, so rebuilding the panel does not sign you out. To
 sign every session out, delete the key file beside the config
 (`panel.json.key`).
 
+### The first-run guide
+
+Right after setup, and again on every reload until it is finished or skipped,
+the panel shows a short guide in two steps instead of an empty Modules view. It
+is shown only to a panel whose owner just created the account: an existing
+install (an account that already existed, a passphrase, open mode) has no record
+and never sees it. **Skip** is always there and ends it for good.
+
+1. **What do you want to connect?** It suggests only connectors that work with no
+   account, no credentials, no sign-in browser and no third-party data consent:
+   `fuel` and `renfe` (the list, and the reason for each, is
+   `src/web/guide-suggestions.ts`). They start unticked and nothing installs until
+   you press **Install**, which installs and turns on each one through the same
+   verified path as the Catalog, with its own progress, a plain error and a
+   retry per connector (one failure does not lose the others). **Continue without
+   installing** works, and so does an offline catalog or a connector with no
+   compatible version: the row says so and you can go on.
+2. **Connect your AI.** The Connect pane's own client choice, token and snippets
+   (one shared view, not a copy), with a live line: "Waiting for your AI to
+   connect…" turns into "Connected" when an authenticated MCP client completes
+   the handshake with the server after the step opened. **Finish** is always
+   available. Once connected it shows one example question, one that fits a
+   connector you installed or a general one.
+
+State and API (all behind the session, like the other routes):
+
+- The record is `first-run-guide.json` beside `PONTIX_PANEL_CONFIG` (mode 0600,
+  written aside and renamed): `{"version":1,"state":"pending"|"finished"}`. A
+  successful `POST /api/setup` writes `pending` (a failed write does not fail
+  setup). A missing or corrupt record reads as "no guide" and never breaks the
+  panel. `finished` is final: a later setup does not bring it back.
+- `GET /api/guide` answers `{ "pending": false }`, or
+  `{ "pending": true, "connection": { "supported": boolean, "lastAt"?: number, "client"?: string } }`.
+- `POST /api/guide/finish` ends it. It needs the CSRF header like every other
+  write, is idempotent, and answers 500 `guide_not_saved` if it cannot record it
+  (the page still opens the panel and says so).
+
+The "connected" signal comes from the server's status file. `pontix serve`
+writes `clients: { count, lastAt?, lastName? }` when an MCP client sends
+`notifications/initialized` over the transport, so only a client that passed the
+token check and finished the handshake counts: not `/health`, not a refused
+request, not a request that never initialises. It records the time and the
+client's self-declared name (cleaned, at most 64 characters, escaped wherever it
+is shown and never trusted) and nothing else: no token, address or argument.
+The page compares `lastAt` with what it read when the step opened, so a client
+that connected earlier does not count. A server that does not write the block
+(an older one) reads as `supported: false`: the page then claims nothing either
+way and the person can still finish. The page asks only while step 2 is on
+screen and the tab is visible, and stops once connected, on leaving the step, or
+on sign-out.
+
 ### Working on the panel
 
 A login on every rebuild is what makes people disable authentication badly, so
@@ -415,7 +466,13 @@ page starts from your browser's):
   system keychain (`security add-generic-password` / `secret-tool store`, which
   prompt for it, so it is in no shell history or process list) and registers the
   server with a `headersHelper` that reads it back on every connection. Run it
-  again after rotating the token. Windows has no one-line store, so it sets
+  again after rotating the token. The pane lists the steps above
+  the command, in order: run it, give it the token, check with `/mcp`. The
+  prompt ("password data for new item" on macOS) wants the token and not a
+  password of your own, pasted twice on macOS with nothing showing while you
+  paste; the token is copied after the command, or the command would replace it
+  on the clipboard. Below the command is the address it points to, so two
+  installs can be told apart. Windows has no one-line store, so it sets
   `PONTIX_AUTH` with `setx` and the header uses `${PONTIX_AUTH}`.
 - **Codex CLI** and **Cursor**: the config file names the environment variable
   `PONTIX_AUTH` (`bearer_token_env_var` / `${env:PONTIX_AUTH}`); the snippet also

@@ -39,7 +39,6 @@ export function showsCloudNote(url: string): boolean {
 
 /** The caveats for one client on one system, as dictionary keys chosen here and worded there. */
 export function hintKeys(client: ClientId, platform: Platform): readonly (
-  | "connectKeychainHint"
   | "connectCodexEnv"
   | "connectCursorEnv"
   | "connectDesktopFile"
@@ -51,7 +50,8 @@ export function hintKeys(client: ClientId, platform: Platform): readonly (
   const windows = platform === "windows";
   switch (client) {
     case "claude-code":
-      return windows ? ["connectWindowsEnv", "connectWindowsShell"] : ["connectKeychainHint"];
+      // The keychain notes are not here: they sit beside the command itself (see `commandNotes`).
+      return windows ? ["connectWindowsEnv", "connectWindowsShell"] : [];
     case "codex":
       return windows ? ["connectCodexEnv", "connectWindowsEnv"] : ["connectCodexEnv"];
     case "cursor":
@@ -63,19 +63,54 @@ export function hintKeys(client: ClientId, platform: Platform): readonly (
   }
 }
 
+/**
+ * The steps above the Claude Code command on macOS and Linux, in the order they
+ * are done. The token comes after the command on purpose: copying the command
+ * last would replace the token on the clipboard, and the prompt says "password",
+ * so people type one of their own unless told before they get there.
+ */
+export function commandSteps(state: AppState): string {
+  if (state.client !== "claude-code" || state.platform === "windows") return "";
+  const t = stringsFor(state);
+  const steps = [t.connectStepRun, state.platform === "macos" ? t.connectStepTokenMac : t.connectStepTokenLinux, t.connectCheckClaude];
+  return `<ol class="snip-steps">${steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol>`;
+}
+
+/**
+ * Under the Claude Code command: where the token is kept and the address this
+ * command points to, so someone running two Pontix installs can tell which one
+ * it is. Windows has no steps above, so its check (`/mcp`) goes here.
+ */
+export function commandNotes(state: AppState, url: string): string {
+  if (state.client !== "claude-code") return "";
+  const t = stringsFor(state);
+  const last =
+    state.platform === "windows" ? t.connectCheckClaude : state.platform === "macos" ? t.connectKeychainMac : t.connectKeychainLinux;
+  return `<p class="hint">${esc(t.connectCommandTarget)} <code>${esc(url)}</code></p><p class="hint">${esc(last)}</p>`;
+}
+
 /** "Connect a client": the address, the token, and what to paste into each app. */
 export function connectView(state: AppState): string {
   const t = stringsFor(state);
   const head = `<div class="bar"><h1>${esc(t.connectTitle)}</h1></div><p class="sub">${esc(t.connectSub)}</p>`;
+  return head + connectPanel(state);
+}
+
+/**
+ * Everything below the title: the address, the token, the client and system
+ * choice and the snippets. One function for the Connect view and for step 2 of
+ * the first-run guide, so the two cannot drift apart.
+ */
+export function connectPanel(state: AppState): string {
+  const t = stringsFor(state);
   const answer = state.connect;
   const cloudFor = (address: string | undefined): string =>
     address !== undefined && showsCloudNote(address) ? `<p class="hint">${esc(t.connectCloud)}</p>` : "";
 
-  if (answer === null) return `${head}<p class="empty">${esc(t.connectLoading)}</p>`;
+  if (answer === null) return `<p class="empty">${esc(t.connectLoading)}</p>`;
 
   if (!answer.available && answer.reason === "not_configured") {
     return (
-      head +
       `<p class="note">${esc(t.connectStandalone)}</p><p class="hint">${esc(t.connectStandaloneHow)}</p>` +
       `<p class="hint">${esc(t.connectCloud)}</p>`
     );
@@ -118,9 +153,15 @@ export function connectView(state: AppState): string {
       const label =
         part.kind === "terminal" ? t.connectTerminal : fmt(t.connectFile, { a: part.path ?? "" });
       // Codex's second part is the one that sets the variable the first reads.
-      const why = state.client === "codex" && part.kind === "terminal" ? `<p class="hint">${esc(t.connectCodexEnv)}</p>` : "";
+      const why =
+        state.client === "codex" && part.kind === "terminal"
+          ? `<p class="hint">${esc(t.connectCodexEnv)}</p>`
+          : state.client === "claude-code" && part.kind === "terminal"
+            ? commandNotes(state, url)
+            : "";
+      const steps = part.kind === "terminal" ? commandSteps(state) : "";
       return (
-        `<div class="snip"><div class="snip-bar"><span class="k">${esc(label)}</span>` +
+        `<div class="snip">${steps}<div class="snip-bar"><span class="k">${esc(label)}</span>` +
         `<button class="quiet narrow" data-copy-part="${index}">${esc(t.connectCopy)}</button></div>` +
         `<pre>${esc(part.text)}</pre>${why}</div>`
       );
@@ -130,5 +171,5 @@ export function connectView(state: AppState): string {
   const hints = hintKeys(state.client, state.platform)
     .map((key) => `<p class="hint">${esc(t[key])}</p>`)
     .join("");
-  return head + `<div class="connect">${endpoint}${token}</div>` + tabs + platforms + parts + hints + cloudFor(url);
+  return `<div class="connect">${endpoint}${token}</div>` + tabs + platforms + parts + hints + cloudFor(url);
 }

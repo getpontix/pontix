@@ -112,6 +112,11 @@ docker compose logs pontix
 The code only proves you can read the server's log. It is new at every start and
 stops working once the account exists.
 
+Right after that the panel shows a two-step guide: pick connectors that need no
+account (nothing installs until you press Install), then connect your AI and watch
+it turn to "Connected". You can skip it at any time; it is shown only to a panel
+you just set up.
+
 Prefer a passphrase? Set `PONTIX_PANEL_PASSPHRASE` (at least 12 characters), in
 the shell or in a `.env` file next to `compose.yaml`, and the panel signs in with
 it instead; the passphrase takes precedence and account setup is off. The
@@ -182,6 +187,11 @@ client allows it (Claude Code keeps it in your system keychain):
 | Claude Code, Codex CLI, VS Code, Cursor | By URL: `http://localhost:7800/mcp` plus the bearer token |
 | Claude Desktop | Through `mcp-remote`, which bridges its stdio to that URL (needs Node.js; the snippet is in the panel) |
 | Claude.ai, ChatGPT web connectors | Not possible: they run in the vendor's cloud and cannot reach `localhost` |
+
+On macOS the Claude Code command makes the system ask for "password data for new
+item": paste the Pontix **token** there (not a password of your own), twice, and
+expect nothing to show while you paste. Type `/mcp` in Claude Code to check that
+`pontix` is connected.
 
 Restart the client, then ask it for `pontix_status` to see which modules came up
 and what each one still needs.
@@ -696,6 +706,11 @@ command and any env-file path:
   }
 }
 ```
+
+On macOS the Claude Code command makes the system ask for "password data for new
+item": paste the Pontix **token** there (not a password of your own), twice, and
+expect nothing to show while you paste. Type `/mcp` in Claude Code to check that
+`pontix` is connected.
 
 Restart the client, then ask it for `pontix_status` to confirm every module you
 expect came up.

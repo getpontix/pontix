@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MASK } from "../client-snippets.js";
 import { LOCALES } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
-import { connectView, hintKeys, partToCopy, showsCloudNote } from "./connect.js";
+import { commandNotes, commandSteps, connectPanel, connectView, hintKeys, partToCopy, showsCloudNote } from "./connect.js";
 
 const TOKEN = "t0ken-abcdef0123456789";
 const URL_ = "http://localhost:7800/mcp";
@@ -53,7 +53,7 @@ describe("the Connect pane", () => {
   it("writes the keychain command and its hint for Claude Code on macOS, without the token", () => {
     const html = connectView(state({ client: "claude-code", platform: "macos" }));
     expect(html).toContain("security add-generic-password");
-    expect(html).toContain("keeps it in your system keychain");
+    expect(html).toContain("stays in your system keychain");
     expect(html).not.toContain(TOKEN);
     // Revealed, the token shows in its own field only, never inside the command.
     const revealed = connectView(state({ client: "claude-code", platform: "macos", revealed: true }));
@@ -94,8 +94,9 @@ describe("the Connect pane", () => {
 describe("the caveats under each snippet", () => {
   // Every client on every system, so a caveat dropped by a refactor shows here.
   it.each([
-    ["claude-code", "macos", ["connectKeychainHint"]],
-    ["claude-code", "linux", ["connectKeychainHint"]],
+    // The keychain notes sit beside the command now, so no caveat is left for the bottom.
+    ["claude-code", "macos", []],
+    ["claude-code", "linux", []],
     ["claude-code", "windows", ["connectWindowsEnv", "connectWindowsShell"]],
     ["codex", "macos", ["connectCodexEnv"]],
     ["codex", "linux", ["connectCodexEnv"]],
@@ -109,5 +110,75 @@ describe("the caveats under each snippet", () => {
     ["claude-desktop", "windows", ["connectDesktopFile", "connectDesktopNode"]],
   ] as const)("%s on %s shows %j", (client, platform, expected) => {
     expect(hintKeys(client, platform)).toEqual(expected);
+  });
+});
+
+describe("beside the Claude Code command", () => {
+  const notes = (over: Partial<AppState>, locale: "en" | "es" = "en"): string =>
+    connectView(state({ client: "claude-code", locale, ...over }));
+
+  it("tells a Mac user the prompt wants the token, pasted twice, and that nothing shows", () => {
+    const html = notes({ platform: "macos" });
+    expect(html).toContain("password data for new item");
+    expect(html).toContain("not a password of your own");
+    expect(html).toContain("Paste it again");
+    expect(html).toContain("Nothing shows while you paste");
+  });
+
+  it("says the same in Spanish", () => {
+    const html = notes({ platform: "macos" }, "es");
+    expect(html).toContain("password data for new item");
+    expect(html).toContain("no una contraseña tuya");
+    expect(html).toContain("Pégalo otra vez");
+    expect(html).toContain("No se ve nada mientras pegas");
+  });
+
+  it("says it on Linux too, without the macOS prompt that Linux does not show", () => {
+    const html = notes({ platform: "linux" });
+    expect(html).toContain("not a password of your own");
+    expect(html).not.toContain("password data for new item");
+  });
+
+  it("puts the steps above the command, with the token after running it so the clipboard still holds it", () => {
+    const html = notes({ platform: "macos" });
+    const at = (text: string): number => {
+      expect(html).toContain(text);
+      return html.indexOf(text);
+    };
+    expect(at("Copy the command below")).toBeLessThan(at("copy the token above"));
+    expect(at("copy the token above")).toBeLessThan(at("type /mcp in Claude Code"));
+    expect(at("type /mcp in Claude Code")).toBeLessThan(at("security add-generic-password"));
+  });
+
+  it("gives Windows no keychain steps, because its command does not ask for the token", () => {
+    expect(commandSteps(state({ client: "claude-code", platform: "windows" }))).toBe("");
+  });
+
+  it("shows the address the command points to, near it, so two installs can be told apart", () => {
+    const html = commandNotes(state({ client: "claude-code", platform: "macos" }), URL_);
+    expect(html).toContain(`<code>${URL_}</code>`);
+    expect(notes({ platform: "macos" })).toMatch(/more than one Pontix[^]*<code>http:\/\/localhost:7800\/mcp<\/code>/);
+  });
+
+  it("escapes the address it shows", () => {
+    const html = notes({ connect: { available: true, url: 'http://x"><img src=1 onerror=alert(1)>/mcp', token: TOKEN } });
+    expect(html).not.toContain("<img src=1");
+  });
+
+  it("says how to check in Claude Code, on every system", () => {
+    for (const platform of ["macos", "linux", "windows"] as const) {
+      expect(notes({ platform })).toContain("type /mcp in Claude Code");
+      expect(notes({ platform }, "es")).toContain("escribe /mcp en Claude Code");
+    }
+  });
+
+  it("adds nothing for the other clients", () => {
+    expect(notes({ client: "codex" })).not.toContain("type /mcp");
+    expect(commandNotes(state({ client: "cursor" }), URL_)).toBe("");
+  });
+
+  it("is the same markup the guide uses: the Connect view is its head plus the shared panel", () => {
+    const base = state({ platform: "macos" });
+    expect(connectView(base).endsWith(connectPanel(base))).toBe(true);
   });
 });
