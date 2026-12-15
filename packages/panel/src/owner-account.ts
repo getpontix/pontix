@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /**
@@ -313,7 +313,8 @@ function derive(password: string, salt: Buffer, params: ScryptParams): Promise<B
 function writeDurably(path: string, text: string): void {
   const fd = openSync(path, "wx", 0o600);
   try {
-    writeSync(fd, text);
+    // Loops until every byte is written; a bare `writeSync` may stop short on a full disk.
+    writeFileSync(fd, text);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
