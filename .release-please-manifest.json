@@ -19,5 +19,6 @@
   "adapters/trainline": "0.2.3",
   "adapters/idealista": "0.2.4",
   "adapters/fotocasa": "0.2.4",
-  "adapters/masmovil": "0.2.2"
+  "adapters/masmovil": "0.2.2",
+  "adapters/woodpecker": "0.1.0"
 }

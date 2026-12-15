@@ -84,6 +84,13 @@
       "category": "telco",
       "status": "installable",
       "package": "@pontix/adapter-masmovil"
+    },
+    {
+      "id": "woodpecker",
+      "name": "Woodpecker CI",
+      "category": "developer",
+      "status": "installable",
+      "package": "@pontix/adapter-woodpecker"
     }
   ]
 }
