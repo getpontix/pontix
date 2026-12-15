@@ -62,9 +62,8 @@ export function resolveAuthMode(input: {
 }
 
 export interface SecureCookies {
-  readonly secure: boolean;
-  /** Set when the value was a guess the operator should hear about, once, at start. */
-  readonly notice?: string;
+  /** `"auto"` decides per sign-in, from the request; see `startSession`. */
+  readonly secure: boolean | "auto";
 }
 
 /**
@@ -74,9 +73,12 @@ export interface SecureCookies {
  * set still refuses to start: a typo must not silently pick a side. Unset used
  * to refuse too, which stopped a first run before any screen. Now it follows
  * the public URL when there is one (https means Secure). With none the panel
- * cannot know, so it picks `false` and says so: marking the cookie Secure over
- * plain http makes sign-in fail with no explanation, and the unmarked cookie is
- * the one that can be fixed by a line in the log.
+ * cannot know which address the browser used, and guessing wrong is silent
+ * either way: Secure over plain http makes sign-in fail with no explanation,
+ * and an unmarked cookie behind HTTPS is weaker than it should be. So the
+ * answer is `"auto"`: each sign-in is marked Secure when its own `Origin`
+ * header is https. That header only decides the caller's own cookie, so a
+ * forged one can at most weaken the forger's own session.
  */
 export function resolveSecureCookies(raw: string | undefined, publicUrl?: string): SecureCookies {
   const value = raw?.trim();
@@ -89,10 +91,5 @@ export function resolveSecureCookies(raw: string | undefined, publicUrl?: string
     );
   }
   if (publicUrl !== undefined) return { secure: publicUrl.toLowerCase().startsWith("https://") };
-  return {
-    secure: false,
-    notice:
-      "The session cookie is not marked Secure, because PONTIX_PANEL_PUBLIC_URL is not set. " +
-      "Behind HTTPS, set PONTIX_PANEL_PUBLIC_URL to the https address (or PONTIX_PANEL_SECURE_COOKIES=true).",
-  };
+  return { secure: "auto" };
 }

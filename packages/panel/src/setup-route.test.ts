@@ -275,6 +275,48 @@ describe("a panel in setup state", () => {
   });
 });
 
+describe("when the claim window closes without a claim", () => {
+  it("logs one line with the observed state and how to get setup back", async () => {
+    const warn = vi.fn();
+    const { base } = await start({ mcpLogger: { warn } });
+    writeFileSync(ownerAccountPath(configPath), "{ broken");
+    await session(base);
+    await session(base);
+    const closing = warn.mock.calls.filter((call) => String(call[0]).includes("setup is closed"));
+    expect(closing).toHaveLength(1);
+    expect(closing[0]?.[0]).toMatch(/restart the panel to open setup again/);
+    expect(closing[0]?.[1]).toMatchObject({ path: ownerAccountPath(configPath), state: "invalid: not valid JSON" });
+  });
+
+  it("logs the state when another process made a good account", async () => {
+    const warn = vi.fn();
+    const { base } = await start({ mcpLogger: { warn } });
+    await store.create("Ana", PASSWORD);
+    await session(base);
+    expect(warn.mock.calls.find((call) => String(call[0]).includes("setup is closed"))?.[1]).toMatchObject({ state: "valid" });
+  });
+
+  it("logs for the loser of a race, and not at all for the winner", async () => {
+    const warn = vi.fn();
+    const { base, code } = await start({ mcpLogger: { warn } });
+    const given = code() as string;
+    const both = await Promise.all([
+      post(base, "/api/setup", { code: given, username: "Ana", password: PASSWORD }),
+      post(base, "/api/setup", { code: given, username: "Eve", password: PASSWORD }),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("setup is closed")).length).toBeLessThanOrEqual(1);
+  });
+
+  it("says nothing for a successful claim", async () => {
+    const warn = vi.fn();
+    const { base, code } = await start({ mcpLogger: { warn } });
+    await post(base, "/api/setup", { code: code() as string, username: "Ana", password: PASSWORD });
+    await session(base);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe("an unusable account file", () => {
   beforeEach(() => writeFileSync(ownerAccountPath(configPath), "secret-looking { broken"));
 

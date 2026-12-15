@@ -112,8 +112,13 @@ export interface PanelOptions {
   /** 127.0.0.1 by default. A container has to bind 0.0.0.0 to be reachable. */
   readonly host?: string;
   readonly port?: number;
-  /** Set when a proxy terminates TLS, so the session cookie can demand https. */
-  readonly secureCookies?: boolean;
+  /**
+   * Whether the session cookie is marked `Secure`: set when a proxy terminates
+   * TLS, so the cookie can demand https. `"auto"` decides per sign-in: Secure
+   * when that request's `Origin` header is https, not otherwise (and not when
+   * there is no Origin). Only the caller's own cookie depends on it.
+   */
+  readonly secureCookies?: boolean | "auto";
   /**
    * The npm registry client behind `GET /api/updates`. A test hands in one with
    * a stub `fetch`; `null` turns the check off, and no request is ever made.
@@ -333,8 +338,17 @@ function doorOf(auth: FrontDoor | undefined): DoorKind {
   return auth.kind;
 }
 
+/** Whether the browser says the panel was reached over https. A missing or malformed Origin says nothing, so it is no. */
+function originIsHttps(request: IncomingMessage): boolean {
+  try {
+    return new URL(request.headers.origin ?? "").protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** The cookie and the answer of a successful sign-in, shared by login and setup. */
-function startSession(response: ServerResponse, session: Session, options: PanelOptions): void {
+function startSession(request: IncomingMessage, response: ServerResponse, session: Session, options: PanelOptions): void {
   const attributes = [
     `${COOKIE}=${session.cookie}`,
     "HttpOnly",
@@ -342,7 +356,7 @@ function startSession(response: ServerResponse, session: Session, options: Panel
     "Path=/",
     `Max-Age=${Math.floor((session.expiresAt - Date.now()) / 1000)}`,
   ];
-  if (options.secureCookies === true) attributes.push("Secure");
+  if (options.secureCookies === true || (options.secureCookies === "auto" && originIsHttps(request))) attributes.push("Secure");
   response.setHeader("set-cookie", attributes.join("; "));
   // Handed back so the client can echo it as a header, which is what makes a
   // cross-site form post unable to change anything.
@@ -527,7 +541,7 @@ async function handle(
       send(response, 401, { error: auth.kind === "account" ? "wrong_credentials" : "wrong_passphrase" });
       return;
     }
-    startSession(response, session, options);
+    startSession(request, response, session, options);
     return;
   }
 
@@ -545,7 +559,7 @@ async function handle(
     }
     const result = await auth.claim(await readJson(request, SETUP_BODY_BYTES));
     if (result.kind === "ok") {
-      startSession(response, result.session, options);
+      startSession(request, response, result.session, options);
     } else if (result.kind === "wrong_code") {
       send(response, 401, { error: "wrong_setup_code" });
     } else if (result.kind === "invalid") {

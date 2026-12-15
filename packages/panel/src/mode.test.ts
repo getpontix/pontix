@@ -92,21 +92,17 @@ describe("deciding whether the session cookie is Secure", () => {
     expect(resolveSecureCookies("false", "https://pontix.example.com")).toEqual({ secure: false });
   });
 
-  it("follows the public URL when unset: https is Secure, http is not, and neither needs a notice", () => {
+  it("follows the public URL when unset: https is Secure, http is not", () => {
     for (const raw of [undefined, "", "   "]) {
       expect(resolveSecureCookies(raw, "https://pontix.example.com")).toEqual({ secure: true });
       expect(resolveSecureCookies(raw, "http://127.0.0.1:7801")).toEqual({ secure: false });
     }
   });
 
-  it("with no public URL uses false and says why and how to change it", () => {
-    // Secure over plain http would make sign-in fail with no explanation, so
-    // the safe guess for a first run is false, said out loud.
-    const result = resolveSecureCookies(undefined);
-    expect(result.secure).toBe(false);
-    expect(result.notice).toMatch(/not marked Secure/);
-    expect(result.notice).toMatch(/PONTIX_PANEL_PUBLIC_URL/);
-    expect(result.notice).toMatch(/PONTIX_PANEL_SECURE_COOKIES=true/);
+  it("with neither set, decides per sign-in", () => {
+    // Guessing false would leave an https install's cookie unmarked; guessing
+    // true would break sign-in over plain http with no explanation.
+    for (const raw of [undefined, "", "   "]) expect(resolveSecureCookies(raw)).toEqual({ secure: "auto" });
   });
 
   it("still refuses a value it does not recognise rather than reading it as false", () => {

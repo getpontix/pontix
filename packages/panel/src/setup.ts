@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Logger } from "@pontix/core";
 import { AccountAuth, wrongAnswerDelay, type FrontDoor, type Session } from "./auth.js";
-import { OwnerAccountStore, type ValidationError } from "./owner-account.js";
+import { OwnerAccountStore, type OwnerRead, type ValidationError } from "./owner-account.js";
 
 /**
  * First-run setup: how a panel with no passphrase and no account gets its owner.
@@ -65,12 +65,14 @@ export class OwnerDoor implements FrontDoor {
   readonly kind = "account";
   readonly #store: OwnerAccountStore;
   readonly #inner: AccountAuth;
+  readonly #logger: Pick<Logger, "warn"> | undefined;
   #claimable: boolean;
   #code: Buffer | undefined;
   #plainCode: string | undefined;
 
   constructor(store: OwnerAccountStore, keyPath?: string, logger?: Pick<Logger, "warn">) {
     this.#store = store;
+    this.#logger = logger;
     this.#inner = new AccountAuth(store, keyPath, logger);
     const first = store.read();
     this.#claimable = first.state === "absent";
@@ -87,8 +89,9 @@ export class OwnerDoor implements FrontDoor {
   /** Whether the panel is waiting for its owner. Looks at the file, so a file made elsewhere ends it. */
   settingUp(): boolean {
     if (!this.#claimable) return false;
-    if (this.#store.read().state === "absent") return true;
-    this.#close();
+    const read = this.#store.read();
+    if (read.state === "absent") return true;
+    this.#close(read);
     return false;
   }
 
@@ -124,7 +127,10 @@ export class OwnerDoor implements FrontDoor {
       await wrongAnswerDelay();
       return { kind: "wrong_code" };
     }
-    // The window may have closed while the delay or another claim ran.
+    // Only a courtesy, to skip hashing for a window that closed during the
+    // delay. It is not what makes a claim single-winner: that is
+    // `store.create`, whose exclusive link lets exactly one of any number of
+    // concurrent claims through.
     if (!this.settingUp()) return { kind: "closed" };
 
     const username = typeof body?.["username"] === "string" ? body["username"] : "";
@@ -133,19 +139,32 @@ export class OwnerDoor implements FrontDoor {
     if (!created.ok) {
       if (created.error === "already_exists") {
         // Lost the race: someone else's account is the file now.
-        this.#close();
+        this.#close(this.#store.read());
         return { kind: "closed" };
       }
       // The code stays good: a typo in the password must not cost the owner a restart.
       return { kind: "invalid", error: created.error };
     }
-    this.#close();
+    this.#close(undefined);
     const session = this.#inner.startSession();
     if (session === undefined) throw new Error("The owner account was created but cannot be read back.");
     return { kind: "ok", session };
   }
 
-  #close(): void {
+  /**
+   * Ends setup for this process. `observed` is what closed it, or undefined for
+   * a successful claim, which needs no explanation. Any other reason is logged
+   * once, because from outside it looks like setup just stopped working.
+   */
+  #close(observed: OwnerRead | undefined): void {
+    if (this.#claimable && observed !== undefined) {
+      const state = observed.state === "invalid" ? `invalid: ${observed.reason}` : observed.state;
+      this.#logger?.warn(
+        "pontix-panel: first-run setup is closed, because the owner account file is no longer absent. " +
+          "If there is still no usable account, restart the panel to open setup again with a new code.",
+        { path: this.#store.path, state },
+      );
+    }
     this.#claimable = false;
     this.#code = undefined;
     this.#plainCode = undefined;
@@ -154,4 +173,38 @@ export class OwnerDoor implements FrontDoor {
 
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
+}
+
+/**
+ * The start-up block that shows the setup code, or nothing when there is no code
+ * (setup is not open). The only place the code is ever written out.
+ *
+ * Pure so the wording can be tested. The address is what the person should open:
+ * the public URL when the operator set one, otherwise the bound address, where a
+ * wildcard bind (0.0.0.0, ::) becomes `localhost` because a browser cannot open
+ * a wildcard, with a line saying what to use from another device.
+ */
+export function setupBlock(
+  code: string | undefined,
+  publicUrl: string | undefined,
+  address: { readonly host: string; readonly port: number },
+): string {
+  if (code === undefined) return "";
+  const wildcard = address.host === "0.0.0.0" || address.host === "::";
+  const host = wildcard ? "localhost" : address.host.includes(":") ? `[${address.host}]` : address.host;
+  const where = publicUrl ?? `http://${host}:${address.port}`;
+  const rule = "=".repeat(64);
+  return [
+    "",
+    rule,
+    "  FIRST-RUN SETUP",
+    `  Open ${where} and create your account.`,
+    ...(publicUrl === undefined && wildcard
+      ? ["  From another device, use this machine's address instead of localhost."]
+      : []),
+    `  Setup code:  ${code}`,
+    "  Needed once, only to prove you can read this log.",
+    rule,
+    "",
+  ].join("\n");
 }

@@ -136,7 +136,7 @@ decorative, and the panel no longer needs it.
 | `PONTIX_PANEL_PORT` | `7801` | |
 | `PONTIX_PANEL_CONFIG` | `~/.config/pontix/panel.json` | Which module ids are enabled, and the `mcpServers` key (below). The session key sits beside it. |
 | `PONTIX_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
-| `PONTIX_PANEL_SECURE_COOKIES` | from `PONTIX_PANEL_PUBLIC_URL` | `true` or `false`, used as stated. Unset: `https` public URL means `true`, `http` means `false`. With no public URL either, it is `false` and the start-up log says the cookie is not marked Secure and how to change it (marking it Secure over plain http would make sign-in fail with no explanation). Any other value refuses to start. |
+| `PONTIX_PANEL_SECURE_COOKIES` | from `PONTIX_PANEL_PUBLIC_URL`, else per sign-in | `true` or `false`, used as stated. Unset: an `https` public URL means `true`, `http` means `false`. With no public URL either, each sign-in decides for itself: the cookie is marked Secure when that request's `Origin` header is https, and not otherwise (no `Origin` counts as not). The header only decides the caller's own cookie. Any other value refuses to start. |
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
