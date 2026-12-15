@@ -25,13 +25,12 @@ describe("deciding whether the panel gets a front door", () => {
     }
   });
 
-  it("refuses to start with no passphrase and no explicit open switch", () => {
-    // Silence must not default to open. A missing passphrase is a mistake, and
-    // guessing that it means "no auth wanted" is how panels end up exposed.
+  it("leaves the front door to the owner account when there is no passphrase, never open", () => {
+    // Silence still must not default to open: no passphrase now means a first
+    // run, where the page offers setup and everything else answers 401. The mode
+    // carries no passphrase, which is how the caller knows to use the account.
     for (const passphrase of [undefined, "", "   "]) {
-      expect(() => resolveAuthMode({ host: "0.0.0.0", noAuth: false, passphrase })).toThrow(
-        /PONTIX_PANEL_PASSPHRASE/,
-      );
+      expect(resolveAuthMode({ host: "0.0.0.0", noAuth: false, passphrase })).toEqual({ openAccess: false });
     }
   });
 
@@ -81,28 +80,38 @@ describe("a panel that can write credentials", () => {
 });
 
 /**
- * The cookie switch has no default. A default of `false` would silently choose
- * the insecure option for an operator whose proxy deployment still exports a
- * stale variable name.
+ * The cookie switch used to have no default, which stopped a first run before
+ * any screen. The default now follows what the operator said about the address,
+ * and says so when it has to guess.
  */
 describe("deciding whether the session cookie is Secure", () => {
-  it("takes an explicit true or false, trimmed", () => {
-    expect(resolveSecureCookies("true")).toBe(true);
-    expect(resolveSecureCookies(" false\n")).toBe(false);
+  it("takes an explicit true or false, trimmed, whatever the public URL says", () => {
+    expect(resolveSecureCookies("true")).toEqual({ secure: true });
+    expect(resolveSecureCookies(" false\n")).toEqual({ secure: false });
+    expect(resolveSecureCookies("true", "http://localhost:7801")).toEqual({ secure: true });
+    expect(resolveSecureCookies("false", "https://pontix.example.com")).toEqual({ secure: false });
   });
 
-  it("refuses to start when the switch is unset, instead of choosing the insecure option", () => {
-    // The failure this prevents: PONTIX_PANEL_SECURE_COOKIES unset because the
-    // operator still exports the old name, and a cookie with no Secure
-    // attribute behind a TLS proxy.
+  it("follows the public URL when unset: https is Secure, http is not, and neither needs a notice", () => {
     for (const raw of [undefined, "", "   "]) {
-      expect(() => resolveSecureCookies(raw)).toThrow(/PONTIX_PANEL_SECURE_COOKIES.*not set/);
+      expect(resolveSecureCookies(raw, "https://pontix.example.com")).toEqual({ secure: true });
+      expect(resolveSecureCookies(raw, "http://127.0.0.1:7801")).toEqual({ secure: false });
     }
   });
 
-  it("refuses a value it does not recognise rather than reading it as false", () => {
+  it("with no public URL uses false and says why and how to change it", () => {
+    // Secure over plain http would make sign-in fail with no explanation, so
+    // the safe guess for a first run is false, said out loud.
+    const result = resolveSecureCookies(undefined);
+    expect(result.secure).toBe(false);
+    expect(result.notice).toMatch(/not marked Secure/);
+    expect(result.notice).toMatch(/PONTIX_PANEL_PUBLIC_URL/);
+    expect(result.notice).toMatch(/PONTIX_PANEL_SECURE_COOKIES=true/);
+  });
+
+  it("still refuses a value it does not recognise rather than reading it as false", () => {
     for (const raw of ["1", "yes", "TRUE", "True", "on"]) {
-      expect(() => resolveSecureCookies(raw)).toThrow(/not a recognised value/);
+      expect(() => resolveSecureCookies(raw, "https://pontix.example.com")).toThrow(/not a recognised value/);
     }
   });
 });

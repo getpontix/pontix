@@ -3,7 +3,8 @@ import { createReadStream } from "node:fs";
 import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
-import { AccountAuth, PanelAuth, csrfOk, readCookie, type FrontDoor } from "./auth.js";
+import { PanelAuth, csrfOk, readCookie, type FrontDoor, type Session } from "./auth.js";
+import { OwnerDoor, type DoorKind } from "./setup.js";
 import type { OwnerAccountStore } from "./owner-account.js";
 import {
   ConfigUnreadableError,
@@ -36,7 +37,7 @@ import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
-import { McpServersApi, expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
+import { McpServersApi, crossSiteRefusal, expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
 import type { McpTestDeps, McpTestLimits } from "./mcp-server-test.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
 import {
@@ -227,6 +228,12 @@ export function createPanel(options: PanelOptions): {
   listen: () => Promise<{ host: string; port: number }>;
   /** Resolves when no background confirmation is running; tests await it instead of sleeping. */
   confirmationsIdle: () => Promise<void>;
+  /**
+   * The first-run setup code while the panel is waiting for its owner, else
+   * undefined. For the start-up block in the log and for nothing else: no route
+   * ever returns it.
+   */
+  setupCode: () => string | undefined;
 } {
   const auth = options.openAccess === true ? undefined : buildAuth(options);
   const host = options.host ?? "127.0.0.1";
@@ -299,6 +306,7 @@ export function createPanel(options: PanelOptions): {
   return {
     server,
     confirmationsIdle: () => confirming.idle(),
+    setupCode: () => (auth instanceof OwnerDoor ? auth.currentCode() : undefined),
     listen: () =>
       new Promise((ready) => {
         server.listen(options.port ?? DEFAULT_PANEL_PORT, host, () => {
@@ -316,11 +324,36 @@ export function createPanel(options: PanelOptions): {
   };
 }
 
+/** Small on purpose: three short strings, and nobody has proved the code yet. */
+const SETUP_BODY_BYTES = 4096;
+
+function doorOf(auth: FrontDoor | undefined): DoorKind {
+  if (auth === undefined) return "open";
+  if (auth instanceof OwnerDoor) return auth.settingUp() ? "setup" : "account";
+  return auth.kind;
+}
+
+/** The cookie and the answer of a successful sign-in, shared by login and setup. */
+function startSession(response: ServerResponse, session: Session, options: PanelOptions): void {
+  const attributes = [
+    `${COOKIE}=${session.cookie}`,
+    "HttpOnly",
+    "SameSite=Strict",
+    "Path=/",
+    `Max-Age=${Math.floor((session.expiresAt - Date.now()) / 1000)}`,
+  ];
+  if (options.secureCookies === true) attributes.push("Secure");
+  response.setHeader("set-cookie", attributes.join("; "));
+  // Handed back so the client can echo it as a header, which is what makes a
+  // cross-site form post unable to change anything.
+  send(response, 200, { signedIn: true, token: session.cookie });
+}
+
 function buildAuth(options: PanelOptions): FrontDoor {
   if (options.passphrase !== undefined && options.passphrase.trim() !== "") {
     return new PanelAuth(options.passphrase, options.sessionKeyPath);
   }
-  if (options.ownerAccount !== undefined) return new AccountAuth(options.ownerAccount, options.sessionKeyPath, options.mcpLogger);
+  if (options.ownerAccount !== undefined) return new OwnerDoor(options.ownerAccount, options.sessionKeyPath, options.mcpLogger);
   throw new Error("A panel with a front door needs a passphrase or an owner account.");
 }
 
@@ -474,6 +507,9 @@ async function handle(
     // made that reachable.
     send(response, 200, {
       signedIn,
+      // Which screen to draw. Never the username, and never why an account file
+      // is unusable: that is for the log.
+      door: doorOf(auth),
       ...(signedIn && cookie !== undefined ? { token: cookie } : {}),
     });
     return;
@@ -491,18 +527,32 @@ async function handle(
       send(response, 401, { error: auth.kind === "account" ? "wrong_credentials" : "wrong_passphrase" });
       return;
     }
-    const attributes = [
-      `${COOKIE}=${session.cookie}`,
-      "HttpOnly",
-      "SameSite=Strict",
-      "Path=/",
-      `Max-Age=${Math.floor((session.expiresAt - Date.now()) / 1000)}`,
-    ];
-    if (options.secureCookies === true) attributes.push("Secure");
-    response.setHeader("set-cookie", attributes.join("; "));
-    // Handed back so the client can echo it as a header, which is what makes a
-    // cross-site form post unable to change anything.
-    send(response, 200, { signedIn: true, token: session.cookie });
+    startSession(response, session, options);
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/setup") {
+    // No session exists yet, so the guard the MCP routes use stands in for the
+    // CSRF check: a JSON body, this panel's own Origin and an expected Host.
+    const refusal = crossSiteRefusal(request, expectedHosts(options.publicUrl, flow.bound));
+    if (refusal !== undefined) {
+      send(response, refusal.status, { error: refusal.error, message: refusal.message });
+      return;
+    }
+    if (!(auth instanceof OwnerDoor)) {
+      send(response, 409, { error: "setup_not_available" });
+      return;
+    }
+    const result = await auth.claim(await readJson(request, SETUP_BODY_BYTES));
+    if (result.kind === "ok") {
+      startSession(response, result.session, options);
+    } else if (result.kind === "wrong_code") {
+      send(response, 401, { error: "wrong_setup_code" });
+    } else if (result.kind === "invalid") {
+      send(response, 400, { error: result.error });
+    } else {
+      send(response, 409, { error: "already_set_up" });
+    }
     return;
   }
 
@@ -512,6 +562,11 @@ async function handle(
   // this route would reject every real sign-in. Its protection is `state`
   // instead — see `PendingAuthorizations`.
   if (request.method === "GET" && url.pathname === CALLBACK_PATH) {
+    // Not for a panel still waiting for its owner: nothing can be in flight.
+    if (auth instanceof OwnerDoor && auth.settingUp()) {
+      send(response, 401, { error: "sign_in_required" });
+      return;
+    }
     await finishSignIn(url, response, options, flow, registry.confirming);
     return;
   }

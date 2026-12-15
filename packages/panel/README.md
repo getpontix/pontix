@@ -14,6 +14,53 @@ PONTIX_PANEL_PASSPHRASE='at-least-twelve-characters' PONTIX_PANEL_SECURE_COOKIES
 # → http://127.0.0.1:7801
 ```
 
+### First run, without a passphrase
+
+Start it with no `PONTIX_PANEL_PASSPHRASE` and the panel starts in **setup
+state** instead of refusing: it prints a block like this in its log, once per
+start, and only while no account exists.
+
+```
+================================================================
+  FIRST-RUN SETUP
+  Open http://127.0.0.1:7801 and create your account.
+  Setup code:  XXXX-XXXX-XXXX-XXXX-XXXX
+================================================================
+```
+
+Open the page, enter that code with a username and a password (at least 12
+characters), and you are signed in. The code proves you can read the server's
+log. It is 100 bits from the system's random source, lives in memory only, is
+new at every start, ignores case, spaces and dashes, and stops working the
+moment the account exists. A wrong code waits 750 ms like a wrong passphrase;
+there is no lockout, which would only let a stranger keep you out.
+
+Until then every route except the page, its assets and icons, `/api/session`
+and `/api/setup` answers 401, exactly like a signed-out panel.
+
+The account is `owner.json` beside `PONTIX_PANEL_CONFIG` (mode 0600; a scrypt
+hash, never the password). Rules worth knowing:
+
+- A set `PONTIX_PANEL_PASSPHRASE` always wins and behaves as it always did;
+  setup is off. `PONTIX_PANEL_NO_AUTH` is unchanged.
+- An `owner.json` that exists but cannot be used (corrupt, unreadable, wrong
+  version) makes the panel start but refuse both sign-in and setup, and log its
+  path and the reason. It is never treated as "no account".
+- Deleting `owner.json` while the panel runs does **not** reopen setup: it stays
+  locked until restart, so removing a file cannot reopen the claim window.
+  After a restart with no file, setup is open again with a new code.
+- An `owner.json` created by another process during setup ends setup, and
+  sign-in works without a restart.
+
+`GET /api/session` answers `{ "signedIn": boolean, "door": "setup" | "account" | "passphrase" | "open", "token"?: string }`
+(never the username, nor why a file is unusable). `POST /api/setup` takes
+`{ "code", "username", "password" }` as JSON from the panel's own origin and
+answers 200 `{ "signedIn": true, "token" }` with the session cookie, 401
+`wrong_setup_code`, 400 with the validation code (`username_empty`,
+`username_too_long`, `username_invalid_characters`, `password_too_short`,
+`password_too_long`), 409 `already_set_up`, or 409 `setup_not_available` when
+the panel uses a passphrase or no front door.
+
 Sessions survive a restart, so rebuilding the panel does not sign you out. To
 sign every session out, delete the key file beside the config
 (`panel.json.key`).
@@ -83,13 +130,13 @@ decorative, and the panel no longer needs it.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PONTIX_PANEL_PASSPHRASE` | — | Required unless `PONTIX_PANEL_NO_AUTH=true`. At least 12 characters, trimmed. |
+| `PONTIX_PANEL_PASSPHRASE` | — | At least 12 characters, trimmed. When unset (and `PONTIX_PANEL_NO_AUTH` is not `true`) the panel uses the owner account and starts in setup state until one exists; see "First run". |
 | `PONTIX_PANEL_NO_AUTH` | `false` | `true` serves with no front door. Loopback only. |
 | `PONTIX_PANEL_HOST` | `127.0.0.1` | A container must bind `0.0.0.0` to be reachable. |
 | `PONTIX_PANEL_PORT` | `7801` | |
 | `PONTIX_PANEL_CONFIG` | `~/.config/pontix/panel.json` | Which module ids are enabled, and the `mcpServers` key (below). The session key sits beside it. |
 | `PONTIX_PANEL_SOURCE_URL` | — | Where the source of **your** panel can be obtained. See below. |
-| `PONTIX_PANEL_SECURE_COOKIES` | — | Required. `true` behind a proxy that terminates TLS, `false` for plain loopback use. Unset or anything else refuses to start, so the insecure choice is always stated. |
+| `PONTIX_PANEL_SECURE_COOKIES` | from `PONTIX_PANEL_PUBLIC_URL` | `true` or `false`, used as stated. Unset: `https` public URL means `true`, `http` means `false`. With no public URL either, it is `false` and the start-up log says the cookie is not marked Secure and how to change it (marking it Secure over plain http would make sign-in fail with no explanation). Any other value refuses to start. |
 | `PONTIX_CLI` | `pontix` | The panel asks this for `inspect`; it never imports adapter code. |
 | `PONTIX_ENV_FILE` | `~/.config/pontix/pontix.env` | Read for variable **names** only. |
 | `PONTIX_PANEL_ICONS` | `~/.config/pontix/icons` | Connector artwork. See below. |
