@@ -319,7 +319,7 @@ function buildAuth(options: PanelOptions): FrontDoor {
   if (options.passphrase !== undefined && options.passphrase.trim() !== "") {
     return new PanelAuth(options.passphrase, options.sessionKeyPath);
   }
-  if (options.ownerAccount !== undefined) return new AccountAuth(options.ownerAccount, options.sessionKeyPath);
+  if (options.ownerAccount !== undefined) return new AccountAuth(options.ownerAccount, options.sessionKeyPath, options.mcpLogger);
   throw new Error("A panel with a front door needs a passphrase or an owner account.");
 }
 

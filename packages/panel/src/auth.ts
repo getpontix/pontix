@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { OwnerAccountStore, checkCredentials, validatePassword } from "./owner-account.js";
+import type { Logger } from "@pontix/core";
+import { OwnerAccountStore, type OwnerRead, checkCredentials, validatePassword } from "./owner-account.js";
 
 /**
  * The panel's own front door.
@@ -24,7 +25,9 @@ const WRONG_PASSPHRASE_DELAY_MS = 750;
  * What the server asks of a front door, whichever credential is behind it.
  * `signIn` takes the parsed JSON body of the login call and answers a session or
  * nothing; a body of the wrong shape for the kind is simply a failed sign-in,
- * with the same delay, so the response never says which kind of door this is.
+ * with the same delay. Failures are uniform within one kind of door: the error
+ * code differs between kinds, but never between a wrong user, a wrong password
+ * and a malformed body.
  */
 export interface FrontDoor {
   readonly kind: "passphrase" | "account";
@@ -61,9 +64,12 @@ class SessionSigner {
     const [stamp, signature] = cookie.split(".");
     if (stamp === undefined || signature === undefined) return false;
 
-    const expected = this.#sign(stamp, binding);
-    if (signature.length !== expected.length) return false;
-    if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return false;
+    // Byte lengths, not string lengths: a non-ASCII signature can match in
+    // characters and differ in bytes, and `timingSafeEqual` throws on that.
+    const given = Buffer.from(signature);
+    const expected = Buffer.from(this.#sign(stamp, binding));
+    if (given.length !== expected.length) return false;
+    if (!timingSafeEqual(given, expected)) return false;
 
     const expiresAt = Number(stamp);
     return Number.isFinite(expiresAt) && expiresAt > Date.now();
@@ -141,16 +147,20 @@ export class AccountAuth implements FrontDoor {
   readonly kind = "account";
   readonly #store: OwnerAccountStore;
   readonly #signer: SessionSigner;
+  readonly #logger: Pick<Logger, "warn"> | undefined;
+  /** The last state reported, so a change is logged once and not on every request. */
+  #reported = "valid";
 
-  constructor(store: OwnerAccountStore, keyPath?: string) {
+  constructor(store: OwnerAccountStore, keyPath?: string, logger?: Pick<Logger, "warn">) {
     this.#store = store;
+    this.#logger = logger;
     this.#signer = new SessionSigner(keyPath === undefined ? randomBytes(32) : loadSigningKey(keyPath));
   }
 
   async signIn(body: Record<string, unknown> | undefined): Promise<Session | undefined> {
     const username = body?.["username"];
     const password = body?.["password"];
-    const record = this.#store.read();
+    const record = this.#look();
     if (record.state !== "valid" || typeof username !== "string" || typeof password !== "string") {
       await wrongAnswerDelay();
       return undefined;
@@ -172,8 +182,30 @@ export class AccountAuth implements FrontDoor {
     return this.#signer.issue(record.fingerprint);
   }
 
-  accepts(cookie: string | undefined): boolean {
+  /**
+   * The HTTP answer stays generic, so the only place the owner can learn that
+   * the account file went bad or missing is the log. Reported on change only,
+   * with the state and reason and the path, never the file's contents.
+   */
+  #look(): OwnerRead {
     const record = this.#store.read();
+    const state = record.state === "invalid" ? `invalid: ${record.reason}` : record.state === "absent" ? "missing" : "valid";
+    if (state !== this.#reported) {
+      const was = this.#reported;
+      this.#reported = state;
+      if (this.#logger !== undefined) {
+        const meta = { path: this.#store.path, state, was };
+        this.#logger.warn(
+          state === "valid" ? "pontix-panel: owner account file is usable again" : "pontix-panel: owner account file is not usable, sign-in is refused",
+          meta,
+        );
+      }
+    }
+    return record;
+  }
+
+  accepts(cookie: string | undefined): boolean {
+    const record = this.#look();
     return record.state === "valid" && this.#signer.accepts(cookie, record.fingerprint);
   }
 }

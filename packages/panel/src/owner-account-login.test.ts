@@ -2,7 +2,8 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccountAuth, PanelAuth } from "./auth.js";
 import { OwnerAccountStore, ownerAccountPath } from "./owner-account.js";
 import { createPanel } from "./server.js";
 
@@ -145,6 +146,12 @@ describe("account sign-in", () => {
   });
 });
 
+/** Swaps the last hex digit for a different one, so the result is never the original. */
+function tamper(signature: string): string {
+  const last = signature.slice(-1);
+  return signature.slice(0, -1) + (last === "0" ? "1" : "0");
+}
+
 describe("passphrase mode is unchanged", () => {
   const PASSPHRASE = "a-long-enough-passphrase";
 
@@ -175,6 +182,43 @@ describe("passphrase mode is unchanged", () => {
     const signature = createHmac("sha256", readFileSync(keyPath)).update(expiresAt).digest("hex");
 
     expect(await signedIn(base, `pontix_panel=${expiresAt}.${signature}`)).toBe(true);
-    expect(await signedIn(base, `pontix_panel=${expiresAt}.${signature.replace(/.$/, "0")}`)).toBe(false);
+    expect(await signedIn(base, `pontix_panel=${expiresAt}.${tamper(signature)}`)).toBe(false);
+  });
+});
+
+describe("front door robustness", () => {
+  it("returns false, not a throw, for a non-ASCII signature of the right character length", () => {
+    const door = new PanelAuth("a-long-enough-passphrase");
+    const stamp = String(Date.now() + 60_000);
+
+    expect(door.accepts(`${stamp}.${"é".repeat(64)}`)).toBe(false);
+  });
+
+  it("logs a change in the account file once, never its contents, and again on recovery", async () => {
+    await stores.create("Ana", PASSWORD);
+    const warn = vi.fn();
+    const door = new AccountAuth(stores, undefined, { warn });
+    const file = ownerAccountPath(configPath);
+
+    expect(door.accepts("1.x")).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+
+    writeFileSync(file, "secret-looking { broken");
+    door.accepts("1.x");
+    door.accepts("1.x");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message, meta] = warn.mock.calls[0] as [string, Record<string, unknown>];
+    expect(JSON.stringify([message, meta])).not.toContain("secret-looking");
+    expect(meta).toMatchObject({ path: file, state: "invalid: not valid JSON" });
+
+    rmSync(file);
+    door.accepts("1.x");
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]?.[1]).toMatchObject({ state: "missing" });
+
+    await stores.create("Ana", PASSWORD);
+    door.accepts("1.x");
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[2]?.[1]).toMatchObject({ state: "valid" });
   });
 });

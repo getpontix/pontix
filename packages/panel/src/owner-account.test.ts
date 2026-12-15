@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -141,6 +141,12 @@ describe("a file we cannot vouch for is never absent", () => {
     expect(new OwnerAccountStore(path).read().state).toBe("invalid");
   });
 
+  it("treats a dangling symlink as invalid, not absent", () => {
+    symlinkSync(join(dir, "gone.json"), path);
+
+    expect(new OwnerAccountStore(path).read()).toEqual({ state: "invalid", reason: "dangling symlink" });
+  });
+
   it("treats an oversized file as invalid", () => {
     writeFileSync(path, " ".repeat(10_000));
 
@@ -187,13 +193,13 @@ describe("validation", () => {
   it("refuses control characters in the username", () => {
     expect(validateUsername("an\na")).toEqual({ ok: false, error: "username_invalid_characters" });
     expect(validateUsername("an\u0000a")).toEqual({ ok: false, error: "username_invalid_characters" });
-    expect(validateUsername("an a")).toEqual({ ok: false, error: "username_invalid_characters" });
+    expect(validateUsername("an\u2028a")).toEqual({ ok: false, error: "username_invalid_characters" });
   });
 
   it("compares usernames case-insensitively after NFKC", () => {
     expect(usernameKey("ANA")).toBe(usernameKey("ana"));
     // Full-width letters are the same name once normalised.
-    expect(usernameKey("Ａna")).toBe(usernameKey("ana"));
+    expect(usernameKey("\uFF21na")).toBe(usernameKey("ana"));
   });
 
   it("holds the password to 12 to 1024 characters and does not trim it", () => {

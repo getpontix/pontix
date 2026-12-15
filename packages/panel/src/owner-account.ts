@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /**
@@ -148,44 +148,57 @@ export class OwnerAccountStore {
     let identity: Identity;
     try {
       const stats = statSync(this.path, { bigint: true });
-      if (!stats.isFile()) return this.#remember(undefined, { state: "invalid", reason: "not a regular file" });
+      if (!stats.isFile()) return { state: "invalid", reason: "not a regular file" };
       identity = { ino: stats.ino, size: stats.size, mtimeNs: stats.mtimeNs, ctimeNs: stats.ctimeNs };
     } catch (error) {
       this.#cached = undefined;
       // Only a missing file is "absent". Permission trouble, a loop, a file
       // that is a directory: all of those are a file we cannot vouch for.
-      if (isCode(error, "ENOENT")) return { state: "absent" };
-      return { state: "invalid", reason: "unreadable" };
+      if (!isCode(error, "ENOENT")) return { state: "invalid", reason: "unreadable" };
+      // ENOENT from `stat` also means a symlink whose target is gone. That is
+      // somebody's file, not an empty slot, so ask about the name itself.
+      try {
+        lstatSync(this.path);
+        return { state: "invalid", reason: "dangling symlink" };
+      } catch (inner) {
+        return isCode(inner, "ENOENT") ? { state: "absent" } : { state: "invalid", reason: "unreadable" };
+      }
     }
     const cached = this.#cached;
     if (cached !== undefined && sameIdentity(cached.identity, identity)) return cached.read;
-    return this.#remember(identity, this.#parse(identity));
+    const parsed = this.#parse(identity);
+    // Only an answer derived from bytes actually read is remembered. A transient
+    // fault (EMFILE, EIO, a file replaced mid-read) says nothing about the file,
+    // and caching it would lock the owner out until restart.
+    this.#cached = parsed.cacheable ? { identity, read: parsed.read } : undefined;
+    return parsed.read;
   }
 
-  #remember(identity: Identity | undefined, read: OwnerRead): OwnerRead {
-    this.#cached = identity === undefined ? undefined : { identity, read };
-    return read;
-  }
-
-  #parse(identity: Identity): OwnerRead {
-    if (identity.size > BigInt(FILE_MAX)) return { state: "invalid", reason: "too large" };
+  #parse(identity: Identity): { readonly read: OwnerRead; readonly cacheable: boolean } {
+    const content = (read: OwnerRead): { read: OwnerRead; cacheable: true } => ({ read, cacheable: true });
+    const transient = (reason: string): { read: OwnerRead; cacheable: false } => ({
+      read: { state: "invalid", reason },
+      cacheable: false,
+    });
+    if (identity.size > BigInt(FILE_MAX)) return content({ state: "invalid", reason: "too large" });
     let text: string;
     try {
       text = readFileSync(this.path, "utf8");
     } catch (error) {
-      // Vanished between stat and read: the next call sees it as absent.
-      return { state: "invalid", reason: isCode(error, "ENOENT") ? "changed while reading" : "unreadable" };
+      // Vanished between stat and read, or the read itself failed: the next
+      // call looks again.
+      return transient(isCode(error, "ENOENT") ? "changed while reading" : "unreadable");
     }
-    if (text.length > FILE_MAX) return { state: "invalid", reason: "too large" };
+    if (text.length > FILE_MAX) return content({ state: "invalid", reason: "too large" });
     let value: unknown;
     try {
       value = JSON.parse(text);
     } catch {
-      return { state: "invalid", reason: "not valid JSON" };
+      return content({ state: "invalid", reason: "not valid JSON" });
     }
     const record = parseRecord(value);
-    if (typeof record === "string") return { state: "invalid", reason: record };
-    return { state: "valid", record, fingerprint: fingerprintOf(record) };
+    if (typeof record === "string") return content({ state: "invalid", reason: record });
+    return content({ state: "valid", record, fingerprint: fingerprintOf(record) });
   }
 
   /**
@@ -205,13 +218,14 @@ export class OwnerAccountStore {
     mkdirSync(dirname(this.path), { recursive: true });
     const staging = this.#stagingPath();
     try {
-      writeFileSync(staging, serialise(record), { mode: 0o600, flag: "wx" });
+      writeDurably(staging, serialise(record));
       try {
         linkSync(staging, this.path);
       } catch (error) {
         if (isCode(error, "EEXIST")) return { ok: false, error: "already_exists" };
         throw error;
       }
+      syncDirectory(dirname(this.path));
     } finally {
       // Always: on success the final name keeps the bytes, on failure nothing
       // is left that could be mistaken for state.
@@ -232,8 +246,9 @@ export class OwnerAccountStore {
     const record = await hashRecord(current.record.username, rawPassword, current.record.createdAt);
     const staging = this.#stagingPath();
     try {
-      writeFileSync(staging, serialise(record), { mode: 0o600, flag: "wx" });
+      writeDurably(staging, serialise(record));
       renameSync(staging, this.path);
+      syncDirectory(dirname(this.path));
     } catch (error) {
       rmSync(staging, { force: true });
       throw error;
@@ -281,10 +296,42 @@ async function hashRecord(username: string, password: string, createdAt?: string
 function derive(password: string, salt: Buffer, params: ScryptParams): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     // Async so a login does not hold the event loop for the length of a hash.
+    // `maxmem` is not the policy: `parseRecord` already refuses anything over
+    // MEMORY_CAP (128 * N * r). Node's own check wants slack above 128 * N * r
+    // and would throw at exactly the cap, so this is that slack, not a limit.
     scrypt(password, salt, params.keylen, { N: params.N, r: params.r, p: params.p, maxmem: MEMORY_CAP * 2 }, (error, key) =>
       error === null ? resolve(key) : reject(error),
     );
   });
+}
+
+/**
+ * Written and flushed before it is linked or renamed into place. Without the
+ * flush a power loss can leave the final name pointing at an empty file, which
+ * reads as a corrupt account and locks the owner out.
+ */
+function writeDurably(path: string, text: string): void {
+  const fd = openSync(path, "wx", 0o600);
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Makes the new directory entry durable too. Best effort: some platforms refuse to open or sync a directory. */
+function syncDirectory(dir: string): void {
+  try {
+    const fd = openSync(dir, "r");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // Nothing more can be asked of this platform.
+  }
 }
 
 function serialise(record: OwnerRecord): string {
