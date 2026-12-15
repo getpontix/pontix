@@ -454,8 +454,72 @@ panel offers **Connect** and runs `pontix login <module> --io=json` exactly as
 for an interactive login; it is a login-only account when every field is
 `setBy: "login"`. `validateBrowserLoginSpec` refuses a non-https start URL, a
 path with a query, and a target that is not a declared field before a browser
-opens. A connector that declares `interactiveLogin` as well gets that one.
+opens. (For a service the person hosts, and a token returned as plain text, see
+the next section.) A connector that declares `interactiveLogin` as well gets that one.
 Mercadona's `refreshToken` is the reference.
+
+### When the person hosts the service
+
+Woodpecker, Gitea, Jellyfin: every person runs their own copy at their own
+address, so the connector cannot name the host. Mark one credential field
+`kind: "serverUrl"` and Pontix treats it as the one place the token is sent:
+
+```ts
+credentials: {
+  fields: [
+    { name: "serverUrl", env: "PONTIX_CI_SERVER_URL", description: "Address of your server", secret: false, required: true, kind: "serverUrl" },
+    { name: "token", env: "PONTIX_CI_TOKEN", description: "Your API token", secret: true, required: true, setBy: "login" },
+  ],
+},
+```
+
+At most one field has the kind, and it is required and not secret. Core checks
+the value in one place, with the same rule in the CLI, the panel and the
+session: **https only; no user name, query or fragment; a sub-path is fine
+(`https://host/ci/`) but `..`, `.`, empty segments, backslashes and encoded
+slashes or dots are refused.** Private hosts and IP addresses are allowed, since
+this is for homelabs. The adapter gets the value **already normalised** (lower
+case host, default port dropped, trailing slash), so pass it to `HttpClient` as
+`baseUrl` as it is. A stored or environment value that fails the check stops the
+session before it is built.
+
+**Signing in against it.** Give `startUrl` as a path on that address, and
+`capture.path` is then relative to it too, sub-path included:
+
+```ts
+browserLogin: {
+  startUrl: { from: "serverUrl", path: "/user/cli-and-api" },
+  capture: { method: "POST", path: "/api/user/token", body: "text", into: "token" },
+},
+```
+
+With the server at `https://host/ci/`, the browser opens
+`https://host/ci/user/cli-and-api` and the response of
+`POST https://host/ci/api/user/token` is captured. A string `startUrl` works as
+before. The relative form without a `serverUrl` field is a declaration error.
+
+**`capture.body`.** `"json"` (the default) keeps one top-level string `field`,
+as above. `"text"` keeps the **whole body** for a service that answers with the
+token as plain text; `field` must be absent. Because that keeps more, it is
+strict: `Content-Type: text/plain` only (a charset is fine), one line of visible
+characters after one trailing newline, at most 2048 characters, and no `<` or
+`>`. Anything else on the matching response ends the login with an error and
+stores nothing. The value is never printed, and never part of an error.
+
+**What the person sees.** `pontix login <module>` asks for the address first
+(Enter keeps the saved one), then opens the browser on it. In the panel the
+person saves the address in the credential form, then presses Connect; without a
+saved address Connect says so. The address and the token are stored together.
+
+**Changing the address discards the token.** When the saved address becomes a
+different one (or is cleared), every secret and every `setBy: "login"` value
+saved with it is dropped in the same write, in the panel, in `pontix login` and
+per account. Otherwise the old server's token would be sent to the new address.
+A failed sign-in stores nothing, so the old address keeps its old token. A secret
+set by an environment variable is not the store's to drop: change both together.
+
+`pontix inspect` reports the field's `kind`, so the panel never loads adapter
+code. An older panel or CLI that does not know the kind shows a plain field.
 
 ### When the site only answers a real browser
 
