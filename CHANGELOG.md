@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.30.0](https://github.com/getpontix/pontix/compare/pontix@0.29.0...pontix@0.30.0) (2026-12-15)
+
+
+### Features
+
+* **panel:** add an owner account store and account-backed sign-in ([#193](https://github.com/getpontix/pontix/issues/193)) ([08c9d70](https://github.com/getpontix/pontix/commit/08c9d70f201feebbc7a391b56ad08374334c5874))
+* **panel:** first-run setup with a username and password ([#195](https://github.com/getpontix/pontix/issues/195)) ([f86e4b3](https://github.com/getpontix/pontix/commit/f86e4b347c2f0c30f32cd5f5de44a3376817bc1c))
+* start with docker compose up and no configuration ([#196](https://github.com/getpontix/pontix/issues/196)) ([a59384c](https://github.com/getpontix/pontix/commit/a59384c04a93559fe08be1a4ab3ddfd94fa54f74))
+
+
+### Bug Fixes
+
+* **ci:** stop docker-e2e failing on every release that moves core ([#191](https://github.com/getpontix/pontix/issues/191)) ([0b18a49](https://github.com/getpontix/pontix/commit/0b18a4981a40dbdaa71178941e336ed8f47949b2))
+* **panel:** keep Activity across restarts and refresh it while open ([#194](https://github.com/getpontix/pontix/issues/194)) ([01e3d0e](https://github.com/getpontix/pontix/commit/01e3d0e85c206957641efe67c634f068c29629e9))
+
 ## [0.29.0](https://github.com/getpontix/pontix/compare/pontix@0.28.0...pontix@0.29.0) (2026-12-15)
 
 
