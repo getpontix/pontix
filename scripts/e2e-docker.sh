@@ -65,7 +65,7 @@ zero_mcp_port="${E2E_ZERO_MCP_PORT:-17802}"
 zero_panel_port="${E2E_ZERO_PANEL_PORT:-17803}"
 zero() {
   E2E_MCP_PORT="$zero_mcp_port" E2E_PANEL_PORT="$zero_panel_port" \
-    PONTIX_PANEL_PASSPHRASE='' PONTIX_PANEL_SECURE_COOKIES='' PONTIX_PANEL_PUBLIC_URL='' \
+    PONTIX_PANEL_PASSPHRASE='' PONTIX_PANEL_SECURE_COOKIES='' PONTIX_PANEL_PUBLIC_URL='' PONTIX_ICON_DIR='' \
     docker compose --env-file /dev/null -p "$zero_project" -f compose.yaml -f compose.e2e.yaml "$@"
 }
 
@@ -189,6 +189,14 @@ echo "Starting the zero-config stack as project $zero_project (no variable set)"
 zero up -d --build --wait --wait-timeout 420 pontix
 check "zero-config: pontix is healthy with no variable" "pontix=healthy" \
   "$(zero ps --format '{{.Service}}={{.Health}}' pontix)"
+
+# The default icon volume must be writable by the container user, or every
+# connector shows a letter instead of its logo.
+if zero exec -T pontix sh -c 'touch /icons/.e2e && rm /icons/.e2e'; then
+  pass "zero-config: the panel can store connector icons"
+else
+  fail "zero-config: the panel can store connector icons"
+fi
 
 zp="http://127.0.0.1:$zero_panel_port"
 zjar="$icons/zero-cookies.txt"

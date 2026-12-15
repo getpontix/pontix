@@ -686,8 +686,9 @@ to `true` behind a TLS proxy, or leave it unset and the cookie follows the
 address you sign in from. Once you have confirmed
 it shows your modules, `docker volume rm conduit_conduit-data` reclaims the old
 copy. Connector
-icons live on the host under `~/.config/pontix/icons` (or `PONTIX_ICON_DIR`),
-and step 2 already moved them.
+icons now live in the `pontix-icons` volume and are downloaded again by
+themselves. If you had put artwork of your own in the folder step 2 moved, set
+`PONTIX_ICON_DIR=~/.config/pontix/icons` to keep using it.
 
 ### 4. The MCP client configuration
 
