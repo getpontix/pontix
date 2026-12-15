@@ -352,10 +352,20 @@ installs the official `renfe` connector from the real npm registry through the
 panel to prove the empty image gets its connectors (so that job needs network
 access to `registry.npmjs.org` and `tuf-repo-cdn.sigstore.dev`).
 
+A release that moves `@pontix/core` to a new minor has no connector on npm that
+fits it until `release.yml` publishes. On that release PR, and on `main` until the
+publish finishes, `docker-e2e` skips the connector part with a warning. It does so
+only when the panel refuses the connector as incompatible and the registry answers
+404 for this commit's `@pontix/core` or `@pontix/adapter-renfe`; an incompatible
+connector that is already published still fails. `docker.yml` then runs the whole
+test, with nothing skipped, before it pushes: its `e2e` job waits up to an hour for
+those packages to be on npm, and the publish job needs it green. So approve the
+`release.yml` run first; the image's approval request appears after the test passes.
+
 1. GitHub, Actions, **docker**, **Run workflow** on `main`. `dry_run` is on by
    default: it builds linux/amd64 and linux/arm64 and pushes nothing. Run it
    first.
-2. Run it again with `dry_run` off. The job waits for approval of the
+2. Run it again with `dry_run` off. After the `e2e` job passes, the publish job waits for approval of the
    `npm-release` environment, the same gate as the npm packages. It pushes the
    image version (root `package.json`), `sha-<commit>` and `latest`, with
    provenance and an SBOM, and labels the CLI and panel versions it carries.
