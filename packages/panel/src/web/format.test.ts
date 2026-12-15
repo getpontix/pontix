@@ -116,6 +116,8 @@ describe("saying how long ago", () => {
     expect(ago(60_000, t)).toBe("1m ago");
     expect(ago(3_599_000, t)).toBe("60m ago");
     expect(ago(3_600_000, t)).toBe("1h ago");
+    expect(ago(86_400_000, t)).toBe("1d ago");
+    expect(ago(3 * 86_400_000 + 5_000_000, t)).toBe("3d ago");
   });
 });
 

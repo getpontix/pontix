@@ -9,6 +9,7 @@ import {
   loadConnect,
   loadFiles,
   loadModules,
+  loadActivity,
   loadUpdates,
   loadPontixUpdate,
   loginModule,
@@ -1329,6 +1330,30 @@ function watchConfirming(id: string, afterRedraw?: () => void): void {
     }
   })();
 }
+
+const ACTIVITY_REFRESH_MS = 10_000;
+
+/**
+ * Keeps the Activity pane current while somebody is looking at it: only on that
+ * pane, only in a visible tab. It redraws even when nothing changed, so that
+ * "last call 5s ago" does not stand still. A redraw replaces the nodes, so it
+ * waits while text is selected, and puts back the scroll position and the
+ * keyboard focus, which can only be on the nav: the pane has no inputs.
+ */
+async function refreshActivity(): Promise<void> {
+  if (state.section !== "activity" || document.visibilityState !== "visible") return;
+  const answer = await loadActivity();
+  if (answer === null || state.section !== "activity") return;
+  if (document.getSelection()?.isCollapsed === false) return;
+  state.activity = answer;
+  const scrolled = window.scrollY;
+  const focused = document.activeElement?.getAttribute("data-go");
+  renderNav();
+  renderView();
+  if (focused) document.querySelector<HTMLElement>(`[data-go="${focused}"]`)?.focus({ preventScroll: true });
+  window.scrollTo(0, scrolled);
+}
+window.setInterval(() => void refreshActivity(), ACTIVITY_REFRESH_MS);
 
 async function load(): Promise<void> {
   try {

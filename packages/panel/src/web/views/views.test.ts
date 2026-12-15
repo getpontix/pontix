@@ -988,7 +988,7 @@ describe("the activity pane", () => {
     // A server that never ran and a server that ran and did nothing are
     // different things, and reporting the first as the second sends somebody
     // looking for a bug in the second.
-    expect(html).toContain("Nothing recorded yet.");
+    expect(html).toContain("No call has been recorded yet.");
     expect(html).not.toContain("<table>");
   });
 
@@ -1006,6 +1006,49 @@ describe("the activity pane", () => {
     // And the obvious next move is one this panel cannot offer, so it says so
     // rather than leaving somebody hunting for a Start button.
     expect(stopped).toContain("tu cliente de IA");
+  });
+
+  it("headlines the calls shown and the age of the newest one, not of the status file", () => {
+    const calls = [
+      { at: Date.now() - 2 * 86_400_000, module: "m", tool: "newest_tool", outcome: "ok" as const, durationMs: 3 },
+      { at: Date.now() - 3 * 86_400_000, module: "m", tool: "older_tool", outcome: "ok" as const, durationMs: 3 },
+    ];
+    const html = activityView(state({ activity: { reported: true, running: false, ageMs: 5_000, events: calls, drift: [] } }));
+
+    expect(html).toContain("2 calls");
+    expect(html).toContain("last call 2d ago");
+    expect(html).not.toContain("5s ago");
+    // Each row says how old it is, in days when it is days old.
+    expect(html).toContain("3d ago");
+    expect(html).toContain("kept across restarts");
+    expect(activityView(state({ locale: "es", activity: { reported: true, events: calls, drift: [] } }))).toContain("última llamada hace 2d");
+  });
+
+  it("shows no age when there are no calls, and says none was recorded", () => {
+    const html = activityView(state({ activity: { reported: true, running: true, ageMs: 43_200_000, events: [], drift: [] } }));
+
+    expect(html).toContain("serving");
+    expect(html).not.toContain("ago");
+    expect(html).not.toContain("0 calls");
+    expect(html).toContain("No call has been recorded yet. Calls appear here when your AI uses a tool.");
+    expect(activityView(state({ locale: "es", activity: { reported: true, events: [], drift: [] } }))).toContain("Todavía no se ha registrado ninguna llamada");
+  });
+
+  it("lists history even when no server has reported", () => {
+    const calls = [{ at: Date.now() - 1000, module: "m", tool: "past_tool", outcome: "ok" as const, durationMs: 3 }];
+    const html = activityView(state({ activity: { reported: false, events: calls, drift: [] } }));
+
+    expect(html).toContain("past_tool");
+    expect(html).toContain("not serving");
+  });
+
+  it("escapes what the audit holds", () => {
+    const hostile = { at: Date.now(), module: "m", tool: "<img src=x onerror=alert(1)>", outcome: "error" as const, durationMs: 1, code: "<script>x</script>" };
+    const html = activityView(state({ activity: { reported: true, events: [hostile], drift: [] } }));
+
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;img");
   });
 
   it("lets drift keep the red even while pontix is up", () => {

@@ -91,7 +91,8 @@ export function ago(ms: number, t: Strings): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return fmt(t.agoSeconds, { n: seconds });
   if (seconds < 3600) return fmt(t.agoMinutes, { n: Math.round(seconds / 60) });
-  return fmt(t.agoHours, { n: Math.round(seconds / 3600) });
+  if (seconds < 86400) return fmt(t.agoHours, { n: Math.round(seconds / 3600) });
+  return fmt(t.agoDays, { n: Math.floor(seconds / 86400) });
 }
 
 /** A size as a person reads it: 1.5 MiB, 340 KiB, 12 B. Binary units, one decimal at most. */
