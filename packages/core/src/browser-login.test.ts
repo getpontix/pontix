@@ -120,10 +120,8 @@ describe("a sign-in against the person's own server", () => {
     expect(() => resolveBrowserLogin(SELF_HOSTED, SERVER_CREDENTIALS)).toThrow(BrowserLoginDeclarationError);
   });
 
-  it("leaves a plain start URL exactly as declared, with the body defaulting to json", () => {
-    const resolved = resolveBrowserLogin(SPEC, CREDENTIALS);
-    expect(resolved.startUrl).toBe(SPEC.startUrl);
-    expect(resolved.capture).toEqual({ ...SPEC.capture, body: "json" });
+  it("leaves a plain start URL exactly as declared", () => {
+    expect(resolveBrowserLogin(SPEC, CREDENTIALS)).toEqual(SPEC);
   });
 
   it("captures only the resolved path, on the server's origin and under its sub-path", () => {

@@ -85,11 +85,8 @@ export function validateBrowserLoginSpec(spec: BrowserLoginSpec, credentials: Cr
   }
 }
 
-/** A `BrowserLoginSpec` with every address made concrete and every default filled in: what a browser can act on. */
-export type ConcreteBrowserLogin = BrowserLoginSpec & {
-  readonly startUrl: string;
-  readonly capture: BrowserLoginSpec["capture"] & { readonly body: "json" | "text" };
-};
+/** A `BrowserLoginSpec` with every address made concrete: what a browser can act on. */
+export type ConcreteBrowserLogin = BrowserLoginSpec & { readonly startUrl: string };
 
 /**
  * The declaration with its addresses resolved against the person's server URL,
@@ -106,10 +103,8 @@ export function resolveBrowserLogin(
   serverUrl?: string,
 ): ConcreteBrowserLogin {
   validateBrowserLoginSpec(spec, credentials);
-  const body = spec.capture.body ?? "json";
-  if (typeof spec.startUrl === "string") {
-    return { ...spec, startUrl: spec.startUrl, capture: { ...spec.capture, body } };
-  }
+  // A declaration with a fixed address is handed on exactly as written.
+  if (typeof spec.startUrl === "string") return { ...spec, startUrl: spec.startUrl };
   if (serverUrl === undefined) {
     throw new BrowserLoginDeclarationError("The sign-in needs the server URL, and none was given.");
   }
@@ -117,7 +112,7 @@ export function resolveBrowserLogin(
   return {
     ...spec,
     startUrl: serverUrlFor(base, spec.startUrl.path),
-    capture: { ...spec.capture, body, path: serverPath(base, spec.capture.path) },
+    capture: { ...spec.capture, path: serverPath(base, spec.capture.path) },
   };
 }
 
@@ -160,7 +155,7 @@ export type CapturedValue = { readonly ok: true; readonly value: string } | { re
  * HTML page, and storing that as a credential would be worse than failing.
  */
 export function readCapturedValue(
-  spec: { readonly capture: Pick<ConcreteBrowserLogin["capture"], "body" | "field"> },
+  spec: { readonly capture: { readonly body?: "json" | "text"; readonly field?: string } },
   response: { readonly body: string; readonly contentType: string | undefined },
 ): CapturedValue {
   if (spec.capture.body === "text") return readTextBody(response.body, response.contentType);
