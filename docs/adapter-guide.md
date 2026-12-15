@@ -519,10 +519,11 @@ A failed sign-in stores nothing, so the old address keeps its old token, and a
 sign-in that ends after the saved address changed (saved in the panel while the
 browser was open) stores nothing either. The sign-in always records the address
 its token came from, **also when that address came from an environment
-variable**, so a later change drops the token with it. If the environment names
-an address that differs from the saved one, the saved secrets and login-made
-values are not used and the error says to sign in again; secrets the environment
-itself supplies are still used.
+variable**, so a later change drops the token with it. The saved address
+wins over the environment's, like any saved value. If the two differ, secrets
+the environment supplies are not used, because they belong to the other server;
+the saved ones still are. To move to the environment's address, clear the saved
+one.
 
 When the page cannot reach a server the person typed (name not found,
 connection refused, a certificate error), the sign-in ends with a message that

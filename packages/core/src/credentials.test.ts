@@ -245,24 +245,36 @@ describe("a saved sign-in and an address from the environment", () => {
   };
   const saved = (values: Record<string, string>) => ({ get: (_module: string, field: string) => values[field] });
 
-  it("does not use a saved token when the environment names another address, and says to sign in again", () => {
+  it("keeps the saved address with its own saved token when the environment names another address", () => {
     const store = saved({ serverUrl: "https://a.example.com/", token: "for-a", label: "mine" });
+    const env = { PONTIX_CI_SERVER_URL: "https://b.example.com", PONTIX_CI_TOKEN: "for-b" };
+    expect(resolveCredentials(spec, env, "ci", store)).toEqual({ serverUrl: "https://a.example.com/", token: "for-a", label: "mine" });
+  });
+
+  it("never sends the environment's token to a saved address it was not issued for", () => {
+    const store = saved({ serverUrl: "https://a.example.com/" });
     let message = "";
     try {
-      resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com" }, "ci", store);
+      resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com", PONTIX_CI_TOKEN: "for-b" }, "ci", store);
     } catch (error) {
       message = (error as Error).message;
     }
     expect(message).toContain("PONTIX_CI_TOKEN");
     expect(message).toContain("sign in again");
-    expect(message).not.toContain("for-a");
+    expect(message).not.toContain("for-b");
+    expect(message).not.toContain("example.com");
   });
 
-  it("uses the token the environment itself supplies, and leaves a plain saved field alone", () => {
-    const store = saved({ serverUrl: "https://a.example.com/", token: "for-a", label: "mine" });
-    const resolved = resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com", PONTIX_CI_TOKEN: "from-env" }, "ci", store);
-    expect(resolved["token"]).toBe("from-env");
-    expect(resolved["label"]).toBe("mine");
+  it("holds a named account to the same rule", () => {
+    const store = { get: (_module: string, field: string, account?: string) => (account === "work" && field === "serverUrl" ? "https://a.example.com/" : undefined) };
+    const env = { PONTIX_CI_SERVER_URL__WORK: "https://b.example.com", PONTIX_CI_TOKEN__WORK: "for-b" };
+    expect(() => resolveCredentials(spec, env, "ci", store, "work")).toThrow(/sign in again/);
+  });
+
+  it("uses the environment's token with a saved address that is the same, or when the environment names none", () => {
+    const store = saved({ serverUrl: "https://a.example.com/" });
+    expect(resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://A.example.com", PONTIX_CI_TOKEN: "t" }, "ci", store)["token"]).toBe("t");
+    expect(resolveCredentials(spec, { PONTIX_CI_TOKEN: "t" }, "ci", store)["token"]).toBe("t");
   });
 
   it("uses the saved token when the environment names the same address, however it is written", () => {

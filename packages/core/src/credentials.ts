@@ -86,25 +86,26 @@ export function resolveCredentials(
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
-  // A saved sign-in belongs to the address it was made for. When the environment
-  // names a different address from the stored one, what is saved (secrets and
-  // login-made values) is not used: it would be sent to a server it was not
-  // issued by. Secrets the environment itself supplies are still used.
+  // The saved address wins over the environment's, like every saved value. So a
+  // secret the environment supplies for a different address is not used: it would
+  // be sent to a server it was not issued by. What is saved was saved for the
+  // saved address, and stays good.
   const urlField = serverUrlField(spec);
   const readStored = (name: string): string | undefined =>
     adapterId === undefined ? undefined : account === undefined ? store?.get(adapterId, name) : store?.get(adapterId, name, account);
-  const savedElsewhere =
+  const envElsewhere =
     urlField !== undefined && addressesDiffer(readStored(urlField.name), env[account === undefined ? urlField.env : accountEnvName(urlField.env, account)]);
-  let ignoredSaved = false;
+  let ignoredEnv = false;
 
   for (const field of spec.fields) {
     const envName = account === undefined ? field.env : accountEnvName(field.env, account);
-    let stored = readStored(field.name);
-    if (savedElsewhere && stored !== undefined && (field.secret || field.setBy === "login")) {
-      stored = undefined;
-      ignoredSaved = true;
+    const stored = readStored(field.name);
+    let fromEnv = env[envName];
+    if (envElsewhere && stored === undefined && fromEnv !== undefined && (field.secret || field.setBy === "login")) {
+      fromEnv = undefined;
+      ignoredEnv = true;
     }
-    const value = stored ?? env[envName];
+    const value = stored ?? fromEnv;
     if (value === undefined || value === "") {
       if (field.required) missing.push(envName);
       continue;
@@ -122,8 +123,8 @@ export function resolveCredentials(
       store === undefined
         ? `Set them in the environment file.`
         : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
-    const mismatch = ignoredSaved
-      ? " The server address in the environment differs from the one saved, so the saved sign-in was not used: sign in again."
+    const mismatch = ignoredEnv
+      ? " The saved server address is used, and the environment names a different one, so the secrets in the environment were not used: sign in again, or clear the saved address."
       : "";
     throw new PontixError(
       "auth_required",
