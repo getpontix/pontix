@@ -10,7 +10,7 @@ const es = STRINGS.es;
 function harness(door: Door | null, overrides: Partial<GateDeps["api"]> = {}) {
   let typed: GateValues | null = null;
   const drawn: Array<{ markup: string; focus: string | null }> = [];
-  const calls = { setUp: [] as string[][], account: [] as string[][], passphrase: [] as string[], signedIn: [] as string[] };
+  const calls = { setUp: [] as string[][], account: [] as string[][], passphrase: [] as string[], signedIn: [] as string[], retries: 0 };
   const gate = createGate({
     t: () => t,
     api: {
@@ -23,6 +23,7 @@ function harness(door: Door | null, overrides: Partial<GateDeps["api"]> = {}) {
     paint: (markup, focus) => drawn.push({ markup, focus }),
     read: () => typed,
     signedIn: async (token) => void calls.signedIn.push(token),
+    retry: async () => void calls.retries++,
   });
   return {
     gate,
@@ -139,7 +140,7 @@ describe("choosing the screen", () => {
     expect(await loadDoor()).toBe("account");
   });
 
-  it("says null, not passphrase, when the server could not be asked, and the gate keeps its screen and says so", async () => {
+  it("says null, not passphrase, when the server could not be asked, and the gate says so without guessing a form", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new TypeError("offline");
     });
@@ -148,7 +149,7 @@ describe("choosing the screen", () => {
     expect(await loadDoor()).toBeNull();
     const h = harness(null);
     await h.gate.show();
-    expect(h.gate.view().door).toBe("passphrase");
+    expect(h.gate.view().door).toBe("unknown");
     expect(h.last().markup).toContain("Pontix did not answer");
   });
 });
@@ -350,15 +351,18 @@ describe("the passphrase gate", () => {
 });
 
 describe("which door it is", () => {
-  it("asks again on submit when the first lookup failed, and never sends the guessed form", async () => {
-    const answers: Array<Door | null> = [null, "account"];
-    const h = harness(null, { door: async () => answers.shift() ?? null });
+  it("shows no guessed form when the server could not be asked, and retries from the start", async () => {
+    const h = harness(null);
     await h.gate.show();
-    expect(h.last().markup).toContain("did not answer");
-    h.type({ password: "typed into the wrong form" });
+    expect(h.last().markup).toContain("Pontix is not answering");
+    expect(h.last().markup).not.toContain("<input");
+    expect(h.last().focus).toBe("enter");
     await h.gate.submit();
+    expect(h.calls.retries).toBe(1);
     expect(h.calls.passphrase).toEqual([]);
-    expect(h.last().markup).toContain('id="gate-username"');
+    expect(h.last().markup).toMatch(/<button[^>]*disabled/);
+    h.gate.unreachable();
+    expect(h.last().markup).not.toMatch(/<button[^>]*disabled/);
   });
 
   it("leaves no form to type into or submit while the server is being asked", async () => {

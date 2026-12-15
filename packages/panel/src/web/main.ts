@@ -1392,6 +1392,8 @@ async function load(): Promise<void> {
     void runPendingDownload();
   } catch {
     toast(stringsFor(state).cannotRead);
+    // Before the panel has been shown there is nothing else on the page.
+    if (!el("gate").classList.contains("hidden")) gate.unreachable();
   }
 }
 
@@ -1461,6 +1463,7 @@ const gate = createGate({
     state.token = token;
     await load();
   },
+  retry: load,
 });
 
 el("gate").addEventListener("submit", (event) => {

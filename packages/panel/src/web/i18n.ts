@@ -83,6 +83,9 @@ export interface Strings {
   readonly gateErrCredentials: string;
   readonly gateErrNetwork: string;
   readonly gateErrUnknown: string;
+  readonly gateUnreachable: string;
+  readonly gateRetry: string;
+  readonly gateRetrying: string;
   readonly signOut: string;
   readonly credentialsNote: string;
 
@@ -656,6 +659,9 @@ export const STRINGS: Record<Locale, Strings> = {
     gateErrCredentials: "That username or password is not right.",
     gateErrNetwork: "Pontix did not answer. Check that it is running and your connection works, then try again.",
     gateErrUnknown: "Something went wrong. Try again, and check Pontix's log if it keeps happening.",
+    gateUnreachable: "Pontix is not answering",
+    gateRetry: "Try again",
+    gateRetrying: "Trying…",
     signOut: "Sign out",
     credentialsNote:
       "Switching a module writes only which ids are enabled. Credentials stay in the environment file pontix serve reads — the panel never holds one.",
@@ -1241,6 +1247,9 @@ export const STRINGS: Record<Locale, Strings> = {
     gateErrCredentials: "Ese usuario o contraseña no es correcto.",
     gateErrNetwork: "Pontix no respondió. Comprueba que está en marcha y que la conexión funciona, e inténtalo de nuevo.",
     gateErrUnknown: "Algo salió mal. Inténtalo de nuevo y, si se repite, revisa el registro de Pontix.",
+    gateUnreachable: "Pontix no responde",
+    gateRetry: "Reintentar",
+    gateRetrying: "Reintentando…",
     signOut: "Cerrar sesión",
     credentialsNote:
       "Activar un módulo solo guarda qué identificadores están habilitados. Las credenciales viven en el archivo de entorno que lee pontix serve — el panel nunca guarda ninguna.",

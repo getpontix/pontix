@@ -23,7 +23,8 @@ export interface GateValues {
 }
 
 export interface GateView {
-  readonly door: Door;
+  /** `unknown` until the server has said: a screen to ask again from, never a guessed form. */
+  readonly door: Door | "unknown";
   readonly values: GateValues;
   /** One message per field that is wrong; `password` also carries the account door's generic refusal. */
   readonly errors: Readonly<Partial<Record<Field, string>>>;
@@ -38,7 +39,7 @@ export const EMPTY_VALUES: GateValues = { code: "", username: "", password: "", 
 
 const FIELD_ORDER: readonly Field[] = ["code", "username", "password", "repeat"];
 
-export function freshView(door: Door): GateView {
+export function freshView(door: GateView["door"]): GateView {
   return { door, values: EMPTY_VALUES, errors: {}, notice: null, busy: false, revealed: false };
 }
 
@@ -112,6 +113,9 @@ export function gateMarkup(view: GateView, t: Strings): string {
     `<form id="gateForm" novalidate data-door="${view.door}" aria-busy="${view.busy}">` +
     `<h1 id="signInTitle">${esc(title)}</h1><p id="signInWhy">${esc(why)}</p>${notice(view)}`;
 
+  if (view.door === "unknown") {
+    return open(t.gateUnreachable, t.gateErrNetwork) + submit(view.busy ? t.gateRetrying : t.gateRetry, view) + "</form>";
+  }
   if (view.door === "setup") {
     const help =
       `<p class="hint field" id="${fieldId("code")}-help">${esc(t.gateCodeWhat)}<br>` +
@@ -147,8 +151,8 @@ export function gateMarkup(view: GateView, t: Strings): string {
 }
 
 /** The input that gets the focus when a screen is shown: the first one on it. */
-export function firstField(door: Door): string {
-  return door === "setup" ? fieldId("code") : door === "account" ? fieldId("username") : "pass";
+export function firstField(door: GateView["door"]): string {
+  return door === "unknown" ? "enter" : door === "setup" ? fieldId("code") : door === "account" ? fieldId("username") : "pass";
 }
 
 // -- what the server's answer means -----------------------------------------
@@ -200,11 +204,15 @@ export interface GateDeps {
   read(): GateValues | null;
   /** A session exists: load the panel. Resolves when it has drawn. */
   signedIn(token: string): Promise<void>;
+  /** Starts over from the unreachable screen: there may well be a session already. */
+  retry(): Promise<void>;
 }
 
 export interface Gate {
   /** Re-reads the door from the server and draws the right screen, keeping nothing typed. */
   show(notice?: string | null): Promise<void>;
+  /** The server could not be read: says so, with a way to try again. */
+  unreachable(): void;
   toggleReveal(): void;
   submit(): Promise<void>;
   /** The current view, for tests and for the page to read the door. */
@@ -212,9 +220,7 @@ export interface Gate {
 }
 
 export function createGate(deps: GateDeps): Gate {
-  let view: GateView = freshView("passphrase");
-  // The server has not said which door it has, so the screen is only a guess.
-  let doorUnknown = true;
+  let view: GateView = freshView("unknown");
 
   function draw(focus: string | null): void {
     deps.paint(gateMarkup(view, deps.t()), focus);
@@ -238,16 +244,21 @@ export function createGate(deps: GateDeps): Gate {
     // there may be the wrong one, and the answer would wipe what was typed.
     deps.paint("", null);
     const door = await deps.api.door();
-    doorUnknown = door === null;
-    // Not the same as an older server: this one could not be asked. Keep the
-    // screen there was, and say so.
-    view = { ...freshView(door ?? view.door), notice: door === null ? deps.t().gateErrNetwork : notice };
+    // Not the same as an older server: this one could not be asked.
+    if (door === null) return unreachable();
+    view = { ...freshView(door), notice };
+    draw(firstField(view.door));
+  }
+
+  function unreachable(): void {
+    view = freshView("unknown");
     draw(firstField(view.door));
   }
 
   return {
     view: () => view,
     show,
+    unreachable,
 
     toggleReveal() {
       sync();
@@ -257,8 +268,11 @@ export function createGate(deps: GateDeps): Gate {
 
     async submit() {
       if (view.busy) return;
-      // "Try again" has to mean asking again, not sending a guessed form.
-      if (doorUnknown) return show();
+      if (view.door === "unknown") {
+        view = { ...view, busy: true };
+        draw(null);
+        return deps.retry();
+      }
       sync();
       const t = deps.t();
       const { code, username, password, repeat } = view.values;
