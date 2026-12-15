@@ -26,7 +26,7 @@ export function activityView(state: AppState): string {
         (newest === undefined
           ? ""
           : ` · ${esc(fmt(shown === 1 ? t.callsOne : t.callsMany, { n: shown }))}` +
-            ` · ${esc(fmt(t.lastCall, { a: ago(Date.now() - newest.at, t) }))}`) +
+            ` · ${esc(fmt(t.lastCall, { a: ago(Math.max(0, Date.now() - newest.at), t) }))}`) +
         `</div>`
       : "") +
     `</div><p class="sub">${esc(t.activitySub)}</p>` +
