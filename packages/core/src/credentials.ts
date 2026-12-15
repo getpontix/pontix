@@ -1,5 +1,6 @@
 import { accountEnvName, assertAccountName } from "./accounts.js";
 import { PontixError } from "./errors.js";
+import { ServerUrlError, normalizeServerUrl } from "./server-url.js";
 
 export interface CredentialField {
   /** Key used in the resolved credential object. */
@@ -25,6 +26,17 @@ export interface CredentialField {
    * working exactly as any other field's does.
    */
   readonly testOnly?: true;
+  /**
+   * `"serverUrl"` marks the address of a service the person hosts themselves:
+   * the one place their token is sent. At most one per connector, required and
+   * not secret (`validateServerUrlField` refuses anything else).
+   *
+   * Core checks it in one place (https, no user info, query or fragment, no path
+   * tricks) and the adapter receives it **already normalised**: a trailing slash,
+   * a lower-case host. A stored or environment value that fails the check stops
+   * the session before it is built. Absent means an ordinary field.
+   */
+  readonly kind?: "serverUrl";
 }
 
 export interface CredentialSpec {
@@ -87,7 +99,7 @@ export function resolveCredentials(
       if (field.required) missing.push(envName);
       continue;
     }
-    resolved[field.name] = value;
+    resolved[field.name] = field.kind === "serverUrl" ? checkedServerUrl(field, envName, value, adapterId) : value;
   }
 
   if (missing.length > 0) {
@@ -108,6 +120,23 @@ export function resolveCredentials(
   }
 
   return Object.freeze(resolved);
+}
+
+/**
+ * The server URL a connector will talk to, or a refusal that names the field and
+ * where it was set, never the address itself.
+ */
+function checkedServerUrl(field: CredentialField, where: string, value: string, adapterId: string | undefined): string {
+  try {
+    return normalizeServerUrl(value);
+  } catch (error) {
+    const reason = error instanceof ServerUrlError ? error.message : "It is not an acceptable address.";
+    throw new PontixError(
+      "invalid_input",
+      `The server URL "${field.name}" (${where}) cannot be used. ${reason}`,
+      adapterId === undefined ? {} : { adapterId },
+    );
+  }
 }
 
 /**

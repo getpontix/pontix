@@ -194,3 +194,43 @@ describe("resolveCredentials for a named account", () => {
     }
   });
 });
+
+describe("a connector's server URL field", () => {
+  const spec: CredentialSpec = {
+    fields: [
+      { name: "serverUrl", env: "PONTIX_CI_SERVER_URL", description: "u", secret: false, required: true, kind: "serverUrl" },
+      { name: "token", env: "PONTIX_CI_TOKEN", description: "t", secret: true, required: true },
+    ],
+  };
+
+  it("hands the adapter the normalised address, from the store or the environment", () => {
+    const fromEnv = resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://CI.example.com/sub", PONTIX_CI_TOKEN: "t" });
+    expect(fromEnv["serverUrl"]).toBe("https://ci.example.com/sub/");
+    const store = { get: (_module: string, field: string) => (field === "serverUrl" ? "https://nas.local:8443" : "t") };
+    expect(resolveCredentials(spec, {}, "ci", store)["serverUrl"]).toBe("https://nas.local:8443/");
+  });
+
+  it.each(["http://ci.example.com", "https://user:pw@ci.example.com", "https://ci.example.com/?a=1", "https://ci.example.com/a/../b"])(
+    "refuses a stored value of %s before any session is built, without printing it",
+    (bad) => {
+      const store = { get: (_module: string, field: string) => (field === "serverUrl" ? bad : "t") };
+      let message = "";
+      try {
+        resolveCredentials(spec, {}, "ci", store);
+      } catch (error) {
+        expect(error).toBeInstanceOf(PontixError);
+        message = (error as Error).message;
+      }
+      expect(message).toContain('"serverUrl"');
+      expect(message).not.toContain(bad);
+    },
+  );
+
+  it("refuses a bad value from the environment the same way", () => {
+    expect(() => resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "http://ci.example.com", PONTIX_CI_TOKEN: "t" })).toThrow(PontixError);
+  });
+
+  it("leaves every other field alone", () => {
+    expect(resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://ci.example.com", PONTIX_CI_TOKEN: "http://not-checked" })["token"]).toBe("http://not-checked");
+  });
+});

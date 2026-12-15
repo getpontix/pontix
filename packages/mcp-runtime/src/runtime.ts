@@ -8,6 +8,7 @@ import {
   validateBrowserAuth,
   validateBrowserOrigins,
   validateHumanCheck,
+  validateServerUrlField,
   type Adapter,
   type AdapterContext,
   type AdapterSession,
@@ -192,6 +193,8 @@ export class ModuleRuntime {
     if (adapter.humanCheck !== undefined) validateHumanCheck(adapter.humanCheck, adapter.browserOrigins, adapter);
     // Same order reason: the token's page and hosts must be declared origins.
     if (adapter.browserAuth !== undefined) validateBrowserAuth(adapter.browserAuth, adapter.browserOrigins, adapter);
+    // A server URL declared twice, secret or optional is the connector's bug.
+    validateServerUrlField(adapter.credentials);
     let live: Connection;
     try {
       live = await ModuleRuntime.#connect(adapter, env, store, limiter, logger, account, persistence, files, browsers);

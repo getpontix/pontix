@@ -212,29 +212,53 @@ export interface LoginIO {
  *   (a query string is ignored) and its status is 2xx. Anything else is
  *   ignored, and the wait goes on (a wrong password answers 400 and the person
  *   tries again).
- * - The body must be a JSON object; `capture.field` is a top-level key and its
- *   value a non-empty string. A matching response without it ends the login
- *   with an error, because the service changed and waiting would not help.
- *   Only that field is read from the response; request bodies, cookies, local
- *   storage and every other field are never read, stored or logged.
+ * - By default (`capture.body: "json"`) the body must be a JSON object;
+ *   `capture.field` is a top-level key and its value a non-empty string. A
+ *   matching response without it ends the login with an error, because the
+ *   service changed and waiting would not help. Only that field is read from the
+ *   response; request bodies, cookies, local storage and every other field are
+ *   never read, stored or logged.
+ * - With `capture.body: "text"` the whole body is the value, for a service that
+ *   answers with the token as plain text. That keeps more of the response, so it
+ *   is held to more: `Content-Type: text/plain` only (parameters such as a
+ *   charset are fine), a single line of visible characters after one trailing
+ *   newline, a fixed maximum length, and nothing that looks like HTML. Anything
+ *   else on the matching response ends the login with an error and stores
+ *   nothing. `capture.field` must be absent.
  * - The value is written to the credential named by `capture.into`, which must
- *   be a declared field. The value is never printed.
+ *   be a declared field. The value is never printed, and never part of an error.
  * - The wait ends when the response is captured, the person closes the window,
  *   or the login times out.
  *
  * `startUrl` must be https, and `validateBrowserLoginSpec` (in `@pontix/core`)
  * enforces the rest before a browser opens.
+ *
+ * For a service the person hosts, the address is not known when the connector
+ * is written. Declare a credential field with `kind: "serverUrl"` and give
+ * `startUrl` as `{ from: "serverUrl", path }`: core resolves it against the
+ * person's server URL before the browser opens, sub-path included. In that form
+ * `capture.path` is relative to the server URL too, so a service served under
+ * `/ci/` is captured at `/ci/api/...`. Declaring it without a `serverUrl` field
+ * is a declaration error.
  */
 export interface BrowserLoginSpec {
-  /** Where the browser opens: an https URL. Its origin is the only one a response is captured from. */
-  readonly startUrl: string;
+  /**
+   * Where the browser opens: an https URL, or a path on the person's server URL.
+   * Its origin is the only one a response is captured from.
+   */
+  readonly startUrl: string | { readonly from: "serverUrl"; readonly path: string };
   readonly capture: {
     /** The HTTP method of the request whose response is captured, uppercase: `"POST"`. */
     readonly method: string;
-    /** The request's path on the start URL's origin, exactly, starting with `/`: `"/api/auth/tokens/"`. */
+    /**
+     * The request's path, exactly, starting with `/`: `"/api/auth/tokens/"`. On the start
+     * URL's origin, or on the server URL (sub-path included) when `startUrl` is relative to it.
+     */
     readonly path: string;
-    /** The top-level key of the JSON response to keep: `"refresh_token"`. */
-    readonly field: string;
+    /** How the response is read. Absent means `"json"`. */
+    readonly body?: "json" | "text";
+    /** The top-level key of the JSON response to keep: `"refresh_token"`. Required for `"json"`, absent for `"text"`. */
+    readonly field?: string;
     /** The declared credential field it is stored into: `"refreshToken"`. */
     readonly into: string;
   };

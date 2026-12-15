@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { assertAccountName, isAccountName } from "./accounts.js";
+import type { FieldChanges } from "./server-url.js";
 
 /**
  * Credentials kept in one encrypted file instead of one environment variable
@@ -230,6 +231,51 @@ export class SecretStore {
       }
       return secrets;
     });
+  }
+
+  /**
+   * Changes several fields of one account in a single locked write, deciding
+   * from what is on disk at that moment.
+   *
+   * `decide` gets a reader for the account's current values and returns what to
+   * set and what to forget. Both happen in the same write, so no other process
+   * can read the half-way state. This is what keeps a token from outliving the
+   * server URL it was captured for: changing the address and dropping the old
+   * token are one step, not two (`planCredentialWrite` is the usual `decide`).
+   * Nothing is written when `decide` throws.
+   */
+  update(
+    module: string,
+    account: string | undefined,
+    decide: (read: (field: string) => string | undefined) => FieldChanges,
+  ): FieldChanges {
+    if (!NAME.test(module) && !MCP_MODULE.test(module)) throw new Error(`"${module}" is not a module name.`);
+    if (account !== undefined) assertAccountName(account);
+    const key = slot(module, account);
+    let applied: FieldChanges = { set: {}, forget: [] };
+    this.#mutate((secrets) => {
+      const read = (field: string): string | undefined => {
+        const sealed = secrets[key]?.[field];
+        if (sealed === undefined) return undefined;
+        try {
+          return this.#open(sealed, key, field);
+        } catch {
+          return undefined;
+        }
+      };
+      applied = decide(read);
+      for (const field of Object.keys(applied.set)) {
+        if (!FIELD.test(field)) throw new Error(`"${field}" is not a field name.`);
+      }
+      const fields = { ...(secrets[key] ?? {}) };
+      for (const field of applied.forget) delete fields[field];
+      for (const [field, value] of Object.entries(applied.set)) fields[field] = this.#seal(value, key, field);
+      const next = { ...secrets };
+      if (Object.keys(fields).length === 0) delete next[key];
+      else next[key] = fields;
+      return next;
+    });
+    return applied;
   }
 
   /**
