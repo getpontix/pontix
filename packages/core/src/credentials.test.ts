@@ -234,3 +234,43 @@ describe("a connector's server URL field", () => {
     expect(resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://ci.example.com", PONTIX_CI_TOKEN: "http://not-checked" })["token"]).toBe("http://not-checked");
   });
 });
+
+describe("a saved sign-in and an address from the environment", () => {
+  const spec: CredentialSpec = {
+    fields: [
+      { name: "serverUrl", env: "PONTIX_CI_SERVER_URL", description: "u", secret: false, required: true, kind: "serverUrl" },
+      { name: "token", env: "PONTIX_CI_TOKEN", description: "t", secret: true, required: true, setBy: "login" },
+      { name: "label", env: "PONTIX_CI_LABEL", description: "l", secret: false, required: false },
+    ],
+  };
+  const saved = (values: Record<string, string>) => ({ get: (_module: string, field: string) => values[field] });
+
+  it("does not use a saved token when the environment names another address, and says to sign in again", () => {
+    const store = saved({ serverUrl: "https://a.example.com/", token: "for-a", label: "mine" });
+    let message = "";
+    try {
+      resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com" }, "ci", store);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("PONTIX_CI_TOKEN");
+    expect(message).toContain("sign in again");
+    expect(message).not.toContain("for-a");
+  });
+
+  it("uses the token the environment itself supplies, and leaves a plain saved field alone", () => {
+    const store = saved({ serverUrl: "https://a.example.com/", token: "for-a", label: "mine" });
+    const resolved = resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com", PONTIX_CI_TOKEN: "from-env" }, "ci", store);
+    expect(resolved["token"]).toBe("from-env");
+    expect(resolved["label"]).toBe("mine");
+  });
+
+  it("uses the saved token when the environment names the same address, however it is written", () => {
+    const store = saved({ serverUrl: "https://a.example.com/", token: "for-a" });
+    expect(resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://A.example.com" }, "ci", store)["token"]).toBe("for-a");
+  });
+
+  it("uses a saved token when no address is saved", () => {
+    expect(resolveCredentials(spec, { PONTIX_CI_SERVER_URL: "https://b.example.com" }, "ci", saved({ token: "t" }))["token"]).toBe("t");
+  });
+});

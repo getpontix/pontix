@@ -1,6 +1,6 @@
 import { accountEnvName, assertAccountName } from "./accounts.js";
 import { PontixError } from "./errors.js";
-import { ServerUrlError, normalizeServerUrl } from "./server-url.js";
+import { ServerUrlError, normalizeServerUrl, serverUrlField } from "./server-url.js";
 
 export interface CredentialField {
   /** Key used in the resolved credential object. */
@@ -86,14 +86,24 @@ export function resolveCredentials(
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
+  // A saved sign-in belongs to the address it was made for. When the environment
+  // names a different address from the stored one, what is saved (secrets and
+  // login-made values) is not used: it would be sent to a server it was not
+  // issued by. Secrets the environment itself supplies are still used.
+  const urlField = serverUrlField(spec);
+  const readStored = (name: string): string | undefined =>
+    adapterId === undefined ? undefined : account === undefined ? store?.get(adapterId, name) : store?.get(adapterId, name, account);
+  const savedElsewhere =
+    urlField !== undefined && addressesDiffer(readStored(urlField.name), env[account === undefined ? urlField.env : accountEnvName(urlField.env, account)]);
+  let ignoredSaved = false;
+
   for (const field of spec.fields) {
     const envName = account === undefined ? field.env : accountEnvName(field.env, account);
-    const stored =
-      adapterId === undefined
-        ? undefined
-        : account === undefined
-          ? store?.get(adapterId, field.name)
-          : store?.get(adapterId, field.name, account);
+    let stored = readStored(field.name);
+    if (savedElsewhere && stored !== undefined && (field.secret || field.setBy === "login")) {
+      stored = undefined;
+      ignoredSaved = true;
+    }
     const value = stored ?? env[envName];
     if (value === undefined || value === "") {
       if (field.required) missing.push(envName);
@@ -112,14 +122,27 @@ export function resolveCredentials(
       store === undefined
         ? `Set them in the environment file.`
         : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
+    const mismatch = ignoredSaved
+      ? " The server address in the environment differs from the one saved, so the saved sign-in was not used: sign in again."
+      : "";
     throw new PontixError(
       "auth_required",
-      `Missing required credentials${account === undefined ? "" : ` for account "${account}"`}: ${missing.join(", ")}. ${where}`,
+      `Missing required credentials${account === undefined ? "" : ` for account "${account}"`}: ${missing.join(", ")}. ${where}${mismatch}`,
       adapterId === undefined ? {} : { adapterId },
     );
   }
 
   return Object.freeze(resolved);
+}
+
+/** Whether two supplied addresses, both present, are not the same server once normalised. */
+function addressesDiffer(saved: string | undefined, fromEnv: string | undefined): boolean {
+  if (saved === undefined || saved === "" || fromEnv === undefined || fromEnv === "") return false;
+  try {
+    return normalizeServerUrl(saved) !== normalizeServerUrl(fromEnv);
+  } catch {
+    return true;
+  }
 }
 
 /**

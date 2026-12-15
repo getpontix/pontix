@@ -76,17 +76,21 @@ export function normalizeServerUrl(raw: string): string {
   const text = raw.trim();
   if (text === "") refuse("empty");
   if (text.length > MAX_LENGTH) refuse("too_long");
+  // Judged on the text as written, before anything parses it: `new URL` accepts
+  // `https:/host`, turns a backslash into a slash and drops a newline, and each
+  // of those would hide a path trick from the checks below.
+  if (/[\\\u0000-\u001f\u007f]/.test(text)) refuse("bad_path");
   // The query and the fragment are looked for in the text: `new URL` reports an
   // empty one (`https://h/?`) as none at all.
   if (text.includes("#")) refuse("fragment");
   if (text.includes("?")) refuse("query");
+  if (!/^https:\/\//i.test(text)) refuse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? "not_https" : "not_url");
   let url: URL;
   try {
     url = new URL(text);
   } catch {
     refuse("not_url");
   }
-  if (url.protocol !== "https:") refuse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? "not_https" : "not_url");
   if (url.hostname === "") refuse("not_url");
   if (url.username !== "" || url.password !== "" || /^https:\/\/[^/]*@/i.test(text)) refuse("userinfo");
   const written = /^https:\/\/[^/]*(\/.*)?$/i.exec(text)?.[1] ?? "";

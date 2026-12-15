@@ -81,6 +81,15 @@ describe("normalizeServerUrl", () => {
     ["https://ci.example.com/a b", "bad_path"],
     ["https://ci.example.com/a%00b", "bad_path"],
     [`https://ci.example.com/${"a".repeat(2100)}`, "too_long"],
+    // Spellings `new URL` accepts and rewrites: judged on the text as written.
+    ["https:/ci.example.com/a/../b", "not_url"],
+    ["https:ci.example.com/a/../b", "not_url"],
+    ["https:\\\\ci.example.com", "bad_path"],
+    ["https://ci.example.com\\..\\x", "bad_path"],
+    ["https://ci.example.com/a\n/../b", "bad_path"],
+    ["https://ci.example.com/a\tb", "bad_path"],
+    ["https://ci.example.com/a\u0000b", "bad_path"],
+    ["//ci.example.com", "not_url"],
   ])("refuses %j (%s)", (raw, code) => {
     expect(codeOf(raw)).toBe(code);
   });
