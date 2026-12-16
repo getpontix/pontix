@@ -317,7 +317,9 @@ function refusalError(refused: Refusal, moduleId: string, origin: ToolOrigin, ac
     case "denied":
       return new PontixError(
         "not_supported",
-        `The operator blocked ${origin.qualifiedName} for account "${accountName}" in the control panel.`,
+        refused.reason === "rule"
+          ? `The operator blocked ${origin.qualifiedName} for account "${accountName}" in the control panel.`
+          : `${origin.qualifiedName} is blocked because the permission rules for ${moduleId} could not be read. Fix panel.json.`,
       );
     case "third_party_data":
       return new PontixError(

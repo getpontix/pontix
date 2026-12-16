@@ -54,8 +54,12 @@ export interface ToolOrigin {
  * in the other they opened some and this tool is not among them.
  */
 export type Refusal =
-  /** The control panel's rules block it: the operator's explicit no, which nothing else overrides. */
-  | { readonly gate: "denied" }
+  /**
+   * The control panel's rules block it, which nothing else overrides. `rule` is
+   * the operator's explicit no; `unreadable` is the rules for this connector
+   * not being readable (or the file not being), so it is blocked until they are.
+   */
+  | { readonly gate: "denied"; readonly reason: "rule" | "unreadable" }
   /**
    * `nothing` and `other` are for listing, when no account is known; `account`
    * is for a call: some grant opens this tool, but not for the account it runs on.
@@ -90,7 +94,8 @@ export function refusal(
   calling?: CallingAccount,
 ): Refusal | undefined {
   const connector = connectorPolicy(options.permissions, origin.moduleId);
-  if (connector === "all" || (connector !== undefined && denies(connector, tool, origin, calling))) return { gate: "denied" };
+  if (connector === "all") return { gate: "denied", reason: "unreadable" };
+  if (connector !== undefined && denies(connector, tool, origin, calling)) return { gate: "denied", reason: "rule" };
 
   if (!tool.readOnly) {
     const open =

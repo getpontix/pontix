@@ -177,6 +177,11 @@ interface Slot {
    * from a module that never came up, which a consent change does not touch.
    */
   registrationFailed?: boolean | undefined;
+  /**
+   * The tools last registered on the connected servers, as the names joined: what
+   * a change of rules is compared with. Absent until the module has registered.
+   */
+  registeredTools?: string | undefined;
 }
 
 export async function startModules(
@@ -350,6 +355,7 @@ export async function startModules(
     if (started.register === undefined || started.accounts === undefined) return;
 
     accounts.set(slot.resolved.adapter.id, started.accounts);
+    slot.registeredTools = servedToolNames(slot.resolved.adapter, options).join("\0");
     try {
       for (const [server, handles] of connected) {
         handles.set(slot.resolved.adapter.id, started.register(server));
@@ -424,18 +430,10 @@ export async function startModules(
     scheduleRetry(slot);
   };
 
-  // What the registrations were last reconciled with, apart from the live
-  // values above: the live ones change the moment a setter is called, so a call
-  // is decided against them at once, and this is what the next reconcile diffs
-  // against. A module registered in between used the live values and is at worst
-  // registered again.
-  let reconciled = { thirdPartyConsent: consent, permissions };
-
   const applyChoices = async (): Promise<void> => {
-    const previous = reconciled;
-    const next = consent;
-    const nextPermissions = permissions;
-    reconciled = { thirdPartyConsent: next, permissions: nextPermissions };
+    // Compared with what each module's tools were really registered with, not
+    // with the last policy: A, then B (a module registers under B), then A would
+    // otherwise find "nothing changed" and leave that module on B's tools.
     // Modules to start again run after every running module has its tools
     // changed: a start can be slow, and a revoke must not wait behind it.
     const revive: Slot[] = [];
@@ -450,9 +448,9 @@ export async function startModules(
           continue;
         }
         if (slot.current?.register === undefined) continue;
-        const before = servedToolNames(adapter, { ...given, ...previous });
-        const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next, permissions: nextPermissions });
-        if (before.join("\0") === after.join("\0")) continue;
+        const after = servedToolNames(adapter, options).join("\0");
+        if (slot.registeredTools === after) continue;
+        slot.registeredTools = after;
         // Taken back and registered again rather than patched per tool: the
         // handles are what remove them, and the SDK says so to each client.
         try {

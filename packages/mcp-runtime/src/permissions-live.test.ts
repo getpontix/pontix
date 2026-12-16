@@ -82,8 +82,8 @@ async function serve(options: ServeOptions = {}, hold?: Promise<void>) {
     await built.close();
   });
   const names = async () => (await client.listTools()).tools.map((tool) => tool.name).sort();
-  const call = async (name: string) => {
-    const result = await client.callTool({ name, arguments: {} });
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
     return { isError: result.isError === true, text: ((result.content as Array<{ text: string }>)[0] as { text: string }).text };
   };
   const report = () => JSON.parse(readFileSync(statusFile, "utf8")) as { allowWrites?: unknown; events: Array<Record<string, unknown>> };
@@ -98,10 +98,17 @@ describe("permissions given at start", () => {
   });
 
   it("serve a write tool a panel grant opens, and refuse it on another account", async () => {
-    const served = await serve({ permissions: rules({ alpha: { allowWrites: [{ tool: "send", account: "@primary" }] } }) });
+    const served = await serve({
+      env: { PONTIX_ALPHA_TOKEN: "t", PONTIX_ALPHA_TOKEN__WORK: "t", PONTIX_BETA_TOKEN: "t" },
+      permissions: rules({ alpha: { allowWrites: [{ tool: "send", account: "@primary" }] } }),
+    });
 
     expect(await served.names()).toEqual(["alpha_look", "alpha_send", "beta_look", "pontix_status"]);
     expect(await served.call("alpha_send")).toEqual({ isError: false, text: expect.stringContaining("send") });
+    expect(await served.call("alpha_send", { account: "work" })).toEqual({
+      isError: true,
+      text: expect.stringContaining('Writes are not enabled for account "work" of alpha'),
+    });
   });
 
   it("tell a client the operator blocked an account's call, and record it", async () => {
@@ -115,6 +122,20 @@ describe("permissions given at start", () => {
       text: '[not_supported] The operator blocked alpha_look for account "principal" in the control panel.',
     });
     expect(served.report().events[0]).toMatchObject({ module: "alpha", tool: "alpha_look", outcome: "error", code: "not_supported" });
+  });
+
+  it("log the reason a tool is not served: the operator's block, or rules that could not be read", async () => {
+    const lines: string[] = [];
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(((chunk: string) => (lines.push(String(chunk)), true)) as never);
+    try {
+      await serve({ permissions: rules({ alpha: { deny: [{ tool: "look" }] } }) });
+      await serve({ permissions: rules({ beta: "nonsense" }) });
+    } finally {
+      write.mockRestore();
+    }
+
+    expect(lines.some((line) => line.includes("blocked in the control panel") && line.includes("alpha_look"))).toBe(true);
+    expect(lines.some((line) => line.includes("could not be read, so it is blocked; fix panel.json") && line.includes("beta_look"))).toBe(true);
   });
 
   it("serve nothing from any connector when the policy is the unreadable-file one, and still serve pontix_status", async () => {
@@ -230,6 +251,31 @@ describe("a change that arrives while a module is slow to start", () => {
     expect(await served.call("alpha_people")).toMatchObject({ isError: true });
     release();
     await Promise.all([starting, withdrawing]);
+  });
+
+  it("does not leave a module on a policy that came and went: A, then B while it registers, then A", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const served = await serve({ enabled: ["alpha"], thirdPartyConsent: { beta: { people: ["names"] } } }, hold);
+    const registerTool = served.built.server.registerTool.bind(served.built.server) as (name: string, ...rest: never[]) => unknown;
+    let flipped = false;
+    vi.spyOn(served.built.server, "registerTool").mockImplementation(((name: string, ...rest: never[]) => {
+      // beta registers under B; the operator is back on A before the queue gets to it.
+      if (name === "beta_look" && !flipped) {
+        flipped = true;
+        void served.built.setPermissions(NO_PERMISSIONS);
+      }
+      return registerTool(name, ...rest);
+    }) as never);
+
+    const starting = served.built.setEnabled(["alpha", "beta"]);
+    const denying = served.built.setPermissions(rules({ beta: { deny: [{ tool: "people" }] } }));
+    release();
+    await Promise.all([starting, denying]);
+    await vi.waitFor(async () => expect(await served.names()).toContain("beta_people"));
+
+    expect(flipped).toBe(true);
+    expect(await served.names()).toEqual(["alpha_look", "beta_look", "beta_people", "pontix_status"]);
   });
 
   it("ends on the last policy when two are set quickly", async () => {

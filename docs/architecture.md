@@ -173,10 +173,14 @@ write tool for one account, without a restart. The file holds, per connector:
   name (or by `default`, where that alias means the primary) also matches the
   primary, because wider is the safe side for a block; only `@primary` survives a
   rename, and `allowWrites` entries always keep the strict slot match.
-- **Fails closed.** A grant that does not parse grants nothing. A `deny` that
+- **Fails closed.** A grant that does not parse (including one with a key other
+  than `tool`, `account` and `confirmedAt`) grants nothing. A `deny` that
   does not parse, a connector entry that is not an object, and a connector entry
   with a key other than `deny` and `allowWrites` (a typo such as `denny`) deny
-  that whole connector. A `permissions` value that is not an object denies every connector.
+  that whole connector. A `permissions` value that is not an object denies every connector. One exception: a connector key that is
+  not a valid connector id can match no connector, so it is only logged. Calls
+  refused this way say the rules could not be read and to fix `panel.json`, not
+  that the operator blocked the tool.
   Each is logged with its path. If `pontix serve` cannot read the file at start,
   it serves no connector tool (and says why in its log; `pontix_status` still
   answers); a running server that cannot read it keeps the rules it has, and
@@ -194,7 +198,10 @@ write tool for one account, without a restart. The file holds, per connector:
   decided against the rules as they are now, at once and even through a tool
   handle that was registered before: the live value is set when the change
   arrives, and only the re-registration waits in the queue behind a slow module
-  start. A withdrawn third-party consent is applied the same way. When one edit changes the rules and switches a connector on,
+  start. A withdrawn third-party consent is applied the same way, and `pontix
+  serve` hands both over on the next poll even while an earlier edit is still
+  starting a module (the module changes themselves are applied one edit at a
+  time, none lost). When one edit changes the rules and switches a connector on,
   the rules are applied first. `pontix serve <module>` (modules named) reads the
   file once, as it does the consent.
 - **Removing an account** from the panel drops that account's `allowWrites`, so

@@ -127,7 +127,7 @@ follows while it runs (with no module named on the command line):
   called. A deny naming the primary by its current name also blocks it (only
   `@primary` survives a rename); a grant never matches that way.
 - A rule that cannot be understood blocks rather than allows, and is named in the
-  log; that includes an unknown key such as `denny`, which blocks the connector. If `panel.json` exists but cannot be read when the server starts, no
+  log; that includes an unknown key such as `denny`, which blocks the connector. The one exception is a connector key that is not a valid connector id: it can match no connector, so it is only logged. If `panel.json` exists but cannot be read when the server starts, no
   connector tool is served until it can be; once running, an unreadable file
   changes nothing. No file, or no key, means no rules.
 

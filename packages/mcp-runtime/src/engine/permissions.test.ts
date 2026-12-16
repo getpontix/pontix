@@ -135,7 +135,7 @@ describe("a deny rule, listing", () => {
   it("reports the skipped tool as denied", () => {
     const { skipped } = engine(withRules({ probe: { deny: [{ tool: "look" }] } }));
 
-    expect(skipped.get("probe_look")).toEqual({ gate: "denied" });
+    expect(skipped.get("probe_look")).toEqual({ gate: "denied", reason: "rule" });
   });
 });
 
@@ -144,17 +144,17 @@ describe("precedence", () => {
 
   it("a deny wins over the --allow-writes flag, over a bare true and over a panel grant", () => {
     const deny = { deny: [{ tool: "send" }] };
-    expect(refusal(WRITE, O, withRules({ probe: deny }, { allowWrites: true }))).toEqual({ gate: "denied" });
-    expect(refusal(WRITE, O, withRules({ probe: deny }, { allowWrites: ["probe"] }))).toEqual({ gate: "denied" });
-    expect(refusal(WRITE, O, withRules({ probe: { ...deny, allowWrites: [{ tool: "send", account: "@primary" }] } }))).toEqual({ gate: "denied" });
+    expect(refusal(WRITE, O, withRules({ probe: deny }, { allowWrites: true }))).toEqual({ gate: "denied", reason: "rule" });
+    expect(refusal(WRITE, O, withRules({ probe: deny }, { allowWrites: ["probe"] }))).toEqual({ gate: "denied", reason: "rule" });
+    expect(refusal(WRITE, O, withRules({ probe: { ...deny, allowWrites: [{ tool: "send", account: "@primary" }] } }))).toEqual({ gate: "denied", reason: "rule" });
   });
 
   it("a deny wins over third-party consent and over allowThirdPartyData", () => {
     const people = origin("people");
     const shape = { readOnly: true, thirdPartyData: ["names"] };
     const deny = { probe: { deny: [{ tool: "people" }] } };
-    expect(refusal(shape, people, withRules(deny, { thirdPartyConsent: { probe: { people: ["names"] } } }))).toEqual({ gate: "denied" });
-    expect(refusal(shape, people, withRules(deny, { allowThirdPartyData: true }))).toEqual({ gate: "denied" });
+    expect(refusal(shape, people, withRules(deny, { thirdPartyConsent: { probe: { people: ["names"] } } }))).toEqual({ gate: "denied", reason: "rule" });
+    expect(refusal(shape, people, withRules(deny, { allowThirdPartyData: true }))).toEqual({ gate: "denied", reason: "rule" });
   });
 
   it("a panel grant opens the write gate but not the third-party one", () => {
@@ -344,6 +344,23 @@ describe("failing closed", () => {
     expect(engine(withRules({ probe: "nonsense" })).served.size).toBe(0);
     expect(engine(withRules({ probe: { deny: "x" } })).served.size).toBe(0);
     expect(engine(withRules({ probe: { deny: [{ tool: 3 }] } })).served.size).toBe(0);
+  });
+
+  it("says the rules could not be read, not that the operator blocked it, for every fail-closed case", async () => {
+    for (const permissions of ["nonsense", { probe: "nonsense" }, { probe: { deny: "x" } }, { probe: { denny: [] } }]) {
+      const { skipped } = engine(withRules(permissions));
+      expect(skipped.get("probe_look"), JSON.stringify(permissions)).toEqual({ gate: "denied", reason: "unreadable" });
+    }
+    expect(engine({ permissions: DENY_EVERYTHING }).skipped.get("probe_look")).toEqual({ gate: "denied", reason: "unreadable" });
+
+    const live: { permissions: PermissionPolicy | undefined } = { permissions: undefined };
+    const held = engine(live).served.get("probe_look") as EngineTool;
+    live.permissions = DENY_EVERYTHING;
+    expect(await held.invoke({})).toEqual({
+      ok: false,
+      error: { code: "not_supported" },
+      message: "[not_supported] probe_look is blocked because the permission rules for probe could not be read. Fix panel.json.",
+    });
   });
 
   it("an allowWrites entry that did not parse grants nothing", () => {

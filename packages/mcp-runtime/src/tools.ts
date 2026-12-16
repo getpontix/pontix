@@ -44,7 +44,12 @@ export function registerTools(
       if (entry.kind === "skipped") {
         const { refusal: refused, name } = entry;
         if (refused.gate === "denied") {
-          logger.warn("not serving a tool the operator blocked in the control panel", { tool: name });
+          logger.warn(
+            refused.reason === "rule"
+              ? "not serving a tool the operator blocked in the control panel"
+              : "not serving a tool: the permission rules for this connector could not be read, so it is blocked; fix panel.json",
+            { tool: name },
+          );
         } else if (refused.gate === "writes") {
           logger.warn(
             refused.granted === "nothing"
