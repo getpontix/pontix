@@ -39,6 +39,17 @@ export interface Activity {
    */
   readonly allowThirdPartyData?: boolean;
   /**
+   * What the server's `--allow-writes` opens, as it was typed: `true` for every
+   * write tool, the entries (`wallapop:work`), or `false`. Absent from a server
+   * that does not report it, which is not the same as none.
+   */
+  readonly allowWrites?: boolean | readonly string[];
+  /**
+   * Per module, what the server binds `--allow-writes` and `default` to, as it
+   * reported it. Absent from a server that does not report it.
+   */
+  readonly writeBindings?: Readonly<Record<string, { readonly primary: string; readonly legacyDefault: boolean }>>;
+  /**
    * When an authenticated MCP client last completed the handshake with the
    * server, and what it called itself. Absent from a server that does not
    * report it, which is not the same as "nobody connected": say nothing then.
@@ -102,10 +113,13 @@ export function readActivity(path: string): Activity {
       updatedAt?: number;
       pid?: number;
       allowThirdPartyData?: unknown;
+      allowWrites?: unknown;
+      modules?: unknown;
       clients?: unknown;
       events?: unknown;
     };
     const clients = readClients(parsed.clients);
+    const writeBindings = readWriteBindings(parsed.modules);
     const events = Array.isArray(parsed.events) ? (parsed.events as CallEvent[]) : [];
     return {
       reported: true,
@@ -113,6 +127,11 @@ export function readActivity(path: string): Activity {
       ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
       ...(typeof parsed.pid === "number" ? { pid: parsed.pid, running: alive(parsed.pid) } : {}),
       ...(typeof parsed.allowThirdPartyData === "boolean" ? { allowThirdPartyData: parsed.allowThirdPartyData } : {}),
+      ...(typeof parsed.allowWrites === "boolean" ? { allowWrites: parsed.allowWrites } : {}),
+      ...(Array.isArray(parsed.allowWrites) && parsed.allowWrites.every((entry) => typeof entry === "string")
+        ? { allowWrites: parsed.allowWrites as string[] }
+        : {}),
+      ...(writeBindings === undefined ? {} : { writeBindings }),
       ...(clients === undefined ? {} : { clients }),
       events,
       ageMs: Date.now() - statSync(path).mtimeMs,
@@ -121,6 +140,19 @@ export function readActivity(path: string): Activity {
     // A half-written or hand-edited file must not take the panel down.
     return { reported: false, events: [] };
   }
+}
+
+/** Another process's output: a module counts only with both fields well formed. */
+function readWriteBindings(modules: unknown): Record<string, { primary: string; legacyDefault: boolean }> | undefined {
+  if (!Array.isArray(modules)) return undefined;
+  const found: Record<string, { primary: string; legacyDefault: boolean }> = {};
+  for (const module of modules as { id?: unknown; writeBinding?: { primary?: unknown; legacyDefault?: unknown } }[]) {
+    const binding = module?.writeBinding;
+    if (typeof module?.id === "string" && typeof binding?.primary === "string" && typeof binding.legacyDefault === "boolean") {
+      found[module.id] = { primary: binding.primary, legacyDefault: binding.legacyDefault };
+    }
+  }
+  return Object.keys(found).length === 0 ? undefined : found;
 }
 
 /**

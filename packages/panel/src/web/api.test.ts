@@ -4,6 +4,7 @@ import {
   ConfigUnreadableError,
   SignInError,
   setToolConsent,
+  changePermissions,
   addAccount,
   answerLogin,
   cancelLogin,
@@ -648,5 +649,33 @@ describe("uninstallModule", () => {
       Promise.resolve({ ok: false, status: 500, json: () => Promise.reject(new Error("not json")) }),
     );
     await expect(uninstallModule("x", null)).resolves.toEqual({ ok: false, message: "HTTP 500" });
+  });
+});
+
+describe("changing a connector's permissions", () => {
+  it("posts one operation to the connector's permissions route with the CSRF header", async () => {
+    const calls: { path: string; body: unknown; headers: Record<string, string> }[] = [];
+    vi.stubGlobal("fetch", async (path: string, init: { body: string; headers: Record<string, string> }) => {
+      calls.push({ path, body: JSON.parse(init.body), headers: init.headers });
+      return new Response(JSON.stringify({ modules: [] }), { status: 200 });
+    });
+
+    await changePermissions("wall apop", { op: "addGrant", tool: "add", account: "@primary", confirmed: true }, "tok");
+
+    expect(calls).toEqual([
+      {
+        path: "/api/modules/wall%20apop/permissions",
+        body: { op: "addGrant", tool: "add", account: "@primary", confirmed: true },
+        headers: { "content-type": "application/json", "x-pontix-token": "tok" },
+      },
+    ]);
+  });
+
+  it("raises the unreadable-config error, and keeps any other refusal generic", async () => {
+    serve({ "/api/modules": { status: 409, body: { error: "config_unreadable", file: "panel.json" } } });
+    await expect(changePermissions("a", { op: "addDeny" }, "tok")).rejects.toBeInstanceOf(ConfigUnreadableError);
+
+    serve({ "/api/modules": { status: 409, body: { error: "permissions_unreadable" } } });
+    await expect(changePermissions("a", { op: "addDeny" }, "tok")).rejects.toThrow("409");
   });
 });

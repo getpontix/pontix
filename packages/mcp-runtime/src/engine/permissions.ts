@@ -1,11 +1,16 @@
 import {
-  LEGACY_ACCOUNT,
-  PRIMARY_RULE_ACCOUNT,
-  isAccountName,
+  denied,
+  grantedBy,
+  matchingGrants,
+  thirdPartyOpen,
+  writeGrantedFor,
   type ConnectorPermissions,
   type PermissionPolicy,
   type ThirdPartyConsent,
 } from "@pontix/core";
+
+// The matching lives in core, where the control panel reads the same code.
+export { parseWriteGrant, writeGrantedFor } from "@pontix/core";
 
 /**
  * What the rules for serving a tool read from the operator's choices.
@@ -95,7 +100,7 @@ export function refusal(
 ): Refusal | undefined {
   const connector = connectorPolicy(options.permissions, origin.moduleId);
   if (connector === "all") return { gate: "denied", reason: "unreadable" };
-  if (connector !== undefined && denies(connector, tool, origin, calling)) return { gate: "denied", reason: "rule" };
+  if (connector !== undefined && denied(connector, tool, origin, calling)) return { gate: "denied", reason: "rule" };
 
   if (!tool.readOnly) {
     const open =
@@ -109,8 +114,8 @@ export function refusal(
       return { gate: "writes", granted: named ? "other" : "nothing" };
     }
   }
-  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true && !consented(tool, origin, options)) {
-    return { gate: "third_party_data", returns: tool.thirdPartyData };
+  if (!thirdPartyOpen(tool, origin, options.allowThirdPartyData, options.thirdPartyConsent)) {
+    return { gate: "third_party_data", returns: tool.thirdPartyData ?? [] };
   }
   return undefined;
 }
@@ -121,53 +126,6 @@ function connectorPolicy(policy: PermissionPolicy | undefined, moduleId: string)
   if (policy.denyAll) return "all";
   const connector = policy.connectors.get(moduleId);
   return connector?.unreadable === true ? "all" : connector;
-}
-
-function denies(connector: ConnectorPermissions, tool: ToolShape, origin: ToolOrigin, calling: CallingAccount | undefined): boolean {
-  return connector.deny.some((rule) => {
-    // The name a client sees works too: a block that matched nothing because it
-    // was written with the prefix would leave the tool open without a word.
-    if (rule.tool !== undefined && rule.tool !== origin.toolName && rule.tool !== origin.qualifiedName) return false;
-    if (rule.access === "read" && !tool.readOnly) return false;
-    if (rule.access === "write" && tool.readOnly) return false;
-    if (rule.access === "third_party" && tool.thirdPartyData === undefined) return false;
-    // An account rule says nothing about a listing, where no account is known.
-    if (rule.account === undefined) return true;
-    if (calling === undefined) return false;
-    // Wider than a grant on purpose: a hand-written deny naming the primary by
-    // its name (or by `default`, where that alias means the primary) must not
-    // silently match nothing. Wider is the safe side for a deny; only
-    // `@primary` survives a rename.
-    const namesPrimary = rule.account === calling.primaryName || (calling.legacyPrimary && rule.account === LEGACY_ACCOUNT);
-    return onSlot(rule.account, calling.slot) || (calling.slot === "" && namesPrimary);
-  });
-}
-
-/** Whether a panel grant opens this tool: for a given slot, or with none known, for any account. */
-function grantedBy(connector: ConnectorPermissions | undefined, origin: ToolOrigin, slot: string | undefined): boolean {
-  return (
-    connector?.allowWrites.some((grant) => grant.tool === origin.toolName && (slot === undefined || onSlot(grant.account, slot))) ?? false
-  );
-}
-
-/**
- * Whether a rule's account is this slot. `@primary` is the empty slot; any name
- * is a non-primary account of that name, never the primary that happens to be
- * called so now.
- */
-function onSlot(account: string, slot: string): boolean {
-  return account === PRIMARY_RULE_ACCOUNT ? slot === "" : slot !== "" && account === slot;
-}
-
-/** Every kind the tool declares now is among those the operator agreed to for it. */
-function consented(
-  tool: { readonly name?: string; readonly thirdPartyData?: readonly string[] },
-  origin: ToolOrigin,
-  options: PermissionOptions,
-): boolean {
-  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[origin.toolName];
-  if (kinds === undefined || tool.thirdPartyData === undefined) return false;
-  return tool.thirdPartyData.every((kind) => kinds.includes(kind));
 }
 
 /**
@@ -182,63 +140,3 @@ export function registrable(
 ): boolean {
   return refusal(tool, origin, options) === undefined;
 }
-
-/**
- * One `--allow-writes` entry: what it opens, and for which account.
- *
- * `undefined` when the account part is not an account name or the target is
- * empty (`:work`), so a malformed entry grants nothing rather than something
- * wider than it says. A trailing colon (`wallapop:`) fails as an empty account.
- */
-export function parseWriteGrant(grant: string): { readonly target: string; readonly account?: string } | undefined {
-  const colon = grant.indexOf(":");
-  if (colon === -1) return { target: grant };
-  const account = grant.slice(colon + 1);
-  const target = grant.slice(0, colon);
-  return target !== "" && isAccountName(account) ? { target, account } : undefined;
-}
-
-/**
- * Whether this account may use a write tool the registration already let in.
- *
- * Registration asks only whether any grant matches the tool; this asks about
- * the account the call is for, which is only known at call time.
- */
-export function writeGrantedFor(
-  origin: ToolOrigin,
-  /** The account slot the call runs on: the empty string is the primary account. */
-  slot: string,
-  allowWrites: PermissionOptions["allowWrites"],
-  /** What the primary was called when the server started, which is what a grant's name meant. */
-  boundPrimary: string,
-  /** Whether `default` meant the primary when the server started, as it did before the primary was `principal`. */
-  legacyPrimary = false,
-): boolean {
-  const matched = matchingGrants(origin, allowWrites);
-  if (matched === "all") return true;
-  if (matched === "none") return false;
-  // Grants are bound to slots, not to names: `wallapop:maria` meant the slot
-  // that was called maria when the server started. Naming the primary `maria`
-  // later makes the primary a different thing called maria, not that slot.
-  return matched.some((name) => (name === boundPrimary || (legacyPrimary && name === LEGACY_ACCOUNT) ? "" : name) === slot);
-}
-
-/** `all` for every account, otherwise the accounts the matching grants name. */
-function matchingGrants(origin: ToolOrigin, allowWrites: PermissionOptions["allowWrites"]): "all" | "none" | string[] {
-  if (allowWrites === true) return "all";
-  if (allowWrites === undefined || allowWrites === false) return "none";
-  const accounts: string[] = [];
-  let any = false;
-  for (const grant of allowWrites) {
-    const parsed = parseWriteGrant(grant);
-    // Exact match on either name. A prefix would let `mercadona_add` open
-    // whatever tool happens to start with it, and that is how a grant ends up
-    // wider than what was typed.
-    if (parsed === undefined || (parsed.target !== origin.moduleId && parsed.target !== origin.qualifiedName)) continue;
-    if (parsed.account === undefined) return "all";
-    any = true;
-    accounts.push(parsed.account);
-  }
-  return any ? accounts : "none";
-}
-

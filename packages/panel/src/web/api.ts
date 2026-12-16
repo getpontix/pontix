@@ -319,6 +319,20 @@ export async function setToolConsent(
   return change(`/api/modules/${encodeURIComponent(id)}/consent`, { tool, allowed }, token);
 }
 
+/** What `POST /api/modules/:id/permissions` takes: one change to one connector's rules. */
+export interface PermissionRequest {
+  readonly op: "addDeny" | "removeDeny" | "addGrant" | "removeGrant";
+  readonly access?: "read" | "write" | "third_party";
+  readonly tool?: string;
+  readonly account?: string;
+  /** Only a grant carries it, and only after the owner pressed the button of the dialog. */
+  readonly confirmed?: true;
+}
+
+export async function changePermissions(id: string, request: PermissionRequest, token: string | null): Promise<ModulesAnswer> {
+  return change(`/api/modules/${encodeURIComponent(id)}/permissions`, request, token);
+}
+
 async function change(path: string, body: unknown, token: string | null): Promise<ModulesAnswer> {
   const response = await fetch(path, {
     method: "POST",

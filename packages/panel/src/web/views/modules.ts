@@ -2,6 +2,7 @@ import type { ModuleUpdate, PanelAccount, PanelModule } from "../contract.js";
 import { describes, esc, layerRefusalText, mark, sourceKindLabel, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
+import { accessCell, permissionsToolbar, rulesList } from "./permissions.js";
 
 /**
  * What is installed, what it needs, and what it can do.
@@ -499,40 +500,26 @@ function fieldLabel(key: string, t: Strings): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/**
- * The operator's say over one tool that returns other people's data.
- *
- * Revoke only when the agreement still covers what the tool declares: a stale
- * one is offered as Allow again, because agreeing is what it is waiting for.
- */
-function consentControl(id: string, tool: PanelModule["tools"][number], t: Strings): string {
-  if (tool.consentKey === undefined) return "";
-  const allowed = tool.consent === "allowed";
-  const state =
-    tool.consent === "allowed" ? t.consentAllowed : tool.consent === "stale" ? t.consentStale : "";
-  return (
-    `<br><span class="consent">${state === "" ? "" : `<span class="others">${esc(state)}</span> `}` +
-    `<button class="quiet narrow" data-consent="${esc(id)}" data-tool="${esc(tool.consentKey)}" ` +
-    `data-allow="${allowed ? "0" : "1"}">${esc(allowed ? t.consentRevoke : t.consentAllow)}</button></span>`
-  );
-}
-
 function tools(module: PanelModule, state: AppState, t: Strings): string {
+  // Two columns, so a row fits a phone: what the tool is, then what can be done
+  // about it. A panel that sends no rules (an older one) still gets the consent
+  // control in the second.
   const rows = module.tools
     .map((tool) => {
       const others =
         tool.thirdPartyData !== undefined && tool.thirdPartyData.length > 0
-          ? `<br><span class="others">${esc(t.othersData)}: ${esc(tool.thirdPartyData.join(", "))}</span>` +
-            consentControl(module.id, tool, t)
+          ? `<div class="others">${esc(t.othersData)}: ${esc(tool.thirdPartyData.join(", "))}</div>`
           : "";
       // The adapter's first sentence. It is written for a model and is the only
       // description there is, so shortening it here beats a second field that
       // would drift out of step with it. The whole text stays on hover.
       const whole = describes(tool, state.locale);
       return (
-        `<tr><td class="tool">${esc(tool.name)}</td>` +
-        `<td>${esc(tool.readOnly ? t.readOnly : t.writes)}${others}</td>` +
-        `<td class="what" title="${esc(whole)}">${esc(summarise(whole))}</td></tr>`
+        `<tr role="row"><td role="cell" class="tool"><div class="tname">${esc(tool.name)}</div>` +
+        `<div class="kind">${esc(tool.readOnly ? t.readOnly : t.writes)}</div>${others}` +
+        `<div class="what" title="${esc(whole)}">${esc(summarise(whole))}</div></td>` +
+        accessCell(module, tool, state) +
+        `</tr>`
       );
     })
     .join("");
@@ -553,8 +540,12 @@ function tools(module: PanelModule, state: AppState, t: Strings): string {
 
   return (
     `<p class="caption">${esc(t.tools)}</p>` +
-    `<table class="tools"><thead><tr><th>${esc(t.colTool)}</th>` +
-    `<th>${esc(t.colPermissions)}</th><th>${esc(t.colWhat)}</th></tr></thead>` +
-    `<tbody>${rows}</tbody></table>${note}`
+    permissionsToolbar(module, state) +
+    // The roles are spelled out: on a phone the cells are blocks, and a table
+    // that is no longer laid out as one would otherwise stop being read as one.
+    `<table class="tools" role="table"><thead><tr role="row"><th role="columnheader">${esc(t.colTool)}</th>` +
+    `<th role="columnheader">${esc(module.permissions === undefined ? t.colPermissions : t.permissions.colAccess)}</th></tr></thead>` +
+    `<tbody role="rowgroup">${rows}</tbody></table>${note}` +
+    rulesList(module, state)
   );
 }

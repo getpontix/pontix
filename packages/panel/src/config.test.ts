@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigUnreadableError, consentState, forgetAccountGrants, inspectConfig, readConfig, setConsent, toggle, writeConfig } from "./config.js";
+import { ConfigUnreadableError, changePermissions, consentState, forgetAccountGrants, inspectConfig, readConfig, setConsent, toggle, writeConfig } from "./config.js";
 
 /**
  * `pontix serve` follows this file while it runs, so how it is written matters
@@ -369,5 +369,52 @@ describe("telling a missing file from an unreadable one", () => {
     writeConfig(path(), { enabled: ["b"] });
 
     expect(JSON.parse(readFileSync(path(), "utf8"))).toEqual({ enabled: ["b"], theme: "dark" });
+  });
+});
+
+describe("changePermissions", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "pontix-config-perm-"));
+    path = join(dir, "panel.json");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("writes the edit and carries every other key through", () => {
+    writeFileSync(path, JSON.stringify({ enabled: ["a"], thirdPartyConsent: { a: { t: ["names"] } }, future: 1 }));
+
+    const result = changePermissions(path, "a", { op: "addDeny", rule: { access: "write" } });
+
+    expect(result).toMatchObject({ ok: true, changed: true });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      enabled: ["a"],
+      thirdPartyConsent: { a: { t: ["names"] } },
+      future: 1,
+      permissions: { a: { deny: [{ access: "write" }] } },
+    });
+    expect(readConfig(path).permissions).toEqual({ a: { deny: [{ access: "write" }] } });
+  });
+
+  it("writes nothing for an edit that changes nothing or cannot be done", () => {
+    writeFileSync(path, JSON.stringify({ enabled: [], permissions: { a: { deny: [{ access: "write" }] }, b: { deny: 1 } } }));
+    const before = readFileSync(path, "utf8");
+
+    expect(changePermissions(path, "a", { op: "addDeny", rule: { access: "write" } })).toMatchObject({ ok: true, changed: false });
+    expect(changePermissions(path, "a", { op: "removeDeny", rule: { access: "read" } })).toEqual({ ok: false, reason: "missing" });
+    expect(changePermissions(path, "b", { op: "addDeny", rule: { access: "read" } })).toEqual({ ok: false, reason: "unreadable" });
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("throws, and writes nothing, for a file that cannot be read", () => {
+    writeFileSync(path, "{nope");
+    expect(() => changePermissions(path, "a", { op: "addDeny", rule: {} })).toThrow(ConfigUnreadableError);
+    expect(readFileSync(path, "utf8")).toBe("{nope");
+  });
+
+  it("keeps the permissions through an ordinary write", () => {
+    writeFileSync(path, JSON.stringify({ enabled: [], permissions: { a: { deny: [{ tool: "x" }] } } }));
+    writeConfig(path, toggle(readConfig(path), "a", true));
+    expect(JSON.parse(readFileSync(path, "utf8")).permissions).toEqual({ a: { deny: [{ tool: "x" }] } });
   });
 });

@@ -204,6 +204,14 @@ write tool for one account, without a restart. The file holds, per connector:
   time, none lost). When one edit changes the rules and switches a connector on,
   the rules are applied first. `pontix serve <module>` (modules named) reads the
   file once, as it does the consent.
+- **A rule that matches nothing is said.** A deny or a grant that names a tool its
+  connector does not have (a typo) is logged once as a warning, when the rules are
+  read and again only for what is new. Only loaded connectors are checked; a deny
+  takes the tool's own or prefixed name, a grant only its own. The panel marks such
+  a rule in its list. A file that cannot be reached for any reason other than not
+  existing (ENOENT) is unreadable, not absent: a starting server then serves no
+  connector tool and a running one keeps its rules. When the file is deleted while
+  the server runs, the rules are gone (as before) and the log says so.
 - **Removing an account** from the panel drops that account's `allowWrites`, so
   an account added later under the same name does not inherit them. Its denies
   stay.
@@ -212,6 +220,22 @@ write tool for one account, without a restart. The file holds, per connector:
 `status.json` also carries `allowWrites`: what `--allow-writes` opens (`true`,
 the list as typed, or `false`), so the panel can say a write is open by the
 server flag, which only a deny can override.
+
+The matching of one rule, grant or flag entry against a tool and an account
+(`denyMatches`, `grantedBy`, `writeGrantedFor`, `onSlot`) lives in `@pontix/core`,
+and the engine keeps only the order of the decision. The control panel reads the
+rules with those same functions to show, per tool and account, whether it is
+blocked and whether a grant or the flag opens it, and edits the rules from each
+connector's page (`POST /api/modules/:id/permissions`, see the
+[panel README](../packages/panel/README.md#allowing-and-blocking-tools)); a
+contract test in the panel compares what it shows with the engine's decision.
+Each module in `status.json` also carries `writeBinding`: the primary's name when
+the server started and whether `default` meant it then. That is what the engine
+matches `--allow-writes` and grants against, and the panel uses it when present
+(an older server omits it, and the current name stands in). A running server
+that reports no `allowWrites` at all is shown as "not known" for its write tools
+rather than "off", and unblocking such a tool still warns; with no server
+running, the panel reads the last report as it is, or nothing.
 
 #### Several accounts of one module
 

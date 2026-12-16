@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
+import { denyNamesTool, grantNamesTool, type Adapter, type AdapterSession, type PermissionPolicy, type createLogger } from "@pontix/core";
 import { z } from "zod";
 import type { ModuleAccounts } from "./module-accounts.js";
 import { buildTools, describeError, parseWriteGrant, qualifiedToolName, type ToolResult } from "./engine/index.js";
@@ -134,6 +134,33 @@ export function unmatchedWriteGrants(
     const parsed = parseWriteGrant(grant);
     return parsed === undefined || !known.has(parsed.target);
   });
+}
+
+/**
+ * The rules of the panel's `permissions` that name a tool their connector does
+ * not have, as `connector.deny: tool` and `connector.allowWrites: tool`.
+ *
+ * Like `unmatchedWriteGrants` for the flag: a typo here blocks or grants nothing
+ * and, without this, says nothing. Only connectors that are loaded are checked,
+ * because a rule for one that is switched off or not installed yet may be right.
+ * A deny matches the tool's own name and the prefixed one, a grant only its own
+ * (core decides, as it does for the call).
+ */
+export function unmatchedRuleTools(adapters: readonly Adapter<AdapterSession>[], policy: PermissionPolicy | undefined): string[] {
+  if (policy === undefined || policy.denyAll) return [];
+  const unmatched: string[] = [];
+  for (const adapter of adapters) {
+    const connector = policy.connectors.get(adapter.id);
+    if (connector === undefined || connector.unreadable) continue;
+    const names = adapter.tools.map((tool) => ({ moduleId: adapter.id, qualifiedName: qualifiedToolName(adapter.id, tool.name), toolName: tool.name }));
+    for (const rule of connector.deny) {
+      if (rule.tool !== undefined && !names.some((tool) => denyNamesTool(rule.tool as string, tool))) unmatched.push(`${adapter.id}.deny: ${rule.tool}`);
+    }
+    for (const grant of connector.allowWrites) {
+      if (!names.some((tool) => grantNamesTool(grant.tool, tool))) unmatched.push(`${adapter.id}.allowWrites: ${grant.tool}`);
+    }
+  }
+  return unmatched;
 }
 
 /**

@@ -26,6 +26,8 @@ import {
   type FieldConfirmation,
 } from "./confirmations.js";
 import { OFFICIAL_PACKAGE } from "./updates.js";
+import { permissionView, type AccountAccess, type PanelPermissions } from "./permissions.js";
+import { readActivity } from "./status.js";
 
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
@@ -188,7 +190,13 @@ export interface PanelModule {
     consent?: ConsentState;
     /** The adapter's own name for the tool, which is what the consent endpoint takes. */
     consentKey?: string;
+    /** `flag` when the server runs with `--allow-third-party-data`, which allows every such tool whatever was agreed. */
+    thirdPartyFlag?: true;
+    /** What the permission rules do with this tool on each account, the primary first. */
+    access?: readonly AccountAccess[];
   }[];
+  /** The connector's permission rules and whether they can be read and changed here. */
+  readonly permissions?: PanelPermissions;
 }
 
 interface InspectOutput {
@@ -372,6 +380,9 @@ function moduleList(
   store?: AccountStore,
 ): PanelModule[] {
   const present = readPresentKeys(sources.envFile);
+  // What the server's `--allow-writes` opens, so a write it opens is shown as such.
+  const activity = readActivity(sources.statusFile);
+  const flag = activity.allowWrites;
   const confirmations = sources.confirmationsFile === undefined ? {} : readConfirmations(sources.confirmationsFile);
   const enabled = new Set(config.enabled);
   // Discovery reads values, and the panel only knows which variables are set.
@@ -421,6 +432,20 @@ function moduleList(
         };
       });
       const credentials = accountList[0]?.credentials ?? [];
+      const view = permissionView({
+        moduleId: module.id,
+        tools: module.tools,
+        accounts: accountList,
+        raw: config.permissions,
+        allowWrites: flag,
+        // A server that is running and did not say what its flag opens: unknown,
+        // not none. No report at all, or a report of a server that has stopped,
+        // is read as it always was: what the file says, else nothing.
+        allowWritesUnknown: activity.reported && activity.running !== false && flag === undefined,
+        writeBinding: activity.writeBindings?.[module.id],
+        allowThirdPartyData: activity.allowThirdPartyData,
+        consent: config.thirdPartyConsent,
+      });
       const descriptions = readDescriptions(module.descriptions);
       const browserOrigins = readBrowserOrigins(module.browserOrigins);
       // The same rule the runtime enforces, re-applied from what inspect prints
@@ -473,15 +498,19 @@ function moduleList(
         configured: credentials.every((field) => !field.required || field.set),
         credentials,
         accounts: accountList,
-        tools: module.tools.map((tool) =>
-          tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0
-            ? tool
+        tools: module.tools.map((tool) => {
+          const access = view.access.get(tool.name);
+          const shown = access === undefined ? tool : { ...tool, access };
+          return tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0
+            ? shown
             : {
-                ...tool,
+                ...shown,
+                ...(activity.allowThirdPartyData === true ? { thirdPartyFlag: true as const } : {}),
                 consentKey: bareToolName(module.id, tool.name),
                 consent: consentState(config, module.id, bareToolName(module.id, tool.name), tool.thirdPartyData),
-              },
-        ),
+              };
+        }),
+        permissions: view.permissions,
       };
     });
 }
