@@ -1,4 +1,5 @@
 import {
+  DENY_EVERYTHING,
   PontixError,
   TtlCache,
   defineAdapter,
@@ -6,12 +7,15 @@ import {
   type Adapter,
   type AdapterContext,
   type AdapterSession,
+  type PermissionPolicy,
   type ThirdPartyConsent,
 } from "@pontix/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   buildTools,
+  connectorCatalogue,
+  inputJsonSchema,
   type AccountRuntime,
   type AccountsPort,
   type CallRecord,
@@ -407,7 +411,7 @@ describe("which account answers", () => {
     const result = await (tools(world, {}, ["principal", "work"]).get("probe_greet") as EngineTool).invoke({ name: "A", account: "nobody" });
 
     const message = '[invalid_input] Unknown account "nobody" for probe. Known accounts: principal, work.';
-    expect(result).toEqual({ ok: false, error: { code: "invalid_input" }, message });
+    expect(result).toEqual({ ok: false, error: { code: "invalid_input" }, message, reason: "unknown_account" });
     expect(world.ran).toEqual([]);
     expect(recorded(world)).toEqual([
       { module: "probe", tool: "probe_greet", outcome: "error", code: "invalid_input", detail: message },
@@ -431,7 +435,7 @@ describe("writes", () => {
       'Writes are not enabled for account "principal" of probe. ' +
       "Grant it with --allow-writes=probe:principal, or probe for every account.";
 
-    expect(await send.invoke({})).toEqual({ ok: false, error: { code: "not_supported" }, message: `[not_supported] ${text}` });
+    expect(await send.invoke({})).toEqual({ ok: false, error: { code: "not_supported" }, message: `[not_supported] ${text}`, reason: "writes" });
     expect(world.ran).toEqual([]);
     expect(world.borrowed).toBe(0);
 
@@ -483,6 +487,7 @@ describe("third-party data", () => {
       message:
         "[not_supported] probe_people returns other people's data (names) and the operator has not allowed it. " +
         "Allow it in the control panel, or start the server with allowThirdPartyData.",
+      reason: "third_party_data",
     });
     expect(world.ran).toHaveLength(1);
     expect(world.events.map((event) => event.outcome)).toEqual(["ok", "error"]);
@@ -605,5 +610,184 @@ describe("failures", () => {
       { module: "probe", tool: "probe_big", outcome: "ok" },
       { module: "probe", tool: "probe_big", outcome: "error", detail: GENERIC },
     ]);
+  });
+});
+
+describe("the catalogue of a module", () => {
+  const catalogue = (world: World, options: PermissionOptions, names: readonly string[] = ["principal"]) =>
+    new Map(connectorCatalogue(adapter(world), accountsOf(world, names), options, { record: (event) => world.events.push(event) }).map((tool) => [tool.name, tool]));
+
+  it("lists what is served under the rules and leaves out the rest", () => {
+    const listed = catalogue(newWorld(), {});
+
+    expect([...listed.keys()]).toEqual(["probe_greet", "probe_bump", "probe_boom", "probe_slow", "probe_flaky", "probe_cached", "probe_big", "probe_owned"]);
+    expect(catalogue(newWorld(), { allowWrites: true, allowThirdPartyData: true }).has("probe_send")).toBe(true);
+    expect(catalogue(newWorld(), { allowWrites: true, allowThirdPartyData: true }).has("probe_people")).toBe(true);
+  });
+
+  it("describes a tool without protocol: where it lives, what it can touch and which accounts it takes", () => {
+    const listed = catalogue(newWorld(), { allowThirdPartyData: true }, ["principal", "work"]);
+
+    expect(listed.get("probe_people")).toMatchObject({
+      name: "probe_people",
+      source: "connector",
+      moduleId: "probe",
+      toolName: "people",
+      readOnly: true,
+      thirdPartyData: ["names"],
+      accounts: ["principal", "work"],
+    });
+    // Its own `account` argument cannot be routed, so no account list is offered.
+    expect(listed.get("probe_owned")).not.toHaveProperty("accounts");
+    expect(listed.get("probe_greet")).not.toHaveProperty("thirdPartyData");
+  });
+
+  it("gives the input as JSON Schema, with `account` when the tool routes one", () => {
+    const listed = catalogue(newWorld(), {}, ["principal", "work"]);
+    const greet = listed.get("probe_greet")?.inputJsonSchema as { properties: Record<string, unknown>; required?: string[] };
+
+    expect(Object.keys(greet.properties).sort()).toEqual(["account", "name"]);
+    expect(greet.required).toEqual(["name"]);
+    // The input side: the default of `bump` is not required of a caller.
+    expect((listed.get("probe_bump")?.inputJsonSchema as { required?: string[] }).required ?? []).not.toContain("n");
+  });
+
+  it("does not throw on a schema JSON cannot say, and says anything for that part", () => {
+    const odd = z.object({ when: z.date(), run: z.function(), n: z.number().transform(String), name: z.string() });
+
+    const schema = inputJsonSchema(odd) as { properties: Record<string, unknown> };
+    expect(Object.keys(schema.properties).sort()).toEqual(["n", "name", "run", "when"]);
+    expect(schema.properties["name"]).toEqual({ type: "string" });
+  });
+
+  it("runs through an entry exactly as through the engine tool: same result, same record", async () => {
+    const viaEntry = newWorld();
+    const viaTool = newWorld();
+    const options: PermissionOptions = {};
+
+    const entryResult = await catalogue(viaEntry, options, ["principal", "work"]).get("probe_greet")?.invoke({ name: "Ana", account: "work" });
+    const toolResult = await tools(viaTool, options, ["principal", "work"]).get("probe_greet")?.invoke({ name: "Ana", account: "work" });
+
+    expect(entryResult).toEqual(toolResult);
+    expect(entryResult).toMatchObject({ ok: true, account: "work", data: { hello: "Ana", as: "work" } });
+    expect(recorded(viaEntry)).toEqual(recorded(viaTool));
+    expect(recorded(viaEntry)).toEqual([{ module: "probe", tool: "probe_greet", account: "work", outcome: "ok" }]);
+  });
+
+  it("validates input the way the engine tool does", async () => {
+    const world = newWorld();
+    const result = await catalogue(world, {}).get("probe_greet")?.invoke({ name: 7 });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(result).not.toHaveProperty("reason");
+    expect(world.ran).toEqual([]);
+  });
+
+  it("refuses with the rules as they are at the call, whatever it was built with", async () => {
+    const world = newWorld();
+    const options: { permissions?: PermissionPolicy } = {};
+    const entry = catalogue(world, options).get("probe_greet");
+    options.permissions = DENY_EVERYTHING;
+
+    expect(await entry?.invoke({ name: "Ana" })).toMatchObject({ ok: false, reason: "blocked" });
+    expect(world.ran).toEqual([]);
+  });
+});
+
+describe("why a call failed", () => {
+  it("tells a refusal by the operator's rules apart: blocked, writes and third-party data", async () => {
+    const world = newWorld();
+
+    const rules: { permissions?: PermissionPolicy } = {};
+    const greet = tools(world, rules).get("probe_greet") as EngineTool;
+    rules.permissions = DENY_EVERYTHING;
+    expect(await greet.invoke({ name: "Ana" })).toMatchObject({ error: { code: "not_supported" }, reason: "blocked" });
+
+    const flag: { allowWrites: boolean | string[] } = { allowWrites: true };
+    const send = tools(world, flag).get("probe_send") as EngineTool;
+    flag.allowWrites = [];
+    expect(await send.invoke({})).toMatchObject({ error: { code: "not_supported" }, reason: "writes" });
+
+    const consent: { allowThirdPartyData: boolean } = { allowThirdPartyData: true };
+    const people = tools(world, consent).get("probe_people") as EngineTool;
+    consent.allowThirdPartyData = false;
+    expect(await people.invoke({})).toMatchObject({ error: { code: "not_supported" }, reason: "third_party_data" });
+  });
+
+  it("says an account that does not exist, which has no refusal's code", async () => {
+    const world = newWorld();
+    const greet = tools(world, {}, ["principal", "work"]).get("probe_greet") as EngineTool;
+
+    expect(await greet.invoke({ name: "Ana", account: "nobody" })).toMatchObject({ error: { code: "invalid_input" }, reason: "unknown_account" });
+  });
+
+  it("gives no reason for a connector's own not_supported, nor for any other failure", async () => {
+    const world = newWorld();
+    const refuses = defineTool<Probe, typeof empty>({
+      name: "refuses",
+      description: "Says the service cannot do that.",
+      input: empty,
+      readOnly: true,
+      async execute() {
+        throw new PontixError("not_supported", "This service cannot do that.");
+      },
+    });
+    const own = defineAdapter<Probe>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      tools: [refuses] as never,
+      async createSession() {
+        throw new Error("the engine never opens a session itself");
+      },
+    }) as unknown as Adapter<AdapterSession>;
+    const [entry] = buildTools(own, accountsOf(world, ["principal"]), {});
+    const result = entry?.kind === "served" ? await entry.tool.invoke({}) : undefined;
+
+    expect(result).toMatchObject({ ok: false, error: { code: "not_supported" }, message: "[not_supported] This service cannot do that." });
+    expect(result).not.toHaveProperty("reason");
+    expect(await (tools(world, {}).get("probe_boom") as EngineTool).invoke({})).not.toHaveProperty("reason");
+  });
+});
+
+describe("who asked", () => {
+  it("writes the access path and the token id of a call that did not come through MCP", async () => {
+    const world = newWorld();
+    const greet = tools(world, {}).get("probe_greet") as EngineTool;
+
+    await greet.invoke({ name: "Ana" }, { via: "rest", tokenId: "tok_1" });
+    await greet.invoke({ name: "Ana" }, { via: "cli" });
+
+    expect(recorded(world)).toEqual([
+      { module: "probe", tool: "probe_greet", outcome: "ok", via: "rest", tokenId: "tok_1" },
+      { module: "probe", tool: "probe_greet", outcome: "ok", via: "cli" },
+    ]);
+  });
+
+  it("writes nothing extra for MCP or for no caller, which is what every record has always looked like", async () => {
+    const world = newWorld();
+    const greet = tools(world, {}).get("probe_greet") as EngineTool;
+
+    await greet.invoke({ name: "Ana" }, { via: "mcp" });
+    await greet.invokeParsed({ name: "Ana" }, { via: "mcp" });
+    await greet.invoke({ name: "Ana" });
+
+    expect(recorded(world)).toEqual(Array(3).fill({ module: "probe", tool: "probe_greet", outcome: "ok" }));
+  });
+
+  it("records the caller of a refused call too, and never what was sent", async () => {
+    const world = newWorld();
+    const options: { permissions?: PermissionPolicy } = {};
+    const greet = tools(world, options).get("probe_greet") as EngineTool;
+    options.permissions = DENY_EVERYTHING;
+
+    await greet.invoke({ name: "hunter2" }, { via: "rest", tokenId: "tok_2" });
+
+    const [event] = world.events;
+    expect(event).toMatchObject({ outcome: "error", via: "rest", tokenId: "tok_2" });
+    expect(JSON.stringify(event)).not.toContain("hunter2");
   });
 });

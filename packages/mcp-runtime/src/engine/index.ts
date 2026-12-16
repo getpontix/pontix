@@ -1,4 +1,9 @@
-export { buildTools } from "./engine.js";
+export { buildTools, failure } from "./engine.js";
+export { connectorCatalogue, connectorEntry } from "./catalogue.js";
+export type { CatalogueTool } from "./catalogue.js";
+export { recordedCaller } from "./caller.js";
+export type { Caller, FailureReason, RecordedCaller } from "./caller.js";
+export { inputJsonSchema } from "./json-schema.js";
 export type {
   AccountLease,
   AccountRuntime,

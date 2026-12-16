@@ -85,7 +85,7 @@ export function registerTools(
       const handle = server.registerTool(
         tool.name,
         { description: tool.description, inputSchema: tool.inputSchema },
-        async (parsed: unknown) => toCallToolResult(await tool.invokeParsed(parsed)),
+        async (parsed: unknown) => toCallToolResult(await tool.invokeParsed(parsed, { via: "mcp" })),
       );
       registered.push(handle);
     }

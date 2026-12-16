@@ -121,6 +121,26 @@ a result into a `CallToolResult`. It keeps no routing, permission, cache or
 event logic. **MCP is the only access path today.** Nothing else calls the
 engine yet; the [roadmap](roadmap.md) says what is planned.
 
+For a path that is not MCP the engine has a **catalogue**:
+`StartedModules.catalogue()` (also on what `serveHttp`, `buildServer` and
+`serveAdapters` return) lists the tools served right now, connectors and external
+MCP servers alike, as one protocol-free entry each: name, source (`connector` or
+`mcp-server`), module and tool name, description, `readOnly`, `thirdPartyData`,
+the accounts a call can name, the input as JSON Schema, and `invoke(raw, caller?)`
+returning the engine's `ToolResult`. It is built on every call and never kept, so
+a change of switches, consent, rules or modules shows in the next one. A connector
+entry runs through the engine with the live rules; an external one runs through
+the hub, which decides again at the call (selection, the owner's confirmation, the
+rate limit, the result cap). `pontix_status` is MCP-only and is not listed. A
+failure carries a machine-readable `reason` when the operator's rules refused it
+(`blocked`, `writes`, `third_party_data`, and for an external write tool
+`needs_consent`) or the account or tool is unknown (`unknown_account`,
+`unknown_tool`); the codes and texts are unchanged, and a failure with no reason is
+the tool's own. `invoke` takes an optional caller (`via`: `mcp`, `rest` or `cli`,
+and a token id), which is written to the activity events and the audit lines as
+`via` and `tokenId`; an absent `via` means MCP, so MCP records are what they always
+were. Arguments and results are never recorded.
+
 Decisions behind the shape:
 
 - **Inside `mcp-runtime`, not its own package.** A new package needs its own npm

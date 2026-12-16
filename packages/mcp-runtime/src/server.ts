@@ -15,6 +15,7 @@ import { installProxyHandlers } from "./external/proxy-handlers.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { servedToolNames, start, type StartedModule } from "./startup.js";
+import { connectorCatalogue, type CatalogueTool } from "./engine/index.js";
 import { qualifiedToolName, registerStatusTool, unmatchedRuleTools, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
@@ -37,8 +38,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "setPermissions" | "replaceModule" | "addModule" | "removeModule" | "setMcpServers">> {
-  const { server, close, setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers } = await buildServer(adapters, options);
+): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "setPermissions" | "replaceModule" | "addModule" | "removeModule" | "setMcpServers" | "catalogue">> {
+  const { server, close, setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers, catalogue } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -57,7 +58,7 @@ export async function serveAdapters(
   // the next process to find dead.
   process.stdin.once("end", () => void shutdown());
   process.stdin.once("close", () => void shutdown());
-  return { setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers };
+  return { setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers, catalogue };
 }
 
 /**
@@ -146,6 +147,16 @@ export interface StartedModules {
   readonly setMcpServers: (servers: Readonly<Record<string, McpServerConfig>>) => Promise<void>;
   /** The external servers as they are now, whether or not they are serving. */
   readonly externalServers: () => readonly ExternalServerStatus[];
+  /**
+   * The tools served right now, for a caller that is not MCP: a connector's that
+   * is switched on and up and that the rules serve, and an external server's
+   * that its owner's choices and confirmations serve. Built on each call and
+   * never kept, so a change of rules, consent, switches or modules shows in the
+   * next one. A connector's tool is run by the engine with the live rules and the
+   * shared recorder; an external server's by the hub, with its own checks. The
+   * `pontix_status` tool is MCP-only and is not listed.
+   */
+  readonly catalogue: () => CatalogueTool[];
   readonly close: () => Promise<void>;
 }
 
@@ -725,6 +736,17 @@ export async function startModules(
     removeModule: (id) => (closed ? Promise.resolve() : enqueue(() => remove(id))),
     setMcpServers: (servers) => (closed ? Promise.resolve() : enqueue(() => hub.setServers(servers, new Set(slots.keys())))),
     externalServers: () => hub.statuses(),
+    catalogue: () => {
+      const tools: CatalogueTool[] = [];
+      for (const slot of slots.values()) {
+        // The condition `build` registers a module under: on, and up.
+        if (slot.enabled && slot.current?.accounts !== undefined && slot.current.register !== undefined) {
+          tools.push(...connectorCatalogue(slot.resolved.adapter, slot.current.accounts, options, reporter));
+        }
+      }
+      // The hub leaves out any name a connector or `pontix_status` holds.
+      return [...tools, ...hub.catalogue()];
+    },
     build: () => {
       const server = new McpServer({ name: "pontix", version: options.version ?? "0.0.0" });
       const handles = new Map<string, RegisteredTool[]>();
@@ -785,6 +807,7 @@ export async function buildServer(
   removeModule: StartedModules["removeModule"];
   setMcpServers: StartedModules["setMcpServers"];
   externalServers: StartedModules["externalServers"];
+  catalogue: StartedModules["catalogue"];
 }> {
   const started = await startModules(adapters, options);
   return { server: started.build(), modules: started.modules, close: started.close,
@@ -796,5 +819,6 @@ export async function buildServer(
     removeModule: started.removeModule,
     setMcpServers: started.setMcpServers,
     externalServers: started.externalServers,
+    catalogue: started.catalogue,
   };
 }

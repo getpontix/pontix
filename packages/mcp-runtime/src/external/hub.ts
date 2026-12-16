@@ -1,12 +1,12 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { PontixError, RateLimiter, mcpSecretModule, type Logger, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, RateLimiter, mcpSecretModule, type Logger, type PontixErrorCode, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
 import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
 import type { UpstreamClient, UpstreamTool } from "./client.js";
-import { qualifiedToolName } from "../tools.js";
+import { describeError, failure, recordedCaller, qualifiedToolName, type Caller, type CatalogueTool, type FailureReason, type ToolResult } from "../engine/index.js";
 import { DEFAULT_MAX_RESULT_BYTES, capResult } from "./result-cap.js";
-import { errorResult, forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
+import { forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import type { ReadOnlyMemory } from "./state.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
 
@@ -79,6 +79,45 @@ export interface ExternalServerStatus {
    * the panel reads this and asks.
    */
   readonly needsConsent: readonly string[];
+}
+
+/**
+ * How a call to an external tool ended, before it is put in any protocol's shape.
+ * `result` is the upstream's, already cut to the server's size limit; a failure
+ * carries the code and the mapped text, never a raw upstream payload.
+ */
+export type ExternalOutcome =
+  | { readonly ok: true; readonly result: CallToolResult }
+  | { readonly ok: false; readonly code: PontixErrorCode | "internal_error"; readonly message: string; readonly retryAfterMs?: number; readonly reason?: FailureReason };
+
+function refused(error: unknown, reason?: FailureReason): ExternalOutcome {
+  const known = error instanceof PontixError;
+  return {
+    ok: false,
+    code: known ? error.code : "internal_error",
+    message: describeError(error),
+    ...(known && error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+/**
+ * An outcome as the engine's result. `data` is what the upstream structured, or
+ * else its content blocks as they came: a caller that is not MCP still has to
+ * be able to read a text, an image or a resource link.
+ */
+function toolResult(outcome: ExternalOutcome): ToolResult {
+  if (!outcome.ok) {
+    return {
+      ok: false,
+      error: { code: outcome.code, ...(outcome.retryAfterMs === undefined ? {} : { retryAfterMs: outcome.retryAfterMs }) },
+      message: outcome.message,
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+    };
+  }
+  const { structuredContent, content } = outcome.result;
+  const data = structuredContent ?? content;
+  return { ok: true, data, json: JSON.stringify(data, null, 2), cached: false };
 }
 
 interface Entry {
@@ -206,21 +245,58 @@ export class ExternalHub {
     return exposed.some((tool) => tool.name === name) || skipped.some((skip) => skip.reason === "needs_consent" && qualifiedToolName(skip.serverId, skip.upstreamName) === name);
   }
 
+  /** What an MCP client is answered: the outcome of `run` in MCP's own shape, which is all `proxy-handlers.ts` sees. */
   async call(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+    const outcome = await this.run(name, args, { via: "mcp" });
+    return outcome.ok ? outcome.result : { isError: true, content: [{ type: "text", text: outcome.message }] };
+  }
+
+  /**
+   * The tools of the external servers as the catalogue lists them, selection and
+   * name rules as `definitions()`. Each entry calls by name, so what the owner
+   * has confirmed and what is offered is decided again at the call.
+   */
+  catalogue(): CatalogueTool[] {
+    return this.effective().exposed.map((tool) => ({
+      name: tool.name,
+      source: "mcp-server",
+      moduleId: tool.serverId,
+      toolName: tool.upstreamName,
+      description: tool.definition.description ?? "",
+      readOnly: !tool.mayWrite,
+      inputJsonSchema: tool.definition.inputSchema as Record<string, unknown>,
+      invoke: async (raw, caller) => {
+        // The upstream validates its own arguments; here only the shape every call needs.
+        const args = raw === undefined ? {} : raw;
+        if (typeof args !== "object" || args === null || Array.isArray(args)) {
+          return failure(new PontixError("invalid_input", `Invalid arguments for ${tool.name}: input: expected an object`));
+        }
+        return toolResult(await this.run(tool.name, args as Record<string, unknown>, caller));
+      },
+    }));
+  }
+
+  /**
+   * The one path a call to an external tool takes, whoever asked. Never throws:
+   * what went wrong is in the outcome, with the code and the text that is safe
+   * to show.
+   */
+  private async run(name: string, args: Record<string, unknown>, caller: Caller | undefined): Promise<ExternalOutcome> {
     // Decided against the tool as listed right now, not as it was when the client
     // saw it: a confirmation that stopped matching since is not honoured.
     const { exposed, skipped } = this.effective();
     const tool = exposed.find((candidate) => candidate.name === name);
     if (tool === undefined) {
       if (skipped.some((skip) => skip.reason === "needs_consent" && qualifiedToolName(skip.serverId, skip.upstreamName) === name)) {
-        return errorResult(
+        return refused(
           new PontixError(
             "not_supported",
             `The tool ${name} may change things and the owner's confirmation no longer covers it (it changed, or was never confirmed). Ask the owner to confirm it again in the control panel; nothing was sent.`,
           ),
+          "needs_consent",
         );
       }
-      return errorResult(new PontixError("upstream_changed", `The tool ${name} is no longer offered.`));
+      return refused(new PontixError("upstream_changed", `The tool ${name} is no longer offered.`), "unknown_tool");
     }
     const startedAt = Date.now();
     // Never the arguments and never the result: only what happened.
@@ -230,10 +306,11 @@ export class ExternalHub {
         module: tool.serverId,
         tool: tool.name,
         source: "mcp-server",
+        ...recordedCaller(caller),
         outcome,
         durationMs: Date.now() - startedAt,
         ...(error instanceof PontixError ? { code: error.code } : {}),
-        ...(error === undefined ? {} : { detail: errorResult(error).content[0]?.text ?? "" }),
+        ...(error === undefined ? {} : { detail: describeError(error) }),
       });
     };
     try {
@@ -243,10 +320,10 @@ export class ExternalHub {
       if (entry?.supervisor?.client !== undefined) await this.limiterFor(tool.serverId, entry.config.limits?.requestsPerMinute).acquire();
       const result = await forwardCall(tool, entry?.supervisor?.client, args);
       record("ok");
-      return capResult(result as CallToolResult, entry?.config.limits?.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES);
+      return { ok: true, result: capResult(result as CallToolResult, entry?.config.limits?.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES) };
     } catch (error) {
       record("error", error);
-      return errorResult(error);
+      return refused(error);
     }
   }
 

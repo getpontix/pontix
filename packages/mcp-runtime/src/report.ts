@@ -27,6 +27,13 @@ export interface CallEvent {
    * so a single-account setup writes exactly what it always did.
    */
   readonly account?: string;
+  /**
+   * Which access path asked. Absent means MCP, so a record written before other
+   * paths existed, and every MCP call since, reads the same.
+   */
+  readonly via?: "rest" | "cli";
+  /** The API token the call came in with: its id, never the secret. */
+  readonly tokenId?: string;
   readonly outcome: "ok" | "error" | "cached";
   readonly durationMs: number;
   readonly code?: string;
