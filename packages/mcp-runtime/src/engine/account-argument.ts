@@ -31,7 +31,7 @@ export function withAccount(
   if (object.shape !== undefined && "account" in object.shape) return undefined;
 
   return object.extend({
-    account: z.string().optional().describe(accountDescription(known, primary, true, !known.includes(LEGACY_ACCOUNT))),
+    account: z.string().optional().describe(accountDescription(known, primary, { primaryAllowed: true, legacyAlias: !known.includes(LEGACY_ACCOUNT) })),
   });
 }
 
@@ -43,7 +43,11 @@ export function withAccount(
  * "omit it" would send it where it cannot go: the argument is then required and
  * says nothing about the primary, whose name it need not learn.
  */
-export function accountDescription(visible: readonly string[], primary: string, primaryAllowed: boolean, legacyAlias: boolean): string {
+export function accountDescription(
+  visible: readonly string[],
+  primary: string,
+  { primaryAllowed, legacyAlias }: { readonly primaryAllowed: boolean; readonly legacyAlias: boolean },
+): string {
   if (!primaryAllowed) return `Which account to use. Required. Accounts: ${visible.join(", ")}.`;
   return (
     `Which account to use. Omit it for the primary account (${primary}). Accounts: ${visible.join(", ")}.` +

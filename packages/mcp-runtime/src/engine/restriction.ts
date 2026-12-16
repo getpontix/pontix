@@ -1,4 +1,5 @@
 import {
+  LEGACY_ACCOUNT,
   PontixError,
   canonicalAccount,
   scopeLimitsAccounts,
@@ -98,7 +99,7 @@ export function viewFor(tool: CatalogueTool, restriction: CallRestriction): Cata
   return {
     ...tool,
     accounts: usable,
-    inputJsonSchema: narrowAccountSchema(tool.inputJsonSchema, usable, primary, primaryAllowed, !tool.accounts.includes("default")),
+    inputJsonSchema: narrowAccountSchema(tool.inputJsonSchema, usable, primary, { primaryAllowed, legacyAlias: !tool.accounts.includes(LEGACY_ACCOUNT) }),
   };
 }
 
@@ -107,8 +108,7 @@ function narrowAccountSchema(
   schema: Record<string, unknown>,
   usable: readonly string[],
   primary: string,
-  primaryAllowed: boolean,
-  legacyAlias: boolean,
+  { primaryAllowed, legacyAlias }: { readonly primaryAllowed: boolean; readonly legacyAlias: boolean },
 ): Record<string, unknown> {
   const properties = schema["properties"];
   if (typeof properties !== "object" || properties === null || !("account" in properties)) return schema;
@@ -117,7 +117,7 @@ function narrowAccountSchema(
     ...schema,
     properties: {
       ...properties,
-      account: { type: "string", description: accountDescription(usable, primary, primaryAllowed, legacyAlias && primaryAllowed) },
+      account: { type: "string", description: accountDescription(usable, primary, { primaryAllowed, legacyAlias: legacyAlias && primaryAllowed }) },
     },
     ...(primaryAllowed || required.includes("account") ? {} : { required: [...required, "account"] }),
   };
