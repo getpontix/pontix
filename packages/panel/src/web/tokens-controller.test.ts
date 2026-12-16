@@ -219,6 +219,27 @@ describe("when the answer to a create never came", () => {
   });
 });
 
+describe("the form while a create is on its way", () => {
+  it("cannot be cancelled or edited, so its outcome is about what was sent", async () => {
+    let answer = (_: { ok: false; error: string }): void => undefined;
+    const h = harness({ create: () => new Promise((resolve) => (answer = resolve)) });
+    fill(h);
+    const sent = JSON.stringify(h.state.tokens.draft);
+    const pending = h.controller.submit();
+    h.controller.cancelForm();
+    h.controller.setName("another");
+    h.controller.setWrites(true);
+    answer({ ok: false, error: "unreachable" });
+    await pending;
+
+    expect(h.state.tokens.formOpen).toBe(true);
+    expect(h.state.tokens.formError).toBe("errUnknown");
+    expect(JSON.stringify(h.state.tokens.draft)).toBe(sent);
+    h.controller.cancelForm();
+    expect(h.state.tokens.formOpen).toBe(false);
+  });
+});
+
 describe("the list after a change that went through", () => {
   it("drops a revoked row at once, even when reading the list again fails", async () => {
     const h = harness({ load: () => Promise.resolve(null) });

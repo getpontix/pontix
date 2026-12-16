@@ -99,7 +99,10 @@ export function createTokensController(deps: TokensDeps): TokensController {
     deps.redraw();
   };
 
+  // While a create is on its way the form stays as it was sent: its outcome is
+  // about that form, and has to find it open and unchanged.
   const edit = (change: () => void, redraw = true): void => {
+    if (pane.creating) return;
     change();
     pane.formError = null;
     if (redraw) deps.redraw();
@@ -117,6 +120,7 @@ export function createTokensController(deps: TokensDeps): TokensController {
     },
 
     cancelForm() {
+      if (pane.creating) return;
       pane.formOpen = false;
       pane.draft = emptyDraft();
       pane.formError = null;

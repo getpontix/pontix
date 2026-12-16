@@ -854,7 +854,9 @@ export async function createToken(body: unknown, token: string | null): Promise<
     const response = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json", ...header(token) }, body: JSON.stringify(body) });
     const answer = (await response.json().catch(() => ({}))) as { secret?: unknown; token?: TokenRow; error?: unknown };
     if (response.ok && typeof answer.secret === "string" && answer.token !== undefined) return { ok: true, secret: answer.secret, token: answer.token };
-    return { ok: false, error: typeof answer.error === "string" ? answer.error : String(response.status) };
+    // Only the panel's own refusal says nothing was made. A proxy's 502, or an
+    // answer cut short, can come after the token was stored: that is no answer.
+    return { ok: false, error: typeof answer.error === "string" ? answer.error : "unreachable" };
   } catch {
     return { ok: false, error: "unreachable" };
   }

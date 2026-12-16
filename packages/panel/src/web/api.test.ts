@@ -717,7 +717,7 @@ describe("API tokens", () => {
     serve({ "/api/tokens": { status: 503, body: { error: "tokens_busy", message: "x" } } });
     await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "tokens_busy" });
     serve({ "/api/tokens": { status: 500 } });
-    await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "500" });
+    await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "unreachable" });
     vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "unreachable" });
   });

@@ -310,7 +310,13 @@ export function createPanel(options: PanelOptions): {
     store: options.apiTokens ?? panelTokenStore(join(dirname(options.configPath), "api-tokens.json")),
     modules: async () => {
       const config = readConfig(options.configPath);
-      return tokenFormModules(await listModules(config, options.sources, options.secrets), config);
+      try {
+        return tokenFormModules(await listModules(config, options.sources, options.secrets), config);
+      } catch (error) {
+        // The page only says the connectors cannot be listed; why is for whoever runs the panel.
+        console.error(`pontix-panel: API tokens: listing modules failed: ${describeError(error)}`);
+        throw error;
+      }
     },
     baseUrl: base.url,
     baseUrlIsDefault: base.isDefault,
