@@ -22,6 +22,11 @@ describe("@pontix/core/adapter", () => {
     "resolveCredentials",
     "discoverAccounts",
     "setPrimaryAccount",
+    // The rules that govern a connector are not something it may read.
+    "parsePermissions",
+    "NO_PERMISSIONS",
+    "DENY_EVERYTHING",
+    "dropAccountGrants",
   ] as const;
 
   it.each(HOST_ONLY)("does not carry %s", (name) => {
