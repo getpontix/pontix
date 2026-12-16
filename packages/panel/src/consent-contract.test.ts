@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NO_PERMISSIONS } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // The CLI does not depend on the panel, and must not: the server cannot carry a
 // web interface it does not need. The panel may depend on the CLI for its tests,
@@ -16,6 +17,9 @@ import { setConsent, toggle, writeConfig, readConfig, inspectConfig, type PanelC
  * into the real reader notices when one of them changes alone. The reader runs
  * from source (see vitest.config.ts), never from a possibly stale build.
  */
+// What a file without a `permissions` key reads as.
+const NONE = { policy: NO_PERMISSIONS, problems: [] };
+
 describe("panel.json: panel writer to `pontix serve` reader", () => {
   let dir: string;
   let path: string;
@@ -36,7 +40,7 @@ describe("panel.json: panel writer to `pontix serve` reader", () => {
     writeConfig(path, config);
 
     const expected = { padel: { roster: KINDS, search_courts: ["names"] } };
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["google-calendar", "padel"], consent: expected });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["google-calendar", "padel"], consent: expected, permissions: NONE });
     expect(readThirdPartyConsent(path)).toEqual(expected);
     expect(readEnabledIds(path)).toEqual(["google-calendar", "padel"]);
     // And the panel reads back what it wrote, so the two sides see one consent.
@@ -49,14 +53,14 @@ describe("panel.json: panel writer to `pontix serve` reader", () => {
     config = setConsent(readConfig(path), "padel", "roster", undefined);
     writeConfig(path, config);
 
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: {} });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: {}, permissions: NONE });
     expect(readThirdPartyConsent(path)).toEqual({});
   });
 
   it("reads an empty choice as chosen, not as nothing recorded", () => {
     writeConfig(path, { enabled: [] });
 
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {} });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {}, permissions: NONE });
   });
 
   it("reads a file without `enabled` as a choice of no module, as the panel does", () => {
@@ -64,12 +68,12 @@ describe("panel.json: panel writer to `pontix serve` reader", () => {
     writeFileSync(path, JSON.stringify({ thirdPartyConsent: { padel: { roster: KINDS } } }));
 
     const expected = { padel: { roster: KINDS } };
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: expected });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: expected, permissions: NONE });
     expect(readEnabledIds(path)).toEqual([]);
     expect(readConfig(path)).toEqual({ enabled: [], thirdPartyConsent: expected });
 
     writeFileSync(path, "{}");
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {} });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: [], consent: {}, permissions: NONE });
     expect(readEnabledIds(path)).toEqual([]);
   });
 
@@ -95,6 +99,21 @@ describe("panel.json: panel writer to `pontix serve` reader", () => {
     writeFileSync(path, JSON.stringify({ enabled: ["padel"], futureKey: { a: 1 } }));
     writeConfig(path, setConsent(readConfig(path), "padel", "roster", KINDS));
 
-    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: { padel: { roster: KINDS } } });
+    expect(readPanelChoice(path)).toEqual({ state: "chosen", ids: ["padel"], consent: { padel: { roster: KINDS } }, permissions: NONE });
+  });
+
+  it("hands the permissions it wrote, or only carried through a toggle, to the server as they are", () => {
+    const permissions = { padel: { deny: [{ access: "write", account: "work" }], allowWrites: [{ tool: "book", account: "@primary" }] } };
+    writeFileSync(path, JSON.stringify({ enabled: ["padel"], permissions }));
+
+    writeConfig(path, toggle(readConfig(path), "gcal", true));
+
+    const choice = readPanelChoice(path);
+    expect(choice.state === "chosen" && choice.permissions.problems).toEqual([]);
+    expect(choice.state === "chosen" && choice.permissions.policy.connectors.get("padel")).toEqual({
+      unreadable: false,
+      deny: [{ access: "write", account: "work" }],
+      allowWrites: [{ tool: "book", account: "@primary" }],
+    });
   });
 });
