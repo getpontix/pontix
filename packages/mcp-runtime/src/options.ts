@@ -1,5 +1,5 @@
 import type { SupervisorLike } from "./external/hub.js";
-import { LEGACY_ACCOUNT, PontixError, isAccountName, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type ThirdPartyConsent } from "@pontix/core";
+import { PontixError, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type ThirdPartyConsent } from "@pontix/core";
 
 /** Everything the server needs from the file store: one store per connector, and the sweep. */
 export interface FileStoreHost {
@@ -12,10 +12,10 @@ export interface FileStoreHost {
 /**
  * What the operator asked the server to do, and what follows from it.
  *
- * Its own module because these are the contract: the CLI writes them, the HTTP
- * transport passes them through, and `registrable` is what they *mean* — so the
- * options and the predicate that reads them belong together rather than beside
- * the code that happens to call it.
+ * Its own module because these are the contract: the CLI writes them and the
+ * HTTP transport passes them through. What they *mean* (`registrable`,
+ * `refusal`) is written once in `engine/permissions.ts`, re-exported below, so
+ * that every way into a tool asks the same code.
  */
 export interface ServeOptions {
   /**
@@ -147,6 +147,12 @@ export interface ServeOptions {
 // The type lives in core, shared with the panel that writes it and the CLI that reads it.
 export type { ThirdPartyConsent };
 
+// The rules for serving a tool live in the engine, so every way into a tool
+// asks the same code. Re-exported here because this is where callers have
+// always found them.
+export { parseWriteGrant, refusal, registrable, writeGrantedFor } from "./engine/permissions.js";
+export type { PermissionOptions, Refusal, ToolOrigin } from "./engine/permissions.js";
+
 /** A lock this process holds. Releasing it is the owner's alone. */
 export interface HeldSessionLock {
   readonly acquired: true;
@@ -171,134 +177,6 @@ export interface SessionLocks {
   /** This process's pid, so a caller can tell "another process" from "this one". */
   readonly pid: number;
   tryAcquire(key: string): Promise<HeldSessionLock | BusySessionLock>;
-}
-
-/** Where a tool lives, which is what a write grant is matched against. */
-export interface ToolOrigin {
-  readonly moduleId: string;
-  /** The name a client sees, `<moduleId>_<tool>`. */
-  readonly qualifiedName: string;
-  /** The adapter's own name for the tool, which consent is stored under. */
-  readonly toolName: string;
-}
-
-/**
- * Why a tool is not served. Each case is something the operator can act on, and
- * the two write cases ask for different action: in one they never opened writes,
- * in the other they opened some and this tool is not among them.
- */
-export type Refusal =
-  | { readonly gate: "writes"; readonly granted: "nothing" | "other" }
-  | { readonly gate: "third_party_data"; readonly returns: readonly string[] };
-
-/**
- * The one place the rules for serving a tool are written.
- *
- * Registering a tool, reporting which tools are served and logging why one is
- * missing all ask this, and none of them may keep a copy of the rule: a status
- * that disagreed with what is actually served would be worse than no status,
- * and an inline copy of this check is how that happens.
- */
-export function refusal(
-  tool: { readonly readOnly: boolean; readonly thirdPartyData?: readonly string[] },
-  origin: ToolOrigin,
-  options: ServeOptions,
-): Refusal | undefined {
-  if (!tool.readOnly && !writeGranted(origin, options.allowWrites)) {
-    const named = Array.isArray(options.allowWrites) && options.allowWrites.length > 0;
-    return { gate: "writes", granted: named ? "other" : "nothing" };
-  }
-  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true && !consented(tool, origin, options)) {
-    return { gate: "third_party_data", returns: tool.thirdPartyData };
-  }
-  return undefined;
-}
-
-/** Every kind the tool declares now is among those the operator agreed to for it. */
-function consented(
-  tool: { readonly name?: string; readonly thirdPartyData?: readonly string[] },
-  origin: ToolOrigin,
-  options: ServeOptions,
-): boolean {
-  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[origin.toolName];
-  if (kinds === undefined || tool.thirdPartyData === undefined) return false;
-  return tool.thirdPartyData.every((kind) => kinds.includes(kind));
-}
-
-/**
- * Whether a tool may be registered at all, given what the operator allowed.
- *
- * A reading of `refusal`: same answer, without the reason.
- */
-export function registrable(
-  tool: { readonly readOnly: boolean; readonly thirdPartyData?: readonly string[] },
-  origin: ToolOrigin,
-  options: ServeOptions,
-): boolean {
-  return refusal(tool, origin, options) === undefined;
-}
-
-/**
- * One `--allow-writes` entry: what it opens, and for which account.
- *
- * `undefined` when the account part is not an account name or the target is
- * empty (`:work`), so a malformed entry grants nothing rather than something
- * wider than it says. A trailing colon (`wallapop:`) fails as an empty account.
- */
-export function parseWriteGrant(grant: string): { readonly target: string; readonly account?: string } | undefined {
-  const colon = grant.indexOf(":");
-  if (colon === -1) return { target: grant };
-  const account = grant.slice(colon + 1);
-  const target = grant.slice(0, colon);
-  return target !== "" && isAccountName(account) ? { target, account } : undefined;
-}
-
-function writeGranted(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites"]): boolean {
-  return matchingGrants(origin, allowWrites) !== "none";
-}
-
-/**
- * Whether this account may use a write tool the registration already let in.
- *
- * Registration asks only whether any grant matches the tool; this asks about
- * the account the call is for, which is only known at call time.
- */
-export function writeGrantedFor(
-  origin: ToolOrigin,
-  /** The account slot the call runs on: the empty string is the primary account. */
-  slot: string,
-  allowWrites: ServeOptions["allowWrites"],
-  /** What the primary was called when the server started, which is what a grant's name meant. */
-  boundPrimary: string,
-  /** Whether `default` meant the primary when the server started, as it did before the primary was `principal`. */
-  legacyPrimary = false,
-): boolean {
-  const matched = matchingGrants(origin, allowWrites);
-  if (matched === "all") return true;
-  if (matched === "none") return false;
-  // Grants are bound to slots, not to names: `wallapop:maria` meant the slot
-  // that was called maria when the server started. Naming the primary `maria`
-  // later makes the primary a different thing called maria, not that slot.
-  return matched.some((name) => (name === boundPrimary || (legacyPrimary && name === LEGACY_ACCOUNT) ? "" : name) === slot);
-}
-
-/** `all` for every account, otherwise the accounts the matching grants name. */
-function matchingGrants(origin: ToolOrigin, allowWrites: ServeOptions["allowWrites"]): "all" | "none" | string[] {
-  if (allowWrites === true) return "all";
-  if (allowWrites === undefined || allowWrites === false) return "none";
-  const accounts: string[] = [];
-  let any = false;
-  for (const grant of allowWrites) {
-    const parsed = parseWriteGrant(grant);
-    // Exact match on either name. A prefix would let `mercadona_add` open
-    // whatever tool happens to start with it, and that is how a grant ends up
-    // wider than what was typed.
-    if (parsed === undefined || (parsed.target !== origin.moduleId && parsed.target !== origin.qualifiedName)) continue;
-    if (parsed.account === undefined) return "all";
-    any = true;
-    accounts.push(parsed.account);
-  }
-  return any ? accounts : "none";
 }
 
 /** What became of one module at startup. Reported by the `pontix_status` tool. */
