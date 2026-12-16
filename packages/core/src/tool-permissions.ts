@@ -76,7 +76,8 @@ const DENY_KEYS = new Set(["access", "tool", "account"]);
  *
  * - absent: no policy;
  * - not an object: every connector is denied;
- * - a connector entry that is not an object, or a `deny` that does not parse:
+ * - a connector entry that is not an object, has a key other than `deny` and
+ *   `allowWrites`, or has a `deny` that does not parse:
  *   that whole connector is denied, because what it meant to block is unknown;
  * - an `allowWrites` entry that does not parse grants nothing.
  *
@@ -111,8 +112,13 @@ function parseConnector(entry: unknown, path: string, problems: PermissionProble
     problems.push({ path, reason: "is not an object, so the whole connector is denied" });
     return UNREADABLE_CONNECTOR;
   }
+  // An unknown key is most likely a typo of `deny` (`denny`), and ignoring it
+  // would silently drop a block the operator wrote, so it denies the connector.
   for (const key of Object.keys(entry)) {
-    if (key !== "deny" && key !== "allowWrites") problems.push({ path: `${path}.${key}`, reason: "is not a known key and is ignored" });
+    if (key !== "deny" && key !== "allowWrites") {
+      problems.push({ path: `${path}.${key}`, reason: "is not a known key, so the whole connector is denied" });
+      return UNREADABLE_CONNECTOR;
+    }
   }
 
   const deny: DenyRule[] = [];

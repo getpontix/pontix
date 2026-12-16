@@ -126,11 +126,11 @@ describe("parsePermissions", () => {
     expect(parsePermissions({ wallapop: {} }).policy.connectors.get("constructor")).toBeUndefined();
   });
 
-  it("names an unknown key of a connector entry and ignores it", () => {
-    const { policy, problems } = parsePermissions({ wallapop: { allow: true } });
+  it("denies a connector that has an unknown key, such as a typo of deny, and says so", () => {
+    const { policy, problems } = parsePermissions({ wallapop: { denny: [{ tool: "x" }], allowWrites: [{ tool: "a", account: "work" }] } });
 
-    expect(policy.connectors.get("wallapop")?.unreadable).toBe(false);
-    expect(problems).toEqual([{ path: "permissions.wallapop.allow", reason: expect.stringContaining("ignored") }]);
+    expect(policy.connectors.get("wallapop")).toEqual({ unreadable: true, deny: [], allowWrites: [] });
+    expect(problems).toEqual([{ path: "permissions.wallapop.denny", reason: expect.stringContaining("denied") }]);
   });
 
   it("never puts a value from the file into a problem", () => {
