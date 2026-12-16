@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import type { McpServerConfig, ThirdPartyConsent, createLogger } from "@pontix/core";
+import { NO_PERMISSIONS, permissionsKey, type McpServerConfig, type PermissionPolicy, type ThirdPartyConsent, type createLogger } from "@pontix/core";
 import { defaultConfigPath, readMcpServers, readPanelChoice, selectEnabled } from "./enabled.js";
 
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
@@ -44,6 +44,14 @@ export function watchEnabled(args: {
   readonly thirdPartyConsent?: ThirdPartyConsent;
   readonly setThirdPartyConsent?: (consent: ThirdPartyConsent) => Promise<void>;
   /**
+   * The permissions being served now, so an unchanged policy is not applied
+   * again. With `setPermissions` it makes the watcher follow the file's
+   * `permissions` too. A file that cannot be read changes nothing, and one that
+   * becomes readable again is applied, even when the server started without one.
+   */
+  readonly permissions?: PermissionPolicy;
+  readonly setPermissions?: (policy: PermissionPolicy) => Promise<void>;
+  /**
    * The external MCP servers being run now, so an unchanged `mcpServers` is not
    * applied again. With `setMcpServers` it makes the watcher follow that key too.
    */
@@ -63,6 +71,7 @@ export function watchEnabled(args: {
   let seen = args.since ?? stamp(path);
   let current = key(args.applied);
   let currentConsent = JSON.stringify(sorted(args.thirdPartyConsent ?? {}));
+  let currentPermissions = permissionsKey(args.permissions ?? NO_PERMISSIONS);
   let currentMcp = JSON.stringify(args.mcpServers ?? {});
   let running = false;
   const listInstalled = (): readonly string[] =>
@@ -86,6 +95,11 @@ export function watchEnabled(args: {
     // An absent file records no consent, as it records no choice.
     const consent = choice.state === "none" ? {} : choice.consent;
     const consentKey = JSON.stringify(sorted(consent));
+    // An absent file has no rules, as it records no consent.
+    const parsed = choice.state === "none" ? undefined : choice.permissions;
+    const policy = parsed?.policy ?? NO_PERMISSIONS;
+    const permissionsKeyNow = permissionsKey(policy);
+    const permissionsChanged = args.setPermissions !== undefined && permissionsKeyNow !== currentPermissions;
     const enabledChanged = key(wanted) !== current;
     const consentChanged = args.setThirdPartyConsent !== undefined && consentKey !== currentConsent;
     // Unreadable here is not "none": the file was readable a moment ago, so a
@@ -93,11 +107,30 @@ export function watchEnabled(args: {
     const mcp = args.setMcpServers === undefined ? undefined : readMcpServers(path);
     const mcpKey = mcp === undefined ? undefined : JSON.stringify(mcp.servers);
     const mcpChanged = mcpKey !== undefined && mcpKey !== currentMcp;
-    if (!enabledChanged && !consentChanged && !mcpChanged) return;
+    if (!enabledChanged && !consentChanged && !mcpChanged && !permissionsChanged) return;
 
     running = true;
     void (async () => {
-      // Modules first: a consent for a module that is about to start is read
+      // The rules before anything that serves a tool. A module switched on in
+      // the same edit that tightened them would otherwise start under the old,
+      // laxer rules and be tightened a moment later: for that moment it would
+      // answer calls the operator had already blocked. Applying them first costs
+      // nothing for a module that is about to go away.
+      if (permissionsChanged) {
+        for (const problem of parsed?.problems ?? []) {
+          args.logger.warn("a permissions entry in the panel config is not valid", { path: problem.path, reason: problem.reason });
+        }
+        try {
+          await args.setPermissions?.(policy);
+          currentPermissions = permissionsKeyNow;
+          args.logger.info("permissions changed");
+        } catch (error) {
+          args.logger.warn("could not apply the panel's permissions", {
+            problem: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      // Modules next: a consent for a module that is about to start is read
       // from the options when it registers, and one for a module going away
       // has nothing left to re-register.
       if (enabledChanged) {

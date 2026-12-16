@@ -1,5 +1,5 @@
-import { createLogger, type Adapter, type AdapterSession, type LogLevel, type ThirdPartyConsent } from "@pontix/core";
-import { readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
+import { createLogger, type Adapter, type AdapterSession, type LogLevel, type ParsedPermissions, type ThirdPartyConsent } from "@pontix/core";
+import { permissionsAtStartup, readPanelChoice, readPermissions, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 import { discoverAdapterIds, installHint, loadAdapterEntry, moduleLayerDir, type AdapterEntry } from "./registry.js";
 import { panelStamp } from "./watch-enabled.js";
 
@@ -52,6 +52,8 @@ export async function resolveModules(
   since?: string;
   /** What the panel recorded as allowed for tools that return other people's data. */
   thirdPartyConsent: ThirdPartyConsent;
+  /** The control panel's rules for connectors, with whatever in them did not parse. Never absent: no file is no rules. */
+  permissions: ParsedPermissions;
 }> {
   if (named.length > 0) {
     // Not watched in this mode, so read once. Naming modules escapes the
@@ -61,6 +63,7 @@ export async function resolveModules(
       adapters: loaded.map((one) => one.adapter),
       loadedEntries: new Map(named.map((id, index) => [id, loaded[index]!.entry])),
       thirdPartyConsent: readThirdPartyConsent(),
+      permissions: readPermissions(),
     };
   }
 
@@ -110,5 +113,13 @@ export async function resolveModules(
       { installed: discovered.join(", ") },
     );
   }
-  return { adapters, loadedEntries, enabled, follow: true, since, thirdPartyConsent: choice.state === "chosen" ? choice.consent : {} };
+  return {
+    adapters,
+    loadedEntries,
+    enabled,
+    follow: true,
+    since,
+    thirdPartyConsent: choice.state === "chosen" ? choice.consent : {},
+    permissions: permissionsAtStartup(choice),
+  };
 }

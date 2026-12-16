@@ -103,6 +103,35 @@ pontix check wallapop --account work
 pontix serve --allow-writes=wallapop:work
 ```
 
+### Blocking and granting from `panel.json`
+
+The control panel's file may hold a `permissions` key, which `pontix serve`
+follows while it runs (with no module named on the command line):
+
+```json
+"permissions": {
+  "wallapop": {
+    "deny": [{ "access": "write", "account": "work" }, { "tool": "search_listings" }],
+    "allowWrites": [{ "tool": "add_favorite", "account": "@primary" }]
+  }
+}
+```
+
+- `deny` rules block by `access` (`read`, `write`, `third_party`), by `tool` (the
+  connector's own name, without the `wallapop_` prefix) and by `account`; a rule
+  with several fields needs all of them, and `{}` blocks the connector. A deny
+  wins over everything, `--allow-writes` included.
+- `allowWrites` opens one write tool for one account. It does not allow other
+  people's data: that is still consent.
+- `account` is a name, or `@primary` for the primary account whatever it is
+  called.
+- A rule that cannot be understood blocks rather than allows, and is named in the
+  log. If `panel.json` exists but cannot be read when the server starts, no
+  connector tool is served until it can be; once running, an unreadable file
+  changes nothing. No file, or no key, means no rules.
+
+Details: [architecture](../../docs/architecture.md#permissions-permissions-in-paneljson).
+
 ## Sign in with a browser
 
 ```bash

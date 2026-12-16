@@ -1,4 +1,4 @@
-import { createLogger, type Adapter, type AdapterSession } from "@pontix/core";
+import { DENY_EVERYTHING, createLogger, type Adapter, type AdapterSession, type PermissionPolicy } from "@pontix/core";
 import { describe, expect, it, vi } from "vitest";
 import { followLayerAndPanel, type Served, type Watchers } from "./follow.js";
 import type { AdapterEntry } from "./registry.js";
@@ -17,10 +17,12 @@ function setup(options: {
   enabled: readonly string[] | undefined;
   loaded?: ReadonlyMap<string, AdapterEntry>;
   adapters?: readonly Adapter<AdapterSession>[];
+  permissions?: PermissionPolicy;
 }) {
   const served: Served = {
     setEnabled: vi.fn(async () => undefined),
     setThirdPartyConsent: vi.fn(async () => undefined),
+    setPermissions: vi.fn(async () => undefined),
     replaceModule: vi.fn(async () => undefined),
     addModule: vi.fn(async () => undefined),
     removeModule: vi.fn(async () => undefined),
@@ -37,6 +39,7 @@ function setup(options: {
     enabled: options.enabled,
     since: undefined,
     thirdPartyConsent: {},
+    ...(options.permissions === undefined ? {} : { permissions: options.permissions }),
     logger: createLogger("error", "test"),
     watchers: { watchLayer, watchPanel } as unknown as Watchers,
   });
@@ -94,6 +97,14 @@ describe("when the panel's choice is followed", () => {
     const args = (watchPanel.mock.calls[0] as unknown as [Parameters<Watchers["watchPanel"]>[0]])[0];
     expect(args.setMcpServers).toBe(setMcpServers);
     expect(args.mcpServers).toEqual({});
+  });
+
+  it("hands the panel watcher the means to apply the permissions, with what is served now", () => {
+    const policy = DENY_EVERYTHING;
+    const wired = setup({ follow: true, enabled: ["alpha"], permissions: policy });
+
+    expect(wired.panelArgs().setPermissions).toBe(wired.served.setPermissions);
+    expect(wired.panelArgs().permissions).toBe(policy);
   });
 
   it("keeps the set the panel selects from in step with what the server loaded", async () => {

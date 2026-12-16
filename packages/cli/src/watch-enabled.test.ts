@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger, validateMcpServer, type McpServerConfig } from "@pontix/core";
+import { DENY_EVERYTHING, NO_PERMISSIONS, createLogger, parsePermissions, validateMcpServer, type McpServerConfig, type PermissionPolicy } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { panelStamp, watchEnabled } from "./watch-enabled.js";
 
@@ -208,6 +208,128 @@ describe("following the panel's third-party consent", () => {
 
     await vi.waitFor(() => expect(consents).toEqual([padel(["names"])]));
     expect(applied).toEqual([["alpha", "beta"]]);
+  });
+});
+
+describe("following the panel's permissions", () => {
+  let policies: PermissionPolicy[];
+  let order: string[];
+  const deny = (tool: string) => ({ alpha: { deny: [{ tool }] } });
+  const writePermissions = (enabled: string[], permissions: unknown) =>
+    write({ enabled, permissions, note: "x".repeat(JSON.stringify(permissions ?? 0).length + order.length) });
+
+  function watchPermissions(initial: PermissionPolicy = NO_PERMISSIONS, settle = 0): void {
+    policies = [];
+    order = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        order.push(`enabled:${ids.join(",")}`);
+        applied.push([...ids]);
+      },
+      permissions: initial,
+      setPermissions: async (policy) => {
+        order.push("permissions:begin");
+        // Slow on purpose: whatever comes after must wait for this to finish.
+        await new Promise((done) => setTimeout(done, settle));
+        policies.push(policy);
+        order.push("permissions:end");
+      },
+    });
+  }
+
+  it("delivers a changed policy without touching the modules", async () => {
+    watchPermissions();
+
+    writePermissions(["alpha"], deny("look"));
+
+    await vi.waitFor(() => expect(policies).toHaveLength(1));
+    expect(policies[0]?.connectors.get("alpha")?.deny).toEqual([{ tool: "look" }]);
+    expect(applied).toEqual([]);
+  });
+
+  it("applies the policy before it enables a module, so the module never starts under the older, laxer one", async () => {
+    watchPermissions(NO_PERMISSIONS, 60);
+
+    writePermissions(["alpha", "beta"], deny("look"));
+
+    await vi.waitFor(() => expect(applied).toEqual([["alpha", "beta"]]));
+    expect(order).toEqual(["permissions:begin", "permissions:end", "enabled:alpha,beta"]);
+  });
+
+  it("delivers a removed key, and a deleted file, as no policy", async () => {
+    watchPermissions(parsePermissions(deny("look")).policy);
+
+    write({ enabled: ["alpha"] });
+    await vi.waitFor(() => expect(policies).toEqual([NO_PERMISSIONS]));
+
+    stop();
+    watchPermissions(parsePermissions(deny("look")).policy);
+    unlinkSync(path);
+    await vi.waitFor(() => expect(policies).toEqual([NO_PERMISSIONS]));
+  });
+
+  it("does not deliver a policy that is already being served, whatever the key order", async () => {
+    watchPermissions(parsePermissions({ alpha: { deny: [{ tool: "look" }] }, beta: { deny: [{}] } }).policy);
+
+    writePermissions(["alpha"], { beta: { deny: [{}] }, alpha: { deny: [{ tool: "look" }] } });
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(policies).toEqual([]);
+  });
+
+  it("keeps the current policy for a file that cannot be read", async () => {
+    watchPermissions(parsePermissions(deny("look")).policy);
+
+    write('{ "enabled": ["alp');
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(policies).toEqual([]);
+  });
+
+  it("applies the file's policy when it becomes readable again, for a server that started without being able to read it", async () => {
+    // The state a server starts in when the file is unreadable: deny everything.
+    watchPermissions(DENY_EVERYTHING);
+
+    write("{ still half");
+    await new Promise((done) => setTimeout(done, 60));
+    expect(policies).toEqual([]);
+
+    writePermissions(["alpha"], deny("look"));
+
+    await vi.waitFor(() => expect(policies).toHaveLength(1));
+    expect(policies[0]?.denyAll).toBe(false);
+  });
+
+  it("delivers a file that is not an object as a policy that denies everything", async () => {
+    watchPermissions();
+
+    writePermissions(["alpha"], "nonsense");
+
+    await vi.waitFor(() => expect(policies).toHaveLength(1));
+    expect(policies[0]?.denyAll).toBe(true);
+  });
+
+  it("is not followed when the host offers no way to apply it", async () => {
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        applied.push([...ids]);
+      },
+    });
+
+    writePermissions(["alpha"], deny("look"));
+    await new Promise((done) => setTimeout(done, 100));
+
+    expect(applied).toEqual([]);
   });
 });
 

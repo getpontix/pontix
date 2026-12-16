@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NO_PERMISSIONS } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readEnabledIds, readMcpServers, readPanelChoice, readThirdPartyConsent, selectEnabled } from "./enabled.js";
+import { permissionsAtStartup, readEnabledIds, readMcpServers, readPanelChoice, readPermissions, readThirdPartyConsent, selectEnabled } from "./enabled.js";
 
 /**
  * The file the control panel writes and the server reads.
@@ -11,6 +12,8 @@ import { readEnabledIds, readMcpServers, readPanelChoice, readThirdPartyConsent,
  * it existed, the panel wrote a choice that nothing ever read, and toggling a
  * module changed nothing at all.
  */
+// What a file without a `permissions` key reads as.
+const NONE = { policy: NO_PERMISSIONS, problems: [] };
 let dir: string;
 const write = (value: unknown) => {
   const path = join(dir, "panel.json");
@@ -96,8 +99,8 @@ describe("narrowing what is installed to what was chosen", () => {
 describe("reading the choice while the server runs", () => {
   it("tells a missing file, a choice and an unreadable file apart", () => {
     expect(readPanelChoice(join(dir, "absent.json"))).toEqual({ state: "none" });
-    expect(readPanelChoice(write({ enabled: ["gcal"] }))).toEqual({ state: "chosen", ids: ["gcal"], consent: {} });
-    expect(readPanelChoice(write({ enabled: [] }))).toEqual({ state: "chosen", ids: [], consent: {} });
+    expect(readPanelChoice(write({ enabled: ["gcal"] }))).toEqual({ state: "chosen", ids: ["gcal"], consent: {}, permissions: NONE });
+    expect(readPanelChoice(write({ enabled: [] }))).toEqual({ state: "chosen", ids: [], consent: {}, permissions: NONE });
     // Unlike at startup, where this means "nothing was decided": a running
     // server has a current set to keep.
     expect(readPanelChoice(write("{ half writ"))).toEqual({ state: "unreadable" });
@@ -112,7 +115,7 @@ describe("reading third-party consent", () => {
   it("reads what the panel recorded, next to the choice", () => {
     const choice = readPanelChoice(write({ enabled: ["padel"], thirdPartyConsent: consent }));
 
-    expect(choice).toEqual({ state: "chosen", ids: ["padel"], consent });
+    expect(choice).toEqual({ state: "chosen", ids: ["padel"], consent, permissions: NONE });
     expect(readThirdPartyConsent(write({ enabled: ["padel"], thirdPartyConsent: consent }))).toEqual(consent);
   });
 
@@ -135,6 +138,7 @@ describe("reading third-party consent", () => {
       state: "chosen",
       ids: ["padel"],
       consent: {},
+      permissions: NONE,
     });
   });
 });
@@ -162,5 +166,45 @@ describe("reading the external MCP servers", () => {
     const read = readMcpServers(write({ enabled: [], mcpServers: { good: stdio, bad: { transport: "stdio", version: "^1.0.0" } } }));
     expect(Object.keys(read?.servers ?? {})).toEqual(["good"]);
     expect(read?.errors.map((e) => e.id)).toEqual(["bad"]);
+  });
+});
+
+describe("reading the permissions", () => {
+  const rules = { wallapop: { deny: [{ tool: "search_listings" }], allowWrites: [{ tool: "add_favorite", account: "@primary" }] } };
+
+  it("reads them from the same file as the choice", () => {
+    const choice = readPanelChoice(write({ enabled: ["wallapop"], permissions: rules }));
+
+    expect(choice.state === "chosen" && choice.permissions.problems).toEqual([]);
+    expect(choice.state === "chosen" && choice.permissions.policy.connectors.get("wallapop")).toMatchObject({
+      unreadable: false,
+      deny: [{ tool: "search_listings" }],
+    });
+  });
+
+  it("keeps serving the modules when the permissions are malformed, and denies instead", () => {
+    const choice = readPanelChoice(write({ enabled: ["wallapop"], permissions: 5 }));
+
+    expect(choice).toMatchObject({ state: "chosen", ids: ["wallapop"], permissions: { policy: { denyAll: true } } });
+  });
+
+  it("means no policy for a missing file and for a file without the key", () => {
+    expect(readPermissions(join(dir, "absent.json")).policy).toBe(NO_PERMISSIONS);
+    expect(readPermissions(write({ enabled: ["wallapop"] })).policy).toBe(NO_PERMISSIONS);
+  });
+
+  it("starts denying every connector, and saying why, when the file exists and cannot be read", () => {
+    for (const content of ["{ half writ", { enabled: 7 }, "null"]) {
+      const path = write(content);
+      const { policy, problems } = readPermissions(path);
+
+      expect(policy.denyAll, JSON.stringify(content)).toBe(true);
+      expect(problems).toEqual([{ path, reason: expect.stringContaining("no connector tool is served") }]);
+    }
+  });
+
+  it("is decided by the same function for a server that read the choice itself", () => {
+    expect(permissionsAtStartup({ state: "none" }).policy).toBe(NO_PERMISSIONS);
+    expect(permissionsAtStartup({ state: "unreadable" }, "/x/panel.json").policy.denyAll).toBe(true);
   });
 });
