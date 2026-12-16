@@ -131,7 +131,7 @@ A failure is `{ "error": { "code", "message", "reason?", "retryAfterMs?" } }`. T
 
 **`outcome_unknown` means do not retry.** The request was sent once and not repeated, because repeating it was not safe: the service may have done it. Look at its state first.
 
-A call waits for a module's request limit as MCP does, but at most about 10 seconds. Past that it answers 429 without running, and without using a slot it did not need. MCP's wait is unchanged. A tool that makes several requests can still be cut short midway, with a 429, if the limit runs out between them.
+A call waits for a module's request limit as MCP does, but at most about 10 seconds. Past that it answers 429 without running, and without using a slot it did not need. MCP's wait is unchanged. That limit on the wait is only for the first request: once a call has sent something it is left to finish, so a 429 of this kind always means nothing was sent.
 
 ## Behind a proxy
 

@@ -52,7 +52,8 @@ describe("ApiTokenStore", () => {
   it("verifies the secret it gave and nothing close to it", () => {
     const { secret, token } = store().create({ name: "home", scope: ALL });
     expect(store().verify(secret)?.id).toBe(token.id);
-    expect(store().verify(`${secret.slice(0, -1)}A`)).toBeUndefined();
+    // A last character that differs from the real one, which is random and can be an "A".
+    expect(store().verify(`${secret.slice(0, -1)}${secret.endsWith("A") ? "E" : "A"}`)).toBeUndefined();
     expect(store().verify("")).toBeUndefined();
     expect(store().verify("pontix_short")).toBeUndefined();
     expect(store().verify(hashApiToken(secret))).toBeUndefined();

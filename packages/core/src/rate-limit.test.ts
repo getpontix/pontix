@@ -95,6 +95,34 @@ describe("withRateLimitBudget", () => {
     await expect(limiter.acquire()).resolves.toBeUndefined();
   });
 
+  it("does not stop a call halfway: once a request has gone, the next one waits", async () => {
+    const limiter = new RateLimiter(6);
+    for (let i = 0; i < 5; i += 1) await limiter.acquire();
+
+    const pending = withRateLimitBudget(5_000, async () => {
+      await limiter.acquire();
+      await limiter.acquire();
+      return "done";
+    });
+    await vi.advanceTimersByTimeAsync(10_100);
+    await expect(pending).resolves.toBe("done");
+  });
+
+  it("does not outlive its call: what was started inside it waits as usual afterwards", async () => {
+    const limiter = new RateLimiter(6);
+    for (let i = 0; i < 6; i += 1) await limiter.acquire();
+    let wake = (): void => undefined;
+    const woken = new Promise<void>((resolve) => (wake = resolve));
+    let later: Promise<void> = Promise.resolve();
+    await withRateLimitBudget(1_000, async () => {
+      later = woken.then(() => limiter.acquire());
+    });
+
+    wake();
+    await vi.advanceTimersByTimeAsync(10_100);
+    await expect(later).resolves.toBeUndefined();
+  });
+
   it("lets a wait within the budget finish", async () => {
     const limiter = new RateLimiter(60);
     for (let i = 0; i < 60; i += 1) await limiter.acquire();
@@ -111,17 +139,5 @@ describe("withRateLimitBudget", () => {
     await vi.advanceTimersByTimeAsync(10_100);
     await pending;
     expect(granted).toBe(true);
-  });
-
-  it("counts the waits of one call together, not each on its own", async () => {
-    const limiter = new RateLimiter(60);
-    for (let i = 0; i < 60; i += 1) await limiter.acquire();
-    const run = withRateLimitBudget(1_500, async () => {
-      await limiter.acquire();
-      await limiter.acquire();
-    });
-    const settled = run.catch((caught: unknown) => caught);
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(((await settled) as PontixError).code).toBe("rate_limited");
   });
 });

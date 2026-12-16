@@ -1,21 +1,37 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { PontixError } from "./errors.js";
 
-/** The latest moment a call may still be waiting for a slot, for the calls that run inside `withRateLimitBudget`. */
-const budgets = new AsyncLocalStorage<{ readonly deadline: number }>();
+/**
+ * How long the calls inside `withRateLimitBudget` may still wait for a slot.
+ * `open` goes false once the ceiling has nothing left to protect.
+ */
+interface Budget {
+  readonly deadline: number;
+  open: boolean;
+}
+const budgets = new AsyncLocalStorage<Budget>();
 
 /**
- * Runs `run` with a ceiling on how long any limiter may make it wait in total.
+ * Runs `run` with a ceiling on how long it may wait to send its first request.
  *
  * A caller that holds a connection open (an HTTP request) cannot queue for as
  * long as a model can: past the ceiling `acquire` throws `rate_limited` with the
- * wait that would have been needed, before taking a slot, so nothing is spent
- * on a call that did not go. Without it, as for MCP, the wait is unbounded as it
- * always was. It travels with the async context, so the adapter and the HTTP
- * client under it need not know.
+ * wait that would have been needed, before taking a slot. Without it, as for
+ * MCP, the wait is unbounded as it always was. It travels with the async
+ * context, so the adapter and the HTTP client under it need not know.
+ *
+ * Only the first request: once one has gone, stopping halfway would report
+ * "try again" for a call that may already have changed something. And only while
+ * `run` runs: a session opened inside it keeps this context for as long as it
+ * lives, and must not be refused for a deadline of a call that ended.
  */
-export function withRateLimitBudget<T>(maxWaitMs: number, run: () => Promise<T>): Promise<T> {
-  return budgets.run({ deadline: Date.now() + maxWaitMs }, run);
+export async function withRateLimitBudget<T>(maxWaitMs: number, run: () => Promise<T>): Promise<T> {
+  const budget: Budget = { deadline: Date.now() + maxWaitMs, open: true };
+  try {
+    return await budgets.run(budget, run);
+  } finally {
+    budget.open = false;
+  }
 }
 
 /**
@@ -45,15 +61,16 @@ export class RateLimiter {
   }
 
   async acquire(): Promise<void> {
+    const budget = budgets.getStore();
     for (;;) {
       this.#refill();
       if (this.#tokens >= 1) {
         this.#tokens -= 1;
+        if (budget !== undefined) budget.open = false;
         return;
       }
       const waitMs = Math.ceil((1 - this.#tokens) / this.#refillPerMs);
-      const budget = budgets.getStore();
-      if (budget !== undefined && Date.now() + waitMs > budget.deadline) {
+      if (budget?.open === true && Date.now() + waitMs > budget.deadline) {
         throw new PontixError("rate_limited", "This module's request limit is reached and the wait would be longer than this call may take. Try again later.", {
           retryAfterMs: waitMs,
         });
