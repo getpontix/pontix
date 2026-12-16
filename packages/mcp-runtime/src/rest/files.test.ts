@@ -44,7 +44,7 @@ function saver(): Adapter<AdapterSession> {
     sourceKind: "private_api",
     category: "other",
     credentials: { fields: [{ name: "password", env: "PONTIX_SAVER_PASSWORD", description: "", secret: true, required: true }] },
-    tools: [store("store"), store("other")] as never,
+    tools: [store("store"), store("other"), { ...store("kept"), cacheTtlMs: 60_000 }] as never,
     async createSession(context) {
       return { who: context.credentials["password"] as string, async healthcheck() {}, async close() {} };
     },
@@ -222,6 +222,19 @@ describe("GET /api/v1/files/{area}/{ref}", () => {
     const narrow = launched.mint({ modules: { saver: { tools: ["store"], accounts: ["work"] } } });
     const mine = await saved(launched, narrow, "store", { account: "work" });
     expect((await launched.api(mine.path, { token: narrow })).text).toBe(CONTENT);
+  });
+
+  it("does not serve a second call from the cache when the first stored a file, so it keeps its references", async () => {
+    const launched = await setup();
+    const token = launched.mint();
+    const first = await launched.api("/api/v1/tools/saver_kept", store(token));
+    const second = await launched.api("/api/v1/tools/saver_kept", store(token));
+    for (const reply of [first, second]) {
+      expect(reply.json["cached"]).toBe(false);
+      expect(reply.json["files"]).toHaveLength(1);
+    }
+    expect(second.json["files"][0].ref).not.toBe(first.json["files"][0].ref);
+    for (const reply of [first, second]) expect((await launched.api(reply.json["files"][0].path, { token })).text).toBe(CONTENT);
   });
 
   it("records the tool in the file's meta, and nothing else new", async () => {

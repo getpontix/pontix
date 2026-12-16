@@ -55,6 +55,7 @@ export interface AccountLease {
 
 export interface ToolCache {
   get(key: string): unknown;
+  set(key: string, value: unknown): void;
   wrap(key: string, produce: () => Promise<unknown>): Promise<unknown>;
 }
 
@@ -330,8 +331,17 @@ async function run(
       const key = JSON.stringify(input);
       // Asked before the call so a served-from-cache answer is reported as
       // such: a panel showing "12 calls" is misleading if 11 never left.
-      wasCached = cache.get(key) !== undefined;
-      data = await cache.wrap(key, execute);
+      const hit = cache.get(key);
+      wasCached = hit !== undefined;
+      if (hit !== undefined) {
+        data = hit;
+      } else {
+        data = await execute();
+        // An answer that stored a file is not kept: a second call would get the
+        // data without the references to the file, and a REST caller would have
+        // no way to reach it. Storing again is what it did before caching.
+        if (saved.length === 0) cache.set(key, data);
+      }
     }
     record(wasCached ? "cached" : "ok");
     // After the record: the call did succeed. A result that cannot be encoded
