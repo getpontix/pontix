@@ -89,7 +89,7 @@ inputs, credentials, source kind — and never imports the MCP SDK. The runtime
 turns that declaration into a server. When an upstream service changes, one
 adapter breaks and everything else keeps working.
 
-Read [docs/architecture.md](docs/architecture.md) before adding anything.
+Read [docs/architecture.md](docs/architecture.md) before adding anything. What is planned next is in the [roadmap](docs/roadmap.md).
 
 ## Quick start
 

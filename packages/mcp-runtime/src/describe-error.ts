@@ -1,12 +1,3 @@
-import { PontixError } from "@pontix/core";
-
-/**
- * Errors are surfaced to the model as text, so they must be actionable and
- * must never leak credentials or raw upstream payloads.
- */
-export function describeError(error: unknown): string {
-  if (error instanceof PontixError) {
-    return `[${error.code}] ${error.message}`;
-  }
-  return "[internal_error] The adapter failed unexpectedly. Check the server logs.";
-}
+// The text of an error lives with the engine, which is what produces it. Kept
+// here so the files that have always imported it from this path still do.
+export { describeError } from "./engine/describe-error.js";

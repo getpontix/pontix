@@ -1,14 +1,19 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { LEGACY_ACCOUNT, PontixError, type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { type Adapter, type AdapterSession, type createLogger } from "@pontix/core";
 import { z } from "zod";
 import type { ModuleAccounts } from "./module-accounts.js";
-import { describeError } from "./describe-error.js";
-import { parseWriteGrant, refusal, writeGrantedFor, type ModuleStatus, type ServeOptions } from "./options.js";
+import { buildTools, describeError, parseWriteGrant, qualifiedToolName, type ToolResult } from "./engine/index.js";
+import type { ModuleStatus, ServeOptions } from "./options.js";
 import type { ExternalServerStatus } from "./external/hub.js";
 import type { StatusReporter } from "./report.js";
 
 /**
- * Registering what a module offers on a server, and naming it.
+ * Registering what a module offers on an MCP server.
+ *
+ * Only the MCP half of serving a tool: what to offer, whether a call may run,
+ * which account answers and what is recorded are the engine's, and this turns
+ * what it gives into registrations and its results into MCP answers.
  *
  * Separate from starting a module because the two happen at different rates:
  * starting logs in and is done once, registering is done per connected client.
@@ -35,36 +40,31 @@ export function registerTools(
   const registered: RegisteredTool[] = [];
 
   try {
-    for (const tool of adapter.tools) {
-      const name = qualifiedToolName(adapter.id, tool.name);
-      const origin = { moduleId: adapter.id, qualifiedName: name, toolName: tool.name };
-
-      const refused = refusal(tool, origin, options);
-      if (refused?.gate === "writes") {
-        logger.warn(
-          refused.granted === "nothing"
-            ? "skipping write-capable tool; enable it explicitly with allowWrites"
-            : "skipping write-capable tool; allowWrites names other modules or tools, not this one",
-          { tool: name },
-        );
+    for (const entry of buildTools(adapter, accounts, options, reporter)) {
+      if (entry.kind === "skipped") {
+        const { refusal: refused, name } = entry;
+        if (refused.gate === "writes") {
+          logger.warn(
+            refused.granted === "nothing"
+              ? "skipping write-capable tool; enable it explicitly with allowWrites"
+              : "skipping write-capable tool; allowWrites names other modules or tools, not this one",
+            { tool: name },
+          );
+        } else {
+          // Named in the log, because "a tool is missing" is not a useful thing to
+          // discover, and the kinds are what the operator has to weigh.
+          logger.warn("skipping a tool that returns other people's data; allow it in the control panel, or with allowThirdPartyData", {
+            tool: name,
+            returns: refused.returns.join(", "),
+          });
+        }
         continue;
       }
 
-      if (refused?.gate === "third_party_data") {
-        // Named in the log, because "a tool is missing" is not a useful thing to
-        // discover, and the kinds are what the operator has to weigh.
-        logger.warn("skipping a tool that returns other people's data; allow it in the control panel, or with allowThirdPartyData", {
-          tool: name,
-          returns: refused.returns.join(", "),
-        });
-        continue;
-      }
-
-      const known = accounts.names();
-      const routed = withAccount(tool.input, known, accounts.primary());
-      if (routed === undefined) {
+      const { tool } = entry;
+      if (!tool.routesAccounts) {
         logger.warn("tool input cannot carry an account argument; it always runs against the primary account", {
-          tool: name,
+          tool: tool.name,
         });
       }
 
@@ -72,90 +72,13 @@ export function registerTools(
       // object schema as `inputSchema`. The older signature wants a raw shape and
       // throws "expected a Zod schema or ToolAnnotations" on a `z.object(...)`,
       // which took down the whole server at startup. Covered by server.test.ts.
+      //
+      // The SDK parses the arguments with this schema before it calls the
+      // handler, which is why the handler enters the engine after validation.
       const handle = server.registerTool(
-        name,
-        {
-          description:
-            routed === undefined && known.length > 1
-              ? `${tool.description} Always runs against the primary account.`
-              : tool.description,
-          inputSchema: routed ?? tool.input,
-        },
-        async (raw: unknown) => {
-          // The adapter never sees `account`: it is routing, not input.
-          let input = raw;
-          let asked: string | undefined;
-          if (routed !== undefined && typeof raw === "object" && raw !== null) {
-            const { account: requested, ...rest } = raw as Record<string, unknown>;
-            input = rest;
-            asked = typeof requested === "string" ? requested : undefined;
-          }
-          const startedAt = Date.now();
-          let account: string | undefined;
-          const record = (outcome: "ok" | "error" | "cached", error?: unknown): void => {
-            const described = error === undefined ? undefined : describeError(error);
-            reporter?.record({
-              at: startedAt,
-              module: adapter.id,
-              tool: name,
-              // Absent means the primary account, so a single-account setup
-              // writes exactly what it always did.
-              ...(account === undefined ? {} : { account }),
-              outcome,
-              durationMs: Date.now() - startedAt,
-              ...(error instanceof PontixError ? { code: error.code } : {}),
-              // The mapped message, which for a drifted upstream names the keys
-              // the service actually sent. That is the whole point of recording it.
-              ...(described === undefined ? {} : { detail: described }),
-            });
-          };
-          const fail = (error: unknown) => {
-            record("error", error);
-            return { isError: true, content: [{ type: "text" as const, text: describeError(error) }] };
-          };
-
-          let target: ReturnType<ModuleAccounts["resolve"]>;
-          try {
-            target = accounts.resolve(asked);
-          } catch (error) {
-            return fail(error);
-          }
-          if (!target.primary) account = target.name;
-
-          // Registration let this tool in because some grant matches it; whether
-          // this account is covered can only be asked now.
-          if (!tool.readOnly && !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary(), accounts.boundLegacyPrimary())) {
-            return fail(
-              new PontixError(
-                "not_supported",
-                `Writes are not enabled for account "${target.name}" of ${adapter.id}. ` +
-                  `Grant it with --allow-writes=${adapter.id}:${target.name}, or ${adapter.id} for every account.`,
-              ),
-            );
-          }
-
-          const { runtime } = target;
-          const lease = runtime.borrow();
-          const run = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
-          // Per account: an answer fetched as one account is never served to another.
-          const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
-          const key = JSON.stringify(input);
-          // Asked before the call so a served-from-cache answer is reported as
-          // such: a panel showing "12 calls" is misleading if 11 never left.
-          const wasCached = cache !== undefined && cache.get(key) !== undefined;
-
-          try {
-            const result = cache ? await cache.wrap(key, run) : await run();
-            record(wasCached ? "cached" : "ok");
-            return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
-          } catch (error) {
-            return fail(error);
-          } finally {
-            // Given back whatever happened: a session swapped out while this call
-            // was running is closed only once the last call using it returns.
-            lease.done();
-          }
-        },
+        tool.name,
+        { description: tool.description, inputSchema: tool.inputSchema },
+        async (parsed: unknown) => toCallToolResult(await tool.invokeParsed(parsed)),
       );
       registered.push(handle);
     }
@@ -170,45 +93,12 @@ export function registerTools(
   return registered;
 }
 
-/**
- * The tool's input with an optional `account` added, or undefined when that is
- * not safe to do.
- *
- * Not safe when the input is not a plain object schema (nothing to extend) or
- * already has an `account` of its own, which belongs to the adapter and must
- * reach it untouched. Such a tool still works; it just always runs against the
- * primary account.
- */
-function withAccount(
-  input: z.ZodTypeAny,
-  known: readonly string[],
-  primary: string,
-): z.ZodTypeAny | undefined {
-  // Checked by shape rather than `instanceof`, so a schema built with another
-  // copy of Zod 4 is still recognised. Zod 4 keeps a schema's kind in
-  // `_zod.def.type`; Zod 3's `_def.typeName` no longer exists.
-  //
-  // A refined object is still of type "object" in Zod 4 (Zod 3 wrapped it in
-  // ZodEffects), with the refinement in `checks`. Extending it would hand the
-  // refinement a value carrying `account`, so it is left alone, as before.
-  const object = input as Partial<z.ZodObject<z.ZodRawShape>> & {
-    _zod?: { def?: { type?: string; checks?: readonly unknown[] } };
-  };
-  const def = object._zod?.def;
-  if (def?.type !== "object" || typeof object.extend !== "function") return undefined;
-  if (def.checks !== undefined && def.checks.length > 0) return undefined;
-  if (object.shape !== undefined && "account" in object.shape) return undefined;
-
-  return object.extend({
-    account: z
-      .string()
-      .optional()
-      .describe(
-        `Which account to use. Omit it for the primary account (${primary}). Accounts: ${known.join(", ")}.` +
-          // The old name of the primary account, so callers written against it still work.
-          (known.includes(LEGACY_ACCOUNT) ? "" : ` "${LEGACY_ACCOUNT}" also means the primary account.`),
-      ),
-  });
+function toCallToolResult(result: ToolResult): CallToolResult {
+  if (!result.ok) return { isError: true, content: [{ type: "text" as const, text: result.message }] };
+  // `json` is undefined for a tool that returned nothing. That is passed on
+  // as it always was: the client rejects such a result, and clients depend on
+  // the shape rather than on a text made up here.
+  return { content: [{ type: "text" as const, text: result.json as string }] };
 }
 
 /**
@@ -278,16 +168,4 @@ export function registerStatusTool(
   );
 }
 
-/**
- * The name a client sees. The module prefix keeps two connectors from colliding.
- *
- * Underscore, not a dot: every MCP tool name observed in the wild uses only
- * letters, digits, underscores and dashes, and hosts that re-prefix aggregated
- * tools sanitise anything else. A dot buys nothing and risks being rewritten
- * somewhere downstream, so the separator stays inside the attested charset.
- */
-export function qualifiedToolName(adapterId: string, toolName: string): string {
-  return `${adapterId}_${toolName}`;
-}
-
-export { describeError };
+export { describeError, qualifiedToolName };
