@@ -85,9 +85,12 @@ const CONSENTS: readonly (ThirdPartyConsent | undefined)[] = [
   { shop: { other: ["names"] } },
 ];
 
+// The differences are collected and asserted once: an assertion and a message for
+// each of these many thousand cases is what takes the time, not the comparison.
 describe("the panel and the engine agree on what a rule does", () => {
   it("says a tool is available for an account exactly when the engine would run it, consent and the server's flags included", () => {
     let compared = 0;
+    const wrong: string[] = [];
     for (const accounts of ACCOUNT_SETS) {
       for (const deny of DENIES.slice(0, 8)) {
         for (const allowWrites of GRANTS.slice(0, 4)) {
@@ -110,8 +113,8 @@ describe("the panel and the engine agree on what a rule does", () => {
                       { permissions: policy, allowWrites: flag, allowThirdPartyData, thirdPartyConsent: consent },
                       { slot: isPrimary ? "" : shown.account, primaryName: primary, boundPrimary: writeBinding?.primary ?? primary, legacyPrimary: writeBinding?.legacyDefault ?? !others.includes("default") },
                     );
-                    const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, consent, allowThirdPartyData, writeBinding, tool: tool.name, account: shown.account });
-                    expect(shown.available, where).toBe(decided === undefined);
+                    const where = () => JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, consent, allowThirdPartyData, writeBinding, tool: tool.name, account: shown.account });
+                    if (shown.available !== (decided === undefined)) wrong.push(where());
                     compared += 1;
                   }
                 }
@@ -122,6 +125,7 @@ describe("the panel and the engine agree on what a rule does", () => {
         }
       }
     }
+    expect(wrong.slice(0, 5)).toEqual([]);
     expect(compared).toBeGreaterThan(5000);
   });
 
@@ -141,6 +145,7 @@ describe("the panel and the engine agree on what a rule does", () => {
 
   it("over every combination of rules, grants, flags and accounts", () => {
     let compared = 0;
+    const wrong: string[] = [];
     for (const accounts of ACCOUNT_SETS) {
       for (const deny of DENIES) {
         for (const allowWrites of GRANTS) {
@@ -163,16 +168,16 @@ describe("the panel and the engine agree on what a rule does", () => {
                   boundPrimary: writeBinding?.primary ?? primary,
                   legacyPrimary: writeBinding?.legacyDefault ?? !others.includes("default"),
                 };
-                const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, writeBinding, tool: tool.name, account: shown.account });
+                const where = () => JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, writeBinding, tool: tool.name, account: shown.account });
                 const options = { permissions: policy, allowWrites: flag, allowThirdPartyData: true };
 
                 const decided = refusal(tool, origin, options, calling);
-                expect(shown.blocked, where).toBe(decided?.gate === "denied");
+                if (shown.blocked !== (decided?.gate === "denied")) wrong.push(`blocked ${where()}`);
 
                 // Whether something opens the write, apart from a block: asked of the engine with no denies.
                 const unblocked = refusal(tool, origin, { ...options, permissions: open }, calling);
-                expect(shown.opened !== undefined, where).toBe(!tool.readOnly && unblocked?.gate !== "writes");
-                if (!tool.readOnly && !shown.blocked) expect(decided?.gate === "writes", where).toBe(shown.opened === undefined);
+                if ((shown.opened !== undefined) !== (!tool.readOnly && unblocked?.gate !== "writes")) wrong.push(`opened ${where()}`);
+                if (!tool.readOnly && !shown.blocked && (decided?.gate === "writes") !== (shown.opened === undefined)) wrong.push(`writes ${where()}`);
                 compared += 1;
               }
             }
@@ -181,6 +186,7 @@ describe("the panel and the engine agree on what a rule does", () => {
         }
       }
     }
+    expect(wrong.slice(0, 5)).toEqual([]);
     expect(compared).toBeGreaterThan(5000);
   });
 
