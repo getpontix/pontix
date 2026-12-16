@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
-import { ApiTokensApi, API_TOKEN_BODY_BYTES, apiBaseUrl, panelTokenStore, parseApiTokensRoute, tokenFormModules } from "./api-tokens-api.js";
+import { ApiTokensApi, apiBaseUrl, panelTokenStore, parseApiTokensRoute, tokenFormModules } from "./api-tokens-api.js";
 import { PanelAuth, csrfOk, readCookie, type FrontDoor, type Session } from "./auth.js";
 import { OwnerDoor, type DoorKind } from "./setup.js";
 import { GuideStore, guideAnswer } from "./guide.js";

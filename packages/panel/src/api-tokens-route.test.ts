@@ -178,6 +178,35 @@ describe("GET /api/tokens", () => {
   });
 });
 
+describe("when the connectors cannot be listed", () => {
+  const broken = async () => {
+    await close();
+    // A CLI that fails: `inspect` cannot run, so the module listing throws.
+    writeFileSync(join(dir, "broken-cli"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(dir, "broken-cli"), 0o755);
+    await start({ sources: { cli: join(dir, "broken-cli"), envFile: join(dir, "pontix.env"), statusFile: join(dir, "status.json"), iconDir: join(dir, "icons"), accountsFile: join(dir, "accounts.json") } });
+  };
+
+  it("still lists the tokens, and says the connectors are unavailable, so a leaked token can be revoked", async () => {
+    const made = (await (await make({ name: "leaked", scope: ALL, expiresInDays: null })).json()) as { token: { id: string } };
+    await broken();
+    const response = await fetch(`${base}/api/tokens`, { headers });
+    expect(response.status).toBe(200);
+    const answer = (await response.json()) as { tokens: { id: string }[]; modules: unknown[]; modulesUnavailable?: boolean };
+    expect(answer.tokens.map((token) => token.id)).toEqual([made.token.id]);
+    expect(answer.modules).toEqual([]);
+    expect(answer.modulesUnavailable).toBe(true);
+    expect((await fetch(`${base}/api/tokens/${made.token.id}`, { method: "DELETE", headers })).status).toBe(200);
+  });
+
+  it("keeps refusing to create, with a 503", async () => {
+    await broken();
+    const response = await make({ name: "a", scope: ALL, expiresInDays: null });
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as { error: string }).error).toBe("modules_unavailable");
+  });
+});
+
 describe("POST /api/tokens", () => {
   it("makes a token: the secret is in this answer, the file has its hash, and the list never shows it", async () => {
     const response = await make({ name: "  home automation ", scope: { modules: { wallapop: { tools: ["search_listings"], accounts: ["work"] } }, writes: false }, expiresInDays: 90 });

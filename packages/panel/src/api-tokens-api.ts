@@ -126,15 +126,21 @@ export class ApiTokensApi {
     const file = store.read();
     const now = (this.#options.now ?? Date.now)();
     const form = await this.#form();
-    if (form === undefined) return send(response, 503, { error: "modules_unavailable" });
-    const common = { baseUrl: this.#options.baseUrl, baseUrlIsDefault: this.#options.baseUrlIsDefault, modules: form };
+    // The tokens are listed whatever happens to the connector listing: a token
+    // that leaked must always be visible and revocable. Only the form needs it.
+    const common = {
+      baseUrl: this.#options.baseUrl,
+      baseUrlIsDefault: this.#options.baseUrlIsDefault,
+      modules: form ?? [],
+      ...(form === undefined ? { modulesUnavailable: true } : {}),
+    };
     if (file.state === "unreadable") {
       return send(response, 200, { ...common, state: "unreadable", file: basename(store.path), reason: file.reason, tokens: [], problems: [] });
     }
     send(response, 200, {
       ...common,
       state: "ok",
-      tokens: store.list().map((token) => ({ ...token, expired: token.expiresAt !== undefined && Date.parse(token.expiresAt) <= now })),
+      tokens: store.list().map((token) => describe(token, now)),
       problems: file.problems,
     });
   }
