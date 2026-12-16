@@ -105,6 +105,15 @@ describe("a deny rule, listing", () => {
     expect([...served.keys()].sort()).toEqual(["probe_leak", "probe_people", "probe_send"]);
   });
 
+  it("takes the tool's prefixed name too in a deny, but not in a grant", () => {
+    const listed = (permissions: unknown) =>
+      buildTools(probe, accountsOf(["principal"]), withRules(permissions)).flatMap((entry) => (entry.kind === "served" ? [entry.tool.toolName] : []));
+
+    expect(listed({ probe: { deny: [{ tool: "probe_look" }] } })).not.toContain("look");
+    expect(listed({ probe: { allowWrites: [{ tool: "probe_send", account: "@primary" }] } })).not.toContain("send");
+    expect(listed({ probe: { allowWrites: [{ tool: "send", account: "@primary" }] } })).toEqual(expect.arrayContaining(["look", "send"]));
+  });
+
   it("hides every tool of an access class", () => {
     const options = { allowWrites: true, allowThirdPartyData: true };
     expect([...engine(withRules({ probe: { deny: [{ access: "write" }] } }, options)).served.keys()].sort()).toEqual(["probe_look", "probe_people"]);

@@ -125,7 +125,9 @@ function connectorPolicy(policy: PermissionPolicy | undefined, moduleId: string)
 
 function denies(connector: ConnectorPermissions, tool: ToolShape, origin: ToolOrigin, calling: CallingAccount | undefined): boolean {
   return connector.deny.some((rule) => {
-    if (rule.tool !== undefined && rule.tool !== origin.toolName) return false;
+    // The name a client sees works too: a block that matched nothing because it
+    // was written with the prefix would leave the tool open without a word.
+    if (rule.tool !== undefined && rule.tool !== origin.toolName && rule.tool !== origin.qualifiedName) return false;
     if (rule.access === "read" && !tool.readOnly) return false;
     if (rule.access === "write" && tool.readOnly) return false;
     if (rule.access === "third_party" && tool.thirdPartyData === undefined) return false;

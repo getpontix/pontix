@@ -137,13 +137,20 @@ export function permissionsAtStartup(choice: PanelChoice, path = defaultConfigPa
   if (choice.state === "none") return { policy: NO_PERMISSIONS, problems: [] };
   return {
     policy: DENY_EVERYTHING,
-    problems: [{ path, reason: "exists but cannot be read, so its denies are unknown and no connector tool is served until it can be" }],
+    problems: [{ path, reason: "exists but cannot be read, so its denies are unknown and no connector tool is served; fix the file" }],
   };
 }
 
-/** For a server that names its modules: the file is read once, as the consent is. */
+/**
+ * For a server that names its modules: the file is read once, as the consent is,
+ * so what is wrong in it stays wrong until a restart, and the log says so.
+ */
 export function readPermissions(path = defaultConfigPath()): ParsedPermissions {
-  return permissionsAtStartup(readPanelChoice(path), path);
+  const { policy, problems } = permissionsAtStartup(readPanelChoice(path), path);
+  return {
+    policy,
+    problems: problems.map((problem) => ({ ...problem, reason: `${problem.reason} (read once at start: restart after fixing it)` })),
+  };
 }
 
 export function defaultConfigPath(): string {

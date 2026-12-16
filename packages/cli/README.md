@@ -118,7 +118,7 @@ follows while it runs (with no module named on the command line):
 ```
 
 - `deny` rules block by `access` (`read`, `write`, `third_party`), by `tool` (the
-  connector's own name, without the `wallapop_` prefix) and by `account`; a rule
+  connector's own name, without the `wallapop_` prefix; a deny also takes the prefixed one) and by `account`; a rule
   with several fields needs all of them, and `{}` blocks the connector. A deny
   wins over everything, `--allow-writes` included.
 - `allowWrites` opens one write tool for one account. It does not allow other

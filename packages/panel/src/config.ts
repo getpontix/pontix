@@ -112,8 +112,8 @@ export interface WriteOptions {
   readonly dropMcpServers?: readonly string[];
   /**
    * The `permissions` key to write, for a caller that edits it: `undefined`
-   * removes the key. Absent from the options means the file's value stays byte
-   * for byte as it was, which is what every other write does, so the panel
+   * removes the key. Absent from the options means the file's value is
+   * kept as it was, unparsed, which is what every other write does, so the panel
    * never trims rules it did not touch.
    */
   readonly permissions?: unknown;

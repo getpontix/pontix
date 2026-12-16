@@ -125,7 +125,7 @@ export function watchEnabled(args: {
       // could not be read may be a deny. Said once per version of the file.
       seenFile = NOT_READ;
       if (modulesMoved) seen = NOT_READ;
-      if (warnedAt !== now) args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
+      if (warnedAt !== now) args.logger.warn("the panel config could not be read; keeping the modules and the permissions in force", { path });
       warnedAt = now;
       return;
     }

@@ -157,7 +157,7 @@ write tool for one account, without a restart. The file holds, per connector:
 - A `deny` rule has up to three fields, all optional, all of which must match:
   `access` (`read`, `write` or `third_party`; a tool is read or write by
   `readOnly`, and is also `third_party` when it declares `thirdPartyData`),
-  `tool` (the adapter's own name) and `account`. `{}` denies the connector.
+  `tool` (the adapter's own name; a deny also takes the prefixed one) and `account`. `{}` denies the connector.
 - An `allowWrites` entry needs a `tool` and an `account`. It opens the write gate
   for that tool on that account and nothing else: third-party consent is still
   asked.

@@ -203,6 +203,13 @@ describe("reading the permissions", () => {
     }
   });
 
+  it("says a restart is needed when the file is only read once", () => {
+    const path = write("{ half");
+
+    expect(readPermissions(path).problems[0]?.reason).toContain("restart");
+    expect(permissionsAtStartup(readPanelChoice(path), path).problems[0]?.reason).not.toContain("restart");
+  });
+
   it("is decided by the same function for a server that read the choice itself", () => {
     expect(permissionsAtStartup({ state: "none" }).policy).toBe(NO_PERMISSIONS);
     expect(permissionsAtStartup({ state: "unreadable" }, "/x/panel.json").policy.denyAll).toBe(true);

@@ -212,8 +212,8 @@ describe("following the panel's third-party consent", () => {
 });
 
 describe("following the panel's permissions", () => {
-  let policies: PermissionPolicy[];
-  let order: string[];
+  let policies: PermissionPolicy[] = [];
+  let order: string[] = [];
   const deny = (tool: string) => ({ alpha: { deny: [{ tool }] } });
   const writePermissions = (enabled: string[], permissions: unknown) =>
     write({ enabled, permissions, note: "x".repeat(JSON.stringify(permissions ?? 0).length + order.length) });
