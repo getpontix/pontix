@@ -1,8 +1,9 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
+import { ApiTokensApi, API_TOKEN_BODY_BYTES, apiBaseUrl, panelTokenStore, parseApiTokensRoute, tokenFormModules } from "./api-tokens-api.js";
 import { PanelAuth, csrfOk, readCookie, type FrontDoor, type Session } from "./auth.js";
 import { OwnerDoor, type DoorKind } from "./setup.js";
 import { GuideStore, guideAnswer } from "./guide.js";
@@ -190,6 +191,11 @@ export interface PanelOptions {
    */
   readonly mcp?: McpConnection;
   /**
+   * The REST API's tokens. `index.ts` resolves the file the way `pontix serve`
+   * does, so both read the same one; absent, `api-tokens.json` beside the config.
+   */
+  readonly apiTokens?: ApiTokenStore;
+  /**
    * The panel's external base URL, from `PONTIX_PANEL_PUBLIC_URL` and already
    * validated. When set it is the origin of the OAuth `redirect_uri`; unset keeps
    * the address the panel bound.
@@ -299,9 +305,19 @@ export function createPanel(options: PanelOptions): {
   });
 
   const guide = new GuideStore(options.guideFile ?? join(dirname(options.configPath), "first-run-guide.json"));
+  const base = apiBaseUrl(options.mcp?.url);
+  const apiTokens = new ApiTokensApi({
+    store: options.apiTokens ?? panelTokenStore(join(dirname(options.configPath), "api-tokens.json")),
+    modules: async () => {
+      const config = readConfig(options.configPath);
+      return tokenFormModules(await listModules(config, options.sources, options.secrets), config);
+    },
+    baseUrl: base.url,
+    baseUrlIsDefault: base.isDefault,
+  });
 
   const server = createServer((request, response) => {
-    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers, guide }).catch((error: unknown) => {
+    void handle(request, response, auth, options, flow, loginsInFlight, { updates, releases, icons, container, layer, updater, loginSessions, confirming, humanChecks, mcpServers, guide, apiTokens }).catch((error: unknown) => {
       // panel.json turned unreadable between a route's check and its write:
       // writeConfig refused, so the answer is the same refusal, not a 500.
       if (error instanceof ConfigUnreadableError && !response.headersSent) {
@@ -449,6 +465,7 @@ async function handle(
     readonly humanChecks: HumanChecks;
     readonly mcpServers: McpServersApi;
     readonly guide: GuideStore;
+    readonly apiTokens: ApiTokensApi;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", "http://panel.invalid");
@@ -685,6 +702,19 @@ async function handle(
       csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
       readBody: (limit) => readJson(request, limit),
       allowedHosts: expectedHosts(options.publicUrl, flow.bound),
+    });
+    return;
+  }
+
+  // The REST API's tokens: after the session gate like every route here; a
+  // change also needs the CSRF header, and the secret leaves only in the create answer.
+  const tokensRoute = parseApiTokensRoute(request.method, url.pathname);
+  if (tokensRoute !== undefined) {
+    await registry.apiTokens.handle(tokensRoute, {
+      request,
+      response,
+      csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
+      readBody: (limit) => readJson(request, limit),
     });
     return;
   }
@@ -952,7 +982,12 @@ async function handle(
     // Drift is read from this run only: an `upstream_changed` from before a fix
     // must not raise the alert again. History is for the table.
     const history = mergeHistory(activity.events, readAuditTail(auditPathFor(options.sources.statusFile)));
-    send(response, 200, { ...activity, events: history, drift: drift(activity.events) });
+    // The name of each API token a call names, while the token exists: the
+    // table shows "home automation", not a hex id. A revoked one is shown by id.
+    const tokenNames = Object.fromEntries(
+      registry.apiTokens.namesOf(history.flatMap((event) => (event.tokenId === undefined ? [] : [event.tokenId]))),
+    );
+    send(response, 200, { ...activity, events: history, drift: drift(activity.events), ...(Object.keys(tokenNames).length === 0 ? {} : { tokenNames }) });
     return;
   }
 

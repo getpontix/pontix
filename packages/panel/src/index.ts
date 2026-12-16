@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { SecretStore, defaultAccountsPath, defaultSecretsPath, defaultKeyFilePath, DEFAULT_PANEL_PORT, readFilesServing, resolveSecretKey } from "@pontix/core";
+import { SecretStore, defaultAccountsPath, defaultApiTokensPath, defaultSecretsPath, defaultKeyFilePath, DEFAULT_PANEL_PORT, readFilesServing, resolveSecretKey } from "@pontix/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isLoopback, resolveAuthMode, resolveSecureCookies } from "./mode.js";
 import { credentialedViewUrl, warnInsecureViewUrl } from "./login-view-url.js";
 import { readPublicUrl } from "./oauth.js";
 import { createPanel, inContainer } from "./server.js";
+import { panelTokenStore } from "./api-tokens-api.js";
 import { OwnerAccountStore, ownerAccountPath } from "./owner-account.js";
 import { resetPassword, terminalIo } from "./reset-password.js";
 import { setupBlock } from "./setup.js";
@@ -182,6 +183,8 @@ async function main(): Promise<void> {
       ? {}
       : { sourceUrl: process.env["PONTIX_PANEL_SOURCE_URL"] }),
     configPath,
+    // The file `pontix serve` and `pontix tokens` read, resolved the same way.
+    apiTokens: panelTokenStore(defaultApiTokensPath(process.env, homedir())),
     // The directory `pontix serve` installs external MCP servers under, so a test installs into the same place.
     mcpServersDir: mcpServersRoot(process.env),
     // The same directory the server writes into; the container entrypoint sets it for both.
