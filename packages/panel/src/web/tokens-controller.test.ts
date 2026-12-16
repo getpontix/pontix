@@ -18,7 +18,7 @@ function harness(over: Partial<TokensDeps> = {}) {
   const state = { token: "csrf", tokens: emptyTokensPane() };
   state.tokens.answer = answer();
   const calls = {
-    create: vi.fn<TokensDeps["create"]>(() => Promise.resolve({ ok: true, secret: "pontix_SECRET", token: { ...ROW, name: "new" } } as CreateTokenOutcome)),
+    create: vi.fn<TokensDeps["create"]>(() => Promise.resolve({ ok: true, secret: "pontix_SECRET", token: { ...ROW, id: "new1", name: "new" } } as CreateTokenOutcome)),
     revoke: vi.fn<TokensDeps["revoke"]>(() => Promise.resolve({ ok: true } as RevokeTokenOutcome)),
     load: vi.fn<TokensDeps["load"]>(() => Promise.resolve(answer())),
     toast: vi.fn(),
@@ -114,7 +114,7 @@ describe("creating", () => {
   });
 
   it("keeps the form, says why, and holds no secret when it is refused", async () => {
-    for (const [error, key] of [["tokens_busy", "errBusy"], ["tokens_unreadable", "errUnreadable"], ["unknown_tool", "errGone"], ["500", "errGeneric"], ["unreachable", "errGeneric"]] as const) {
+    for (const [error, key] of [["tokens_busy", "errBusy"], ["tokens_unreadable", "errUnreadable"], ["unknown_tool", "errGone"], ["500", "errGeneric"], ["unreachable", "errUnknown"]] as const) {
       const h = harness({ create: () => Promise.resolve({ ok: false, error }) });
       fill(h);
       await h.controller.submit();
@@ -204,5 +204,65 @@ describe("reading the list", () => {
     await h.controller.refresh();
     expect(h.state.tokens.failed).toBe(true);
     expect(h.state.tokens.answer?.tokens).toHaveLength(1);
+  });
+});
+
+describe("when the answer to a create never came", () => {
+  it("does not claim it was not made: says it is unknown, reads the list and keeps the form", async () => {
+    const h = harness({ create: () => Promise.resolve({ ok: false, error: "unreachable" }) });
+    fill(h);
+    await h.controller.submit();
+    expect(h.state.tokens.formError).toBe("errUnknown");
+    expect(h.state.tokens.formOpen).toBe(true);
+    expect(h.state.tokens.draft.name).toBe("  new  ");
+    expect(h.calls.load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the list after a change that went through", () => {
+  it("drops a revoked row at once, even when reading the list again fails", async () => {
+    const h = harness({ load: () => Promise.resolve(null) });
+    h.controller.askRevoke("ab12");
+    await h.controller.confirmRevoke();
+    expect(h.state.tokens.answer?.tokens).toEqual([]);
+    expect(h.state.tokens.failed).toBe(true);
+  });
+
+  it("adds a created token at once, even when reading the list again fails", async () => {
+    const h = harness({ load: () => Promise.resolve(null) });
+    fill(h);
+    await h.controller.submit();
+    expect(h.state.tokens.answer?.tokens.map((token) => token.name)).toEqual(["home", "new"]);
+  });
+
+  it("retries a read that failed", async () => {
+    const h = harness({ load: () => Promise.resolve(null) });
+    await h.controller.refresh();
+    expect(h.state.tokens.failed).toBe(true);
+    const ok = harness();
+    ok.state.tokens.failed = true;
+    await ok.controller.refresh();
+    expect(ok.state.tokens.failed).toBe(false);
+  });
+});
+
+describe("where the focus goes on an error", () => {
+  it("is the field that is wrong, in every case", async () => {
+    const h = harness();
+    h.controller.openForm();
+    await h.controller.submit();
+    expect(h.calls.focus).toHaveBeenLastCalledWith("name");
+    h.controller.setName("x");
+    await h.controller.submit();
+    expect(h.calls.focus).toHaveBeenLastCalledWith("reach");
+    h.controller.setReach("chosen");
+    await h.controller.submit();
+    expect(h.calls.focus).toHaveBeenLastCalledWith("modules");
+    for (const error of ["tokens_busy", "unknown_tool", "500", "unreachable"]) {
+      const g = harness({ create: () => Promise.resolve({ ok: false, error }) });
+      fill(g);
+      await g.controller.submit();
+      expect(g.calls.focus, error).toHaveBeenLastCalledWith("error");
+    }
   });
 });

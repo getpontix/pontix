@@ -101,6 +101,42 @@ describe("the list", () => {
   });
 });
 
+describe("a list that may be out of date, and one that cannot offer a form", () => {
+  it("says so, with a retry, when a refresh failed and an older answer is on screen", () => {
+    const html = apiAccessInner(state({ failed: true }));
+    expect(html).toContain("may be out of date");
+    expect(html).toContain("data-tk-retry");
+    expect(html).toContain("data-tk-revoke");
+    expect(apiAccessInner(state())).not.toContain("data-tk-retry");
+  });
+
+  it("lists the tokens, says connectors cannot be listed, offers a retry and no creation", () => {
+    const html = apiAccessInner(state({ answer: { ...ANSWER, modules: [], modulesUnavailable: true } }));
+    expect(html).toContain("data-tk-revoke");
+    expect(html).toContain("cannot be listed right now");
+    expect(html).toContain("data-tk-retry");
+    expect(html).not.toContain("data-tk-create");
+    expect(html).not.toContain("data-tk-form");
+  });
+});
+
+describe("the writes badge", () => {
+  const row = (scope: object) => apiAccessInner(state({ answer: { ...ANSWER, tokens: [{ ...ANSWER.tokens[0]!, scope: scope as never }] } }));
+  it("shows only when a chosen tool can write, or that is not known", () => {
+    expect(row({ modules: { wallapop: { tools: ["add_favorite"] } }, writes: true })).toContain("Can change data");
+    expect(row({ modules: "*", writes: true })).toContain("Can change data");
+    expect(row({ modules: { docs: {} }, writes: true })).toContain("Can change data");
+  });
+  it("says writes are on but nothing chosen changes data otherwise", () => {
+    const html = row({ modules: { wallapop: { tools: ["search_listings"] } }, writes: true });
+    expect(html).not.toContain("Can change data");
+    expect(html).toContain("none of its tools changes data");
+  });
+  it("is read only without writes", () => {
+    expect(row({ modules: "*", writes: false })).toContain("Read only");
+  });
+});
+
 describe("the form", () => {
   it("has labelled controls and nothing chosen, not even a reach", () => {
     const html = apiAccessInner(form());
@@ -158,6 +194,12 @@ describe("the form", () => {
     expect(refused).toMatch(/role="alert">Give the token a name/);
     expect(refused).toContain('aria-invalid="true"');
     expect(apiAccessInner(form({}, { creating: true }))).toMatch(/data-tk-submit disabled>Creating…/);
+  });
+
+  it("makes the alert something the focus can land on, and names the token when its outcome is unknown", () => {
+    const html = apiAccessInner(form({ name: "ci" }, { formError: "errUnknown" }));
+    expect(html).toMatch(/id="tkError" tabindex="-1" class="verdict bad" role="alert"/);
+    expect(html).toContain("whether the token “ci” was made");
   });
 
   it("keeps what was typed, escaped", () => {

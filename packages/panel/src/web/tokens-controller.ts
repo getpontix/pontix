@@ -37,7 +37,7 @@ export interface TokensDeps {
   readonly toast: (message: string) => void;
   readonly redraw: () => void;
   /** Puts the focus on a named control after a redraw: where the next keystroke should land. */
-  readonly focus: (key: "create" | "name" | "secret" | "list") => void;
+  readonly focus: (key: "create" | "name" | "secret" | "list" | "reach" | "modules" | "error") => void;
   readonly copy: (text: string) => void;
 }
 
@@ -75,6 +75,9 @@ export function createErrorKey(error: string): FormErrorKey {
       return "errGone";
     case "bad_name":
       return "errName";
+    // No answer at all: the token may well have been made.
+    case "unreachable":
+      return "errUnknown";
     default:
       return "errGeneric";
   }
@@ -157,6 +160,8 @@ export function createTokensController(deps: TokensDeps): TokensController {
       if (refused !== null) {
         pane.formError = refused;
         deps.redraw();
+        // The keyboard goes to what is wrong, not to the page.
+        deps.focus(refused === "errName" ? "name" : refused === "errReach" ? "reach" : "modules");
         return;
       }
       pane.creating = true;
@@ -167,10 +172,15 @@ export function createTokensController(deps: TokensDeps): TokensController {
       if (!outcome.ok) {
         pane.formError = createErrorKey(outcome.error);
         deps.redraw();
+        deps.focus("error");
+        // With no answer, what the server holds is the only truth: show it.
+        if (pane.formError === "errUnknown") await refresh();
         return;
       }
       // The secret lives in `created` until Done, and nowhere else on the page.
       pane.created = { name: outcome.token.name, secret: outcome.secret };
+      // On screen at once, even if reading the list again fails.
+      if (pane.answer !== null && !pane.answer.tokens.some((token) => token.id === outcome.token.id)) pane.answer = { ...pane.answer, tokens: [...pane.answer.tokens, outcome.token] };
       pane.formOpen = false;
       pane.draft = emptyDraft();
       deps.redraw();
@@ -207,6 +217,11 @@ export function createTokensController(deps: TokensDeps): TokensController {
       pane.listError = null;
       deps.redraw();
       const outcome = await deps.revoke(dialog.id, deps.state.token);
+      // A revoke that went through is dropped from the list here, so it does not
+      // wait for (or depend on) reading the list again.
+      if ((outcome.ok || outcome.error === "no_such_token") && pane.answer !== null) {
+        pane.answer = { ...pane.answer, tokens: pane.answer.tokens.filter((token) => token.id !== dialog.id) };
+      }
       if (outcome.ok) {
         deps.toast(deps.t().tokens.revoked);
       } else if (outcome.error === "no_such_token") {

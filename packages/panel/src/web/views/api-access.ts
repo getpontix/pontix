@@ -1,10 +1,12 @@
 import { esc } from "../format.js";
-import { format as fmt } from "../i18n.js";
+import { format as fmt, type Strings } from "../i18n.js";
+import { PRIMARY } from "../permissions-model.js";
 import { stringsFor, type AppState } from "../state.js";
 import {
   EXPIRIES,
   curlExample,
   dateWords,
+  mayChangeData,
   reachWords,
   summaryWords,
   type FormModule,
@@ -43,9 +45,21 @@ export function apiAccessInner(state: AppState): string {
     head +
     addressBlock(state, answer) +
     (pane.created === null ? "" : secretBlock(state, answer)) +
+    (pane.failed ? staleNote(t) : "") +
     (answer.state === "unreadable" ? `<p class="note" role="status">${esc(fmt(t.unreadable, { a: answer.file ?? "api-tokens.json" }))}</p>` : listBlock(state, answer)) +
-    (answer.state === "ok" && pane.created === null ? (pane.formOpen ? formBlock(state, answer) : createButton(state)) : "")
+    (answer.state === "ok" && answer.modulesUnavailable === true ? unavailableNote(t) : "") +
+    (answer.state === "ok" && answer.modulesUnavailable !== true && pane.created === null ? (pane.formOpen ? formBlock(state, answer) : createButton(state)) : "")
   );
+}
+
+/** What is on screen is the last answer that came; say so when the newest read did not. */
+function staleNote(t: Strings["tokens"]): string {
+  return `<p class="note" role="status">${esc(t.staleList)} <button type="button" class="quiet narrow" data-tk-retry>${esc(t.retry)}</button></p>`;
+}
+
+/** The tokens are listed, the form is not: without the connectors there is nothing to choose from. */
+function unavailableNote(t: Strings["tokens"]): string {
+  return `<p class="note" role="status">${esc(t.modulesUnavailable)} <button type="button" class="quiet narrow" data-tk-retry>${esc(t.retry)}</button></p>`;
 }
 
 function addressBlock(state: AppState, answer: TokensAnswer): string {
@@ -100,11 +114,20 @@ function row(state: AppState, token: TokenRow, modules: readonly FormModule[]): 
       : fmt(token.expired ? t.expiredOn : t.expiresOn, { a: dateWords(token.expiresAt, locale) });
   return (
     `<li class="tkrow${token.expired ? " expired" : ""}"><div class="tkmain"><strong>${esc(token.name)}</strong>` +
-    `<span class="tag${token.scope.writes ? " writes" : ""}">${esc(token.scope.writes ? t.accessWrite : t.accessRead)}</span></div>` +
+    accessTag(token, modules, t) +
+    `</div>` +
     `<div class="tkreach">${esc(t.reach)}: ${esc(reachWords(token.scope, t, modules))}</div>` +
     `<div class="tkmeta">${esc(fmt(t.createdOn, { a: dateWords(token.createdAt, locale) }))} · ${token.expired ? `<strong>${esc(expiry)}</strong>` : esc(expiry)}</div>` +
     `<button type="button" class="quiet narrow" data-tk-revoke="${esc(token.id)}" aria-label="${esc(fmt(t.revokeAria, { a: token.name }))}">${esc(t.revoke)}</button></li>`
   );
+}
+
+/** "Can change data" only where a tool it reaches can; writes allowed over read-only tools says so. */
+function accessTag(token: TokenRow, modules: readonly FormModule[], t: Strings["tokens"]): string {
+  if (!token.scope.writes) return `<span class="tag">${esc(t.accessRead)}</span>`;
+  return mayChangeData(token.scope.modules, modules)
+    ? `<span class="tag writes">${esc(t.accessWrite)}</span>`
+    : `<span class="tag">${esc(t.accessWriteNone)}</span>`;
 }
 
 function createButton(state: AppState): string {
@@ -118,14 +141,14 @@ function formBlock(state: AppState, answer: TokensAnswer): string {
 
   const expiryNames = { "30": t.expiry30, "90": t.expiry90, "365": t.expiry365, never: t.expiryNever } as const;
   const reach =
-    `<fieldset><legend>${esc(t.reachLegend)}</legend>` +
+    `<fieldset id="tkReach" tabindex="-1"><legend>${esc(t.reachLegend)}</legend>` +
     `<label class="check"><input type="radio" name="tk-reach" value="chosen" data-tk-reach${draft.reach === "chosen" ? " checked" : ""}> ${esc(t.reachChosen)}</label>` +
     `<label class="check"><input type="radio" name="tk-reach" value="all" data-tk-reach${draft.reach === "all" ? " checked" : ""}> ${esc(t.reachEverything)}</label></fieldset>`;
 
   const modules =
     draft.reach !== "chosen"
       ? ""
-      : `<fieldset><legend>${esc(t.modulesLegend)}</legend>` +
+      : `<fieldset id="tkModules" tabindex="-1"><legend>${esc(t.modulesLegend)}</legend>` +
         (answer.modules.length === 0
           ? `<p class="hint inline">${esc(t.noModules)}</p>`
           : answer.modules.map((module) => moduleChoice(state, module)).join("")) +
@@ -150,7 +173,7 @@ function formBlock(state: AppState, answer: TokensAnswer): string {
     `</select></div>` +
     (draft.expiry === "never" ? `<p class="hint inline">${esc(t.expiryNeverWarn)}</p>` : "") +
     `<div class="tksummary"><h4>${esc(t.summaryTitle)}</h4>${summary}</div>` +
-    (formError === null ? "" : `<p class="verdict bad" role="alert">${esc(t[formError])}</p>`) +
+    (formError === null ? "" : `<p id="tkError" tabindex="-1" class="verdict bad" role="alert">${esc(formError === "errUnknown" ? fmt(t.errUnknown, { a: draft.name.trim() }) : t[formError])}</p>`) +
     `<div class="macts"><button type="submit" class="primary narrow" data-tk-submit${creating ? " disabled" : ""}>${esc(creating ? t.creating : t.create)}</button>` +
     `<button type="button" class="quiet narrow" data-tk-cancel>${esc(t.cancel)}</button></div></form>`
   );
@@ -185,7 +208,7 @@ function moduleChoice(state: AppState, module: FormModule): string {
       : `<fieldset class="limit"><legend>${esc(fmt(t.accountsLegend, { a: module.name }))}</legend><p class="hint inline">${esc(t.accountsHint)}</p>` +
         module.accounts
           .map((account) => {
-            const stored = account.primary ? "@primary" : account.name;
+            const stored = account.primary ? PRIMARY : account.name;
             return (
               `<label class="check"><input type="checkbox" data-tk-account="${id}" data-tk-name-of="${esc(stored)}"${choice.accounts.includes(stored) ? " checked" : ""}> ` +
               `${esc(account.name)}${account.primary ? ` <span class="tag">${esc(t.mainAccount)}</span>` : ""}</label>`

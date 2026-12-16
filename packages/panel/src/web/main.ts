@@ -208,7 +208,13 @@ const tokensPane = createTokensController({
     const target =
       key === "name"
         ? document.querySelector<HTMLElement>("#tkName")
-        : key === "secret"
+        : key === "reach"
+          ? document.querySelector<HTMLElement>("#tkReach")
+          : key === "modules"
+            ? document.querySelector<HTMLElement>("#tkModules")
+            : key === "error"
+              ? document.querySelector<HTMLElement>("#tkError")
+              : key === "secret"
           ? document.querySelector<HTMLElement>("#tkSecretTitle")
           : key === "create"
             ? (document.querySelector<HTMLElement>("[data-tk-create]") ?? document.querySelector<HTMLElement>("#apiAccessTitle"))
@@ -225,13 +231,13 @@ function redrawTokens(): void {
   const focused = document.activeElement instanceof HTMLElement ? focusId(document.activeElement) : null;
   section.innerHTML = apiAccessInner(state);
   wireTokens(section);
-  if (focused !== null) [...section.querySelectorAll<HTMLElement>("input,select,button,h2,h3")].find((candidate) => focusId(candidate) === focused)?.focus({ preventScroll: true });
+  if (focused !== null) [...section.querySelectorAll<HTMLElement>("input,select,button,h2,h3,fieldset,p")].find((candidate) => focusId(candidate) === focused)?.focus({ preventScroll: true });
 }
 
 /** What identifies a control of the section across a redraw. */
 function focusId(element: HTMLElement): string | null {
-  if (["tkName", "tkExpiry", "tkSecretTitle", "apiAccessTitle"].includes(element.id)) return element.id;
-  for (const name of ["data-tk-reach", "data-tk-writes", "data-tk-module", "data-tk-tool", "data-tk-account", "data-tk-revoke", "data-tk-create"]) {
+  if (["tkName", "tkExpiry", "tkSecretTitle", "apiAccessTitle", "tkReach", "tkModules", "tkError"].includes(element.id)) return element.id;
+  for (const name of ["data-tk-reach", "data-tk-writes", "data-tk-module", "data-tk-tool", "data-tk-account", "data-tk-revoke", "data-tk-create", "data-tk-retry"]) {
     if (element.hasAttribute(name)) return `${name}:${element.getAttribute(name) ?? ""}:${element.getAttribute("data-tk-name-of") ?? ""}:${element instanceof HTMLInputElement && name === "data-tk-reach" ? element.value : ""}`;
   }
   return null;
@@ -244,6 +250,7 @@ function wireTokens(section: HTMLElement): void {
     if (state.tokens.answer !== null) void copyToClipboard(state.tokens.answer.baseUrl);
   });
   section.querySelector("[data-tk-create]")?.addEventListener("click", () => tokensPane.openForm());
+  for (const retry of section.querySelectorAll("[data-tk-retry]")) retry.addEventListener("click", () => void tokensPane.refresh());
   section.querySelector("[data-tk-cancel]")?.addEventListener("click", () => tokensPane.cancelForm());
   section.querySelector("[data-tk-done]")?.addEventListener("click", () => tokensPane.done());
   section.querySelector("[data-tk-copy-secret]")?.addEventListener("click", () => tokensPane.copySecret());
