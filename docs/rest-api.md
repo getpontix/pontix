@@ -29,7 +29,9 @@ pontix tokens list                 # id, name, scope, dates; never the secret
 pontix tokens revoke <id>          # stops working on the next request
 ```
 
-Tokens live in `api-tokens.json`, beside `panel.json` (or where `PONTIX_API_TOKENS_FILE` says). The server reads the file again when it changes, so a token made or revoked applies at once, without a restart. If the file cannot be read, no token is valid, and nothing overwrites it.
+Tokens live in `api-tokens.json`, beside `panel.json` (or where `PONTIX_API_TOKENS_FILE` says). The server reads the file again when it changes, so a token made or revoked applies at once, without a restart. If the file cannot be read, no token is valid, and nothing overwrites it. An entry in the file that is not understood is ignored, so no token is valid for it, and `pontix tokens list` names it on stderr; it is kept as it is when the file is rewritten.
+
+The CLI and the panel can change the file at the same time, so a change holds a lock file (`api-tokens.json.lock`, beside it) while it reads and writes. It waits up to 5 seconds for another process; if it still cannot get the lock it stops with an error and changes nothing. A lock left by a process that is gone, or older than 30 seconds, is taken over. If a change keeps failing and nothing is running, delete that file.
 
 | Flag | Meaning |
 | --- | --- |
@@ -41,6 +43,8 @@ Tokens live in `api-tokens.json`, beside `panel.json` (or where `PONTIX_API_TOKE
 | `--expires 30d` | Hours, days or weeks: `12h`, `30d`, `2w`. Without it, never |
 
 `--tool` and `--account` narrow one module, so they need exactly one `--module`. For several modules with different limits, make one token each.
+
+The command refuses what it does not understand before it makes anything: an unknown option (`--expire`), a stray argument, and the `--flag=value` form (write `--expires 30d`). A typo cannot give a wider token or one that never expires.
 
 ## What a scope does
 
@@ -70,7 +74,7 @@ A call answers 200:
 
 `data` is what the tool returned, `account` the account that answered (absent for an external server's tool), `cached` whether nothing went upstream. To use another account, add `"account": "work"` to the body, as MCP does.
 
-The body must be `application/json` (415 otherwise), at most 1 MiB (413), and valid JSON (400). An empty body means no arguments. Every response is `Cache-Control: no-store`. There are no CORS headers: this API is for programs, not for pages in a browser.
+The body must be `application/json` (415 otherwise), at most 1 MiB (413), and valid JSON (400). An empty body means no arguments, and so does a POST with no body and no `Content-Type` at all; a body of another type, or with no type, is a 415. A chunked body over the limit gets the 413 as well: the rest of it is read and dropped for a moment (up to 1 MiB more) before the connection is closed. Every response is `Cache-Control: no-store`. There are no CORS headers: this API is for programs, not for pages in a browser.
 
 ## Downloads
 
@@ -102,7 +106,9 @@ Who may fetch a file follows the scope. The area names the module (`telegram`) a
 - A token limited to accounts gets only the files of those accounts.
 - A token limited to tools gets only the files those tools saved. Files saved before the tool was recorded are not given to such a token: it fails closed.
 
-A file that is missing, expired, not yours to fetch or named wrongly is the same plain 404. The tool is a name, so a file saved under an account that was renamed later keeps the old name in its area: a scope written with the new name does not match it.
+A file that is missing, expired, not yours to fetch or named wrongly is the same plain 404, and so is a malformed percent escape. The area may be written encoded (`telegram%40work`) or as is (`telegram@work`).
+
+A call that stores a file is not cached, even for a tool that is normally cached, so that every call returns the references to the file it stored. The tool is a name, so a file saved under an account that was renamed later keeps the old name in its area: a scope written with the new name does not match it.
 
 ## OpenAPI
 
@@ -131,7 +137,7 @@ A failure is `{ "error": { "code", "message", "reason?", "retryAfterMs?" } }`. T
 
 **`outcome_unknown` means do not retry.** The request was sent once and not repeated, because repeating it was not safe: the service may have done it. Look at its state first.
 
-A call waits for a module's request limit as MCP does, but at most about 10 seconds. Past that it answers 429 without running, and without using a slot it did not need. MCP's wait is unchanged. That limit on the wait is only for the first request: once a call has sent something it is left to finish, so a 429 of this kind always means nothing was sent.
+A call waits for a module's request limit as MCP does, but at most about 10 seconds from the start of the call: it is a deadline for the first request to go, not waiting added up. Past that it answers 429 without running, and without using a slot it did not need. MCP's wait is unchanged. That limit on the wait is only for the first request: once a call has sent something it is left to finish, so a 429 of this kind always means nothing was sent.
 
 ## Behind a proxy
 
