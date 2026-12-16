@@ -1,5 +1,6 @@
 import type { FieldConfirmation } from "../confirmations.js";
 import { AREA, REF } from "./download.js";
+import type { TokensAnswer, TokenRow } from "./tokens-model.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, GuideAnswer, LoginEvent, PanelModule, PontixUpdateAnswer, StartupInstallStatus, UpdatesAnswer, UploadAnswer } from "./contract.js";
 
 export type { LoginEvent };
@@ -831,5 +832,43 @@ export async function finishGuide(token: string | null): Promise<boolean> {
     return response.ok;
   } catch {
     return false;
+  }
+}
+
+/** The API tokens and what the form can choose from. Null when it cannot be read. */
+export async function loadTokens(): Promise<TokensAnswer | null> {
+  try {
+    return await readOrNull<TokensAnswer>("/api/tokens");
+  } catch {
+    return null;
+  }
+}
+
+export type CreateTokenOutcome =
+  | { readonly ok: true; readonly secret: string; readonly token: TokenRow }
+  | { readonly ok: false; readonly error: string };
+
+/** The one answer that carries a secret. It is handed on to the caller and not kept here. */
+export async function createToken(body: unknown, token: string | null): Promise<CreateTokenOutcome> {
+  try {
+    const response = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json", ...header(token) }, body: JSON.stringify(body) });
+    const answer = (await response.json().catch(() => ({}))) as { secret?: unknown; token?: TokenRow; error?: unknown };
+    if (response.ok && typeof answer.secret === "string" && answer.token !== undefined) return { ok: true, secret: answer.secret, token: answer.token };
+    return { ok: false, error: typeof answer.error === "string" ? answer.error : String(response.status) };
+  } catch {
+    return { ok: false, error: "unreachable" };
+  }
+}
+
+export type RevokeTokenOutcome = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export async function revokeToken(id: string, token: string | null): Promise<RevokeTokenOutcome> {
+  try {
+    const response = await fetch(`/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE", headers: header(token) });
+    if (response.ok) return { ok: true };
+    const answer = (await response.json().catch(() => ({}))) as { error?: unknown };
+    return { ok: false, error: typeof answer.error === "string" ? answer.error : String(response.status) };
+  } catch {
+    return { ok: false, error: "unreachable" };
   }
 }

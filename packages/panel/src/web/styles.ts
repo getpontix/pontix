@@ -344,6 +344,36 @@ export const STYLES = `
   #mcpDialog .dialog p{overflow-wrap:anywhere}
   #mcpDialog .dialog .tdesc{white-space:pre-wrap}
 
+  /* ── API access (Connect pane) ──────────────────────────────────────── */
+  .api-access{margin:2.4rem 0 0;padding-top:1.4rem;border-top:1px solid var(--hairline-strong)}
+  .api-access h2{margin:0 0 .3rem;font-size:1.15rem}
+  .api-access h2:focus-visible,.api-access h3:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px}
+  .api-access .sub{margin-bottom:1rem;font-family:var(--display);font-size:.85rem}
+  .api-access a{color:var(--accent-bright);text-decoration:underline;text-underline-offset:.15em}
+  .tokens{list-style:none;margin:1rem 0 0;padding:0}
+  .tkrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.2rem .8rem;align-items:start;padding:.8rem 0;border-bottom:1px solid var(--hairline)}
+  .tkrow>.quiet.narrow{grid-column:2;grid-row:1 / span 3;margin:0}
+  .tkmain{display:flex;flex-wrap:wrap;gap:.2rem .6rem;align-items:baseline;overflow-wrap:anywhere}
+  .tkreach,.tkmeta{font-size:.8rem;color:var(--ink-soft);overflow-wrap:anywhere}
+  .tkmeta{font-family:var(--mono);font-size:.74rem;color:var(--ink-faint)}
+  .tkrow.expired .tkmain strong{text-decoration:line-through}
+  .tag{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.05rem .4rem;border:1px solid var(--hairline-strong);border-radius:2px;color:var(--ink-soft);white-space:nowrap}
+  .tag.writes{border-color:var(--warn);color:var(--warn)}
+  .tksecret{margin:1rem 0;padding:1rem 1.1rem;border:1px solid var(--accent);border-radius:2px;background:var(--rail)}
+  .tksecret h3{margin:0 0 .4rem;font-size:1rem}
+  .tksecret .secret{user-select:all;overflow-wrap:anywhere}
+  .tksecret pre{margin:0;padding:.7rem .9rem;background:var(--ground);border:1px solid var(--hairline-strong);border-radius:2px;font-family:var(--mono);font-size:.76rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .mform fieldset.limit{margin:.4rem 0 .6rem 1.6rem;min-width:0}
+  .mform fieldset{min-width:0}
+  .mform .kv label.k{margin:0}
+  .mform .check{align-items:flex-start}
+  .mform .check input{margin-top:.25rem}
+  .mform .check code{overflow-wrap:anywhere}
+  .tksummary{margin:.8rem 0 0;padding:.6rem .8rem;border-left:2px solid var(--accent);background:var(--rail)}
+  .tksummary h4{margin:0 0 .3rem;font-size:.85rem}
+  .tksummary p{margin:.2rem 0;font-size:.85rem;overflow-wrap:anywhere}
+  .origin.api{color:var(--warn)}
+
   /* ── Pontix update ──────────────────────────────────────────────────── */
   .updatebar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.4rem .8rem;padding:.55rem 1rem;background:var(--raised);border-top:1px solid var(--accent);font-family:var(--mono);font-size:.78rem;color:var(--ink);z-index:5}
   .updatebar .quiet.narrow{margin:0;padding:.15rem .6rem}

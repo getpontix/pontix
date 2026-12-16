@@ -31,6 +31,9 @@ import {
   startSignIn,
   setToolConsent,
   changePermissions,
+  createToken,
+  loadTokens,
+  revokeToken,
   switchModule,
   ConfigUnreadableError,
   uninstallModule,
@@ -59,6 +62,8 @@ import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from 
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
 import { permissionDialogMarkup } from "./views/permissions.js";
+import { apiAccessInner, tokenDialogMarkup } from "./views/api-access.js";
+import { createTokensController } from "./tokens-controller.js";
 import { createPermissionController } from "./permissions-controller.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
@@ -104,6 +109,7 @@ function goTo(section: Section): void {
     return;
   }
   if (section !== "connect") return;
+  void tokensPane.refresh();
   void loadConnect().then((answer) => {
     // Left again before the answer came back: do not keep what nobody asked for.
     if (state.section !== "connect") return;
@@ -119,12 +125,12 @@ function forgetConnect(): void {
 }
 
 /** Puts text on the clipboard. It can fail (no permission, or a page that is not a secure context), and the person is told. */
-async function copyToClipboard(text: string | undefined): Promise<void> {
+async function copyToClipboard(text: string | undefined, done?: string): Promise<void> {
   const t = stringsFor(state);
   try {
     if (text === undefined) throw new Error("nothing to copy");
     await navigator.clipboard.writeText(text);
-    toast(t.connectCopied);
+    toast(done ?? t.connectCopied);
   } catch {
     toast(t.connectCopyFailed);
   }
@@ -182,6 +188,91 @@ const permissions = createPermissionController({
   reload: () => void load(),
   refusedAsUnreadable: (error) => refusedAsUnreadable(error),
 });
+
+/**
+ * The API access controls' actions. What they decide lives in tokens-controller.ts.
+ * Only that section is redrawn, so the MCP token above it keeps what is revealed.
+ */
+const tokensPane = createTokensController({
+  state,
+  load: loadTokens,
+  create: createToken,
+  revoke: revokeToken,
+  t: () => stringsFor(state),
+  toast,
+  redraw: () => {
+    if (state.section === "connect") redrawTokens();
+    renderMcpDialog();
+  },
+  focus: (key) => {
+    const target =
+      key === "name"
+        ? document.getElementById("tkName")
+        : key === "secret"
+          ? document.getElementById("tkSecretTitle")
+          : key === "create"
+            ? (document.querySelector<HTMLElement>("[data-tk-create]") ?? document.getElementById("apiAccessTitle"))
+            : document.getElementById("apiAccessTitle");
+    target?.focus({ preventScroll: false });
+  },
+  copy: (text) => void copyToClipboard(text, stringsFor(state).tokens.copied),
+});
+
+/** Draws the API access section again, keeping the control that has the focus. */
+function redrawTokens(): void {
+  const section = document.getElementById("apiAccess");
+  if (section === null) return;
+  const focused = document.activeElement instanceof HTMLElement ? focusId(document.activeElement) : null;
+  section.innerHTML = apiAccessInner(state);
+  wireTokens(section);
+  if (focused !== null) [...section.querySelectorAll<HTMLElement>("input,select,button,h2,h3")].find((candidate) => focusId(candidate) === focused)?.focus({ preventScroll: true });
+}
+
+/** What identifies a control of the section across a redraw. */
+function focusId(element: HTMLElement): string | null {
+  if (["tkName", "tkExpiry", "tkSecretTitle", "apiAccessTitle"].includes(element.id)) return element.id;
+  for (const name of ["data-tk-reach", "data-tk-writes", "data-tk-module", "data-tk-tool", "data-tk-account", "data-tk-revoke", "data-tk-create"]) {
+    if (element.hasAttribute(name)) return `${name}:${element.getAttribute(name) ?? ""}:${element.getAttribute("data-tk-name-of") ?? ""}:${element instanceof HTMLInputElement && name === "data-tk-reach" ? element.value : ""}`;
+  }
+  return null;
+}
+
+/** Binds the section's controls. The inputs report to the controller; nothing here decides. */
+function wireTokens(section: HTMLElement): void {
+  const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
+  section.querySelector("[data-tk-copy-url]")?.addEventListener("click", () => {
+    if (state.tokens.answer !== null) void copyToClipboard(state.tokens.answer.baseUrl);
+  });
+  section.querySelector("[data-tk-create]")?.addEventListener("click", () => tokensPane.openForm());
+  section.querySelector("[data-tk-cancel]")?.addEventListener("click", () => tokensPane.cancelForm());
+  section.querySelector("[data-tk-done]")?.addEventListener("click", () => tokensPane.done());
+  section.querySelector("[data-tk-copy-secret]")?.addEventListener("click", () => tokensPane.copySecret());
+  section.querySelector("[data-tk-copy-example]")?.addEventListener("click", () => tokensPane.copyExample());
+  for (const button of section.querySelectorAll("[data-tk-revoke]")) {
+    button.addEventListener("click", () => tokensPane.askRevoke(attr(button, "data-tk-revoke")));
+  }
+  const form = section.querySelector<HTMLFormElement>("[data-tk-form]");
+  if (form === null) return;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void tokensPane.submit();
+  });
+  // Escape puts the form away, as it does a dialog.
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") tokensPane.cancelForm();
+  });
+  form.querySelector<HTMLInputElement>("[data-tk-name]")?.addEventListener("input", (event) => tokensPane.setName((event.target as HTMLInputElement).value));
+  form.querySelector<HTMLSelectElement>("[data-tk-expiry]")?.addEventListener("change", (event) => tokensPane.setExpiry((event.target as HTMLSelectElement).value));
+  form.querySelector<HTMLInputElement>("[data-tk-writes]")?.addEventListener("change", (event) => tokensPane.setWrites((event.target as HTMLInputElement).checked));
+  for (const radio of form.querySelectorAll<HTMLInputElement>("[data-tk-reach]")) radio.addEventListener("change", () => tokensPane.setReach(radio.value));
+  for (const box of form.querySelectorAll<HTMLInputElement>("[data-tk-module]")) box.addEventListener("change", () => tokensPane.toggleModule(attr(box, "data-tk-module")));
+  for (const box of form.querySelectorAll<HTMLInputElement>("[data-tk-tool]")) {
+    box.addEventListener("change", () => tokensPane.toggleTool(attr(box, "data-tk-tool"), attr(box, "data-tk-name-of")));
+  }
+  for (const box of form.querySelectorAll<HTMLInputElement>("[data-tk-account]")) {
+    box.addEventListener("change", () => tokensPane.toggleAccount(attr(box, "data-tk-account"), attr(box, "data-tk-name-of")));
+  }
+}
 
 /**
  * Which control of the permission controls an element is, by what it stands for.
@@ -256,7 +347,7 @@ function syncMcpForm(): void {
 function renderMcpDialog(): void {
   const dialog = el("mcpDialog");
   // One dialog element serves both: they are never open together.
-  const markup = mcpDialogMarkup(state) || permissionDialogMarkup(state);
+  const markup = mcpDialogMarkup(state) || permissionDialogMarkup(state) || tokenDialogMarkup(state);
   dialog.innerHTML = markup;
   dialog.classList.toggle("hidden", markup === "");
   dialog.querySelector("[data-dialog-confirm]")?.addEventListener("click", () => void closeOrConfirmDialog(true));
@@ -266,6 +357,11 @@ function renderMcpDialog(): void {
 }
 
 async function closeOrConfirmDialog(confirm: boolean): Promise<void> {
+  if (state.tokens.dialog !== null) {
+    if (confirm) await tokensPane.confirmRevoke();
+    else tokensPane.closeDialog();
+    return;
+  }
   if (state.perm.dialog !== null) {
     if (confirm) await permissions.confirmDialog();
     else permissions.closeDialog();
@@ -279,7 +375,7 @@ el("mcpDialog").addEventListener("click", (event) => {
   if (event.target === event.currentTarget) void closeOrConfirmDialog(false);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && (state.mcp.dialog !== null || state.perm.dialog !== null)) void closeOrConfirmDialog(false);
+  if (event.key === "Escape" && (state.mcp.dialog !== null || state.perm.dialog !== null || state.tokens.dialog !== null)) void closeOrConfirmDialog(false);
 });
 
 function wirePickerRows(view: HTMLElement, id: string): void {
@@ -535,6 +631,8 @@ function renderView(): void {
 
   if (state.section === "connect") {
     wireConnect(view);
+    const api = document.getElementById("apiAccess");
+    if (api !== null) wireTokens(api);
     return;
   }
 

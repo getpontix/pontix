@@ -2,6 +2,7 @@ import { CLIENTS, CLIENT_LABELS, MASK, PLACEHOLDER, PLATFORMS, isLoopbackUrl, sn
 import { esc } from "../format.js";
 import { format as fmt } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
+import { apiAccessSection } from "./api-access.js";
 
 /** The token to put in a snippet: the real one, the mask, or the placeholder when the panel has none. */
 export function tokenFor(state: AppState, reveal: boolean): string {
@@ -93,7 +94,8 @@ export function commandNotes(state: AppState, url: string): string {
 export function connectView(state: AppState): string {
   const t = stringsFor(state);
   const head = `<div class="bar"><h1>${esc(t.connectTitle)}</h1></div><p class="sub">${esc(t.connectSub)}</p>`;
-  return head + connectPanel(state);
+  // API access sits only here, not in the first-run guide that reuses `connectPanel`.
+  return head + connectPanel(state) + apiAccessSection(state);
 }
 
 /**
