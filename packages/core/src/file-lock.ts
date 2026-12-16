@@ -49,8 +49,11 @@ export function withFileLock<T>(lockPath: string, run: () => T, options: FileLoc
 
   for (;;) {
     if (tryCreate(lockPath, owner)) break;
-    if (breakIfStale(lockPath, staleMs, alive)) continue;
+    const gone = breakIfStale(lockPath, staleMs, alive);
+    // Asked on every turn, also after a lock that looked gone: whatever keeps
+    // the file from being made, the wait is bounded.
     if (Date.now() >= deadline) throw new FileLockTimeoutError(lockPath, waitMs);
+    if (gone) continue;
     sleep(pollMs);
   }
   try {
@@ -89,11 +92,12 @@ function tryCreate(lockPath: string, owner: string): boolean {
  * what it moved and puts it back.
  */
 function breakIfStale(lockPath: string, staleMs: number, alive: (pid: number) => boolean): boolean {
-  const content = readOrUndefined(lockPath);
-  if (content === undefined) return true;
   const info = statOrUndefined(lockPath);
   if (info === undefined) return true;
-  const holder = /^(\d+)@(.*):[0-9a-f]+$/.exec(content);
+  // Not readable is not gone: a lock another user left (root beside the panel's
+  // user) is there, its holder unknown, and only its age can say it is stale.
+  const content = readOrUndefined(lockPath);
+  const holder = content === undefined ? null : /^(\d+)@(.*):[0-9a-f]+$/.exec(content);
   const goneHolder = holder !== null && holder[2] === hostname() && !alive(Number(holder[1]));
   if (!goneHolder && Date.now() - info.mtimeMs <= staleMs) return false;
 
@@ -104,7 +108,7 @@ function breakIfStale(lockPath: string, staleMs: number, alive: (pid: number) =>
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
     throw error;
   }
-  if (readOrUndefined(aside) === content) {
+  if (readOrUndefined(aside) === content && statOrUndefined(aside)?.ino === info.ino) {
     unlinkQuietly(aside);
     return true;
   }
@@ -136,11 +140,12 @@ function readOrUndefined(path: string): string | undefined {
   }
 }
 
-function statOrUndefined(path: string): { readonly mtimeMs: number } | undefined {
+function statOrUndefined(path: string): { readonly mtimeMs: number; readonly ino: number } | undefined {
   try {
     return statSync(path);
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 
