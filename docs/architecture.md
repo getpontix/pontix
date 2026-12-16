@@ -80,6 +80,10 @@ client needs a single entry however many connectors are installed. It owns:
 - error mapping, so raw upstream payloads and credentials never reach the model
 - per-module startup boundaries, and the `pontix_status` tool that reports them
 
+Most of that list, from validation to error mapping, is the tool engine's, which
+lives inside this package (next section). What is left for MCP is registering
+tools on a server and shaping answers for a client.
+
 Adapter authors never edit this package.
 
 External MCP servers (`mcpServers` in `panel.json`) go through a write gate of
@@ -92,6 +96,48 @@ tool without a confirmation, as it does for connectors. A tool whose
 confirmation stopped matching (or that stopped being read-only) is withdrawn and
 reported as `needsConsent` in `pontix_status` (the names last seen read-only are kept per server in `state.json` under its install directory, so a hint lost while Pontix was down is still noticed), and the call is refused rather
 than forwarded; the runtime never edits `panel.json`, the panel asks again.
+
+#### The tool engine
+
+Running a tool is one job and speaking MCP is another, so they are separate
+inside this package. The engine (`packages/mcp-runtime/src/engine/`) takes the
+tools of a module and runs a call. It owns:
+
+- which tools are served at all, and the one permission policy that decides it:
+  the write gate (per account), and the third-party-data consent
+- validating input against the tool's schema, and the optional `account`
+  argument that routes a call
+- which account answers, the per-account cache, the session lease and its
+  return, timing, and the record of what happened (status file and audit log)
+- turning every failure into one result: a code, a retry hint when there is one,
+  and the text that is safe to show. An error that is not a `PontixError` is
+  reduced to a generic text and its own message never leaves the engine
+
+An **access adapter** owns the opposite half: how a request arrives and how an
+answer looks. The MCP one (`tools.ts`) asks the engine for the tools, registers
+each on an `McpServer` with the engine's name, description and schema, and turns
+a result into a `CallToolResult`. It keeps no routing, permission, cache or
+event logic. **MCP is the only access path today.** Nothing else calls the
+engine yet; the [roadmap](roadmap.md) says what is planned.
+
+Decisions behind the shape:
+
+- **Inside `mcp-runtime`, not its own package.** A new package needs its own npm
+  trust setup, and nothing outside the runtime uses the engine yet. A test
+  (`engine/layout.test.ts`) walks every import reachable from the engine and
+  fails on the MCP SDK or on any file outside the directory, so lifting it out
+  later is a move, not an untangling.
+- **One permission policy for every access path.** The rules are written once
+  (`engine/permissions.ts`) and read twice: when the tools are listed and again
+  at every call. Reading them at call time means a consent or grant withdrawn
+  after a client listed the tools still refuses the call. A script or a command
+  line gets no weaker gate than an MCP client: an agent with a shell could
+  simply use that path, so a gate that only MCP respects would not be a gate.
+- **Validate once.** `invoke` validates raw input and then runs. The MCP SDK has
+  to parse before it calls a handler, using the engine's own schema, so that
+  path enters through `invokeParsed`, which does not parse. Parsing twice would
+  apply a schema's defaults and transforms twice. `invokeParsed` is for a host
+  that has already parsed with exactly that schema, and for no other input.
 
 #### Several accounts of one module
 
