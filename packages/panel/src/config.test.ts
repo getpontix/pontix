@@ -193,11 +193,11 @@ describe("forgetting an account's write grants", () => {
     expect(readdirSync(dir)).toEqual(["panel.json"]);
   });
 
-  it("leaves a file it cannot read alone", () => {
+  it("refuses, and leaves the file alone, when it cannot be read", () => {
     const path = join(dir, "panel.json");
     writeFileSync(path, "{ half writ");
 
-    expect(() => forgetAccountGrants(path, "wallapop", "work")).not.toThrow();
+    expect(() => forgetAccountGrants(path, "wallapop", "work")).toThrow(ConfigUnreadableError);
     expect(readFileSync(path, "utf8")).toBe("{ half writ");
   });
 });

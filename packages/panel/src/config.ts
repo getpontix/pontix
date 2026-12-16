@@ -134,8 +134,8 @@ export function writeConfig(path: string, config: PanelConfig, options: WriteOpt
   const { enabled: _enabled, thirdPartyConsent: _consent, mcpServers: _servers, ...others } = current.document;
   // Carried over with the other keys this function does not own, unless the
   // caller names a value for it.
-  const { permissions: _permissions, ...withoutPermissions } = others;
-  const permissions = "permissions" in options ? options.permissions : _permissions;
+  const { permissions: keptPermissions, ...withoutPermissions } = others;
+  const permissions = "permissions" in options ? options.permissions : keptPermissions;
   const document = {
     ...withoutPermissions,
     ...(permissions === undefined ? {} : { permissions }),
@@ -165,11 +165,15 @@ export function writeConfig(path: string, config: PanelConfig, options: WriteOpt
  * Removes an account's panel write grants from `permissions`, for when the
  * account is removed: an account added later under the same name must not
  * inherit them. Its denies stay, and nothing is written when there was nothing
- * to drop, so a file without `permissions` is never touched.
+ * to drop, so a file without `permissions` is never touched. Throws
+ * `ConfigUnreadableError` for a file that exists and cannot be read.
  */
 export function forgetAccountGrants(path: string, moduleId: string, account: string): void {
   const current = inspectConfig(path);
-  if (current.state !== "ok") return;
+  // Unreadable is refused, not skipped: grants may be in it, and a caller that
+  // went on to remove the account would leave them for the next one of that name.
+  if (current.state === "unreadable") throw new ConfigUnreadableError(path);
+  if (current.state === "missing") return;
   const before = current.document["permissions"];
   const after = dropAccountGrants(before, moduleId, account);
   if (after !== before) writeConfig(path, current.config, { permissions: after });

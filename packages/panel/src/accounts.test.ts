@@ -490,6 +490,18 @@ describe("adding, removing and naming accounts", () => {
     expect(JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")).permissions).toEqual(permissions);
   });
 
+  it("refuses to remove an account while panel.json cannot be read, with the credentials untouched", async () => {
+    writeFileSync(join(dir, "panel.json"), '{ "enabled": [], "permissions": { "mercadona": { "allowWrites": [');
+
+    const response = await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "config_unreadable", file: "panel.json" });
+    expect(store.accountsFor("mercadona")).toEqual(["maria"]);
+    expect(store.get("mercadona", "password", "maria")).toBe("mar");
+    expect(readFileSync(join(dir, "panel.json"), "utf8")).toContain('"allowWrites": [');
+  });
+
   it("does not create or rewrite the config when there are no permissions to drop", async () => {
     await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
 
