@@ -171,6 +171,15 @@ describe("the tools table with permissions", () => {
     expect(html).toContain('aria-label="Remove: Everything is blocked"');
   });
 
+  it("says in words that a rule or a grant matches no tool, in both languages", () => {
+    const mod = module({ permissions: { rules: [{ rule: { tool: "typo" }, reopens: [], matchesNoTool: true }, { rule: { tool: "look" }, reopens: [] }], grants: [{ tool: "gone", account: "@primary", matchesNoTool: true }] } });
+
+    const html = render(mod);
+    expect(html.match(/It names a tool this connector does not have, so it matches nothing\./g)).toHaveLength(2);
+    expect(render(mod, "es").match(/Nombra una herramienta que este conector no tiene/g)).toHaveLength(2);
+    expect(render(module({ permissions: { rules: [{ rule: { tool: "look" }, reopens: [] }] } }))).not.toContain("matches nothing");
+  });
+
   it("says there are no rules when there are none", () => {
     expect(render(module({}))).toContain("No rules yet.");
   });

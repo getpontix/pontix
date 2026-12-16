@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NO_PERMISSIONS } from "@pontix/core";
@@ -106,6 +106,51 @@ describe("reading the choice while the server runs", () => {
     expect(readPanelChoice(write("{ half writ"))).toEqual({ state: "unreadable" });
     expect(readPanelChoice(write({ enabled: 7 }))).toEqual({ state: "unreadable" });
     expect(readPanelChoice(write("null"))).toEqual({ state: "unreadable" });
+  });
+});
+
+describe("a file that cannot be reached is not a file that is absent", () => {
+  // The folder is a file, so the path fails with ENOTDIR and not ENOENT: the
+  // file may well be there, with rules in it that nobody can see.
+  const unreachable = (): string => {
+    const blocker = join(dir, "not-a-folder");
+    writeFileSync(blocker, "");
+    return join(blocker, "panel.json");
+  };
+
+  it("reads as unreadable, not as no choice, for a running server", () => {
+    expect(readPanelChoice(unreachable())).toEqual({ state: "unreadable" });
+    expect(readPanelChoice(join(dir, "absent.json"))).toEqual({ state: "none" });
+  });
+
+  it("starts denying every connector, and saying so, rather than starting with no rules", () => {
+    const path = unreachable();
+
+    const { policy, problems } = permissionsAtStartup(readPanelChoice(path), path);
+
+    expect(policy.denyAll).toBe(true);
+    expect(problems[0]?.reason).toContain("cannot be read");
+  });
+
+  it("is undefined for the servers, so a running one changes nothing", () => {
+    expect(readMcpServers(unreachable())).toBeUndefined();
+    expect(readMcpServers(join(dir, "absent.json"))).toEqual({ servers: {}, errors: [] });
+  });
+
+  it("is still no choice for a starting server's enabled list, as it documents for an unreadable file", () => {
+    expect(readEnabledIds(unreachable())).toBeUndefined();
+  });
+
+  it.skipIf(process.getuid?.() === 0)("reads as unreadable when the folder forbids it (EACCES)", () => {
+    const folder = join(dir, "closed");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "panel.json"), JSON.stringify({ enabled: [] }));
+    chmodSync(folder, 0o000);
+    try {
+      expect(readPanelChoice(join(folder, "panel.json"))).toEqual({ state: "unreadable" });
+    } finally {
+      chmodSync(folder, 0o700);
+    }
   });
 });
 

@@ -404,6 +404,51 @@ describe("following the panel's permissions", () => {
     expect(policies).toHaveLength(1);
   });
 
+  it("says out loud that the rules are gone when the file that held them is deleted, and goes on with no rules", async () => {
+    const warned: string[] = [];
+    const logger = { warn: (message: string) => warned.push(message), info: () => undefined, error: () => undefined, debug: () => undefined };
+    const held = parsePermissions(deny("look")).policy;
+    policies = [];
+    writePermissions(["alpha"], deny("look"));
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: logger as never,
+      setEnabled: async () => undefined,
+      permissions: held,
+      setPermissions: async (policy) => {
+        policies.push(policy);
+      },
+    });
+
+    unlinkSync(path);
+
+    await vi.waitFor(() => expect(policies).toEqual([NO_PERMISSIONS]));
+    expect(warned.filter((message) => message.includes("no longer apply"))).toHaveLength(1);
+  });
+
+  it("does not warn about a deleted file that held no rules", async () => {
+    const warned: string[] = [];
+    const logger = { warn: (message: string) => warned.push(message), info: () => undefined, error: () => undefined, debug: () => undefined };
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: logger as never,
+      setEnabled: async () => undefined,
+      permissions: NO_PERMISSIONS,
+      setPermissions: async () => undefined,
+    });
+
+    unlinkSync(path);
+    await new Promise((done) => setTimeout(done, 80));
+
+    expect(warned).toEqual([]);
+  });
+
   it("logs what is wrong in the rules once per change of it, also when the rules come out the same", async () => {
     const warned: string[] = [];
     const logger = { warn: (_m: string, f: { path: string }) => warned.push(f.path), info: () => undefined, error: () => undefined, debug: () => undefined };

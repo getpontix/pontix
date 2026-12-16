@@ -137,6 +137,7 @@ export interface Strings {
     readonly whenReads: string;
     readonly whenThirdParty: string;
     readonly ruleOn: string;
+    readonly ruleNoTool: string;
     readonly grantRule: string;
     readonly grantDate: string;
     readonly unreadable: string;
@@ -848,6 +849,7 @@ export const STRINGS: Record<Locale, Strings> = {
       whenReads: "only reads",
       whenThirdParty: "returns other people's data",
       ruleOn: "{a} (account {b})",
+      ruleNoTool: "It names a tool this connector does not have, so it matches nothing.",
       grantRule: "{a} may change data on {b}",
       grantDate: "{a}, confirmed {b}",
       unreadable: "Pontix cannot read the rules for {a} in panel.json, so every tool of this connector is blocked. Fix or remove its \"permissions\" entry in that file and reload this page. You cannot change rules here until then.",
@@ -1572,6 +1574,7 @@ export const STRINGS: Record<Locale, Strings> = {
       whenReads: "solo lee",
       whenThirdParty: "devuelve datos de otras personas",
       ruleOn: "{a} (cuenta {b})",
+      ruleNoTool: "Nombra una herramienta que este conector no tiene, así que no afecta a nada.",
       grantRule: "{a} puede cambiar datos en {b}",
       grantDate: "{a}, confirmado el {b}",
       unreadable: "Pontix no puede leer las reglas de {a} en panel.json, así que todas las herramientas de este conector están bloqueadas. Corrige o elimina su entrada \"permissions\" en ese archivo y recarga la página. Hasta entonces no puedes cambiar reglas aquí.",

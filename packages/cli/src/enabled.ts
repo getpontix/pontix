@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,17 +25,12 @@ import {
  * module was chosen" and is treated differently by the caller.
  */
 export function readEnabledIds(path = defaultConfigPath()): readonly string[] | undefined {
-  if (!existsSync(path)) return undefined;
-
-  try {
-    const document = readDocument(path);
-    return document === undefined ? undefined : ids(document);
-  } catch {
-    // A half-written or hand-edited file must not stop the server from
-    // starting. Falling back to "no choice recorded" serves everything
-    // installed, which is what happened before any panel existed.
-    return undefined;
-  }
+  const read = readDocument(path);
+  // Absent, and also unreadable: a half-written or hand-edited file must not
+  // stop the server from starting. Falling back to "no choice recorded" serves
+  // everything installed, which is what happened before any panel existed. (The
+  // rules in the same file are stricter about it: see `permissionsAtStartup`.)
+  return read.state === "document" ? ids(read.document) : undefined;
 }
 
 /**
@@ -47,7 +42,9 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
  * installed in the middle of a session. The panel writes the file atomically,
  * but a hand edit, a sync client or a full disk can still leave half of one.
  *
- * - `none`: the file is absent, so everything installed is served;
+ * - `none`: the file is confirmed absent (ENOENT), so everything installed is
+ *   served. A path that cannot be reached (permissions on its folder, a volume
+ *   that is not there) is not "absent": it is `unreadable`;
  * - `chosen`: the ids it lists, which may be none;
  * - `unreadable`: it exists and is not a usable choice, so nothing should change.
  */
@@ -63,33 +60,48 @@ export type PanelChoice =
   | { readonly state: "unreadable" };
 
 export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
-  if (!existsSync(path)) return { state: "none" };
-  try {
-    const document = readDocument(path);
-    if (document === undefined) return { state: "unreadable" };
-    return {
-      state: "chosen",
-      ids: ids(document),
-      consent: parseThirdPartyConsent(document["thirdPartyConsent"]),
-      permissions: parsePermissions(document["permissions"]),
-    };
-  } catch {
-    return { state: "unreadable" };
-  }
+  const read = readDocument(path);
+  if (read.state === "absent") return { state: "none" };
+  if (read.state === "unreadable") return { state: "unreadable" };
+  const { document } = read;
+  return {
+    state: "chosen",
+    ids: ids(document),
+    consent: parseThirdPartyConsent(document["thirdPartyConsent"]),
+    permissions: parsePermissions(document["permissions"]),
+  };
 }
 
 /**
  * The file as the panel reads it: a JSON object whose `enabled`, when present,
  * is a list. An object without `enabled` (a file holding only consent) is a
  * choice of no module, as it is to the panel; anything else is not usable.
- * Throws on a parse error, which callers treat as unreadable.
+ *
+ * `absent` only for a confirmed ENOENT. Any other failure to read it (EACCES on
+ * the folder, ENOTDIR, an I/O error) is `unreadable`: the file may well be there,
+ * with rules in it that cannot be seen.
  */
-function readDocument(path: string): Record<string, unknown> | undefined {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  const document = parsed as Record<string, unknown>;
-  if ("enabled" in document && !Array.isArray(document["enabled"])) return undefined;
-  return document;
+type Read =
+  | { readonly state: "absent" }
+  | { readonly state: "unreadable" }
+  | { readonly state: "document"; readonly document: Record<string, unknown> };
+
+function readDocument(path: string): Read {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { state: "absent" } : { state: "unreadable" };
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { state: "unreadable" };
+    const document = parsed as Record<string, unknown>;
+    if ("enabled" in document && !Array.isArray(document["enabled"])) return { state: "unreadable" };
+    return { state: "document", document };
+  } catch {
+    return { state: "unreadable" };
+  }
 }
 
 const ids = (document: Record<string, unknown>): string[] =>
@@ -108,13 +120,9 @@ const ids = (document: Record<string, unknown>): string[] =>
  * An entry that does not parse is left out and named in `errors`.
  */
 export function readMcpServers(path = defaultConfigPath()): ParsedMcpServers | undefined {
-  if (!existsSync(path)) return { servers: {}, errors: [] };
-  try {
-    const document = readDocument(path);
-    return document === undefined ? undefined : parseMcpServers(document["mcpServers"]);
-  } catch {
-    return undefined;
-  }
+  const read = readDocument(path);
+  if (read.state === "absent") return { servers: {}, errors: [] };
+  return read.state === "document" ? parseMcpServers(read.document["mcpServers"]) : undefined;
 }
 
 /**

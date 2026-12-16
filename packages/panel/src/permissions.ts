@@ -2,6 +2,8 @@ import {
   LEGACY_ACCOUNT,
   canonicalAccount,
   denied,
+  denyNamesTool,
+  grantNamesTool,
   grantedBy,
   parsePermissions,
   writeGrantedFor,
@@ -30,12 +32,16 @@ export interface PanelRule {
   readonly rule: DenyRule;
   /** Write tools (the adapter's own names) that removing the rule would let the AI run again because a grant or the flag opens them. */
   readonly reopens: readonly string[];
+  /** The rule names a tool this connector does not have, so it matches nothing. */
+  readonly matchesNoTool?: true;
 }
 
 export interface PanelGrant {
   readonly tool: string;
   readonly account: string;
   readonly confirmedAt?: string;
+  /** The grant names a tool this connector does not have, so it opens nothing. */
+  readonly matchesNoTool?: true;
 }
 
 /**
@@ -120,7 +126,8 @@ export function permissionView(input: PermissionInput): PermissionView {
         }),
       )
       .map((tool) => named(tool).toolName);
-    return { rule, reopens };
+    const missing = rule.tool !== undefined && !input.tools.some((tool) => denyNamesTool(rule.tool as string, named(tool)));
+    return { rule, reopens, ...(missing ? { matchesNoTool: true as const } : {}) };
   });
 
   return {
@@ -131,6 +138,7 @@ export function permissionView(input: PermissionInput): PermissionView {
         tool: grant.tool,
         account: grant.account,
         ...(grant.confirmedAt === undefined ? {} : { confirmedAt: grant.confirmedAt }),
+        ...(input.tools.some((tool) => grantNamesTool(grant.tool, named(tool))) ? {} : { matchesNoTool: true as const }),
       })),
     },
     access,

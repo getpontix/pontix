@@ -15,7 +15,7 @@ import { installProxyHandlers } from "./external/proxy-handlers.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { servedToolNames, start, type StartedModule } from "./startup.js";
-import { qualifiedToolName, registerStatusTool, unmatchedWriteGrants } from "./tools.js";
+import { qualifiedToolName, registerStatusTool, unmatchedRuleTools, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
 const SHUTDOWN_GRACE_MS = 3_000;
@@ -280,6 +280,19 @@ export async function startModules(
       { resolved: entry, limiter: new RateLimiter(requestsPerMinute), enabled: false, retries: 0 },
     ]),
   );
+  // Said once per rule: a rule that names a tool its connector does not have
+  // matches nothing, which is a typo the operator would otherwise never hear of.
+  // Asked again when the rules or the loaded connectors change, and only what
+  // was not said before is said.
+  const saidUnmatched = new Set<string>();
+  const warnUnmatchedRules = (): void => {
+    const fresh = unmatchedRuleTools([...slots.values()].map((slot) => slot.resolved.adapter), permissions).filter((rule) => !saidUnmatched.has(rule));
+    for (const rule of fresh) saidUnmatched.add(rule);
+    if (fresh.length > 0) {
+      logger.warn("a permissions rule names a tool its connector does not have, so it matches nothing", { rules: fresh.join(", ") });
+    }
+  };
+  warnUnmatchedRules();
   // The accounts of the modules serving now. Handed to the credential watcher
   // as it is and changed in place, so it always reloads what is serving.
   const accounts = new Map<string, ModuleAccounts>();
@@ -682,6 +695,7 @@ export async function startModules(
     setPermissions: (next) => {
       if (closed) return Promise.resolve();
       permissions = next;
+      warnUnmatchedRules();
       return enqueue(applyChoices);
     },
     replaceModule: (id, adapter) => {
@@ -694,9 +708,20 @@ export async function startModules(
           new PontixError("invalid_input", `Cannot replace module "${id}" with an adapter whose id is "${adapter.id}".`),
         );
       }
-      return closed ? Promise.resolve() : enqueue(() => replace(slot, adapter));
+      return closed
+        ? Promise.resolve()
+        : enqueue(async () => {
+            await replace(slot, adapter);
+            warnUnmatchedRules();
+          });
     },
-    addModule: (adapter) => (closed ? Promise.resolve() : enqueue(() => add(adapter))),
+    addModule: (adapter) =>
+      closed
+        ? Promise.resolve()
+        : enqueue(async () => {
+            await add(adapter);
+            warnUnmatchedRules();
+          }),
     removeModule: (id) => (closed ? Promise.resolve() : enqueue(() => remove(id))),
     setMcpServers: (servers) => (closed ? Promise.resolve() : enqueue(() => hub.setServers(servers, new Set(slots.keys())))),
     externalServers: () => hub.statuses(),

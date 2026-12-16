@@ -269,6 +269,31 @@ describe("what the page is told", () => {
     expect(accessOf(module, "wallapop_add_favorite", "work")).toEqual({ account: "work", blocked: true, opened: "grant" });
   });
 
+  it("marks a rule or grant that names a tool the connector does not have, and only that", async () => {
+    writeFileSync(
+      file(),
+      JSON.stringify({
+        enabled: [],
+        permissions: {
+          wallapop: {
+            deny: [{ tool: "search_listings" }, { tool: "wallapop_search_listings" }, { tool: "serach_listings" }, { access: "write" }],
+            allowWrites: [{ tool: "add_favorite", account: "work" }, { tool: "wallapop_add_favorite", account: "work" }, { tool: "gone", account: "work" }],
+          },
+        },
+      }),
+    );
+
+    const { permissions } = await list();
+
+    expect(permissions.rules.map((rule) => "matchesNoTool" in rule)).toEqual([false, false, true, false]);
+    expect((permissions.grants as { tool: string; matchesNoTool?: true }[]).map((grant) => [grant.tool, grant.matchesNoTool === true])).toEqual([
+      ["add_favorite", false],
+      // A grant takes the tool's own name only, as the engine does.
+      ["wallapop_add_favorite", true],
+      ["gone", true],
+    ]);
+  });
+
   it("says a connector is blocked and refuses every edit when its rules cannot be read, writing nothing", async () => {
     const body = { enabled: ["wallapop"], permissions: { wallapop: { deny: "all", allowWrites: [] } } };
     writeFileSync(file(), JSON.stringify(body));

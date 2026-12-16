@@ -204,6 +204,14 @@ write tool for one account, without a restart. The file holds, per connector:
   time, none lost). When one edit changes the rules and switches a connector on,
   the rules are applied first. `pontix serve <module>` (modules named) reads the
   file once, as it does the consent.
+- **A rule that matches nothing is said.** A deny or a grant that names a tool its
+  connector does not have (a typo) is logged once as a warning, when the rules are
+  read and again only for what is new. Only loaded connectors are checked; a deny
+  takes the tool's own or prefixed name, a grant only its own. The panel marks such
+  a rule in its list. A file that cannot be reached for any reason other than not
+  existing (ENOENT) is unreadable, not absent: a starting server then serves no
+  connector tool and a running one keeps its rules. When the file is deleted while
+  the server runs, the rules are gone (as before) and the log says so.
 - **Removing an account** from the panel drops that account's `allowWrites`, so
   an account added later under the same name does not inherit them. Its denies
   stay.

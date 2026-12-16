@@ -155,13 +155,13 @@ export function rulesList(module: PanelModule, state: AppState): string {
   const t = stringsFor(state).permissions;
   const items = [
     ...permissions.rules.map(
-      ({ rule }, index) =>
-        item(sentence(module, rule, t), `data-perm-remove-rule="${index}" data-module="${esc(module.id)}"`, t, editable(module)),
+      ({ rule, matchesNoTool }, index) =>
+        item(sentence(module, rule, t), `data-perm-remove-rule="${index}" data-module="${esc(module.id)}"`, t, editable(module), matchesNoTool === true),
     ),
     ...permissions.grants.map((grant, index) => {
       const text = fmt(t.grantRule, { a: grant.tool, b: shownAccount(module, grant.account) });
       const dated = grant.confirmedAt === undefined ? text : fmt(t.grantDate, { a: text, b: grant.confirmedAt.slice(0, 10) });
-      return item(dated, `data-perm-remove-grant="${index}" data-module="${esc(module.id)}"`, t, editable(module));
+      return item(dated, `data-perm-remove-grant="${index}" data-module="${esc(module.id)}"`, t, editable(module), grant.matchesNoTool === true);
     }),
   ];
   return (
@@ -170,9 +170,10 @@ export function rulesList(module: PanelModule, state: AppState): string {
   );
 }
 
-function item(text: string, attrs: string, t: Strings["permissions"], can: boolean): string {
+function item(text: string, attrs: string, t: Strings["permissions"], can: boolean, matchesNoTool: boolean): string {
   return (
-    `<li><span>${esc(text)}</span>` +
+    // In words, not colour: a rule that matches nothing looks like a rule that works.
+    `<li><span>${esc(text)}${matchesNoTool ? ` <em class="others">${esc(t.ruleNoTool)}</em>` : ""}</span>` +
     (can
       ? ` <button type="button" class="quiet narrow" ${attrs} aria-label="${esc(fmt(t.removeAria, { a: text }))}">${esc(t.remove)}</button>`
       : "") +

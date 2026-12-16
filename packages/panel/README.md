@@ -1008,7 +1008,8 @@ described in [architecture](../../docs/architecture.md#permissions-permissions-i
 - **Rules** lists every rule and grant of the connector in words, hand-written
   ones included, each with **Remove**. Taking a block off asks first when that
   would let a write run again because a grant or the flag opens it: nothing here
-  opens a write without saying so.
+  opens a write without saying so. A rule that names a tool the connector does not
+  have is marked as matching nothing (the server logs it too).
 - When a connector's rules (or the whole `permissions` value) cannot be parsed,
   the connector is blocked on the server, and the page says so and that the
   `permissions` entry of `panel.json` has to be fixed by hand. It offers no

@@ -131,6 +131,11 @@ export function watchEnabled(args: {
     }
 
     // An absent file records no consent and no rules, as it records no choice.
+    // That is the behaviour, and it is a quiet way to lose a block: the file
+    // being deleted (a volume remounted empty, a clean-up) is said out loud.
+    if (choice.state === "none" && fileMoved && args.setPermissions !== undefined && currentPermissions !== permissionsKey(NO_PERMISSIONS)) {
+      args.logger.warn("the panel config is gone, so the permissions it held no longer apply; restore it to block again", { path });
+    }
     const consent = choice.state === "none" ? {} : choice.consent;
     const consentKey = JSON.stringify(sorted(consent));
     const parsed = choice.state === "none" ? undefined : choice.permissions;

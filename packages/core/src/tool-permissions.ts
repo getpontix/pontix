@@ -275,6 +275,16 @@ export function onSlot(account: string, slot: string): boolean {
   return account === PRIMARY_RULE_ACCOUNT ? slot === "" : slot !== "" && account === slot;
 }
 
+/** Whether a deny's `tool` is this tool: its own name, or the prefixed one a client sees. */
+export function denyNamesTool(tool: string, names: ToolNames): boolean {
+  return tool === names.toolName || tool === names.qualifiedName;
+}
+
+/** Whether a grant's `tool` is this tool. Only its own name: a grant is the strict one. */
+export function grantNamesTool(tool: string, names: ToolNames): boolean {
+  return tool === names.toolName;
+}
+
 /**
  * Whether one deny rule applies to this tool. `calling` is absent when listing,
  * because no account is known yet: an account rule then says nothing.
@@ -282,7 +292,7 @@ export function onSlot(account: string, slot: string): boolean {
 export function denyMatches(rule: DenyRule, tool: ToolFacts, names: ToolNames, calling: RuleAccount | undefined): boolean {
   // The name a client sees works too: a block that matched nothing because it
   // was written with the prefix would leave the tool open without a word.
-  if (rule.tool !== undefined && rule.tool !== names.toolName && rule.tool !== names.qualifiedName) return false;
+  if (rule.tool !== undefined && !denyNamesTool(rule.tool, names)) return false;
   if (rule.access === "read" && !tool.readOnly) return false;
   if (rule.access === "write" && tool.readOnly) return false;
   if (rule.access === "third_party" && tool.thirdPartyData === undefined) return false;
@@ -304,7 +314,7 @@ export function denied(connector: ConnectorPermissions, tool: ToolFacts, names: 
 /** Whether a panel grant opens this tool: for a given slot, or with none known, for any account. */
 export function grantedBy(connector: ConnectorPermissions | undefined, names: ToolNames, slot: string | undefined): boolean {
   return (
-    connector?.allowWrites.some((grant) => grant.tool === names.toolName && (slot === undefined || onSlot(grant.account, slot))) ?? false
+    connector?.allowWrites.some((grant) => grantNamesTool(grant.tool, names) && (slot === undefined || onSlot(grant.account, slot))) ?? false
   );
 }
 

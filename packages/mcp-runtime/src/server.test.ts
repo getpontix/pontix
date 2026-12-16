@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   PontixError,
+  parsePermissions,
   defineAdapter,
   defineTool,
   type Adapter,
@@ -16,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
 import { buildServer, startModules } from "./server.js";
-import { unmatchedWriteGrants } from "./tools.js";
+import { unmatchedRuleTools, unmatchedWriteGrants } from "./tools.js";
 
 /**
  * These tests drive the runtime through a real MCP client over an in-memory
@@ -589,6 +590,65 @@ describe("naming what --allow-writes opens", () => {
       expect(line).toBeDefined();
       expect(JSON.parse(line ?? "{}")).toMatchObject({ level: "warn" });
     });
+  });
+});
+
+describe("a permissions rule that names no tool", () => {
+  const rules = (value: unknown) => parsePermissions(value).policy;
+
+  it("is reported for a deny and for a grant, and a deny matches the own and the prefixed name", () => {
+    const adapters = [buildAdapter()];
+
+    expect(
+      unmatchedRuleTools(
+        adapters,
+        rules({
+          fake: {
+            deny: [{ tool: "search_items" }, { tool: "fake_search_items" }, { tool: "serach_items" }, { access: "write" }, { tool: "fake_nope", account: "work" }],
+            allowWrites: [{ tool: "erase_everything", account: "work" }, { tool: "fake_erase_everything", account: "work" }, { tool: "erase", account: "@primary" }],
+          },
+        }),
+      ),
+    ).toEqual([
+      "fake.deny: serach_items",
+      "fake.deny: fake_nope",
+      // A grant takes the tool's own name only, so the prefixed one grants nothing and is said.
+      "fake.allowWrites: fake_erase_everything",
+      "fake.allowWrites: erase",
+    ]);
+  });
+
+  it("leaves alone a connector that is not loaded, one whose rules cannot be read, and no policy", () => {
+    const adapters = [buildAdapter()];
+
+    expect(unmatchedRuleTools(adapters, rules({ elsewhere: { deny: [{ tool: "x" }] } }))).toEqual([]);
+    expect(unmatchedRuleTools(adapters, rules({ fake: { deny: "no" } }))).toEqual([]);
+    expect(unmatchedRuleTools(adapters, rules("no"))).toEqual([]);
+    expect(unmatchedRuleTools(adapters, undefined)).toEqual([]);
+  });
+
+  it("is said once on the server's log: at start, and again only for what is new when the rules change", async () => {
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const said = () => written.filter((text) => text.includes("matches nothing")).map((text) => (JSON.parse(text) as { rules: string }).rules);
+    try {
+      const { close, setPermissions } = await buildServer([buildAdapter()], {
+        env: { ...ENV },
+        permissions: rules({ fake: { deny: [{ tool: "serach_items" }] } }),
+      });
+      openConnections.push(close);
+      expect(said()).toEqual(["fake.deny: serach_items"]);
+
+      await setPermissions(rules({ fake: { deny: [{ tool: "serach_items" }, { tool: "eraze" }] } }));
+      await setPermissions(rules({ fake: { deny: [{ tool: "serach_items" }, { tool: "eraze" }] } }));
+
+      expect(said()).toEqual(["fake.deny: serach_items", "fake.deny: eraze"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
