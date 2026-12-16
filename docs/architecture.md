@@ -146,7 +146,9 @@ second access adapter, on the hub's port under `/api/v1`. It lists and calls the
 catalogue, turns a result's code and reason into a status from one table
 (`rest/status.ts`), and generates OpenAPI from the entries. It has its own
 checks (Host, Origin, body, content type) and its own tokens, and shares only the
-engine with MCP.
+engine with MCP. The panel makes, lists and revokes the tokens through the same
+`ApiTokenStore` (`panel/src/api-tokens-api.ts`), waiting only briefly for the file
+lock so it never freezes.
 
 Its tokens (`@pontix/core`, `api-tokens.json` beside `panel.json`) are stored as
 SHA-256 hashes with a scope, and the scope reaches the engine as a **restriction**

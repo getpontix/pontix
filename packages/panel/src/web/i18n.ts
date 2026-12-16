@@ -97,6 +97,101 @@ export interface Strings {
   readonly configUnreadable: string;
   /** One note per enabled connector that is not installed: `{a}` is its id, `{b}` the reason. */
   readonly startupInstall: { readonly installing: string; readonly waiting: string; readonly failed: string; readonly needsInstall: string; readonly registryOff: string; readonly unchecked: string; readonly uncheckedGaveUp: string };
+  readonly tokens: {
+    readonly title: string;
+    readonly intro: string;
+    readonly baseUrl: string;
+    readonly baseUrlDefault: string;
+    readonly proxyNote: string;
+    readonly guide: string;
+    readonly copy: string;
+    readonly copyExample: string;
+    readonly loading: string;
+    readonly loadFailed: string;
+    readonly unreadable: string;
+    readonly problemsOne: string;
+    readonly problemsMany: string;
+    readonly empty: string;
+    readonly list: string;
+    readonly reach: string;
+    readonly reachAll: string;
+    readonly scopeItemTools: string;
+    readonly scopeItemAccounts: string;
+    readonly scopeItemBoth: string;
+    readonly accessRead: string;
+    readonly accessWrite: string;
+    readonly accessWriteNone: string;
+    readonly scopeNothing: string;
+    readonly staleList: string;
+    readonly modulesUnavailable: string;
+    readonly retry: string;
+    readonly createdOn: string;
+    readonly expiresOn: string;
+    readonly expiredOn: string;
+    readonly neverExpires: string;
+    readonly revoke: string;
+    readonly revokeAria: string;
+    readonly create: string;
+    readonly creating: string;
+    readonly cancel: string;
+    readonly formTitle: string;
+    readonly nameLabel: string;
+    readonly nameHint: string;
+    readonly reachLegend: string;
+    readonly reachChosen: string;
+    readonly reachEverything: string;
+    readonly modulesLegend: string;
+    readonly noModules: string;
+    readonly kindServer: string;
+    readonly toolsLegend: string;
+    readonly toolsHint: string;
+    readonly toolChanges: string;
+    readonly accountsLegend: string;
+    readonly accountsHint: string;
+    readonly mainAccount: string;
+    readonly writesLabel: string;
+    readonly writesWarn: string;
+    readonly writesPermissions: string;
+    readonly expiryLabel: string;
+    readonly expiry30: string;
+    readonly expiry90: string;
+    readonly expiry365: string;
+    readonly expiryNever: string;
+    readonly expiryNeverWarn: string;
+    readonly summaryTitle: string;
+    readonly summaryNoReach: string;
+    readonly summaryNoModules: string;
+    readonly summaryAll: string;
+    readonly summaryReach: string;
+    readonly summaryReadOnly: string;
+    readonly summaryWrites: string;
+    readonly summaryWritesNone: string;
+    readonly summaryExpires: string;
+    readonly summaryNever: string;
+    readonly errName: string;
+    readonly errReach: string;
+    readonly errModules: string;
+    readonly errGone: string;
+    readonly errBusy: string;
+    readonly errUnreadable: string;
+    readonly errGeneric: string;
+    readonly errUnknown: string;
+    readonly secretTitle: string;
+    readonly secretOnce: string;
+    readonly secretLabel: string;
+    readonly copied: string;
+    readonly exampleTitle: string;
+    readonly exampleHint: string;
+    readonly done: string;
+    readonly revokeTitle: string;
+    readonly revokeBody: string;
+    readonly revokeConfirm: string;
+    readonly revoked: string;
+    readonly revokeGone: string;
+    readonly revokeFailed: string;
+    readonly viaApi: string;
+    readonly viaApiNoToken: string;
+  };
   readonly permissions: {
     readonly colAccess: string;
     readonly account: string;
@@ -811,6 +906,101 @@ export const STRINGS: Record<Locale, Strings> = {
       registryOff: "{a} is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off). Install it, or rebuild the image with it.",
       unchecked: "Pontix could not check which enabled connectors are installed, so none was installed. It will try again on its own.",
       uncheckedGaveUp: "Pontix could not check which enabled connectors are installed, and has stopped trying. Restart the container or check the logs.",
+    },
+    tokens: {
+      title: "API access",
+      intro: "For your own scripts and automations, which speak plain HTTP instead of MCP. AI clients connect with the address and token above. The API has its own tokens, and each one can be limited to what it needs.",
+      baseUrl: "API address",
+      baseUrlDefault: "This is the address when you start Pontix with pontix serve --http. Behind a proxy or in Docker, use the address your scripts really reach.",
+      proxyNote: "Behind a proxy with one address, send /api/v1 to port 7800 (the server), not to the panel's port: the panel answers other /api/ paths itself.",
+      guide: "Read the API guide",
+      copy: "Copy",
+      copyExample: "Copy example",
+      loading: "Loading tokens…",
+      loadFailed: "Could not load the API tokens. Reload the page to try again.",
+      unreadable: "{a} cannot be read, so no API token works and none can be made or revoked here. Fix or remove the file, then reload the page.",
+      problemsOne: "One entry in the token file was not understood. It is ignored, so no token works for it, and it is kept as it is.",
+      problemsMany: "{n} entries in the token file were not understood. They are ignored, so no token works for them, and they are kept as they are.",
+      empty: "No API tokens yet. A script cannot use the API until you make one.",
+      list: "API tokens",
+      reach: "Reaches",
+      reachAll: "Everything",
+      scopeItemTools: "{a}, only {b}",
+      scopeItemAccounts: "{a}, only on {b}",
+      scopeItemBoth: "{a}, only {b}, only on {c}",
+      accessRead: "Read only",
+      accessWrite: "Can change data",
+      accessWriteNone: "Writes allowed, but none of its tools changes data",
+      scopeNothing: "{a}, nothing allowed",
+      staleList: "The list may be out of date: it could not be refreshed just now.",
+      modulesUnavailable: "The connectors cannot be listed right now, so a new token cannot be made. The tokens below can still be revoked.",
+      retry: "Try again",
+      createdOn: "Created {a}",
+      expiresOn: "Expires {a}",
+      expiredOn: "Expired {a}",
+      neverExpires: "Never expires",
+      revoke: "Revoke",
+      revokeAria: "Revoke {a}",
+      create: "Create token",
+      creating: "Creating…",
+      cancel: "Cancel",
+      formTitle: "New API token",
+      nameLabel: "Name",
+      nameHint: "What it is for, so you can tell it apart later. For example: home automation.",
+      reachLegend: "What can it reach?",
+      reachChosen: "Only the connectors I choose",
+      reachEverything: "Everything: every connector and MCP server, also the ones you add later",
+      modulesLegend: "Connectors and MCP servers",
+      noModules: "No connector or MCP server is switched on, so there is nothing to choose yet.",
+      kindServer: "MCP server",
+      toolsLegend: "Only these tools of {a}",
+      toolsHint: "Leave all unticked to allow every tool.",
+      toolChanges: "changes data",
+      accountsLegend: "Only these accounts of {a}",
+      accountsHint: "Leave all unticked to allow every account.",
+      mainAccount: "main account",
+      writesLabel: "Allow writes",
+      writesWarn: "Off unless you turn it on. With it on, whoever holds this token can use tools that change things at the services: send messages, add favourites, place orders.",
+      writesPermissions: "What you blocked, or did not allow to change data, in each connector's permissions still applies. This token cannot open it.",
+      expiryLabel: "Expires",
+      expiry30: "In 30 days",
+      expiry90: "In 90 days (recommended)",
+      expiry365: "In 1 year",
+      expiryNever: "Never",
+      expiryNeverWarn: "A token that never expires works until you revoke it. If it leaks, it leaks for good.",
+      summaryTitle: "What this token will be able to do",
+      summaryNoReach: "You have not chosen what it can reach yet.",
+      summaryNoModules: "You have not chosen any connector yet.",
+      summaryAll: "It can use every connector and MCP server, also the ones you add later.",
+      summaryReach: "It can use: {a}.",
+      summaryReadOnly: "It can only read: it cannot change anything.",
+      summaryWrites: "It can also change data at the services, where your permissions allow it.",
+      summaryWritesNone: "Changing data is allowed, but none of the tools chosen changes data.",
+      summaryExpires: "It stops working on {a}.",
+      summaryNever: "It never expires.",
+      errName: "Give the token a name of up to 80 characters.",
+      errReach: "Choose what the token can reach.",
+      errModules: "Choose at least one connector or MCP server.",
+      errGone: "A connector, tool or account you chose is no longer available. Reload the page and choose again.",
+      errBusy: "Another Pontix process is changing the tokens right now, so nothing was changed. Try again in a moment.",
+      errUnreadable: "The token file cannot be read, so nothing was changed. Fix or remove it and try again.",
+      errGeneric: "The token was not created. Reload the page and try again.",
+      errUnknown: "The panel did not answer, so it is not known whether the token “{a}” was made. Look at the list once it is up to date: if a token with this name is there, revoke it (its secret is lost) and make another.",
+      secretTitle: "Your new token",
+      secretOnce: "Copy it now. It will not be shown again: Pontix keeps only a fingerprint of it. If you lose it, revoke the token and make another.",
+      secretLabel: "Token “{a}”",
+      copied: "Token copied",
+      exampleTitle: "Try it",
+      exampleHint: "Put the token in a variable called PONTIX_API_TOKEN first. The example does not contain it.",
+      done: "Done, I have copied it",
+      revokeTitle: "Revoke “{a}”?",
+      revokeBody: "It stops working on the next request, and anything that uses it starts getting 401 errors. This cannot be undone: you would have to make a new token.",
+      revokeConfirm: "Revoke token",
+      revoked: "Token revoked",
+      revokeGone: "That token was already gone.",
+      revokeFailed: "The token was not revoked. Try again.",
+      viaApi: "API: {a}",
+      viaApiNoToken: "API",
     },
     permissions: {
       colAccess: "Access",
@@ -1539,6 +1729,101 @@ export const STRINGS: Record<Locale, Strings> = {
       registryOff: "{a} está activado pero no instalado, y las consultas al registro están desactivadas (PONTIX_PANEL_UPDATE_CHECK=off). Instálalo o reconstruye la imagen con él.",
       unchecked: "Pontix no pudo comprobar qué conectores activados están instalados, así que no instaló ninguno. Lo volverá a intentar por su cuenta.",
       uncheckedGaveUp: "Pontix no pudo comprobar qué conectores activados están instalados y ha dejado de intentarlo. Reinicia el contenedor o revisa los registros.",
+    },
+    tokens: {
+      title: "Acceso por API",
+      intro: "Para tus propios scripts y automatizaciones, que hablan HTTP normal en lugar de MCP. Los clientes de IA se conectan con la dirección y el token de arriba. La API tiene sus propios tokens, y cada uno se puede limitar a lo que necesita.",
+      baseUrl: "Dirección de la API",
+      baseUrlDefault: "Es la dirección cuando arrancas Pontix con pontix serve --http. Detrás de un proxy o en Docker, usa la dirección a la que llegan de verdad tus scripts.",
+      proxyNote: "Detrás de un proxy con una sola dirección, envía /api/v1 al puerto 7800 (el servidor), no al del panel: el panel responde él mismo a las demás rutas /api/.",
+      guide: "Leer la guía de la API",
+      copy: "Copiar",
+      copyExample: "Copiar ejemplo",
+      loading: "Cargando tokens…",
+      loadFailed: "No se pudieron cargar los tokens de la API. Recarga la página para intentarlo de nuevo.",
+      unreadable: "No se puede leer {a}, así que ningún token de la API funciona y aquí no se puede crear ni revocar ninguno. Arregla o borra el archivo y recarga la página.",
+      problemsOne: "Una entrada del archivo de tokens no se entendió. Se ignora, así que ningún token funciona con ella, y se conserva tal cual.",
+      problemsMany: "{n} entradas del archivo de tokens no se entendieron. Se ignoran, así que ningún token funciona con ellas, y se conservan tal cual.",
+      empty: "Aún no hay tokens de la API. Un script no puede usar la API hasta que crees uno.",
+      list: "Tokens de la API",
+      reach: "Alcanza",
+      reachAll: "Todo",
+      scopeItemTools: "{a}, solo {b}",
+      scopeItemAccounts: "{a}, solo en {b}",
+      scopeItemBoth: "{a}, solo {b}, solo en {c}",
+      accessRead: "Solo lectura",
+      accessWrite: "Puede cambiar datos",
+      accessWriteNone: "Permite escribir, pero ninguna de sus herramientas cambia datos",
+      scopeNothing: "{a}, nada permitido",
+      staleList: "La lista puede estar desactualizada: no se pudo actualizar ahora mismo.",
+      modulesUnavailable: "Ahora mismo no se pueden listar los conectores, así que no se puede crear un token nuevo. Los tokens de abajo se pueden revocar igualmente.",
+      retry: "Reintentar",
+      createdOn: "Creado el {a}",
+      expiresOn: "Caduca el {a}",
+      expiredOn: "Caducó el {a}",
+      neverExpires: "No caduca",
+      revoke: "Revocar",
+      revokeAria: "Revocar {a}",
+      create: "Crear token",
+      creating: "Creando…",
+      cancel: "Cancelar",
+      formTitle: "Nuevo token de la API",
+      nameLabel: "Nombre",
+      nameHint: "Para qué sirve, para distinguirlo después. Por ejemplo: domótica.",
+      reachLegend: "¿A qué puede llegar?",
+      reachChosen: "Solo a los conectores que yo elija",
+      reachEverything: "A todo: todos los conectores y servidores MCP, también los que añadas más adelante",
+      modulesLegend: "Conectores y servidores MCP",
+      noModules: "No hay ningún conector ni servidor MCP activado, así que todavía no hay nada que elegir.",
+      kindServer: "servidor MCP",
+      toolsLegend: "Solo estas herramientas de {a}",
+      toolsHint: "Déjalas todas sin marcar para permitir todas las herramientas.",
+      toolChanges: "cambia datos",
+      accountsLegend: "Solo estas cuentas de {a}",
+      accountsHint: "Déjalas todas sin marcar para permitir todas las cuentas.",
+      mainAccount: "cuenta principal",
+      writesLabel: "Permitir escritura",
+      writesWarn: "Desactivada salvo que la actives. Con ella activa, quien tenga este token puede usar herramientas que cambian cosas en los servicios: enviar mensajes, añadir favoritos, hacer pedidos.",
+      writesPermissions: "Lo que bloqueaste, o no permitiste que cambie datos, en los permisos de cada conector sigue valiendo. Este token no puede abrirlo.",
+      expiryLabel: "Caduca",
+      expiry30: "En 30 días",
+      expiry90: "En 90 días (recomendado)",
+      expiry365: "En 1 año",
+      expiryNever: "Nunca",
+      expiryNeverWarn: "Un token que no caduca funciona hasta que lo revocas. Si se filtra, se filtra para siempre.",
+      summaryTitle: "Lo que podrá hacer este token",
+      summaryNoReach: "Todavía no has elegido a qué puede llegar.",
+      summaryNoModules: "Todavía no has elegido ningún conector.",
+      summaryAll: "Puede usar todos los conectores y servidores MCP, también los que añadas más adelante.",
+      summaryReach: "Puede usar: {a}.",
+      summaryReadOnly: "Solo puede leer: no puede cambiar nada.",
+      summaryWrites: "También puede cambiar datos en los servicios, donde tus permisos lo permitan.",
+      summaryWritesNone: "Se permite cambiar datos, pero ninguna de las herramientas elegidas cambia datos.",
+      summaryExpires: "Dejará de funcionar el {a}.",
+      summaryNever: "No caduca nunca.",
+      errName: "Ponle al token un nombre de hasta 80 caracteres.",
+      errReach: "Elige a qué puede llegar el token.",
+      errModules: "Elige al menos un conector o servidor MCP.",
+      errGone: "Un conector, una herramienta o una cuenta que elegiste ya no está disponible. Recarga la página y elige de nuevo.",
+      errBusy: "Otro proceso de Pontix está cambiando los tokens ahora mismo, así que no se cambió nada. Inténtalo de nuevo en un momento.",
+      errUnreadable: "No se puede leer el archivo de tokens, así que no se cambió nada. Arréglalo o bórralo e inténtalo de nuevo.",
+      errGeneric: "No se creó el token. Recarga la página e inténtalo de nuevo.",
+      errUnknown: "El panel no respondió, así que no se sabe si el token «{a}» llegó a crearse. Mira la lista cuando esté actualizada: si ves un token con ese nombre, revócalo (su secreto se perdió) y crea otro.",
+      secretTitle: "Tu nuevo token",
+      secretOnce: "Cópialo ahora. No se volverá a mostrar: Pontix solo guarda una huella suya. Si lo pierdes, revoca el token y crea otro.",
+      secretLabel: "Token «{a}»",
+      copied: "Token copiado",
+      exampleTitle: "Pruébalo",
+      exampleHint: "Primero guarda el token en una variable llamada PONTIX_API_TOKEN. El ejemplo no lo contiene.",
+      done: "Listo, ya lo copié",
+      revokeTitle: "¿Revocar «{a}»?",
+      revokeBody: "Deja de funcionar en la siguiente petición, y todo lo que lo use empezará a recibir errores 401. No se puede deshacer: tendrías que crear un token nuevo.",
+      revokeConfirm: "Revocar token",
+      revoked: "Token revocado",
+      revokeGone: "Ese token ya no existía.",
+      revokeFailed: "No se revocó el token. Inténtalo de nuevo.",
+      viaApi: "API: {a}",
+      viaApiNoToken: "API",
     },
     permissions: {
       colAccess: "Acceso",

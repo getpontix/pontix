@@ -11,13 +11,16 @@ import {
   pollLogin,
   startInteractiveLogin,
   checkModule,
+  createToken,
   installConnector,
   loadAll,
   loadCatalog,
   loadConnect,
+  loadTokens,
   loginModule,
   removeAccount,
   renamePrimary,
+  revokeToken,
   saveCredentials,
   signIn,
   startSignIn,
@@ -677,5 +680,63 @@ describe("changing a connector's permissions", () => {
 
     serve({ "/api/modules": { status: 409, body: { error: "permissions_unreadable" } } });
     await expect(changePermissions("a", { op: "addDeny" }, "tok")).rejects.toThrow("409");
+  });
+});
+
+describe("API tokens", () => {
+  it("reads the list, and says nothing is there for a signed-out session or a failure", async () => {
+    serve({ "/api/tokens": { body: { state: "ok", tokens: [] } } });
+    await expect(loadTokens()).resolves.toMatchObject({ state: "ok" });
+    serve({ "/api/tokens": { status: 401 } });
+    await expect(loadTokens()).resolves.toBeNull();
+    serve({ "/api/tokens": { status: 500 } });
+    await expect(loadTokens()).resolves.toBeNull();
+  });
+
+  it("creates with the CSRF header and a JSON body, and hands the secret on", async () => {
+    const calls: { path: string; method: string | undefined; body: unknown; headers: unknown }[] = [];
+    vi.stubGlobal("fetch", (path: string, init: { method?: string; body: string; headers: unknown }) => {
+      calls.push({ path, method: init.method, body: JSON.parse(init.body), headers: init.headers });
+      return Promise.resolve({ ok: true, status: 201, json: () => Promise.resolve({ secret: "pontix_s", token: { id: "a", name: "n" } }) });
+    });
+
+    const outcome = await createToken({ name: "n", scope: { modules: "*", writes: false }, expiresInDays: null }, "tok");
+
+    expect(outcome).toEqual({ ok: true, secret: "pontix_s", token: { id: "a", name: "n" } });
+    expect(calls).toEqual([
+      {
+        path: "/api/tokens",
+        method: "POST",
+        body: { name: "n", scope: { modules: "*", writes: false }, expiresInDays: null },
+        headers: { "content-type": "application/json", "x-pontix-token": "tok" },
+      },
+    ]);
+  });
+
+  it("gives the code a refusal carries, and a plain one for a network failure", async () => {
+    serve({ "/api/tokens": { status: 503, body: { error: "tokens_busy", message: "x" } } });
+    await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "tokens_busy" });
+    serve({ "/api/tokens": { status: 500 } });
+    await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "unreachable" });
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    await expect(createToken({}, "tok")).resolves.toEqual({ ok: false, error: "unreachable" });
+  });
+
+  it("does not take an answer without a secret for a created token", async () => {
+    serve({ "/api/tokens": { status: 200, body: { token: { id: "a" } } } });
+    await expect(createToken({}, "tok")).resolves.toMatchObject({ ok: false });
+  });
+
+  it("revokes with DELETE and the header, escaping the id", async () => {
+    const calls: { path: string; method: string | undefined; headers: unknown }[] = [];
+    vi.stubGlobal("fetch", (path: string, init: { method?: string; headers: unknown }) => {
+      calls.push({ path, method: init.method, headers: init.headers });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ revoked: "a/b" }) });
+    });
+    await expect(revokeToken("a/b", "tok")).resolves.toEqual({ ok: true });
+    expect(calls).toEqual([{ path: "/api/tokens/a%2Fb", method: "DELETE", headers: { "x-pontix-token": "tok" } }]);
+
+    serve({ "/api/tokens": { status: 404, body: { error: "no_such_token" } } });
+    await expect(revokeToken("x", "tok")).resolves.toEqual({ ok: false, error: "no_such_token" });
   });
 });

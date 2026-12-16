@@ -16,7 +16,13 @@ Names are the ones MCP clients see: `<module>_<tool>`, such as `fuel_search_stat
 
 ## Create a token
 
+In the panel: **Connect**, under the MCP details, has an **API access** section. It shows the address of the API, your tokens (name, what each reaches in words, read only or can change data, created, expires, Revoke) and **Create token**. The form starts with nothing chosen: pick a name, whether the token reaches everything or only some connectors (and, for each, only some tools or accounts), whether it may write (off by default) and when it expires (90 days by default, or never). A summary in words comes before the token is made. The secret is shown once, with a copy button and an example call; it is dropped from the page when you press Done. Revoking asks first and takes effect on the next request. Activity shows which token made each REST call (its name while it exists, its id after it was revoked).
+
+The panel and the command change the same file, so a token made in one appears in the other. Only connectors and MCP servers that are switched on are offered. When the file cannot be read the panel says so and changes nothing; if another process holds the file lock it answers "try again" after a moment (the panel waits much less than the command, which waits up to 5 seconds, so it never freezes).
+
 The API has its own tokens. The MCP token (`PONTIX_HTTP_TOKEN`) is not accepted here, and an API token is not accepted on `/mcp`, `/sse` or `/messages`. With no API token, every request to `/api/v1` is a 401, also on loopback.
+
+The same from a terminal:
 
 ```bash
 TOKEN=$(pontix tokens create --name "home automation" --module fuel --expires 90d)
@@ -140,6 +146,19 @@ A failure is `{ "error": { "code", "message", "reason?", "retryAfterMs?" } }`. T
 A call waits for a module's request limit as MCP does, but at most about 10 seconds from the start of the call: it is a deadline for the first request to go, not waiting added up. Past that it answers 429 without running, and without using a slot it did not need. MCP's wait is unchanged. That limit on the wait is only for the first request: once a call has sent something it is left to finish, so a 429 of this kind always means nothing was sent.
 
 ## Behind a proxy
+
+The panel and the server are two programs on two ports, and the panel also answers paths that start with `/api/` (its own). With one public name for both, the proxy has to send `/api/v1` to the server (port 7800) and everything else to the panel, with the more specific rule first. In Traefik terms, in general:
+
+```yaml
+# Router A (more specific, higher priority): the REST API and MCP go to the server.
+rule: Host(`pontix.example.org`) && (PathPrefix(`/api/v1`) || PathPrefix(`/mcp`))
+service: pontix-server   # port 7800
+# Router B: everything else is the panel.
+rule: Host(`pontix.example.org`)
+service: pontix-panel    # the panel's port
+```
+
+The address the panel shows for the API is the origin of `PONTIX_MCP_PUBLIC_URL` plus `/api/v1`. Without that variable it shows `http://127.0.0.1:7800/api/v1`, which is where `pontix serve --http` listens by default.
 
 Set `PONTIX_HTTP_ALLOWED_HOSTS` to the name clients use, as for MCP: the REST routes check the same list on their own, and refuse any other `Host`. A request that carries an `Origin` header is refused unless its host is on that list, which is what stops a web page from using a token it has no business holding.
 

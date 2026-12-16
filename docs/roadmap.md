@@ -7,7 +7,7 @@ today, and the steps below that are not marked built are planned.
 
 1. **Granular permissions** (built): allow or deny by connector, account and tool, for reads, writes and third-party data. The `permissions` key of `panel.json` is read and enforced live by the engine, and each connector's page in the panel edits it (blocks, and write grants after a confirmation).
 2. **Engine catalogue across modules** (built): one list of tools over every module, external MCP servers included, with each tool's input as JSON Schema and one way to call it.
-3. **REST** (built, [guide](rest-api.md)): list tools and call them over HTTP on the hub's port, errors as status codes, tokens with a scope (modules, tools, accounts, writes), downloads of stored files, and an OpenAPI document generated per token. Tokens are made with `pontix tokens`. Next: creating, listing and revoking them in the panel.
+3. **REST** (built, [guide](rest-api.md)): list tools and call them over HTTP on the hub's port, errors as status codes, tokens with a scope (modules, tools, accounts, writes), downloads of stored files, and an OpenAPI document generated per token. Tokens are made in the panel (Connect, API access) or with `pontix tokens`.
 4. **CLI** (planned): `pontix tools` and `pontix call`, against a local setup or a running server.
 5. **SDK** (planned, later): the same calls from code.
 6. **Site and README** (planned): present Pontix as an integration platform rather than only an MCP server.

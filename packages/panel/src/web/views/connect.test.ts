@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MASK } from "../client-snippets.js";
 import { LOCALES } from "../i18n.js";
 import { emptyState, type AppState } from "../state.js";
+import { apiAccessSection } from "./api-access.js";
 import { commandNotes, commandSteps, connectPanel, connectView, hintKeys, partToCopy, showsCloudNote } from "./connect.js";
 
 const TOKEN = "t0ken-abcdef0123456789";
@@ -177,8 +178,10 @@ describe("beside the Claude Code command", () => {
     expect(commandNotes(state({ client: "cursor" }), URL_)).toBe("");
   });
 
-  it("is the same markup the guide uses: the Connect view is its head plus the shared panel", () => {
+  it("is the same markup the guide uses: the Connect view is its head, the shared panel and then API access", () => {
     const base = state({ platform: "macos" });
-    expect(connectView(base).endsWith(connectPanel(base))).toBe(true);
+    expect(connectView(base).endsWith(connectPanel(base) + apiAccessSection(base))).toBe(true);
+    // The guide's step has no API access in it.
+    expect(connectPanel(base)).not.toContain("apiAccess");
   });
 });

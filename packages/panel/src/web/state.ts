@@ -4,6 +4,7 @@ import type { ClientId, Platform } from "./client-snippets.js";
 import { emptyPane, type McpPane } from "./mcp-types.js";
 import { emptyGuide, type GuideState } from "./guide.js";
 import { emptyPermissionUi, type PermissionUi } from "./permissions-model.js";
+import { emptyTokensPane, type TokensPane } from "./tokens-model.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section, StartupInstallStatus } from "./contract.js";
 
 /**
@@ -92,6 +93,8 @@ export interface AppState {
   guide: GuideState;
   /** The account each connector's permission controls are about, and the confirmation open, if any. */
   perm: PermissionUi;
+  /** The REST API's tokens in the Connect pane: the list, the form being filled in and, once, a new secret. */
+  tokens: TokensPane;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -132,6 +135,7 @@ export function emptyState(locale: Locale): AppState {
     mcp: emptyPane(),
     guide: emptyGuide(),
     perm: emptyPermissionUi(),
+    tokens: emptyTokensPane(),
   };
 }
 

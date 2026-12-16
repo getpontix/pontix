@@ -31,6 +31,8 @@ export type { PublicEvent as LoginEvent } from "../login-sessions.js";
  */
 export interface ActivityReport extends Activity {
   readonly drift: readonly CallEvent[];
+  /** The name of each API token a listed call came through, while that token exists. */
+  readonly tokenNames?: Readonly<Record<string, string>>;
 }
 
 /** Whether a server is serving right now, as the panel can tell. */

@@ -415,7 +415,8 @@ listening: without it, a page in a browser on the same network can be pointed
 at this hub as if it were the page's own origin.
 
 **REST.** The same tools are available as `/api/v1` for anything that does not
-speak MCP: `TOKEN=$(pontix tokens create --name scripts --module fuel)`, then
+speak MCP. Make a token in the panel (Connect, API access) or with
+`TOKEN=$(pontix tokens create --name scripts --module fuel)`, then
 `curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7800/api/v1/tools`. It
 has its own tokens (never the MCP one), each limited to the modules, tools and
 accounts you choose, read-only unless you say otherwise, with an OpenAPI
