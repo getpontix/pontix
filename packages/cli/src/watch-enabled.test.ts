@@ -352,6 +352,44 @@ describe("following the panel's permissions", () => {
     expect(policies).toHaveLength(1);
   });
 
+  it("hands a consent over without waiting for the rules of the same edit, so an older one never lands last", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const consents: unknown[] = [];
+    policies = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async () => undefined,
+      permissions: NO_PERMISSIONS,
+      // Live when called, settled only when the runtime's queue gets to it.
+      setPermissions: async (policy) => {
+        policies.push(policy);
+        await hold;
+      },
+      thirdPartyConsent: {},
+      setThirdPartyConsent: async (consent) => {
+        consents.push(consent);
+      },
+    });
+
+    const granted = { alpha: { look: ["names"] } };
+    write({ enabled: ["alpha"], permissions: deny("other"), thirdPartyConsent: granted });
+    await vi.waitFor(() => expect(consents).toEqual([granted]));
+
+    // Withdrawn while the rules of the first edit are still being reconciled.
+    write({ enabled: ["alpha"], permissions: deny("other") });
+    await vi.waitFor(() => expect(consents).toEqual([granted, {}]));
+
+    release();
+    await new Promise((done) => setTimeout(done, 60));
+    expect(consents).toEqual([granted, {}]);
+    expect(policies).toHaveLength(1);
+  });
+
   it("logs what is wrong in the rules once per change of it, also when the rules come out the same", async () => {
     const warned: string[] = [];
     const logger = { warn: (_m: string, f: { path: string }) => warned.push(f.path), info: () => undefined, error: () => undefined, debug: () => undefined };

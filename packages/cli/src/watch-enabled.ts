@@ -137,15 +137,16 @@ export function watchEnabled(args: {
     // Both are handed over now, not queued behind a module job, and the keys are
     // taken as applied now so that the next poll does not hand them over again.
     // The runtime sets them live when it is called and only reconciles in its queue.
-    let delivered: Promise<void> = Promise.resolve();
+    // Neither waits for the other: a setter settles only when that queue gets to
+    // it, so a consent held back behind the rules could land after a newer one.
+    const deliveries: Promise<void>[] = [];
     if (args.setPermissions !== undefined && permissionsKeyNow !== currentPermissions) {
       currentPermissions = permissionsKeyNow;
-      delivered = deliver("permissions", () => args.setPermissions?.(policy), "permissions changed");
+      deliveries.push(deliver("permissions", () => args.setPermissions?.(policy), "permissions changed"));
     }
     if (args.setThirdPartyConsent !== undefined && consentKey !== currentConsent) {
       currentConsent = consentKey;
-      const rules = delivered;
-      delivered = rules.then(() => deliver("third-party consent", () => args.setThirdPartyConsent?.(consent), "third-party consent changed"));
+      deliveries.push(deliver("third-party consent", () => args.setThirdPartyConsent?.(consent), "third-party consent changed"));
     }
 
     if (!modulesMoved) return;
@@ -164,7 +165,7 @@ export function watchEnabled(args: {
       // the same edit that tightened them would otherwise start under the old,
       // laxer rules and be tightened a moment later: for that moment it would
       // answer calls the operator had already blocked.
-      await delivered;
+      await Promise.all(deliveries);
       if (enabledChanged) {
         try {
           await args.setEnabled(wanted);
