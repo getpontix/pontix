@@ -43,7 +43,7 @@ export function activityView(state: AppState): string {
 
   // Past calls are listed even when no server has reported or it has stopped:
   // they come from the audit, which outlives the run.
-  return head + driftPanel(activity.drift, t) + (shown === 0 ? "" : `<p class="caption">${esc(t.everyCall)}</p>`) + calls(activity.events, t);
+  return head + driftPanel(activity.drift, t) + (shown === 0 ? "" : `<p class="caption">${esc(t.everyCall)}</p>`) + calls(activity.events, t, activity.tokenNames);
 }
 
 /**
@@ -88,7 +88,19 @@ export function sourceBadge(event: CallEvent, t: Strings): string {
   );
 }
 
-function calls(events: readonly CallEvent[], t: Strings): string {
+/**
+ * "API: home automation" for a call that came in through the REST API: the
+ * token's name while it exists, its id once it was revoked. An MCP call has no
+ * badge, as before.
+ */
+export function viaBadge(event: CallEvent, t: Strings, tokenNames: Readonly<Record<string, string>> | undefined): string {
+  if (event.via !== "rest") return "";
+  const label =
+    event.tokenId === undefined ? t.tokens.viaApiNoToken : fmt(t.tokens.viaApi, { a: tokenNames?.[event.tokenId] ?? event.tokenId });
+  return `<span class="origin api" data-via="rest">${esc(label)}</span>`;
+}
+
+function calls(events: readonly CallEvent[], t: Strings, tokenNames: Readonly<Record<string, string>> | undefined): string {
   if (events.length === 0) return `<p class="empty">${esc(t.noCalls)}</p>`;
 
   const now = Date.now();
@@ -96,7 +108,7 @@ function calls(events: readonly CallEvent[], t: Strings): string {
     .map((event) => {
       const cls = event.outcome === "ok" ? "ok" : event.outcome === "cached" ? "cached" : "bad";
       return (
-        `<tr><td class="tool">${esc(event.tool)}${sourceBadge(event, t)}</td>` +
+        `<tr><td class="tool">${esc(event.tool)}${sourceBadge(event, t)}${viaBadge(event, t, tokenNames)}</td>` +
         `<td class="${cls}">${esc(event.outcome)}` +
         `${event.code === undefined ? "" : ` · ${esc(event.code)}`}</td>` +
         `<td class="when" title="${esc(new Date(event.at).toISOString())}">${esc(ago(Math.max(0, now - event.at), t))}</td>` +
