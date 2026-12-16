@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FileLockTimeoutError } from "./file-lock.js";
 import {
   parseApiTokenScope,
   scopeAllowsAccount,
@@ -154,6 +155,88 @@ describe("ApiTokenStore", () => {
     expect(() => store().create({ name: " ", scope: ALL })).toThrow(/name/);
     expect(() => store().create({ name: "a", scope: { modules: {}, writes: false } })).toThrow(/at least one module/);
     expect(() => store().create({ name: "a", scope: { modules: { fuel: { accounts: ["Bad Name"] } }, writes: false } })).toThrow(/accounts/);
+  });
+});
+
+describe("what a change does with the lock", () => {
+  it("fails with a clear error and writes nothing when another process holds the lock", () => {
+    const first = store().create({ name: "kept", scope: ALL });
+    const before = readFileSync(path, "utf8");
+    // A live holder: this very process, so it is not judged gone.
+    writeFileSync(`${path}.lock`, `${process.pid}@${hostname()}:abcdef`);
+    const impatient = new ApiTokenStore(path, { now: () => now, lock: { waitMs: 60, pollMs: 10 } });
+
+    expect(() => impatient.create({ name: "blocked", scope: ALL })).toThrow(FileLockTimeoutError);
+    expect(() => impatient.revoke(first.token.id)).toThrow(/held by another process/);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readdirSync(dir).sort()).toEqual(["api-tokens.json", "api-tokens.json.lock"]);
+    // And the token still verifies: a refused change took nothing away.
+    expect(store().verify(first.secret)?.id).toBe(first.token.id);
+  });
+
+  it("takes over a lock whose holder is gone, and lets go of its own", () => {
+    writeFileSync(`${path}.lock`, `999999@${hostname()}:abcdef`);
+    const gone = new ApiTokenStore(path, { now: () => now, lock: { alive: () => false } });
+    gone.create({ name: "after a crash", scope: ALL });
+    expect(readdirSync(dir)).toEqual(["api-tokens.json"]);
+  });
+
+  it("takes over a lock that is old, and waits for one that is recent", () => {
+    writeFileSync(`${path}.lock`, "somebody-else");
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(`${path}.lock`, old, old);
+    store().create({ name: "after an abandoned lock", scope: ALL });
+    expect(readdirSync(dir)).toEqual(["api-tokens.json"]);
+
+    writeFileSync(`${path}.lock`, "somebody-else");
+    const recent = new ApiTokenStore(path, { lock: { waitMs: 40, pollMs: 10 } });
+    expect(() => recent.create({ name: "x", scope: ALL })).toThrow(FileLockTimeoutError);
+  });
+
+  it("lets go of the lock when the change fails", () => {
+    writeFileSync(path, "not json");
+    expect(() => store().create({ name: "x", scope: ALL })).toThrow(ApiTokensUnreadableError);
+    expect(readdirSync(dir).sort()).toEqual(["api-tokens.json"]);
+  });
+});
+
+describe("what read remembers", () => {
+  const asRoot = typeof process.getuid === "function" && process.getuid() === 0;
+
+  it.skipIf(asRoot)("does not remember a file it could not read, and reads it once it can", () => {
+    const { secret } = store().create({ name: "home", scope: ALL });
+    const reader = store();
+    expect(reader.verify(secret)).toBeDefined();
+
+    chmodSync(path, 0o000);
+    // A new reader sees the unreadable file; the one that had it cached must notice the chmod (ctime) as well.
+    expect(reader.verify(secret)).toBeUndefined();
+    expect(reader.problem()).toBe("EACCES");
+
+    chmodSync(path, 0o600);
+    expect(reader.problem()).toBeUndefined();
+    expect(reader.verify(secret)).toBeDefined();
+  });
+
+  it("reports the bare cause of an unreadable file, never a message inside a message", () => {
+    writeFileSync(path, "{nope");
+    expect(store().problem()).toBe("not valid JSON");
+    rmSync(path);
+    mkdirSync(path);
+    const reason = store().problem();
+    expect(reason).toBe("EISDIR");
+    expect(reason).not.toMatch(/cannot be read|not rewriting/);
+  });
+
+  it("offers the entries it ignored", () => {
+    const { token } = store().create({ name: "ok", scope: ALL });
+    const file = JSON.parse(readFileSync(path, "utf8")) as { tokens: unknown[] };
+    writeFileSync(path, JSON.stringify({ version: 1, tokens: [...file.tokens, { id: "x" }, "nope"] }));
+    expect(store().list().map((entry) => entry.id)).toEqual([token.id]);
+    expect(store().problems()).toEqual([
+      { path: "tokens[1]", reason: "has no name, so it is ignored" },
+      { path: "tokens[2]", reason: "is not an object, so it is ignored" },
+    ]);
   });
 });
 

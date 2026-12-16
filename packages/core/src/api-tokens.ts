@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, chownSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { withFileLock, type FileLockOptions } from "./file-lock.js";
 import { parseApiTokenScope, type ApiTokenScope } from "./api-token-scope.js";
 
 /**
@@ -11,8 +12,10 @@ import { parseApiTokenScope, type ApiTokenScope } from "./api-token-scope.js";
  * could replay is still better kept away from the one the panel rewrites on
  * every switch. The CLI creates a token and the panel will list and revoke
  * them, so both read and write it through this module. Like `panel.json`, it is
- * rewritten whole, aside and renamed, and every change is read-modify-write in
- * one synchronous step.
+ * rewritten whole, aside and renamed. Unlike it, a change also holds a lock file
+ * across its read and its rename, because two processes do change it: a create
+ * that read the file before a revoke landed would otherwise write the revoked
+ * token back.
  *
  * A fast hash is enough: the secret is 256 random bits, so there is nothing to
  * guess and nothing for a slow hash to slow down.
@@ -54,9 +57,13 @@ interface StoredToken extends ApiTokenInfo {
 
 /** Thrown by a change when the file is there and cannot be understood: it is never replaced silently. */
 export class ApiTokensUnreadableError extends Error {
+  /** The bare cause (`EACCES`, `not valid JSON`), for a caller that puts it in its own sentence. */
+  readonly reason: string;
+
   constructor(path: string, reason: string) {
     super(`${path} cannot be read (${reason}); not rewriting it. Fix or remove the file and try again.`);
     this.name = "ApiTokensUnreadableError";
+    this.reason = reason;
   }
 }
 
@@ -82,17 +89,21 @@ export interface CreateApiToken {
 export interface ApiTokenStoreOptions {
   /** For a test. */
   readonly now?: () => number;
+  /** How long a change waits for another process, and when it presumes a lock abandoned. */
+  readonly lock?: FileLockOptions;
 }
 
 export class ApiTokenStore {
   readonly #path: string;
   readonly #now: () => number;
+  readonly #lock: FileLockOptions;
   /** What was parsed and the file's identity at the time, so an unchanged file is not read again per request. */
   #cached: { readonly key: string; readonly file: ApiTokenFile } | undefined;
 
   constructor(path: string, options: ApiTokenStoreOptions = {}) {
     this.#path = path;
     this.#now = options.now ?? Date.now;
+    this.#lock = options.lock ?? {};
   }
 
   get path(): string {
@@ -104,7 +115,9 @@ export class ApiTokenStore {
     const key = fileKey(this.#path);
     if (this.#cached?.key === key) return this.#cached.file;
     const file = readTokenFile(this.#path);
-    this.#cached = { key, file };
+    // A failed read is not remembered: whatever made it fail (a mode, a
+    // half-restored file) may be fixed without the file's contents changing.
+    this.#cached = file.state === "ok" ? { key, file } : undefined;
     return file;
   }
 
@@ -113,6 +126,7 @@ export class ApiTokenStore {
    * its hash.
    *
    * @throws ApiTokensUnreadableError when the file exists and cannot be parsed.
+   * @throws FileLockTimeoutError when another process keeps the file locked.
    */
   create(input: CreateApiToken): { readonly secret: string; readonly token: ApiTokenInfo } {
     const name = input.name.trim();
@@ -122,20 +136,20 @@ export class ApiTokenStore {
     if (typeof scope === "string") throw new Error(`The token's ${scope}.`);
     if (scope.modules !== "*" && Object.keys(scope.modules).length === 0) throw new Error("A token needs at least one module.");
     const secret = `${API_TOKEN_PREFIX}${randomBytes(SECRET_BYTES).toString("base64url")}`;
-    const raw = this.#rawForChange();
-    const taken = new Set(raw.flatMap((entry) => (isRecord(entry) && typeof entry["id"] === "string" ? [entry["id"]] : [])));
-    let id = randomBytes(ID_BYTES).toString("hex");
-    while (taken.has(id)) id = randomBytes(ID_BYTES).toString("hex");
+    return this.#change((raw) => {
+      const taken = new Set(raw.flatMap((entry) => (isRecord(entry) && typeof entry["id"] === "string" ? [entry["id"]] : [])));
+      let id = randomBytes(ID_BYTES).toString("hex");
+      while (taken.has(id)) id = randomBytes(ID_BYTES).toString("hex");
 
-    const token: ApiTokenInfo = {
-      id,
-      name,
-      createdAt: new Date(this.#now()).toISOString(),
-      ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt.toISOString() }),
-      scope,
-    };
-    this.#write([...raw, { ...token, hash: hashApiToken(secret) }]);
-    return { secret, token };
+      const token: ApiTokenInfo = {
+        id,
+        name,
+        createdAt: new Date(this.#now()).toISOString(),
+        ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt.toISOString() }),
+        scope,
+      };
+      return { tokens: [...raw, { ...token, hash: hashApiToken(secret) }], result: { secret, token } };
+    });
   }
 
   /** The tokens, newest last, without their hashes. Expired ones are listed: revoking them is still the owner's call. */
@@ -143,6 +157,16 @@ export class ApiTokenStore {
     const file = this.read();
     if (file.state !== "ok") return [];
     return file.tokens.map(({ hash: _hash, ...info }) => info);
+  }
+
+  /**
+   * Entries the file has that were not understood, each ignored (so no token
+   * for it is valid) and kept as they are when the file is rewritten. For the
+   * place that lists tokens to say so instead of letting one just not be there.
+   */
+  problems(): readonly ApiTokenProblem[] {
+    const file = this.read();
+    return file.state === "ok" ? file.problems : [];
   }
 
   /** Whether the file can be read, for a caller that has to tell "no tokens" from "no readable file". */
@@ -156,13 +180,13 @@ export class ApiTokenStore {
    * parse is kept as it is.
    *
    * @throws ApiTokensUnreadableError when the file exists and cannot be parsed.
+   * @throws FileLockTimeoutError when another process keeps the file locked.
    */
   revoke(id: string): boolean {
-    const raw = this.#rawForChange();
-    const kept = raw.filter((entry) => !(isRecord(entry) && entry["id"] === id));
-    if (kept.length === raw.length) return false;
-    this.#write(kept);
-    return true;
+    return this.#change((raw) => {
+      const kept = raw.filter((entry) => !(isRecord(entry) && entry["id"] === id));
+      return kept.length === raw.length ? { result: false } : { tokens: kept, result: true };
+    });
   }
 
   /**
@@ -186,6 +210,24 @@ export class ApiTokenStore {
     return info;
   }
 
+  /**
+   * A change: under the lock, read what is there now, let `change` say what it
+   * becomes, and write that. No `tokens` in its answer means nothing to write.
+   * If the lock cannot be had, nothing was read and nothing is written.
+   */
+  #change<T>(change: (raw: unknown[]) => { readonly tokens?: readonly unknown[]; readonly result: T }): T {
+    mkdirSync(dirname(this.#path), { recursive: true });
+    return withFileLock(
+      `${this.#path}.lock`,
+      () => {
+        const { tokens, result } = change(this.#rawForChange());
+        if (tokens !== undefined) this.#write(tokens);
+        return result;
+      },
+      this.#lock,
+    );
+  }
+
   /** Every entry as the file has it, parsed or not, for a change that must not lose what it did not touch. */
   #rawForChange(): unknown[] {
     const text = readIfPresent(this.#path);
@@ -196,7 +238,6 @@ export class ApiTokenStore {
   }
 
   #write(tokens: readonly unknown[]): void {
-    mkdirSync(dirname(this.#path), { recursive: true });
     const staging = join(dirname(this.#path), `.${basename(this.#path)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
     try {
       // 0600: a hash cannot be replayed, but the names and scopes say what is connected to what.
@@ -239,7 +280,8 @@ function statOrUndefined(path: string): Stats | undefined {
 function fileKey(path: string): string {
   try {
     const info = statSync(path, { bigint: true });
-    return `${info.ino}:${info.size}:${info.mtimeNs}`;
+    // ctime too: a chmod changes it and nothing else, and decides whether the file can be read.
+    return `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
   } catch {
     return "absent";
   }
@@ -260,7 +302,7 @@ function readTokenFile(path: string): ApiTokenFile {
   try {
     text = readIfPresent(path);
   } catch (error) {
-    return { state: "unreadable", reason: error instanceof Error ? error.message : "unreadable" };
+    return { state: "unreadable", reason: error instanceof ApiTokensUnreadableError ? error.reason : "unreadable" };
   }
   return text === undefined ? { state: "ok", tokens: [], problems: [] } : parseTokenFile(text);
 }

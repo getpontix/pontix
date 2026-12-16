@@ -12,6 +12,7 @@ export * from "./errors.js";
 export * from "./http.js";
 export * from "./instant.js";
 export * from "./file-area.js";
+export * from "./file-lock.js";
 export * from "./file-serve.js";
 export * from "./files.js";
 export * from "./logger.js";
