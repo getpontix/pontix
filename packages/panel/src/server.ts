@@ -11,6 +11,7 @@ import {
   ConfigUnreadableError,
   ID,
   bareToolName,
+  forgetAccountGrants,
   inspectConfig,
   readConfig,
   setConsent,
@@ -1093,6 +1094,11 @@ async function handle(
         });
         return;
       }
+      // The account goes with its write grants, so one added later under the
+      // same name starts with none. Before the credentials, so a failed write
+      // leaves the account as it was. An account that stays (its credentials
+      // are also in the environment file) keeps them.
+      if (inEnv.length === 0) forgetAccountGrants(options.configPath, id, name);
       options.secrets.forget(id, undefined, name);
       if (inEnv.length > 0) {
         send(response, 200, {

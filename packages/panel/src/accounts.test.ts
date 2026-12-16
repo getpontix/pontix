@@ -459,6 +459,43 @@ describe("adding, removing and naming accounts", () => {
     expect(((await response.json()) as { modules: Listed[] }).modules.find((m) => m.id === "mercadona")?.accounts).toHaveLength(1);
   });
 
+  it("drops the removed account's write grants and keeps its denies, so a later account of that name starts with none", async () => {
+    const permissions = {
+      mercadona: {
+        deny: [{ account: "maria" }],
+        allowWrites: [
+          { tool: "add_to_cart", account: "maria" },
+          { tool: "add_to_cart", account: "@primary" },
+        ],
+      },
+    };
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: ["mercadona"], permissions }));
+
+    const response = await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")).permissions).toEqual({
+      mercadona: { deny: [{ account: "maria" }], allowWrites: [{ tool: "add_to_cart", account: "@primary" }] },
+    });
+  });
+
+  it("keeps the grants of an account that stays because its credentials also come from the environment file", async () => {
+    writeFileSync(join(dir, "pontix.env"), "PONTIX_MERCADONA_EMAIL__MARIA=m@x.test\n");
+    store.forget("mercadona", "email", "maria");
+    const permissions = { mercadona: { allowWrites: [{ tool: "add_to_cart", account: "maria" }] } };
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: [], permissions }));
+
+    await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
+
+    expect(JSON.parse(readFileSync(join(dir, "panel.json"), "utf8")).permissions).toEqual(permissions);
+  });
+
+  it("does not create or rewrite the config when there are no permissions to drop", async () => {
+    await post("/api/modules/mercadona/accounts/remove", { account: "maria" });
+
+    expect(() => readFileSync(join(dir, "panel.json"), "utf8")).toThrow();
+  });
+
   it("refuses to remove an account that exists only in the environment file, naming the variables", async () => {
     writeFileSync(join(dir, "pontix.env"), "PONTIX_MERCADONA_EMAIL__LUCIA=l@x.test\nPONTIX_MERCADONA_PASSWORD__LUCIA=pw\n");
     const response = await post("/api/modules/mercadona/accounts/remove", { account: "lucia" });

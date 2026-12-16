@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigUnreadableError, consentState, inspectConfig, readConfig, setConsent, toggle, writeConfig } from "./config.js";
+import { ConfigUnreadableError, consentState, forgetAccountGrants, inspectConfig, readConfig, setConsent, toggle, writeConfig } from "./config.js";
 
 /**
  * `pontix serve` follows this file while it runs, so how it is written matters
@@ -114,6 +114,91 @@ describe("third-party consent in the panel config", () => {
     expect(consentState(config, "m", "t", ["names"])).toBe("allowed");
     expect(consentState(config, "m", "t", ["names", "addresses"])).toBe("stale");
     expect(consentState(config, "m", "other", ["names"])).toBe("none");
+  });
+});
+
+describe("permissions in the panel config", () => {
+  const permissions = {
+    wallapop: {
+      deny: [{ access: "write", account: "work" }],
+      allowWrites: [{ tool: "add_favorite", account: "work", confirmedAt: "2026-12-16T10:00:00.000Z" }],
+    },
+  };
+
+  it("survive every write this panel makes today, byte for byte", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: ["wallapop"], permissions }));
+
+    writeConfig(path, toggle(readConfig(path), "gcal", true));
+    writeConfig(path, setConsent(readConfig(path), "infojobs", "search_offers", ["a"]));
+    writeConfig(path, toggle(readConfig(path), "gcal", false));
+
+    expect(JSON.parse(readFileSync(path, "utf8")).permissions).toEqual(permissions);
+  });
+
+  it("survive when they do not parse: a write never repairs or drops what it did not read", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: [], permissions: "nonsense" }));
+
+    writeConfig(path, toggle(readConfig(path), "gcal", true));
+
+    expect(JSON.parse(readFileSync(path, "utf8")).permissions).toBe("nonsense");
+  });
+
+  it("are replaced, or removed, only by a caller that says so", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: [], permissions }));
+
+    writeConfig(path, readConfig(path), { permissions: { wallapop: { deny: [{}] } } });
+    expect(JSON.parse(readFileSync(path, "utf8")).permissions).toEqual({ wallapop: { deny: [{}] } });
+
+    writeConfig(path, readConfig(path), { permissions: undefined });
+    expect(JSON.parse(readFileSync(path, "utf8"))).not.toHaveProperty("permissions");
+  });
+});
+
+describe("forgetting an account's write grants", () => {
+  const raw = {
+    wallapop: {
+      deny: [{ account: "work" }],
+      allowWrites: [
+        { tool: "add_favorite", account: "work" },
+        { tool: "add_favorite", account: "home" },
+      ],
+    },
+  };
+
+  it("drops only that account's grants and keeps the denies and the other keys", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, JSON.stringify({ enabled: ["wallapop"], theme: "dark", permissions: raw }));
+
+    forgetAccountGrants(path, "wallapop", "work");
+
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      enabled: ["wallapop"],
+      theme: "dark",
+      permissions: { wallapop: { deny: [{ account: "work" }], allowWrites: [{ tool: "add_favorite", account: "home" }] } },
+    });
+  });
+
+  it("writes nothing when there is nothing to drop, so a file without permissions is never touched", () => {
+    const path = join(dir, "panel.json");
+    const text = '{"enabled":["a"],  "theme":"dark"}';
+    writeFileSync(path, text);
+
+    forgetAccountGrants(path, "wallapop", "work");
+    forgetAccountGrants(join(dir, "absent.json"), "wallapop", "work");
+
+    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(readdirSync(dir)).toEqual(["panel.json"]);
+  });
+
+  it("leaves a file it cannot read alone", () => {
+    const path = join(dir, "panel.json");
+    writeFileSync(path, "{ half writ");
+
+    expect(() => forgetAccountGrants(path, "wallapop", "work")).not.toThrow();
+    expect(readFileSync(path, "utf8")).toBe("{ half writ");
   });
 });
 
