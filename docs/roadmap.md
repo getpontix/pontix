@@ -5,7 +5,7 @@ when. The engine itself is described in
 [architecture](architecture.md#the-tool-engine); MCP is the only way into it
 today, and every step below is planned, not built.
 
-1. **Granular permissions** (partly built): allow or deny by connector, account and tool, for reads, writes and third-party data. The `permissions` key of `panel.json` is read and enforced live by the engine; the panel screens that edit it are next.
+1. **Granular permissions** (built): allow or deny by connector, account and tool, for reads, writes and third-party data. The `permissions` key of `panel.json` is read and enforced live by the engine, and each connector's page in the panel edits it (blocks, and write grants after a confirmation).
 2. **Engine catalogue across modules** (planned): one list of tools over every module, external MCP servers included.
 3. **REST** (planned): list tools and call them over HTTP, errors as status codes, scoped tokens, and an OpenAPI document generated from the schemas.
 4. **CLI** (planned): `pontix tools` and `pontix call`, against a local setup or a running server.

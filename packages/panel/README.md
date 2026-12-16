@@ -982,6 +982,56 @@ Everything the panel does for an account is scoped to that section.
   `POST /api/modules/:id/accounts`, `.../accounts/remove` and
   `.../accounts/primary`.
 
+## Allowing and blocking tools
+
+Each connector's page has an **Access** column in its tools table. It is the
+editor for the `permissions` key of `panel.json` (the rules themselves are
+described in [architecture](../../docs/architecture.md#permissions-permissions-in-paneljson)).
+
+- **Block and Unblock** work for any tool, with no confirmation. With several
+  accounts a selector above the table chooses what the controls are about: "All
+  accounts" (a block with no account in it) or one account (a block that names
+  it). With one account there is no selector and a block covers everything.
+- **Allow** is for a write tool that nothing opens yet. It opens a dialog that
+  names the tool, the account and the tool's own description, and says the AI will
+  be able to run it and it may change or delete data in that account. Only its
+  confirm button saves a grant, for that one tool and that one account. With
+  several accounts and "All accounts" chosen there is no Allow, only a hint to
+  choose an account; there is no "allow all writes" anywhere. **Revoke** takes a
+  grant back in one click.
+- A write opened by the server's `--allow-writes` flag (read from `status.json`) is
+  said to be, and can be blocked but not revoked here. The panel reads the flag
+  from the last report of the server, so a flag changed since its last start is
+  not known to it.
+- **Quick blocks** add or remove the rule for all writes, all tools that return
+  other people's data, or all reads, for the chosen account or for all.
+- **Rules** lists every rule and grant of the connector in words, hand-written
+  ones included, each with **Remove**. Taking a block off asks first when that
+  would let a write run again because a grant or the flag opens it: nothing here
+  opens a write without saying so.
+- When a connector's rules (or the whole `permissions` value) cannot be parsed,
+  the connector is blocked on the server, and the page says so and that the
+  `permissions` entry of `panel.json` has to be fixed by hand. It offers no
+  control and refuses edits until then; what could not be parsed is never
+  rewritten or dropped. A grants list that is not a list also turns the controls
+  off, without blocking.
+
+`POST /api/modules/:id/permissions` (session and CSRF header, like `consent`)
+makes one change: `{ "op": "addDeny" | "removeDeny", "access"?, "tool"?, "account"? }`
+or `{ "op": "addGrant", "tool", "account", "confirmed": true }` /
+`{ "op": "removeGrant", "tool", "account" }`. A grant needs `confirmed: true`, an
+installed write tool and an existing account, and the server dates it
+(`confirmedAt`); the primary is stored as `@primary`, however it is named in the
+request. A block may only name an installed tool (its own name) and an existing
+account. Removal matches exactly one stored rule by value, whatever it names
+(404 `no_such_rule`, 409 `ambiguous_rule`); adding what is already there changes
+nothing. Everything else in the file is kept as it is. `GET /api/modules` gives
+each module `permissions` (`state`, `rules` with what removing each would let
+through, `grants`) and each tool `access`: per account, whether it is blocked and
+whether a grant or the flag opens it. They are computed with the same functions
+`pontix serve` decides with (`@pontix/core`'s `tool-permissions`), and a contract
+test (`permissions-contract.test.ts`) compares them with the engine.
+
 ## Changing a password or a switch does not need a restart
 
 A running `pontix serve` watches the credential store and picks up a change
@@ -1019,7 +1069,8 @@ already running when its connector is switched off finishes first. Switching
 every connector off leaves only `pontix_status` rather than refusing to start.
 
 **Installing, updating or removing an adapter package still needs a restart**,
-and so does changing `--allow-writes`. Third-party data does not: a tool that
+and so does changing `--allow-writes`. Blocks and write grants made in the panel
+do not (see "Allowing and blocking tools"), and neither does third-party data: a tool that
 returns other people's data stays unregistered until you press **Allow** beside
 it, and registers within seconds. The panel stores the kinds the tool declares
 at that moment in `panel.json`; if an update adds a kind the tool shows "needs

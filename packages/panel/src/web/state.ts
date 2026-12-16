@@ -3,6 +3,7 @@ import { STRINGS, type Strings } from "./i18n.js";
 import type { ClientId, Platform } from "./client-snippets.js";
 import { emptyPane, type McpPane } from "./mcp-types.js";
 import { emptyGuide, type GuideState } from "./guide.js";
+import { emptyPermissionUi, type PermissionUi } from "./permissions-model.js";
 import type { ActivityReport, CatalogItem, ConnectAnswer, FilesAnswer, ModuleUpdate, PanelModule, PontixUpdateAnswer, Section, StartupInstallStatus } from "./contract.js";
 
 /**
@@ -89,6 +90,8 @@ export interface AppState {
   mcp: McpPane;
   /** The first-run guide: whether it is showing, which step, what was ticked and how the installs went. */
   guide: GuideState;
+  /** The account each connector's permission controls are about, and the confirmation open, if any. */
+  perm: PermissionUi;
 }
 
 /** Before anything has loaded: enough for every view to render honestly. */
@@ -128,6 +131,7 @@ export function emptyState(locale: Locale): AppState {
     filesUploading: false,
     mcp: emptyPane(),
     guide: emptyGuide(),
+    perm: emptyPermissionUi(),
   };
 }
 

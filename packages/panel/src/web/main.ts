@@ -30,6 +30,7 @@ import {
   signOut,
   startSignIn,
   setToolConsent,
+  changePermissions,
   switchModule,
   ConfigUnreadableError,
   uninstallModule,
@@ -57,6 +58,8 @@ import { mcpDialogMarkup, mcpView, pickerRows } from "./views/mcp.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
+import { permissionDialogMarkup } from "./views/permissions.js";
+import { createPermissionController } from "./permissions-controller.js";
 import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
 import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
@@ -157,6 +160,60 @@ const mcpPane = createMcpController({
   },
 });
 
+/**
+ * The permission controls' actions. What they decide lives in permissions-controller.ts.
+ * A redraw keeps the connectors that are open and the focus where it was: a
+ * button turns into its opposite when pressed, and losing the place would
+ * send somebody using a keyboard back to the top of the page.
+ */
+const permissions = createPermissionController({
+  state,
+  change: changePermissions,
+  t: () => stringsFor(state),
+  toast,
+  redraw: () => {
+    const place = focusKey(document.activeElement);
+    redrawKeepingOpen();
+    renderMcpDialog();
+    // With the dialog up the focus is on it; when it closes it goes back to the button that opened it.
+    if (state.perm.dialog === null) restoreFocus(place ?? dialogOpener);
+    else if (place !== null) dialogOpener = place;
+  },
+  reload: () => void load(),
+  refusedAsUnreadable: (error) => refusedAsUnreadable(error),
+});
+
+/**
+ * Which control of the permission controls an element is, by what it stands for.
+ * Allow and Revoke are one place: pressing one leaves the other where it was.
+ */
+const PERM_KINDS: Readonly<Record<string, string>> = {
+  "data-perm-deny": "deny",
+  "data-perm-allow": "grant",
+  "data-perm-revoke": "grant",
+  "data-perm-remove-rule": "rule",
+  "data-perm-remove-grant": "listed-grant",
+};
+const PERM_SELECTOR = ["data-perm-scope", ...Object.keys(PERM_KINDS)].map((name) => `[${name}]`).join(",");
+
+function focusKey(element: Element | null): string | null {
+  if (!(element instanceof HTMLElement)) return null;
+  if (element.hasAttribute("data-perm-scope")) return `scope:${element.getAttribute("data-perm-scope") ?? ""}`;
+  const kind = Object.keys(PERM_KINDS).find((name) => element.hasAttribute(name));
+  if (kind === undefined) return null;
+  const fields = ["data-module", "data-access", "data-tool", "data-account", "data-perm-remove-rule", "data-perm-remove-grant"];
+  return JSON.stringify([PERM_KINDS[kind], ...fields.map((name) => element.getAttribute(name))]);
+}
+
+/** Where to put the focus when a dialog closes. */
+let dialogOpener: string | null = null;
+
+function restoreFocus(key: string | null): void {
+  if (key === null) return;
+  dialogOpener = null;
+  [...document.querySelectorAll<HTMLElement>(PERM_SELECTOR)].find((candidate) => focusKey(candidate) === key)?.focus({ preventScroll: true });
+}
+
 /** Reads the open form's inputs, when the page is showing that form. */
 function syncMcpForm(): void {
   const form = state.mcp.form;
@@ -196,20 +253,31 @@ function syncMcpForm(): void {
 /** The confirm dialog, written only from markup the view escaped. */
 function renderMcpDialog(): void {
   const dialog = el("mcpDialog");
-  const markup = mcpDialogMarkup(state);
+  // One dialog element serves both: they are never open together.
+  const markup = mcpDialogMarkup(state) || permissionDialogMarkup(state);
   dialog.innerHTML = markup;
   dialog.classList.toggle("hidden", markup === "");
-  dialog.querySelector("[data-dialog-confirm]")?.addEventListener("click", () => void mcpPane.confirmDialog());
-  dialog.querySelector("[data-dialog-cancel]")?.addEventListener("click", () => mcpPane.closeDialog());
+  dialog.querySelector("[data-dialog-confirm]")?.addEventListener("click", () => void closeOrConfirmDialog(true));
+  dialog.querySelector("[data-dialog-cancel]")?.addEventListener("click", () => void closeOrConfirmDialog(false));
   // The safe choice has the focus, so Enter does not confirm by accident.
   dialog.querySelector<HTMLElement>("[data-dialog-cancel]")?.focus();
 }
 
+async function closeOrConfirmDialog(confirm: boolean): Promise<void> {
+  if (state.perm.dialog !== null) {
+    if (confirm) await permissions.confirmDialog();
+    else permissions.closeDialog();
+    return;
+  }
+  if (confirm) await mcpPane.confirmDialog();
+  else mcpPane.closeDialog();
+}
+
 el("mcpDialog").addEventListener("click", (event) => {
-  if (event.target === event.currentTarget) mcpPane.closeDialog();
+  if (event.target === event.currentTarget) void closeOrConfirmDialog(false);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && state.mcp.dialog !== null) mcpPane.closeDialog();
+  if (event.key === "Escape" && (state.mcp.dialog !== null || state.perm.dialog !== null)) void closeOrConfirmDialog(false);
 });
 
 function wirePickerRows(view: HTMLElement, id: string): void {
@@ -493,6 +561,7 @@ function renderView(): void {
       const box = event.target as HTMLInputElement;
       void toggle(row.getAttribute("data-id") ?? "", box.checked);
     });
+    wirePermissions(row);
     for (const button of row.querySelectorAll<HTMLButtonElement>("button[data-consent]")) {
       button.addEventListener("click", () => {
         void consent(
@@ -502,6 +571,43 @@ function renderView(): void {
         );
       });
     }
+  }
+}
+
+/** The permission controls inside one connector's row. */
+function wirePermissions(row: HTMLElement): void {
+  const attr = (element: Element, name: string): string | undefined => element.getAttribute(name) ?? undefined;
+  const ruleOf = (button: Element): { access?: "read" | "write" | "third_party"; tool?: string; account?: string } => {
+    const access = attr(button, "data-access");
+    const tool = attr(button, "data-tool");
+    const account = attr(button, "data-account");
+    return {
+      ...(access === "read" || access === "write" || access === "third_party" ? { access } : {}),
+      ...(tool === undefined ? {} : { tool }),
+      ...(account === undefined ? {} : { account }),
+    };
+  };
+  row.querySelector<HTMLSelectElement>("select[data-perm-scope]")?.addEventListener("change", (event) => {
+    const select = event.target as HTMLSelectElement;
+    permissions.chooseScope(attr(select, "data-perm-scope") ?? "", select.value);
+  });
+  for (const button of row.querySelectorAll("button[data-perm-deny]")) {
+    button.addEventListener("click", () => {
+      const id = attr(button, "data-module") ?? "";
+      void (attr(button, "data-perm-deny") === "add" ? permissions.addDeny(id, ruleOf(button)) : permissions.removeDeny(id, ruleOf(button)));
+    });
+  }
+  for (const button of row.querySelectorAll("button[data-perm-allow]")) {
+    button.addEventListener("click", () => permissions.askAllow(attr(button, "data-module") ?? "", attr(button, "data-tool") ?? "", attr(button, "data-account") ?? ""));
+  }
+  for (const button of row.querySelectorAll("button[data-perm-revoke]")) {
+    button.addEventListener("click", () => void permissions.revoke(attr(button, "data-module") ?? "", attr(button, "data-tool") ?? "", attr(button, "data-account") ?? ""));
+  }
+  for (const button of row.querySelectorAll("button[data-perm-remove-rule]")) {
+    button.addEventListener("click", () => void permissions.removeRule(attr(button, "data-module") ?? "", Number(attr(button, "data-perm-remove-rule"))));
+  }
+  for (const button of row.querySelectorAll("button[data-perm-remove-grant]")) {
+    button.addEventListener("click", () => void permissions.removeGrant(attr(button, "data-module") ?? "", Number(attr(button, "data-perm-remove-grant"))));
   }
 }
 

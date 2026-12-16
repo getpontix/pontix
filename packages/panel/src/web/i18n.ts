@@ -97,6 +97,63 @@ export interface Strings {
   readonly configUnreadable: string;
   /** One note per enabled connector that is not installed: `{a}` is its id, `{b}` the reason. */
   readonly startupInstall: { readonly installing: string; readonly waiting: string; readonly failed: string; readonly needsInstall: string; readonly registryOff: string; readonly unchecked: string; readonly uncheckedGaveUp: string };
+  readonly permissions: {
+    readonly colAccess: string;
+    readonly account: string;
+    readonly allAccounts: string;
+    readonly scopeLabel: string;
+    readonly blocked: string;
+    readonly blockedOn: string;
+    readonly blockedWasOpen: string;
+    readonly available: string;
+    readonly writeOff: string;
+    readonly writeOnGrant: string;
+    readonly writeOnAccounts: string;
+    readonly writeOnFlag: string;
+    readonly flagNote: string;
+    readonly block: string;
+    readonly unblock: string;
+    readonly allow: string;
+    readonly revoke: string;
+    readonly remove: string;
+    readonly otherRule: string;
+    readonly chooseAccount: string;
+    readonly quickTitle: string;
+    readonly blockWrites: string;
+    readonly unblockWrites: string;
+    readonly blockThirdParty: string;
+    readonly unblockThirdParty: string;
+    readonly blockReads: string;
+    readonly unblockReads: string;
+    readonly rulesTitle: string;
+    readonly rulesNone: string;
+    readonly ruleAll: string;
+    readonly ruleWrites: string;
+    readonly ruleReads: string;
+    readonly ruleThirdParty: string;
+    readonly ruleTool: string;
+    readonly ruleToolWhen: string;
+    readonly whenWrites: string;
+    readonly whenReads: string;
+    readonly whenThirdParty: string;
+    readonly ruleOn: string;
+    readonly grantRule: string;
+    readonly grantDate: string;
+    readonly unreadable: string;
+    readonly locked: string;
+    readonly allowTitle: string;
+    readonly allowFor: string;
+    readonly allowWarn: string;
+    readonly allowDescription: string;
+    readonly allowConfirm: string;
+    readonly reopenTitle: string;
+    readonly reopenBody: string;
+    readonly reopenConfirm: string;
+    readonly cancel: string;
+    readonly saved: string;
+    readonly failed: string;
+    readonly removeAria: string;
+  };
   readonly stateOff: string;
   readonly stateNeedsCredentials: string;
   readonly stateEnabled: string;
@@ -750,6 +807,63 @@ export const STRINGS: Record<Locale, Strings> = {
       registryOff: "{a} is enabled but not installed, and registry requests are off (PONTIX_PANEL_UPDATE_CHECK=off). Install it, or rebuild the image with it.",
       unchecked: "Pontix could not check which enabled connectors are installed, so none was installed. It will try again on its own.",
       uncheckedGaveUp: "Pontix could not check which enabled connectors are installed, and has stopped trying. Restart the container or check the logs.",
+    },
+    permissions: {
+      colAccess: "Access",
+      account: "Account",
+      allAccounts: "All accounts",
+      scopeLabel: "Account these controls are about",
+      blocked: "Blocked",
+      blockedOn: "Blocked on {a}",
+      blockedWasOpen: "It was allowed to change data and will run again if you unblock it.",
+      available: "Available",
+      writeOff: "Off: it cannot change data until you allow it",
+      writeOnGrant: "Allowed to change data",
+      writeOnAccounts: "Allowed to change data on {a}",
+      writeOnFlag: "Allowed to change data by the server's --allow-writes option",
+      flagNote: "You can block it here, but not revoke it: change the server's --allow-writes option.",
+      block: "Block",
+      unblock: "Unblock",
+      allow: "Allow",
+      revoke: "Revoke",
+      remove: "Remove",
+      otherRule: "Blocked by another rule. See the rules below.",
+      chooseAccount: "To allow it, choose an account.",
+      quickTitle: "Quick blocks for {a}",
+      blockWrites: "Block all that change data",
+      unblockWrites: "Unblock all that change data",
+      blockThirdParty: "Block all that return other people's data",
+      unblockThirdParty: "Unblock all that return other people's data",
+      blockReads: "Block all that only read",
+      unblockReads: "Unblock all that only read",
+      rulesTitle: "Rules for {a}",
+      rulesNone: "No rules yet.",
+      ruleAll: "Everything is blocked",
+      ruleWrites: "All tools that change data are blocked",
+      ruleReads: "All tools that only read are blocked",
+      ruleThirdParty: "All tools that return other people's data are blocked",
+      ruleTool: "{a} is blocked",
+      ruleToolWhen: "{a} is blocked when it {b}",
+      whenWrites: "changes data",
+      whenReads: "only reads",
+      whenThirdParty: "returns other people's data",
+      ruleOn: "{a} (account {b})",
+      grantRule: "{a} may change data on {b}",
+      grantDate: "{a}, confirmed {b}",
+      unreadable: "Pontix cannot read the rules for {a} in panel.json, so every tool of this connector is blocked. Fix or remove its \"permissions\" entry in that file and reload this page. You cannot change rules here until then.",
+      locked: "The rules for {a} in panel.json have a shape this page cannot change without replacing part of it, so changes are off here. Edit the file by hand.",
+      allowTitle: "Let the AI run {a}?",
+      allowFor: "Connector {a}, account {b}",
+      allowWarn: "The AI will be able to run this tool, and it may change or delete data in this account.",
+      allowDescription: "What the tool does",
+      allowConfirm: "Allow this tool",
+      reopenTitle: "Let the AI run these again?",
+      reopenBody: "Unblocking this lets the AI run {a} again. You allowed it before, or the server's --allow-writes option does, and it may change or delete data.",
+      reopenConfirm: "Unblock",
+      cancel: "Cancel",
+      saved: "Rules saved",
+      failed: "Could not save. Reloading.",
+      removeAria: "Remove: {a}",
     },
     modulesSub: "credentials apply while pontix runs · adding or removing a connector needs a restart",
     stateOff: "off",
@@ -1417,6 +1531,63 @@ export const STRINGS: Record<Locale, Strings> = {
       registryOff: "{a} está activado pero no instalado, y las consultas al registro están desactivadas (PONTIX_PANEL_UPDATE_CHECK=off). Instálalo o reconstruye la imagen con él.",
       unchecked: "Pontix no pudo comprobar qué conectores activados están instalados, así que no instaló ninguno. Lo volverá a intentar por su cuenta.",
       uncheckedGaveUp: "Pontix no pudo comprobar qué conectores activados están instalados y ha dejado de intentarlo. Reinicia el contenedor o revisa los registros.",
+    },
+    permissions: {
+      colAccess: "Acceso",
+      account: "Cuenta",
+      allAccounts: "Todas las cuentas",
+      scopeLabel: "Cuenta a la que se refieren estos controles",
+      blocked: "Bloqueada",
+      blockedOn: "Bloqueada en {a}",
+      blockedWasOpen: "Estaba permitida para cambiar datos y volverá a funcionar si la desbloqueas.",
+      available: "Disponible",
+      writeOff: "Apagada: no puede cambiar datos hasta que la permitas",
+      writeOnGrant: "Permitida para cambiar datos",
+      writeOnAccounts: "Permitida para cambiar datos en {a}",
+      writeOnFlag: "Permitida para cambiar datos por la opción --allow-writes del servidor",
+      flagNote: "Aquí puedes bloquearla, pero no revocarla: cambia la opción --allow-writes del servidor.",
+      block: "Bloquear",
+      unblock: "Desbloquear",
+      allow: "Permitir",
+      revoke: "Revocar",
+      remove: "Quitar",
+      otherRule: "Bloqueada por otra regla. Mira las reglas de abajo.",
+      chooseAccount: "Para permitirla, elige una cuenta.",
+      quickTitle: "Bloqueos rápidos para {a}",
+      blockWrites: "Bloquear todas las que cambian datos",
+      unblockWrites: "Desbloquear todas las que cambian datos",
+      blockThirdParty: "Bloquear todas las que devuelven datos de otras personas",
+      unblockThirdParty: "Desbloquear todas las que devuelven datos de otras personas",
+      blockReads: "Bloquear todas las que solo leen",
+      unblockReads: "Desbloquear todas las que solo leen",
+      rulesTitle: "Reglas de {a}",
+      rulesNone: "Todavía no hay reglas.",
+      ruleAll: "Todo está bloqueado",
+      ruleWrites: "Están bloqueadas todas las herramientas que cambian datos",
+      ruleReads: "Están bloqueadas todas las herramientas que solo leen",
+      ruleThirdParty: "Están bloqueadas todas las herramientas que devuelven datos de otras personas",
+      ruleTool: "{a} está bloqueada",
+      ruleToolWhen: "{a} está bloqueada cuando {b}",
+      whenWrites: "cambia datos",
+      whenReads: "solo lee",
+      whenThirdParty: "devuelve datos de otras personas",
+      ruleOn: "{a} (cuenta {b})",
+      grantRule: "{a} puede cambiar datos en {b}",
+      grantDate: "{a}, confirmado el {b}",
+      unreadable: "Pontix no puede leer las reglas de {a} en panel.json, así que todas las herramientas de este conector están bloqueadas. Corrige o elimina su entrada \"permissions\" en ese archivo y recarga la página. Hasta entonces no puedes cambiar reglas aquí.",
+      locked: "Las reglas de {a} en panel.json tienen una forma que esta página no puede cambiar sin reemplazar una parte, así que aquí los cambios están desactivados. Edita el archivo a mano.",
+      allowTitle: "¿Dejar que la IA ejecute {a}?",
+      allowFor: "Conector {a}, cuenta {b}",
+      allowWarn: "La IA podrá ejecutar esta herramienta y puede cambiar o borrar datos en esta cuenta.",
+      allowDescription: "Qué hace la herramienta",
+      allowConfirm: "Permitir esta herramienta",
+      reopenTitle: "¿Dejar que la IA las ejecute otra vez?",
+      reopenBody: "Al desbloquear esto, la IA podrá ejecutar de nuevo {a}. Lo permitiste antes, o lo permite la opción --allow-writes del servidor, y puede cambiar o borrar datos.",
+      reopenConfirm: "Desbloquear",
+      cancel: "Cancelar",
+      saved: "Reglas guardadas",
+      failed: "No se pudo guardar. Recargando.",
+      removeAria: "Quitar: {a}",
     },
     modulesSub: "las credenciales se aplican con pontix en marcha · añadir o quitar un conector sí necesita reinicio",
     stateOff: "inactivo",

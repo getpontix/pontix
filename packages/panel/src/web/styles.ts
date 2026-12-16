@@ -100,6 +100,19 @@ export const STYLES = `
   table.tools td:first-child{width:1%;white-space:nowrap;padding-right:1.4rem}
   table.tools td:nth-child(2){width:1%;white-space:nowrap;padding-right:1.4rem;vertical-align:top}
   td.what{color:var(--ink-soft);cursor:help}
+  .scroll{overflow-x:auto}
+  table.tools td.access{vertical-align:top;min-width:11rem;max-width:18rem}
+  td.access .acts{margin-top:.3rem;display:flex;flex-wrap:wrap;gap:.4rem}
+  td.access .acts .quiet.narrow{margin:0}
+  td.access .hint{color:var(--ink-faint);font-size:.74rem}
+  p.scope{margin:.4rem 0;font-size:.8rem}
+  p.scope select{font-family:var(--mono);font-size:.78rem;padding:.3rem .45rem;background:var(--ground);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:2px;max-width:100%}
+  .quick{display:flex;flex-wrap:wrap;gap:.4rem;margin:.4rem 0 .8rem}
+  .quick .quiet.narrow{margin:0}
+  ul.rules{list-style:none;margin:.2rem 0 1rem;padding:0;font-size:.82rem}
+  ul.rules li{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .6rem;padding:.4rem 0;border-bottom:1px solid var(--hairline)}
+  ul.rules li span{overflow-wrap:anywhere;flex:1 1 14rem}
+  ul.rules .quiet.narrow{margin:0}
   td.num{text-align:right;color:var(--ink-soft);font-variant-numeric:tabular-nums}
   .empty{color:var(--ink-faint);font-size:.85rem;border:1px dashed var(--hairline-strong);padding:1.5rem;border-radius:2px;text-align:center}
 
@@ -325,6 +338,7 @@ export const STYLES = `
   .origin.mcp{color:var(--accent-bright)}
   #mcpDialog .dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;padding:.6rem .8rem;background:var(--ground);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.76rem}
   #mcpDialog .dialog p{overflow-wrap:anywhere}
+  #mcpDialog .dialog .tdesc{white-space:pre-wrap}
 
   /* ── Pontix update ──────────────────────────────────────────────────── */
   .updatebar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.4rem .8rem;padding:.55rem 1rem;background:var(--raised);border-top:1px solid var(--accent);font-family:var(--mono);font-size:.78rem;color:var(--ink);z-index:5}

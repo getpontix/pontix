@@ -492,7 +492,9 @@ a name: lowercase letters and digits, starting with a letter, up to 24
   without a restart: `{"wallapop": {"deny": [{"access": "write", "account": "work"}]}}`
   blocks writes on `work` even if `--allow-writes` opens them, and
   `"allowWrites": [{"tool": "add_favorite", "account": "@primary"}]` opens one
-  write tool for the primary account. A rule that cannot be read blocks.
+  write tool for the primary account. A rule that cannot be read blocks. The panel
+  edits both too: Block, Unblock and Allow (after a confirmation, for one tool of
+  one account) in each connector's tools table.
   See the [CLI](packages/cli/README.md#blocking-and-granting-from-paneljson).
 - Accounts share their connector's rate limiter, since they reach the same
   service from the same machine.

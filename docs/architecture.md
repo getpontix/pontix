@@ -213,6 +213,17 @@ write tool for one account, without a restart. The file holds, per connector:
 the list as typed, or `false`), so the panel can say a write is open by the
 server flag, which only a deny can override.
 
+The matching of one rule, grant or flag entry against a tool and an account
+(`denyMatches`, `grantedBy`, `writeGrantedFor`, `onSlot`) lives in `@pontix/core`,
+and the engine keeps only the order of the decision. The control panel reads the
+rules with those same functions to show, per tool and account, whether it is
+blocked and whether a grant or the flag opens it, and edits the rules from each
+connector's page (`POST /api/modules/:id/permissions`, see the
+[panel README](../packages/panel/README.md#allowing-and-blocking-tools)); a
+contract test in the panel compares what it shows with the engine's decision.
+The panel takes the primary's name for a `--allow-writes` entry from now, not
+from when the server started.
+
 #### Several accounts of one module
 
 A module can serve several accounts of the same service, and no adapter knows

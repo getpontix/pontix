@@ -2,6 +2,7 @@ import type { ModuleUpdate, PanelAccount, PanelModule } from "../contract.js";
 import { describes, esc, layerRefusalText, mark, sourceKindLabel, statusOf, summarise } from "../format.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
+import { accessCell, permissionsToolbar, rulesList } from "./permissions.js";
 
 /**
  * What is installed, what it needs, and what it can do.
@@ -518,6 +519,8 @@ function consentControl(id: string, tool: PanelModule["tools"][number], t: Strin
 }
 
 function tools(module: PanelModule, state: AppState, t: Strings): string {
+  // A panel that does not send the rules (an older one) gets the table it always had.
+  const withAccess = module.permissions !== undefined;
   const rows = module.tools
     .map((tool) => {
       const others =
@@ -532,6 +535,7 @@ function tools(module: PanelModule, state: AppState, t: Strings): string {
       return (
         `<tr><td class="tool">${esc(tool.name)}</td>` +
         `<td>${esc(tool.readOnly ? t.readOnly : t.writes)}${others}</td>` +
+        (withAccess ? accessCell(module, tool, state) : "") +
         `<td class="what" title="${esc(whole)}">${esc(summarise(whole))}</td></tr>`
       );
     })
@@ -553,8 +557,10 @@ function tools(module: PanelModule, state: AppState, t: Strings): string {
 
   return (
     `<p class="caption">${esc(t.tools)}</p>` +
-    `<table class="tools"><thead><tr><th>${esc(t.colTool)}</th>` +
-    `<th>${esc(t.colPermissions)}</th><th>${esc(t.colWhat)}</th></tr></thead>` +
-    `<tbody>${rows}</tbody></table>${note}`
+    permissionsToolbar(module, state) +
+    `<div class="scroll"><table class="tools"><thead><tr><th>${esc(t.colTool)}</th>` +
+    `<th>${esc(t.colPermissions)}</th>${withAccess ? `<th>${esc(t.permissions.colAccess)}</th>` : ""}<th>${esc(t.colWhat)}</th></tr></thead>` +
+    `<tbody>${rows}</tbody></table></div>${note}` +
+    rulesList(module, state)
   );
 }
