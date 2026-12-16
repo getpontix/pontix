@@ -207,12 +207,12 @@ const tokensPane = createTokensController({
   focus: (key) => {
     const target =
       key === "name"
-        ? document.getElementById("tkName")
+        ? document.querySelector<HTMLElement>("#tkName")
         : key === "secret"
-          ? document.getElementById("tkSecretTitle")
+          ? document.querySelector<HTMLElement>("#tkSecretTitle")
           : key === "create"
-            ? (document.querySelector<HTMLElement>("[data-tk-create]") ?? document.getElementById("apiAccessTitle"))
-            : document.getElementById("apiAccessTitle");
+            ? (document.querySelector<HTMLElement>("[data-tk-create]") ?? document.querySelector<HTMLElement>("#apiAccessTitle"))
+            : document.querySelector<HTMLElement>("#apiAccessTitle");
     target?.focus({ preventScroll: false });
   },
   copy: (text) => void copyToClipboard(text, stringsFor(state).tokens.copied),
@@ -220,7 +220,7 @@ const tokensPane = createTokensController({
 
 /** Draws the API access section again, keeping the control that has the focus. */
 function redrawTokens(): void {
-  const section = document.getElementById("apiAccess");
+  const section = document.querySelector<HTMLElement>("#apiAccess");
   if (section === null) return;
   const focused = document.activeElement instanceof HTMLElement ? focusId(document.activeElement) : null;
   section.innerHTML = apiAccessInner(state);
@@ -631,7 +631,7 @@ function renderView(): void {
 
   if (state.section === "connect") {
     wireConnect(view);
-    const api = document.getElementById("apiAccess");
+    const api = document.querySelector<HTMLElement>("#apiAccess");
     if (api !== null) wireTokens(api);
     return;
   }
