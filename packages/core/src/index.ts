@@ -1,4 +1,6 @@
 export * from "./accounts.js";
+export * from "./api-token-scope.js";
+export * from "./api-tokens.js";
 export * from "./adapter.js";
 export * from "./auth.js";
 export * from "./browser-auth.js";

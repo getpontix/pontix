@@ -11,6 +11,8 @@ import {
   primaryAccount,
   readAccounts,
   setPrimaryAccount,
+  ApiTokenStore,
+  defaultApiTokensPath,
   SecretStore,
   resolveSecretKey,
   defaultKeyFilePath,
@@ -26,6 +28,7 @@ import { capture, formatReport, writeCollapsed } from "./capture.js";
 import { checkModule, type CheckReport } from "./check.js";
 import { runLogin } from "./login.js";
 import { storeFor } from "./store.js";
+import { runTokens } from "./tokens.js";
 import { formatSummary } from "./summary.js";
 import { cliVersion } from "./version.js";
 import { mayStartEmpty, resolveModules } from "./resolve-modules.js";
@@ -56,6 +59,10 @@ Usage:
   pontix accounts primary <module> <name> [--accounts-file <path>]
                 [--env-file <path>] [--secrets-file <path>]
                 [--secret-key-file <path>]
+  pontix tokens create --name <text> [--module <id>]... [--tool <name>]...
+                [--account <name|@primary>]... [--write] [--expires <30d>]
+  pontix tokens list
+  pontix tokens revoke <id>
   pontix inspect [<module>...] [--summary]
   pontix --version
 
@@ -76,6 +83,12 @@ picks which one the command is about. Names: lowercase letters and digits,
 starting with a letter. pontix accounts primary <module> <name> names the
 primary account (principal until chosen; "default" still means it), kept in --accounts-file,
 PONTIX_ACCOUNTS_FILE, or ~/.config/pontix/accounts.json.
+
+pontix tokens manages the API tokens of the REST API (/api/v1) kept in
+--tokens-file, PONTIX_API_TOKENS_FILE, or api-tokens.json beside panel.json.
+The secret is printed once, on stdout. A token reaches every module unless
+--module narrows it, reads only unless --write, and never expires unless
+--expires. --tool and --account narrow the one --module they go with.
 
 With no module named, serve loads every module installed alongside pontix and
 exposes them all through one MCP entry. Name one or more to narrow it.
@@ -113,6 +126,16 @@ async function main(argv: readonly string[]): Promise<void> {
         ? `${formatSummary(inspected as Parameters<typeof formatSummary>[0])}\n`
         : `${JSON.stringify(inspected, null, 2)}\n`,
     );
+    return;
+  }
+
+  if (command === "tokens") {
+    // Before any module is loaded: managing tokens needs no connector.
+    runTokens(named, flags, {
+      store: new ApiTokenStore(readFlag(flags, "--tokens-file") ?? defaultApiTokensPath(process.env, homedir())),
+      out: (text) => void process.stdout.write(text),
+      err: (text) => void process.stderr.write(text),
+    });
     return;
   }
 
@@ -604,6 +627,11 @@ const VALUE_FLAGS = new Set([
   "--account",
   "--http-host",
   "--http-port",
+  "--name",
+  "--module",
+  "--tool",
+  "--expires",
+  "--tokens-file",
 ]);
 
 /**
