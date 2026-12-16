@@ -119,7 +119,7 @@ export interface EngineTool {
   /**
    * Validates `raw` against `inputSchema` and runs the tool.
    *
-   * Input that does not validate is a `invalid_input` failure naming the paths
+   * Input that does not validate is an `invalid_input` failure naming the paths
    * and never the values; the tool does not run and nothing is recorded.
    */
   invoke(raw: unknown): Promise<ToolResult>;
@@ -288,15 +288,23 @@ async function run(
     return fail(error);
   }
   const execute = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
-  // Per account: an answer fetched as one account is never served to another.
-  const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
-  const key = JSON.stringify(input);
-  // Asked before the call so a served-from-cache answer is reported as
-  // such: a panel showing "12 calls" is misleading if 11 never left.
-  const wasCached = cache !== undefined && cache.get(key) !== undefined;
 
+  // Everything from here on is inside the boundary that returns the lease: an
+  // input no cache key can be made from must not keep a session borrowed.
   try {
-    const data = cache ? await cache.wrap(key, execute) : await execute();
+    // Per account: an answer fetched as one account is never served to another.
+    const cache = tool.cacheTtlMs === undefined ? undefined : runtime.cacheFor(tool.name, tool.cacheTtlMs);
+    let data: unknown;
+    let wasCached = false;
+    if (cache === undefined) {
+      data = await execute();
+    } else {
+      const key = JSON.stringify(input);
+      // Asked before the call so a served-from-cache answer is reported as
+      // such: a panel showing "12 calls" is misleading if 11 never left.
+      wasCached = cache.get(key) !== undefined;
+      data = await cache.wrap(key, execute);
+    }
     record(wasCached ? "cached" : "ok");
     // After the record: the call did succeed. A result that cannot be encoded
     // then becomes a second, failed event, as it always has.

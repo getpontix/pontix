@@ -521,6 +521,15 @@ describe("the session lease", () => {
     expect(world.borrowed).toBe(3);
   });
 
+  it("is given back when no cache key can be made from the input", async () => {
+    const world = newWorld();
+    const result = await (tools(world, {}).get("probe_cached") as EngineTool).invokeParsed({ n: 1n });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "internal_error" } });
+    expect(world.borrowed).toBe(1);
+    expect(world.open).toBe(0);
+  });
+
   it("is never taken for a call that was refused first", async () => {
     const world = newWorld();
     await (tools(world, {}, ["principal", "work"]).get("probe_greet") as EngineTool).invoke({ name: "A", account: "nobody" });
