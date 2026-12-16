@@ -264,6 +264,9 @@ async function main(argv: readonly string[]): Promise<void> {
   // `serveHttp` refuses otherwise, and the refusal explains why.
   const hub = await serveHttp(adapters, {
     ...serveOptions,
+    // The REST API's tokens: read from the file again when it changes, so a
+    // token made or revoked with `pontix tokens` or in the panel applies at once.
+    apiTokens: new ApiTokenStore(readFlag(flags, "--tokens-file") ?? defaultApiTokensPath(process.env, homedir())),
     host: readFlag(flags, "--http-host") ?? process.env["PONTIX_HTTP_HOST"] ?? "127.0.0.1",
     port: readNumberFlag(flags, "--http-port") ?? readPort(process.env["PONTIX_HTTP_PORT"]) ?? 7800,
     ...(process.env["PONTIX_HTTP_TOKEN"] === undefined
@@ -280,6 +283,7 @@ async function main(argv: readonly string[]): Promise<void> {
     `pontix serving MCP over HTTP on http://${address.host}:${address.port}\n` +
       `  streamable HTTP  /mcp     (Alexa+, current MCP clients)\n` +
       `  server-sent      /sse     (Home Assistant)\n` +
+      `  REST API         /api/v1   (API tokens: pontix tokens create)\n` +
       `  liveness         /health\n`,
   );
 

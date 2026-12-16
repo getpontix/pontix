@@ -3,8 +3,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Adapter, AdapterSession } from "@pontix/core";
+import type { Adapter, AdapterSession, ApiTokenStore } from "@pontix/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
+import { createRestHandler, isApiPath } from "./rest/index.js";
 import type { ServeOptions, ThirdPartyConsent } from "./options.js";
 import { startModules, type StartedModules } from "./server.js";
 
@@ -22,6 +23,15 @@ export interface HttpOptions extends ServeOptions {
    * to be an allowlist because the attacker chooses the name.
    */
   readonly allowedHosts?: readonly string[];
+  /**
+   * The API tokens `/api/v1` accepts. Without it that API answers 401 to
+   * everything: no token exists, and the MCP token is never accepted there.
+   */
+  readonly apiTokens?: ApiTokenStore;
+  /** How long a REST call may wait for a module's request limit. For tests; 10 s by default. */
+  readonly restMaxRateWaitMs?: number;
+  /** The largest body a REST call may send, in bytes. For tests; 1 MiB by default. */
+  readonly restMaxBodyBytes?: number;
 }
 
 /** Generous for a tool call's arguments; the responses are ours. */
@@ -94,17 +104,27 @@ export async function serveHttp(
    * is read from what is actually listening, and `allowedHosts` is how you
    * declare the name a tunnel presents.
    */
-  const dns = (): { enableDnsRebindingProtection: true; allowedHosts: string[] } => {
-    if (options.allowedHosts !== undefined) {
-      return { enableDnsRebindingProtection: true, allowedHosts: [...options.allowedHosts] };
-    }
+  const hosts = (): string[] => {
+    if (options.allowedHosts !== undefined) return [...options.allowedHosts];
     const address = httpServer.address();
     const port = typeof address === "object" && address !== null ? address.port : mode.port;
-    return {
-      enableDnsRebindingProtection: true,
-      allowedHosts: [`${mode.host}:${port}`, `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`],
-    };
+    return [`${mode.host}:${port}`, `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`];
   };
+  const dns = (): { enableDnsRebindingProtection: true; allowedHosts: string[] } => ({
+    enableDnsRebindingProtection: true,
+    allowedHosts: hosts(),
+  });
+
+  // The REST API checks the same list on its own: the SDK's check covers only
+  // the transports it builds.
+  const rest = createRestHandler({
+    tokens: options.apiTokens,
+    catalogue: started.catalogue,
+    allowedHosts: hosts,
+    version: options.version ?? "0.0.0",
+    ...(options.restMaxRateWaitMs === undefined ? {} : { maxRateWaitMs: options.restMaxRateWaitMs }),
+    ...(options.restMaxBodyBytes === undefined ? {} : { maxBodyBytes: options.restMaxBodyBytes }),
+  });
 
   const httpServer = createServer((request, response) => {
     void route(request, response).catch(() => {
@@ -122,6 +142,13 @@ export async function serveHttp(
     if (url.pathname === "/health") {
       response.writeHead(200, JSON_TYPE);
       response.end(JSON.stringify({ ok: true, modules: started.modules().length }));
+      return;
+    }
+
+    // Before the MCP token is looked at, and for loopback with no token too: the
+    // REST API has its own credential and never accepts the MCP one.
+    if (isApiPath(url.pathname)) {
+      await rest(request, response, url);
       return;
     }
 
