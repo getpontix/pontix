@@ -110,7 +110,10 @@ export function createPermissionController(deps: PermissionDeps): PermissionCont
     async confirmDialog() {
       const dialog = ui.dialog;
       if (dialog === null) return;
+      // Closed on screen at once: if the change fails or is refused, no
+      // confirmation is left up with nothing behind it.
       ui.dialog = null;
+      deps.redraw();
       if (dialog.kind === "allow") {
         // The only request that carries `confirmed`, and only from here.
         await send(dialog.id, { op: "addGrant", tool: dialog.tool, account: dialog.account, confirmed: true });

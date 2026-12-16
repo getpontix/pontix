@@ -127,7 +127,7 @@ export function accessCell(module: PanelModule, tool: PanelTool, state: AppState
   if (!hasRules || now.blocked !== "all") {
     const gates: string[] = [];
     if (hasRules && !tool.readOnly) {
-      if (now.openedOn.length === 0) gates.push(esc(t.writeOff));
+      if (now.openedOn.length === 0) gates.push(esc(now.flagUnknown ? t.writeUnknown : t.writeOff));
       else if (now.openedOn.every((opened) => opened.how === "flag") && now.openedOn.length === now.covers) gates.push(esc(t.writeOnFlag));
       else if (now.covers === 1) gates.push(esc(now.openedOn[0]?.how === "flag" ? t.writeOnFlag : t.writeOnGrant));
       else gates.push(esc(fmt(t.writeOnAccounts, { a: now.openedOn.map((opened) => opened.account).join(", ") })));

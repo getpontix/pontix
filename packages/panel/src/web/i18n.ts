@@ -107,6 +107,7 @@ export interface Strings {
     readonly blockedWasOpen: string;
     readonly available: string;
     readonly writeOff: string;
+    readonly writeUnknown: string;
     readonly writeOnGrant: string;
     readonly writeOnAccounts: string;
     readonly writeOnFlag: string;
@@ -821,6 +822,7 @@ export const STRINGS: Record<Locale, Strings> = {
       blockedWasOpen: "It was allowed to change data and will run again if you unblock it.",
       available: "Available",
       writeOff: "Off: it cannot change data until you allow it",
+      writeUnknown: "Not known: the server did not say whether --allow-writes opens it",
       writeOnGrant: "Allowed to change data",
       writeOnAccounts: "Allowed to change data on {a}",
       writeOnFlag: "Allowed to change data by the server's --allow-writes option",
@@ -1548,6 +1550,7 @@ export const STRINGS: Record<Locale, Strings> = {
       blockedWasOpen: "Estaba permitida para cambiar datos y volverá a funcionar si la desbloqueas.",
       available: "Disponible",
       writeOff: "Apagada: no puede cambiar datos hasta que la permitas",
+      writeUnknown: "No se sabe: el servidor no indica si --allow-writes la abre",
       writeOnGrant: "Permitida para cambiar datos",
       writeOnAccounts: "Permitida para cambiar datos en {a}",
       writeOnFlag: "Permitida para cambiar datos por la opción --allow-writes del servidor",

@@ -1009,9 +1009,10 @@ described in [architecture](../../docs/architecture.md#permissions-permissions-i
   you have not allowed it yet" until you do. When a single rule blocks a tool
   that this page did not add, the cell names it; with several it points to the list.
 - A write opened by the server's `--allow-writes` flag (read from `status.json`) is
-  said to be, and can be blocked but not revoked here. The panel reads the flag
-  from the last report of the server, so a flag changed since its last start is
-  not known to it.
+  said to be, and can be blocked but not revoked here. The panel matches it the way
+  the server does, against the primary's name the server reported when it started.
+  If a running server does not report the flag at all, a write tool says "Not
+  known" instead of "Off", and unblocking it warns as if the flag might open it.
 - **Quick blocks** add or remove the rule for all writes, all tools that return
   other people's data, or all reads, for the chosen account or for all.
 - **Rules** lists every rule and grant of the connector in words, hand-written

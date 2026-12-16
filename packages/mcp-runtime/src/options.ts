@@ -212,6 +212,14 @@ export interface ModuleStatus {
    * primary account's name. Absent when there is none.
    */
   readonly conflicts?: readonly string[];
+  /**
+   * What `--allow-writes` and the grants in the panel's rules are matched
+   * against: the primary account's name when the server started (a rename
+   * later does not move a grant) and whether `default` meant that account then.
+   * It is what the engine uses, so a reader need not work it out from the
+   * current name. Additive: absent in a report from an older server.
+   */
+  readonly writeBinding?: { readonly primary: string; readonly legacyDefault: boolean };
 }
 
 export interface AccountStatus {

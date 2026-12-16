@@ -53,6 +53,14 @@ const GRANTS: readonly (readonly WriteGrant[])[] = [
   [{ tool: "buy", account: "casa" }],
 ];
 
+// What the server bound at start, which a rename or a new `default` account since then does not change.
+const BINDINGS: readonly ({ primary: string; legacyDefault: boolean } | undefined)[] = [
+  undefined,
+  { primary: "old", legacyDefault: false },
+  { primary: "old", legacyDefault: true },
+  { primary: "casa", legacyDefault: true },
+  { primary: "principal", legacyDefault: false },
+];
 const FLAGS: readonly (boolean | readonly string[] | undefined)[] = [
   undefined,
   false,
@@ -86,9 +94,10 @@ describe("the panel and the engine agree on what a rule does", () => {
           for (const flag of FLAGS.slice(0, 5)) {
             for (const consent of CONSENTS) {
               for (const allowThirdPartyData of [undefined, false, true]) {
+               for (const writeBinding of BINDINGS) {
                 const raw = { [MODULE]: { deny, allowWrites } };
                 const { policy } = parsePermissions(raw);
-                const view = permissionView({ moduleId: MODULE, tools: TOOLS, accounts, raw, allowWrites: flag, allowThirdPartyData, consent });
+                const view = permissionView({ moduleId: MODULE, tools: TOOLS, accounts, raw, allowWrites: flag, allowThirdPartyData, consent, writeBinding });
                 const primary = accounts.find((account) => account.primary)?.name ?? "";
                 const others = accounts.filter((account) => !account.primary).map((account) => account.name);
                 for (const tool of TOOLS) {
@@ -99,13 +108,14 @@ describe("the panel and the engine agree on what a rule does", () => {
                       tool,
                       origin,
                       { permissions: policy, allowWrites: flag, allowThirdPartyData, thirdPartyConsent: consent },
-                      { slot: isPrimary ? "" : shown.account, primaryName: primary, boundPrimary: primary, legacyPrimary: !others.includes("default") },
+                      { slot: isPrimary ? "" : shown.account, primaryName: primary, boundPrimary: writeBinding?.primary ?? primary, legacyPrimary: writeBinding?.legacyDefault ?? !others.includes("default") },
                     );
-                    const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, consent, allowThirdPartyData, tool: tool.name, account: shown.account });
+                    const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, consent, allowThirdPartyData, writeBinding, tool: tool.name, account: shown.account });
                     expect(shown.available, where).toBe(decided === undefined);
                     compared += 1;
                   }
                 }
+               }
               }
             }
           }
@@ -135,10 +145,11 @@ describe("the panel and the engine agree on what a rule does", () => {
       for (const deny of DENIES) {
         for (const allowWrites of GRANTS) {
           for (const flag of FLAGS) {
+           for (const writeBinding of BINDINGS) {
             const raw = { [MODULE]: { deny, allowWrites } };
             const { policy } = parsePermissions(raw);
             const open = parsePermissions({ [MODULE]: { allowWrites } }).policy;
-            const view = permissionView({ moduleId: MODULE, tools: TOOLS, accounts, raw, allowWrites: flag });
+            const view = permissionView({ moduleId: MODULE, tools: TOOLS, accounts, raw, allowWrites: flag, writeBinding });
             const primary = accounts.find((account) => account.primary)?.name ?? "";
             const others = accounts.filter((account) => !account.primary).map((account) => account.name);
 
@@ -149,10 +160,10 @@ describe("the panel and the engine agree on what a rule does", () => {
                 const calling = {
                   slot: account?.primary === true ? "" : shown.account,
                   primaryName: primary,
-                  boundPrimary: primary,
-                  legacyPrimary: !others.includes("default"),
+                  boundPrimary: writeBinding?.primary ?? primary,
+                  legacyPrimary: writeBinding?.legacyDefault ?? !others.includes("default"),
                 };
-                const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, tool: tool.name, account: shown.account });
+                const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, writeBinding, tool: tool.name, account: shown.account });
                 const options = { permissions: policy, allowWrites: flag, allowThirdPartyData: true };
 
                 const decided = refusal(tool, origin, options, calling);
@@ -165,6 +176,7 @@ describe("the panel and the engine agree on what a rule does", () => {
                 compared += 1;
               }
             }
+           }
           }
         }
       }

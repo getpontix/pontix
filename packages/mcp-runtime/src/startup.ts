@@ -97,6 +97,7 @@ export async function start(
     tools,
     credentials: declared,
     accounts: accounts.rows(),
+    writeBinding: { primary: accounts.boundPrimary(), legacyDefault: accounts.boundLegacyPrimary() },
     ...(accounts.conflicts().length === 0 ? {} : { conflicts: accounts.conflicts() }),
     ...(problem === undefined ? {} : { problem }),
   });

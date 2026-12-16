@@ -58,7 +58,10 @@ export function editPermissions(raw: unknown, moduleId: string, edit: Permission
     next = [...list, edit.op === "addDeny" ? normalised(edit.rule) : { tool: edit.tool, account: edit.account, confirmedAt: edit.confirmedAt }];
   } else {
     if (found === 0) return { ok: false, reason: "missing" };
-    if (found > 1) return { ok: false, reason: "ambiguous" };
+    // Two grants for one tool and account (a hand edit) are one permission to
+    // the engine, so taking it back takes every copy; two equal blocks are not
+    // one choice to undo, so those still ask which.
+    if (found > 1 && key === "deny") return { ok: false, reason: "ambiguous" };
     next = list.filter((item) => !same(item));
   }
 

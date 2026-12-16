@@ -78,7 +78,7 @@ interface Listed {
     id: string;
     accounts: { name: string; primary: boolean }[];
     permissions: { state: string; rules: { rule: unknown; reopens: string[] }[]; grants: unknown[] };
-    tools: { name: string; access: { account: string; blocked: boolean; opened?: string }[] }[];
+    tools: { name: string; access: { account: string; blocked: boolean; opened?: string; available?: boolean; flagUnknown?: boolean }[] }[];
   }[];
 }
 const list = async (): Promise<Listed["modules"][number]> =>
@@ -231,6 +231,14 @@ describe("write grants", () => {
     expect((await post({ op: "removeGrant", tool: "add_favorite", account: "@primary" })).status).toBe(404);
   });
 
+  it("takes back every copy of a grant that a hand edit wrote twice", async () => {
+    const twice = { tool: "add_favorite", account: "work" };
+    writeFileSync(file(), JSON.stringify({ enabled: [], permissions: { wallapop: { allowWrites: [twice, { ...twice, confirmedAt: "2026-01-01" }] } } }));
+
+    expect((await post({ op: "removeGrant", tool: "add_favorite", account: "work" })).status).toBe(200);
+    expect("permissions" in stored()).toBe(false);
+  });
+
   it("keeps showing the right account for @primary when the primary is renamed", async () => {
     await post({ op: "addGrant", tool: "add_favorite", account: "principal", confirmed: true });
     writeFileSync(join(dir, "accounts.json"), JSON.stringify({ wallapop: { primary: "casa" } }));
@@ -249,6 +257,58 @@ describe("write grants", () => {
 
     expect(accessOf(module, "wallapop_add_favorite", "work")?.opened).toBe("flag");
     expect(accessOf(module, "wallapop_add_favorite", "principal")?.opened).toBeUndefined();
+  });
+
+  it("matches --allow-writes against what the server bound at start, not the primary's current name", async () => {
+    // The server started when the primary was called `casa`; it is `principal` now.
+    writeFileSync(
+      join(dir, "status.json"),
+      JSON.stringify({
+        allowWrites: ["wallapop:casa"],
+        modules: [{ id: "wallapop", writeBinding: { primary: "casa", legacyDefault: false } }],
+        events: [],
+      }),
+    );
+
+    const module = await list();
+
+    expect(accessOf(module, "wallapop_add_favorite", "principal")?.opened).toBe("flag");
+    expect(accessOf(module, "wallapop_add_favorite", "work")?.opened).toBeUndefined();
+  });
+
+  it("keeps unknown as unknown when a running server does not say what --allow-writes opens", async () => {
+    // No pid: a report whose server cannot be told apart from a running one.
+    writeFileSync(join(dir, "status.json"), JSON.stringify({ events: [] }));
+    await post({ op: "addDeny", access: "write" });
+
+    const module = await list();
+
+    expect(accessOf(module, "wallapop_add_favorite", "work")?.flagUnknown).toBe(true);
+    expect(accessOf(module, "wallapop_add_favorite", "work")?.available).toBe(false);
+    // Reads have no flag to wonder about.
+    expect(accessOf(module, "wallapop_get_profile", "work")?.flagUnknown).toBeUndefined();
+    // So unblocking still warns: the flag may be what opens it.
+    expect(module.permissions.rules).toEqual([{ rule: { access: "write" }, reopens: ["add_favorite"] }]);
+  });
+
+  it("is as before when no server is running: a stopped one's report, or none, opens nothing", async () => {
+    await post({ op: "addDeny", access: "write" });
+
+    // No report at all.
+    const none = await list();
+    expect(accessOf(none, "wallapop_add_favorite", "work")?.flagUnknown).toBeUndefined();
+    expect(none.permissions.rules).toEqual([{ rule: { access: "write" }, reopens: [] }]);
+
+    // A report whose process is gone.
+    writeFileSync(join(dir, "status.json"), JSON.stringify({ pid: 2 ** 22 + 12345, events: [] }));
+    const stopped = await list();
+    expect(accessOf(stopped, "wallapop_add_favorite", "work")?.flagUnknown).toBeUndefined();
+  });
+
+  it("does not call the flag unknown when the server reported it, whatever it says", async () => {
+    writeFileSync(join(dir, "status.json"), JSON.stringify({ allowWrites: false, events: [] }));
+
+    expect(accessOf(await list(), "wallapop_add_favorite", "work")?.flagUnknown).toBeUndefined();
   });
 });
 

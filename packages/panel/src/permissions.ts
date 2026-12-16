@@ -28,6 +28,11 @@ export interface AccountAccess {
    */
   readonly opened?: "grant" | "flag";
   /**
+   * A write tool nothing known opens, on a server that did not say what its
+   * `--allow-writes` opens: the flag may be opening it, so it is not shown as off.
+   */
+  readonly flagUnknown?: true;
+  /**
    * The engine would run this tool for this account: not blocked, the write gate
    * open when it writes, and the third-party gate open when it returns other
    * people's data. The three gates, so a page never says "available" for a tool
@@ -75,6 +80,13 @@ export interface PermissionInput {
   /** `permissions` from the file, as it is. */
   readonly raw: unknown;
   readonly allowWrites: AllowWritesFlag;
+  /** A running server did not report `allowWrites` (an older one, or a value the panel cannot read). */
+  readonly allowWritesUnknown?: boolean | undefined;
+  /**
+   * What the engine binds `--allow-writes` and `default` to, as the server
+   * reported it. Absent from an older server: the current primary's name is used.
+   */
+  readonly writeBinding?: { readonly primary: string; readonly legacyDefault: boolean } | undefined;
   /** The server runs with `--allow-third-party-data`. */
   readonly allowThirdPartyData?: boolean | undefined;
   /** What the operator agreed to for tools that return other people's data. */
@@ -106,7 +118,9 @@ export function permissionView(input: PermissionInput): PermissionView {
   const primary = input.accounts.find((account) => account.primary)?.name ?? "";
   const others = input.accounts.filter((account) => !account.primary).map((account) => account.name);
   // As the server decides it at start: `default` meant the primary unless a real account had that name.
-  const legacyPrimary = canonicalAccount(LEGACY_ACCOUNT, primary, others) === primary;
+  // The server reports what it bound at start; without a report, the current names stand in for it.
+  const legacyPrimary = input.writeBinding?.legacyDefault ?? canonicalAccount(LEGACY_ACCOUNT, primary, others) === primary;
+  const boundPrimary = input.writeBinding?.primary ?? primary;
   const named = (tool: PermissionInput["tools"][number]): ToolNames => ({
     moduleId: input.moduleId,
     qualifiedName: tool.name,
@@ -123,13 +137,15 @@ export function permissionView(input: PermissionInput): PermissionView {
     const calling = { slot, primaryName: primary, legacyPrimary };
     const blockedBy = deny.deny.flatMap((rule, index) => (denyMatches(rule, tool, names, calling) ? [index] : []));
     const blocked = unreadable || blockedBy.length > 0;
-    const flag = !tool.readOnly && writeGrantedFor(names, slot, input.allowWrites, primary, legacyPrimary);
+    const flag = !tool.readOnly && writeGrantedFor(names, slot, input.allowWrites, boundPrimary, legacyPrimary);
     const grant = !tool.readOnly && grantedBy(rules, names, slot);
     const open = tool.readOnly || flag || grant;
+    const unknown = input.allowWritesUnknown === true && !tool.readOnly && !flag && !grant;
     return {
       account: account.name,
       blocked,
       ...(flag ? { opened: "flag" as const } : grant ? { opened: "grant" as const } : {}),
+      ...(unknown ? { flagUnknown: true as const } : {}),
       available: !blocked && open && thirdPartyOpen(tool, names, input.allowThirdPartyData, input.consent),
       ...(blockedBy.length === 0 ? {} : { blockedBy }),
     };
@@ -146,7 +162,7 @@ export function permissionView(input: PermissionInput): PermissionView {
         input.accounts.some((account) => {
           const before = accessFor(tool, account, rules);
           const after = accessFor(tool, account, without);
-          return before.blocked && !after.blocked && after.opened !== undefined;
+          return before.blocked && !after.blocked && (after.opened !== undefined || after.flagUnknown === true);
         }),
       )
       .map((tool) => named(tool).toolName);

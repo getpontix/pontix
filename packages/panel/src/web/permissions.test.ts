@@ -7,7 +7,7 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { modulesView } from "./views/modules.js";
 import { permissionDialogMarkup } from "./views/permissions.js";
 
-type Access = { account: string; blocked: boolean; opened?: "grant" | "flag"; blockedBy?: number[] };
+type Access = { account: string; blocked: boolean; opened?: "grant" | "flag"; blockedBy?: number[]; flagUnknown?: true };
 /** What the server would add: available when not blocked and, for a write, opened. */
 const served = (readOnly: boolean, entries: Access[]): NonNullable<PanelModule["tools"][number]["access"]> =>
   entries.map((entry) => ({ ...entry, available: !entry.blocked && (readOnly || entry.opened !== undefined) }));
@@ -141,6 +141,15 @@ describe("the tools table with permissions", () => {
     // Name, kind, description, in that order, in the first cell.
     expect(html).toMatch(/<td role="cell" class="tool"><div class="tname">shop_buy<\/div><div class="kind">writes<\/div><div class="what"/);
     expect(html).not.toContain("colspan");
+  });
+
+  it("says a write is not known, not off, when the server did not report its flag", () => {
+    const html = render(module({ access: (tool) => [{ account: "principal", blocked: false, ...(tool === "buy" ? { flagUnknown: true as const } : {}) }] }));
+    expect(html).toContain("Not known: the server did not say whether --allow-writes opens it");
+    expect(html).not.toContain("Off: it cannot change data until you allow it");
+    expect(render(module({ access: (tool) => [{ account: "principal", blocked: false, ...(tool === "buy" ? { flagUnknown: true as const } : {}) }] }), "es")).toContain(
+      "No se sabe: el servidor no indica si --allow-writes la abre",
+    );
   });
 
   it("warns on the row that a blocked write is open and will run again when unblocked", () => {
@@ -376,6 +385,22 @@ describe("the actions", () => {
     controller.askAllow("shop", "buy", "work");
     await controller.confirmDialog();
     expect(sent).toEqual([["shop", { op: "addGrant", tool: "buy", account: "work", confirmed: true }, "tok"]]);
+  });
+
+  it("closes the confirmation on screen at once, and still when the change fails", async () => {
+    const { controller, state, deps } = setup();
+    deps.change.mockRejectedValueOnce(new Error("refused"));
+    const shown: (string | undefined)[] = [];
+    deps.redraw.mockImplementation(() => shown.push(state.perm.dialog?.kind));
+
+    controller.askAllow("shop", "buy", "work");
+    await controller.confirmDialog();
+
+    // The first redraw after the confirm has no dialog, so none is left up with nothing behind it.
+    expect(shown).toEqual(["allow", undefined]);
+    expect(state.perm.dialog).toBeNull();
+    expect(deps.toast).toHaveBeenCalledWith(stringsFor(state).permissions.failed);
+    expect(deps.reload).toHaveBeenCalled();
   });
 
   it("revokes and removes a grant in one click", async () => {

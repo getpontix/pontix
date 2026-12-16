@@ -90,6 +90,8 @@ export interface ToolInScope {
   readonly blocked: "all" | "some" | "none";
   readonly blockedOn: readonly string[];
   /** Accounts in scope where a grant or the flag opens a write tool, whether or not it is blocked. */
+  /** On a server that did not say what its --allow-writes opens, for an account in scope. */
+  readonly flagUnknown: boolean;
   readonly openedOn: readonly { readonly account: string; readonly how: "grant" | "flag" }[];
   /** How many accounts the scope covers. */
   readonly covers: number;
@@ -105,6 +107,7 @@ export function toolInScope(tool: PanelTool, scope: string): ToolInScope {
   return {
     blocked: blockedOn.length === 0 ? "none" : blockedOn.length === access.length ? "all" : "some",
     blockedOn,
+    flagUnknown: access.some((entry) => entry.flagUnknown === true),
     openedOn: access.flatMap((entry) => (entry.opened === undefined ? [] : [{ account: entry.account, how: entry.opened }])),
     covers: access.length,
     available: access.length > 0 && access.every((entry) => entry.available),

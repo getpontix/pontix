@@ -438,6 +438,11 @@ function moduleList(
         accounts: accountList,
         raw: config.permissions,
         allowWrites: flag,
+        // A server that is running and did not say what its flag opens: unknown,
+        // not none. No report at all, or a report of a server that has stopped,
+        // is read as it always was: what the file says, else nothing.
+        allowWritesUnknown: activity.reported && activity.running !== false && flag === undefined,
+        writeBinding: activity.writeBindings?.[module.id],
         allowThirdPartyData: activity.allowThirdPartyData,
         consent: config.thirdPartyConsent,
       });

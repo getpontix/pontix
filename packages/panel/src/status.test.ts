@@ -94,6 +94,19 @@ describe("reading whether the server allows third-party data", () => {
     expect(readActivity(publishWith({}))).not.toHaveProperty("allowWrites");
     expect(readActivity(publishWith({ allowWrites: [1] }))).not.toHaveProperty("allowWrites");
     expect(readActivity(publishWith({ allowWrites: "all" }))).not.toHaveProperty("allowWrites");
+    // Per module, what the server bound `--allow-writes` to; a malformed entry is ignored.
+    expect(
+      readActivity(
+        publishWith({
+          modules: [
+            { id: "shop", writeBinding: { primary: "casa", legacyDefault: true } },
+            { id: "bad", writeBinding: { primary: 1, legacyDefault: true } },
+            { id: "none" },
+          ],
+        }),
+      ).writeBindings,
+    ).toEqual({ shop: { primary: "casa", legacyDefault: true } });
+    expect(readActivity(publishWith({ modules: [{ id: "none" }] }))).not.toHaveProperty("writeBindings");
   });
 });
 

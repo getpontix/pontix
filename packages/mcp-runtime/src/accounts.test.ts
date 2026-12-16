@@ -373,6 +373,19 @@ describe("status and activity per account", () => {
   });
 });
 
+describe("what the status file says write grants are bound to", () => {
+  it("reports the primary's name at start and whether `default` meant it, so a reader need not guess", async () => {
+    const statusFile = join(scratch(), "status.json");
+    await connect(probe(), { env: { ...TWO }, statusFile });
+
+    const { modules } = JSON.parse(readFileSync(statusFile, "utf8")) as {
+      modules: { id: string; writeBinding?: { primary: string; legacyDefault: boolean } }[];
+    };
+
+    expect(modules.find((module) => module.id === "probe")?.writeBinding).toEqual({ primary: "principal", legacyDefault: true });
+  });
+});
+
 describe("accounts that come and go while the server runs", () => {
   const KEY = "0123456789abcdef0123456789abcdef";
 

@@ -229,8 +229,13 @@ blocked and whether a grant or the flag opens it, and edits the rules from each
 connector's page (`POST /api/modules/:id/permissions`, see the
 [panel README](../packages/panel/README.md#allowing-and-blocking-tools)); a
 contract test in the panel compares what it shows with the engine's decision.
-The panel takes the primary's name for a `--allow-writes` entry from now, not
-from when the server started.
+Each module in `status.json` also carries `writeBinding`: the primary's name when
+the server started and whether `default` meant it then. That is what the engine
+matches `--allow-writes` and grants against, and the panel uses it when present
+(an older server omits it, and the current name stands in). A running server
+that reports no `allowWrites` at all is shown as "not known" for its write tools
+rather than "off", and unblocking such a tool still warns; with no server
+running, the panel reads the last report as it is, or nothing.
 
 #### Several accounts of one module
 
