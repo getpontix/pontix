@@ -424,10 +424,18 @@ export async function startModules(
     scheduleRetry(slot);
   };
 
-  const applyChoices = async (next: ThirdPartyConsent, nextPermissions: PermissionPolicy | undefined): Promise<void> => {
-    const previous = { thirdPartyConsent: consent, permissions };
-    consent = next;
-    permissions = nextPermissions;
+  // What the registrations were last reconciled with, apart from the live
+  // values above: the live ones change the moment a setter is called, so a call
+  // is decided against them at once, and this is what the next reconcile diffs
+  // against. A module registered in between used the live values and is at worst
+  // registered again.
+  let reconciled = { thirdPartyConsent: consent, permissions };
+
+  const applyChoices = async (): Promise<void> => {
+    const previous = reconciled;
+    const next = consent;
+    const nextPermissions = permissions;
+    reconciled = { thirdPartyConsent: next, permissions: nextPermissions };
     // Modules to start again run after every running module has its tools
     // changed: a start can be slow, and a revoke must not wait behind it.
     const revive: Slot[] = [];
@@ -664,8 +672,19 @@ export async function startModules(
   return {
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
-    setThirdPartyConsent: (next) => (closed ? Promise.resolve() : enqueue(() => applyChoices(next, permissions))),
-    setPermissions: (next) => (closed ? Promise.resolve() : enqueue(() => applyChoices(consent, next))),
+    // Set before queueing: a withdrawn consent or a new deny must not wait behind
+    // a slow module start. The queued job only reconciles what is registered, to
+    // whatever the live values are by then, so two quick calls end on the last.
+    setThirdPartyConsent: (next) => {
+      if (closed) return Promise.resolve();
+      consent = next;
+      return enqueue(applyChoices);
+    },
+    setPermissions: (next) => {
+      if (closed) return Promise.resolve();
+      permissions = next;
+      return enqueue(applyChoices);
+    },
     replaceModule: (id, adapter) => {
       const slot = slots.get(id);
       if (slot === undefined) {

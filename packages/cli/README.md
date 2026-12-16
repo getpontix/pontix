@@ -124,9 +124,10 @@ follows while it runs (with no module named on the command line):
 - `allowWrites` opens one write tool for one account. It does not allow other
   people's data: that is still consent.
 - `account` is a name, or `@primary` for the primary account whatever it is
-  called.
+  called. A deny naming the primary by its current name also blocks it (only
+  `@primary` survives a rename); a grant never matches that way.
 - A rule that cannot be understood blocks rather than allows, and is named in the
-  log. If `panel.json` exists but cannot be read when the server starts, no
+  log; that includes an unknown key such as `denny`, which blocks the connector. If `panel.json` exists but cannot be read when the server starts, no
   connector tool is served until it can be; once running, an unreadable file
   changes nothing. No file, or no key, means no rules.
 

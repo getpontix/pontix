@@ -18,7 +18,7 @@ import { buildServer } from "./server.js";
 const empty = z.object({});
 const rules = (value: unknown) => parsePermissions(value).policy;
 
-function connector(id: string) {
+function connector(id: string, hold?: Promise<void>) {
   const make = (name: string, readOnly: boolean) =>
     defineTool<AdapterSession, typeof empty>({
       name,
@@ -29,6 +29,16 @@ function connector(id: string) {
         return { ran: name };
       },
     });
+  const people = defineTool<AdapterSession, typeof empty>({
+    name: "people",
+    description: "people",
+    input: empty,
+    readOnly: true,
+    thirdPartyData: ["names"],
+    async execute() {
+      return { ran: "people" };
+    },
+  });
   return defineAdapter<AdapterSession>({
     id,
     displayName: id,
@@ -36,8 +46,9 @@ function connector(id: string) {
     sourceKind: "private_api",
     category: "other",
     credentials: { fields: [{ name: "token", env: `PONTIX_${id.toUpperCase()}_TOKEN`, description: "Token", secret: true, required: true }] },
-    tools: [make("look", true), make("send", false)] as never,
+    tools: [make("look", true), make("send", false), people] as never,
     async createSession() {
+      await hold;
       return { async healthcheck() {}, async close() {} };
     },
   });
@@ -50,11 +61,11 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function serve(options: ServeOptions = {}) {
+async function serve(options: ServeOptions = {}, hold?: Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), "pontix-permissions-"));
   dirs.push(dir);
   const statusFile = join(dir, "status.json");
-  const built = await buildServer([connector("alpha"), connector("beta")], {
+  const built = await buildServer([connector("alpha"), connector("beta", hold)], {
     env: { PONTIX_ALPHA_TOKEN: "t", PONTIX_BETA_TOKEN: "t" },
     statusFile,
     ...options,
@@ -185,6 +196,55 @@ describe("permissions changing while the server runs", () => {
 
     expect(await served.names()).not.toContain("alpha_send");
     expect(await served.names()).toContain("beta_send");
+  });
+});
+
+describe("a change that arrives while a module is slow to start", () => {
+  it("refuses a call on a running module at once, not after the start finishes", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    // beta is not enabled yet, so its session is only opened when it is switched on.
+    const served = await serve({ enabled: ["alpha"] }, hold);
+    expect(await served.call("alpha_look")).toMatchObject({ isError: false });
+
+    const starting = served.built.setEnabled(["alpha", "beta"]);
+    const denying = served.built.setPermissions(rules({ alpha: { deny: [{ account: "@primary" }] } }));
+
+    // The start is still hanging, so the queued reconcile has not run.
+    expect(await served.call("alpha_look")).toMatchObject({ isError: true, text: expect.stringContaining("blocked alpha_look") });
+
+    release();
+    await Promise.all([starting, denying]);
+    expect(await served.call("alpha_look")).toMatchObject({ isError: true });
+  });
+
+  it("does the same for a withdrawn third-party consent", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const served = await serve({ enabled: ["alpha"], thirdPartyConsent: { alpha: { people: ["names"] } } }, hold);
+    expect(await served.call("alpha_people")).toMatchObject({ isError: false });
+
+    const starting = served.built.setEnabled(["alpha", "beta"]);
+    const withdrawing = served.built.setThirdPartyConsent({});
+
+    expect(await served.call("alpha_people")).toMatchObject({ isError: true });
+    release();
+    await Promise.all([starting, withdrawing]);
+  });
+
+  it("ends on the last policy when two are set quickly", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const served = await serve({ enabled: ["alpha"] }, hold);
+
+    const starting = served.built.setEnabled(["alpha", "beta"]);
+    const first = served.built.setPermissions(rules({ alpha: { deny: [{ tool: "look" }] } }));
+    const second = served.built.setPermissions(NO_PERMISSIONS);
+    release();
+    await Promise.all([starting, first, second]);
+
+    expect(await served.names()).toEqual(["alpha_look", "beta_look", "pontix_status"]);
+    expect(await served.call("alpha_look")).toMatchObject({ isError: false });
   });
 });
 

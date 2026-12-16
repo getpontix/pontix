@@ -168,10 +168,15 @@ write tool for one account, without a restart. The file holds, per connector:
   account (not a valid account name, so no account collides with it). A rule for
   `work` is about the non-primary account called `work`; it is never the primary
   that happens to be called `work` after a rename, and `default` is an ordinary
-  name here. Renaming the primary neither loses a rule nor moves it.
+  name here. Renaming the primary neither loses a rule nor moves it. One
+  exception, for `deny` rules only: a deny that names the primary by its current
+  name (or by `default`, where that alias means the primary) also matches the
+  primary, because wider is the safe side for a block; only `@primary` survives a
+  rename, and `allowWrites` entries always keep the strict slot match.
 - **Fails closed.** A grant that does not parse grants nothing. A `deny` that
-  does not parse, or a connector entry that is not an object, denies that whole
-  connector. A `permissions` value that is not an object denies every connector.
+  does not parse, a connector entry that is not an object, and a connector entry
+  with a key other than `deny` and `allowWrites` (a typo such as `denny`) deny
+  that whole connector. A `permissions` value that is not an object denies every connector.
   Each is logged with its path. If `pontix serve` cannot read the file at start,
   it serves no connector tool (and says why in its log; `pontix_status` still
   answers); a running server that cannot read it keeps the rules it has, and
@@ -186,8 +191,10 @@ write tool for one account, without a restart. The file holds, per connector:
   tool opened only by a panel grant is listed.
 - **Live.** `pontix serve` follows the file like the consent. A change
   re-registers only the connectors whose served tools changed, and a call is
-  decided against the rules as they are now, even through a tool handle that was
-  registered before. When one edit changes the rules and switches a connector on,
+  decided against the rules as they are now, at once and even through a tool
+  handle that was registered before: the live value is set when the change
+  arrives, and only the re-registration waits in the queue behind a slow module
+  start. A withdrawn third-party consent is applied the same way. When one edit changes the rules and switches a connector on,
   the rules are applied first. `pontix serve <module>` (modules named) reads the
   file once, as it does the consent.
 - **Removing an account** from the panel drops that account's `allowWrites`, so
