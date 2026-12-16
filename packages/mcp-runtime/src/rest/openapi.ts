@@ -90,7 +90,7 @@ export function buildOpenApi(tools: readonly CatalogueTool[], options: OpenApiOp
   const tags = new Map<string, true>([["pontix", true]]);
   for (const tool of tools) {
     const base = uniqueName(`Input_${componentName(tool.name)}`, used);
-    schemas[base] = embed(tool.inputJsonSchema, base, schemas, used);
+    schemas[base] = embedOrAnything(tool, base, schemas, used);
     tags.set(tool.moduleId, true);
     const required = Array.isArray(tool.inputJsonSchema["required"]) && tool.inputJsonSchema["required"].length > 0;
     paths[`/api/v1/tools/${encodeURIComponent(tool.name)}`] = {
@@ -104,7 +104,7 @@ export function buildOpenApi(tools: readonly CatalogueTool[], options: OpenApiOp
         requestBody: { required, content: { "application/json": { schema: { $ref: `#/components/schemas/${base}` } } } },
         responses: {
           "200": jsonResponse("The result.", { $ref: "#/components/schemas/ToolResult" }),
-          ...errorRefs(ERROR_RESPONSES.map(([status]) => status).filter((status) => status !== "200")),
+          ...errorRefs(ERROR_RESPONSES.map(([status]) => status)),
         },
       },
     };
@@ -231,6 +231,26 @@ function firstSentence(text: string): string {
 }
 
 /**
+ * The tool's input schema embedded, or any object when it cannot be. The schema
+ * of an external server is whatever that server wrote: one that cannot be made
+ * to fit here (a reference that points nowhere, an escape that does not decode,
+ * a cycle) must cost that tool its schema, not the whole document its other
+ * tools. What was added on the way is dropped with it.
+ */
+function embedOrAnything(tool: CatalogueTool, base: string, schemas: Record<string, unknown>, used: Set<string>): Json {
+  const added: Record<string, unknown> = {};
+  const names = new Set(used);
+  try {
+    const embedded = embed(tool.inputJsonSchema, base, added, names);
+    Object.assign(schemas, added);
+    for (const name of names) used.add(name);
+    return embedded;
+  } catch {
+    return { type: "object", description: "The input of this tool could not be described here; send what the tool documents." };
+  }
+}
+
+/**
  * A schema that was written as a root, made fit to live under
  * `#/components/schemas/<base>`. Definitions go to their own components named
  * `<base>__<definition>`.
@@ -248,9 +268,10 @@ function embed(schema: Json, base: string, schemas: Record<string, unknown>, use
     if (!ref.startsWith("#/")) return ref;
     const match = /^#\/(?:\$defs|definitions)\/([^/]+)(\/.*)?$/.exec(ref);
     if (match !== null) {
-      const key = decodePointer(match[1] as string);
-      const target = names.get(key);
-      return target === undefined ? ref : `#/components/schemas/${target}${match[2] ?? ""}`;
+      const target = names.get(decodePointer(match[1] as string));
+      // A definition that is not there: left as it is it would point nowhere in this document.
+      if (target === undefined) throw new Error("unresolvable reference");
+      return `#/components/schemas/${target}${match[2] ?? ""}`;
     }
     // A pointer into the schema itself, now one level down.
     return `#/components/schemas/${base}${ref.slice(1)}`;
@@ -282,19 +303,8 @@ function normalise(node: unknown, repoint: (ref: string) => string): unknown {
   }
 
   // Draft 4 spelt these as a flag next to `minimum` and `maximum`.
-  for (const [flag, limit, bound] of [
-    ["exclusiveMinimum", "minimum", "exclusiveMinimum"],
-    ["exclusiveMaximum", "maximum", "exclusiveMaximum"],
-  ] as const) {
-    if (typeof out[flag] === "boolean") {
-      if (out[flag] === true && typeof out[limit] === "number") {
-        out[bound] = out[limit];
-        delete out[limit];
-      } else {
-        delete out[flag];
-      }
-    }
-  }
+  draft4Bound(out, "minimum", "exclusiveMinimum");
+  draft4Bound(out, "maximum", "exclusiveMaximum");
   // A list of schemas for `items` is a tuple, which 2020-12 calls `prefixItems`.
   if (Array.isArray(out["items"])) {
     out["prefixItems"] = out["items"];
@@ -305,10 +315,31 @@ function normalise(node: unknown, repoint: (ref: string) => string): unknown {
   return out;
 }
 
+/** `exclusiveMinimum: true` beside `minimum: 3` is `exclusiveMinimum: 3` now; `false` is just the plain bound. */
+function draft4Bound(schema: Json, limit: "minimum" | "maximum", flag: "exclusiveMinimum" | "exclusiveMaximum"): void {
+  const value = schema[flag];
+  if (typeof value !== "boolean") return;
+  if (value && typeof schema[limit] === "number") {
+    schema[flag] = schema[limit];
+    delete schema[limit];
+  } else {
+    delete schema[flag];
+  }
+}
+
 function mapValues(value: unknown, repoint: (ref: string) => string): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, normalise(inner, repoint)]));
 }
 
 const asRecord = (value: unknown): Json => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : {});
-const decodePointer = (part: string): string => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~");
+/** A JSON pointer part, decoded. A malformed percent escape is kept as written: it then names no definition. */
+function decodePointer(part: string): string {
+  let text = part;
+  try {
+    text = decodeURIComponent(part);
+  } catch {
+    // Not a valid escape: nothing to decode.
+  }
+  return text.replace(/~1/g, "/").replace(/~0/g, "~");
+}

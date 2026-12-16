@@ -103,4 +103,51 @@ describe("buildOpenApi", () => {
   it("is not made invalid by a schema that is not an object or has nothing in it", () => {
     expect(checkDocument(buildOpenApi([tool("x_y", {}), tool("x_z", { type: "object", required: [] })], { version: "1" }))).toEqual([]);
   });
+
+  it("gives a tool whose schema cannot be embedded an open object, and leaves the other tools alone", () => {
+    const good = tool("ext_good", { type: "object", properties: { n: { type: "string" } }, $defs: { A: { type: "string" } } });
+    const doc = buildOpenApi(
+      [
+        // A malformed percent escape in a pointer, one that names no definition, and a cycle.
+        tool("ext_escape", { type: "object", properties: { a: { $ref: "#/$defs/%E0%A4%A" } }, $defs: { A: { type: "string" } } }),
+        tool("ext_missing", { type: "object", properties: { a: { $ref: "#/definitions/Nope" } } }),
+        tool("ext_cycle", (() => {
+          const loop: Json = { type: "object" };
+          loop["properties"] = { self: loop };
+          return loop;
+        })()),
+        good,
+      ],
+      { version: "1" },
+    );
+    expect(checkDocument(doc)).toEqual([]);
+    const schemas = (doc["components"] as Json)["schemas"] as Record<string, Json>;
+    for (const name of ["ext_escape", "ext_missing", "ext_cycle"]) expect(schemas[`Input_${name}`]).toMatchObject({ type: "object" });
+    expect(schemas["Input_ext_escape"]).not.toHaveProperty("properties");
+    // What the failed one had started to add is not left behind.
+    expect(Object.keys(schemas).filter((key) => key.startsWith("Input_ext_escape__"))).toEqual([]);
+    expect(schemas["Input_ext_good"]).toMatchObject({ properties: { n: { type: "string" } } });
+    expect(schemas["Input_ext_good__A"]).toEqual({ type: "string" });
+    expect(Object.keys((doc["paths"] as Json))).toEqual(expect.arrayContaining(["/api/v1/tools/ext_escape", "/api/v1/tools/ext_good"]));
+  });
+
+  it("converts the draft-4 bounds and leaves the plain ones", () => {
+    const doc = buildOpenApi(
+      [
+        tool("d_four", {
+          type: "object",
+          properties: {
+            a: { type: "number", minimum: 3, exclusiveMinimum: true },
+            b: { type: "number", maximum: 9, exclusiveMaximum: false },
+            c: { type: "number", minimum: 1, maximum: 5 },
+          },
+        }),
+      ],
+      { version: "1" },
+    );
+    const properties = ((doc["components"] as Json)["schemas"] as Record<string, Json>)["Input_d_four"]?.["properties"] as Record<string, Json>;
+    expect(properties["a"]).toEqual({ type: "number", exclusiveMinimum: 3 });
+    expect(properties["b"]).toEqual({ type: "number", maximum: 9 });
+    expect(properties["c"]).toEqual({ type: "number", minimum: 1, maximum: 5 });
+  });
 });
