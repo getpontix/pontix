@@ -179,7 +179,8 @@ interface Slot {
   registrationFailed?: boolean | undefined;
   /**
    * The tools last registered on the connected servers, as the names joined: what
-   * a change of rules is compared with. Absent until the module has registered.
+   * a change of rules is compared with. Absent until the module has registered,
+   * and when the servers may not all hold the same ones.
    */
   registeredTools?: string | undefined;
 }
@@ -704,6 +705,10 @@ export async function startModules(
       const handles = new Map<string, RegisteredTool[]>();
       for (const slot of slots.values()) {
         if (slot.enabled && slot.current?.register !== undefined) {
+          // The live rules may be ahead of what the other servers were registered
+          // with. The module then has no one answer to compare with, so the
+          // reconcile that is already queued registers it again everywhere.
+          if (servedToolNames(slot.resolved.adapter, options).join("\0") !== slot.registeredTools) slot.registeredTools = undefined;
           handles.set(slot.resolved.adapter.id, slot.current.register(server));
         }
       }

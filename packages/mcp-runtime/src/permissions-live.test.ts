@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "./options.js";
-import { buildServer } from "./server.js";
+import { buildServer, startModules } from "./server.js";
 
 /**
  * The control panel's rules, seen the way a client sees them, while the server
@@ -276,6 +276,32 @@ describe("a change that arrives while a module is slow to start", () => {
 
     expect(flipped).toBe(true);
     expect(await served.names()).toEqual(["alpha_look", "beta_look", "beta_people", "pontix_status"]);
+  });
+
+  it("brings a session opened under a policy that came and went back to the current tools", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const started = await startModules([connector("alpha"), connector("beta", hold)], {
+      env: { PONTIX_ALPHA_TOKEN: "t", PONTIX_BETA_TOKEN: "t" },
+      enabled: ["alpha"],
+    });
+    teardown.push(() => started.close());
+
+    const starting = started.setEnabled(["alpha", "beta"]);
+    const denying = started.setPermissions(rules({ alpha: { deny: [{ tool: "look" }] } }));
+    // Connected while the deny is live and its reconcile still waits for beta.
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "late", version: "0.0.0" });
+    await Promise.all([started.build().connect(serverTransport), client.connect(clientTransport)]);
+    teardown.push(() => client.close());
+    const names = async () => (await client.listTools()).tools.map((tool) => tool.name);
+    expect(await names()).not.toContain("alpha_look");
+
+    const allowing = started.setPermissions(NO_PERMISSIONS);
+    release();
+    await Promise.all([starting, denying, allowing]);
+
+    expect(await names()).toContain("alpha_look");
   });
 
   it("ends on the last policy when two are set quickly", async () => {

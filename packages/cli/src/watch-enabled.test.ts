@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DENY_EVERYTHING, NO_PERMISSIONS, createLogger, parsePermissions, validateMcpServer, type McpServerConfig, type PermissionPolicy } from "@pontix/core";
@@ -300,6 +300,20 @@ describe("following the panel's permissions", () => {
     expect(policies).toEqual([]);
 
     writePermissions(["alpha"], deny("look"));
+
+    await vi.waitFor(() => expect(policies).toHaveLength(1));
+    expect(policies[0]?.denyAll).toBe(false);
+  });
+
+  // Root reads any file, so there the first half cannot be set up.
+  it.skipIf(process.getuid?.() === 0)("reads a file again until it can, though its stamp has not changed", async () => {
+    writePermissions(["alpha"], deny("look"));
+    chmodSync(path, 0o000);
+    watchPermissions(DENY_EVERYTHING);
+    await new Promise((done) => setTimeout(done, 60));
+    expect(policies).toEqual([]);
+
+    chmodSync(path, 0o600);
 
     await vi.waitFor(() => expect(policies).toHaveLength(1));
     expect(policies[0]?.denyAll).toBe(false);

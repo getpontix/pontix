@@ -2,6 +2,9 @@ import { statSync } from "node:fs";
 import { NO_PERMISSIONS, permissionsKey, type McpServerConfig, type PermissionPolicy, type PermissionProblem, type ThirdPartyConsent, type createLogger } from "@pontix/core";
 import { defaultConfigPath, readMcpServers, readPanelChoice, selectEnabled } from "./enabled.js";
 
+/** No file has this stamp, so the next poll reads the file again. */
+const NOT_READ = "not read";
+
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
 const POLL_MS = 2_000;
 
@@ -96,6 +99,11 @@ export function watchEnabled(args: {
   // poll and handed to the runtime, which sets it live at once. `seen` stays
   // for the modules, which are not read while a job runs and so are not lost.
   let seenFile = seen;
+  // A server that denies everything may have started with a file it could not
+  // read, and a file can become readable without its stamp changing (its mode,
+  // a volume that was not ready). So it is read again from the first poll.
+  if (args.permissions?.denyAll === true) seenFile = seen = NOT_READ;
+  let warnedAt: string | undefined;
   let currentProblems = JSON.stringify(args.permissionProblems ?? []);
 
   const timer = setInterval(() => {
@@ -113,7 +121,12 @@ export function watchEnabled(args: {
 
     const choice = readPanelChoice(path);
     if (choice.state === "unreadable") {
-      args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
+      // Read again on the next poll, whatever its stamp says: the edit that
+      // could not be read may be a deny. Said once per version of the file.
+      seenFile = NOT_READ;
+      if (modulesMoved) seen = NOT_READ;
+      if (warnedAt !== now) args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
+      warnedAt = now;
       return;
     }
 
