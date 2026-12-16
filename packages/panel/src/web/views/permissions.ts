@@ -131,6 +131,8 @@ export function accessCell(module: PanelModule, tool: PanelTool, state: AppState
       else if (now.openedOn.every((opened) => opened.how === "flag") && now.openedOn.length === now.covers) gates.push(esc(t.writeOnFlag));
       else if (now.covers === 1) gates.push(esc(now.openedOn[0]?.how === "flag" ? t.writeOnFlag : t.writeOnGrant));
       else gates.push(esc(fmt(t.writeOnAccounts, { a: now.openedOn.map((opened) => opened.account).join(", ") })));
+      // Some accounts open and another not known: naming only the open ones would read as "off" for it.
+      if (now.openedOn.length > 0 && now.flagUnknown) gates.push(esc(t.writeUnknown));
     }
     if (third.line !== "") gates.push(esc(third.line));
     lines.push(...gates);

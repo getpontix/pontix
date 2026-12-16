@@ -152,6 +152,20 @@ describe("the tools table with permissions", () => {
     );
   });
 
+  it("says both when one account is open and another is not known", () => {
+    const html = render(
+      module({
+        accounts: ["principal", "work"],
+        access: (tool) => [
+          { account: "principal", blocked: false, ...(tool === "buy" ? { opened: "grant" as const } : {}) },
+          { account: "work", blocked: false, ...(tool === "buy" ? { flagUnknown: true as const } : {}) },
+        ],
+      }),
+    );
+    expect(html).toContain("Allowed to change data on principal");
+    expect(html).toContain("Not known: the server did not say whether --allow-writes opens it");
+  });
+
   it("warns on the row that a blocked write is open and will run again when unblocked", () => {
     const html = render(module({ access: (tool) => [{ account: "principal", blocked: true, ...(tool === "buy" ? { opened: "grant" as const } : {}) }] }));
 
