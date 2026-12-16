@@ -118,6 +118,13 @@ describe("a list that may be out of date, and one that cannot offer a form", () 
     expect(html).not.toContain("data-tk-create");
     expect(html).not.toContain("data-tk-form");
   });
+
+  it("keeps saying a token may have been made when the form has to be hidden", () => {
+    const html = apiAccessInner(form({ name: "ci" }, { formError: "errUnknown", answer: { ...ANSWER, modules: [], modulesUnavailable: true } }));
+    expect(html).not.toContain("data-tk-form");
+    expect(html).toContain('id="tkError"');
+    expect(html).toContain("“ci”");
+  });
 });
 
 describe("the writes badge", () => {

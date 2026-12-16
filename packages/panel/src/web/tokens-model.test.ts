@@ -141,6 +141,7 @@ describe("whether a token can change data", () => {
   it("is no when every chosen tool only reads, or a stored list is empty", () => {
     expect(mayChangeData({ wallapop: { tools: ["search_listings"] } }, MODULES)).toBe(false);
     expect(mayChangeData({ wallapop: { tools: [] } }, MODULES)).toBe(false);
+    expect(mayChangeData({ wallapop: { accounts: [] } }, MODULES)).toBe(false);
   });
 
   it("says writes are on but nothing chosen changes data", () => {

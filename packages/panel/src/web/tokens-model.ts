@@ -166,6 +166,7 @@ function reachItem(t: Strings["tokens"], id: string, entry: ScopeEntry, modules:
 export function mayChangeData(scope: TokenRow["scope"]["modules"], modules: readonly FormModule[]): boolean {
   if (scope === "*") return true;
   return Object.entries(scope).some(([id, entry]) => {
+    if (entry.tools?.length === 0 || entry.accounts?.length === 0) return false;
     const module = modules.find((candidate) => candidate.id === id);
     if (module === undefined) return true;
     const names = entry.tools ?? module.tools.map((tool) => tool.name);

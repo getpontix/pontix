@@ -48,6 +48,8 @@ export function apiAccessInner(state: AppState): string {
     (pane.failed ? staleNote(t) : "") +
     (answer.state === "unreadable" ? `<p class="note" role="status">${esc(fmt(t.unreadable, { a: answer.file ?? "api-tokens.json" }))}</p>` : listBlock(state, answer)) +
     (answer.state === "ok" && answer.modulesUnavailable === true ? unavailableNote(t) : "") +
+    // The form that says it is hidden then, and this is the one error that asks the owner to act.
+    (answer.state === "ok" && answer.modulesUnavailable === true && pane.formOpen && pane.formError === "errUnknown" ? formErrorLine(state) : "") +
     (answer.state === "ok" && answer.modulesUnavailable !== true && pane.created === null ? (pane.formOpen ? formBlock(state, answer) : createButton(state)) : "")
   );
 }
@@ -130,6 +132,13 @@ function accessTag(token: TokenRow, modules: readonly FormModule[], t: Strings["
     : `<span class="tag">${esc(t.accessWriteNone)}</span>`;
 }
 
+function formErrorLine(state: AppState): string {
+  const t = stringsFor(state).tokens;
+  const { draft, formError } = state.tokens;
+  if (formError === null) return "";
+  return `<p id="tkError" tabindex="-1" class="verdict bad" role="alert">${esc(formError === "errUnknown" ? fmt(t.errUnknown, { a: draft.name.trim() }) : t[formError])}</p>`;
+}
+
 function createButton(state: AppState): string {
   const t = stringsFor(state).tokens;
   return `<div class="macts"><button type="button" class="primary narrow" data-tk-create>${esc(t.create)}</button></div>`;
@@ -173,7 +182,7 @@ function formBlock(state: AppState, answer: TokensAnswer): string {
     `</select></div>` +
     (draft.expiry === "never" ? `<p class="hint inline">${esc(t.expiryNeverWarn)}</p>` : "") +
     `<div class="tksummary"><h4>${esc(t.summaryTitle)}</h4>${summary}</div>` +
-    (formError === null ? "" : `<p id="tkError" tabindex="-1" class="verdict bad" role="alert">${esc(formError === "errUnknown" ? fmt(t.errUnknown, { a: draft.name.trim() }) : t[formError])}</p>`) +
+    formErrorLine(state) +
     `<div class="macts"><button type="submit" class="primary narrow" data-tk-submit${creating ? " disabled" : ""}>${esc(creating ? t.creating : t.create)}</button>` +
     `<button type="button" class="quiet narrow" data-tk-cancel>${esc(t.cancel)}</button></div></form>`
   );

@@ -357,7 +357,7 @@ export const STYLES = `
   .tkreach,.tkmeta{font-size:.8rem;color:var(--ink-soft);overflow-wrap:anywhere}
   .tkmeta{font-family:var(--mono);font-size:.74rem;color:var(--ink-faint)}
   .tkrow.expired .tkmain strong{text-decoration:line-through}
-  .tag{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.05rem .4rem;border:1px solid var(--hairline-strong);border-radius:2px;color:var(--ink-soft);white-space:nowrap}
+  .tag{display:inline-block;font-family:var(--mono);font-size:.68rem;padding:.05rem .4rem;border:1px solid var(--hairline-strong);border-radius:2px;color:var(--ink-soft);overflow-wrap:anywhere}
   .tag.writes{border-color:var(--warn);color:var(--warn)}
   .tksecret{margin:1rem 0;padding:1rem 1.1rem;border:1px solid var(--accent);border-radius:2px;background:var(--rail)}
   .tksecret h3{margin:0 0 .4rem;font-size:1rem}
