@@ -194,6 +194,7 @@ describe("a call", () => {
       ok: false,
       error: { code: "not_supported" },
       message: '[not_supported] The operator blocked probe_look for account "work" in the control panel.',
+      reason: "blocked",
     });
     expect(world.events).toMatchObject([{ tool: "probe_look", account: "work", outcome: "error", code: "not_supported" }]);
     // The other account is untouched.
@@ -369,6 +370,7 @@ describe("failing closed", () => {
       ok: false,
       error: { code: "not_supported" },
       message: "[not_supported] probe_look is blocked because the permission rules for probe could not be read. Fix panel.json.",
+      reason: "blocked",
     });
   });
 

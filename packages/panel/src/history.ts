@@ -42,11 +42,14 @@ function parseLine(line: string): CallEvent | undefined {
   if (typeof outcome !== "string" || !OUTCOMES.has(outcome)) return undefined;
   if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0) return undefined;
   const code = text(record.errorCode);
+  const tokenId = text(record.tokenId);
   return {
     at,
     module,
     tool,
     source: record.source === "mcp-server" ? "mcp-server" : "connector",
+    ...(record.via === "rest" || record.via === "cli" ? { via: record.via } : {}),
+    ...(tokenId === undefined ? {} : { tokenId }),
     outcome: outcome as CallEvent["outcome"],
     durationMs,
     ...(code === undefined ? {} : { code }),

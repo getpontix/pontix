@@ -24,6 +24,8 @@ export interface AuditInput {
   readonly module: string;
   readonly tool: string;
   readonly source?: "connector" | "mcp-server" | undefined;
+  readonly via?: "rest" | "cli" | undefined;
+  readonly tokenId?: string | undefined;
   readonly outcome: "ok" | "error" | "cached";
   readonly durationMs: number;
   readonly code?: string | undefined;
@@ -34,6 +36,9 @@ export interface AuditLine {
   readonly source: "connector" | "mcp-server";
   readonly module: string;
   readonly tool: string;
+  /** Absent means MCP. */
+  readonly via?: "rest" | "cli";
+  readonly tokenId?: string;
   readonly outcome: AuditInput["outcome"];
   readonly durationMs: number;
   readonly errorCode?: string;
@@ -45,6 +50,8 @@ export function auditLine(event: AuditInput): AuditLine {
     source: event.source ?? "connector",
     module: event.module,
     tool: event.tool,
+    ...(event.via === undefined ? {} : { via: event.via }),
+    ...(event.tokenId === undefined ? {} : { tokenId: event.tokenId }),
     outcome: event.outcome,
     durationMs: event.durationMs,
     ...(event.code === undefined ? {} : { errorCode: event.code }),

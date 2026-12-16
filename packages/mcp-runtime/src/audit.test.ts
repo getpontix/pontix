@@ -60,6 +60,20 @@ describe("audit lines", () => {
   });
 });
 
+describe("audit lines of a call that did not come through MCP", () => {
+  it("name the access path and the token's id, and nothing else about the caller", () => {
+    const line = auditLine({ ...event({ via: "rest", tokenId: "tok_1" }), detail: "SECRET-IN-MESSAGE" } as CallEvent);
+
+    expect(line).toMatchObject({ via: "rest", tokenId: "tok_1" });
+    expect(JSON.stringify(line)).not.toContain("SECRET-IN-MESSAGE");
+  });
+
+  it("carry neither for an MCP call, which is what every line was before", () => {
+    expect(auditLine(event())).not.toHaveProperty("via");
+    expect(auditLine(event())).not.toHaveProperty("tokenId");
+  });
+});
+
 describe("the audit file", () => {
   it("is appended to, one JSON line per call, in a private file", async () => {
     const path = join(tmp(), "state", "audit.jsonl");

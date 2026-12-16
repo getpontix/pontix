@@ -78,6 +78,23 @@ describe("reading the audit tail", () => {
     expect(event?.source).toBe("mcp-server");
   });
 
+  it("reads the access path and the token id when a line has them, and reads a line without them as before", () => {
+    const path = join(dir(), "audit.jsonl");
+    writeFileSync(
+      path,
+      [line(1000), line(2000, { via: "rest", tokenId: "tok_1" }), line(3000, { via: "carrier-pigeon", tokenId: "x".repeat(500) })].join("\n") + "\n",
+    );
+
+    const [third, second, first] = readAuditTail(path);
+
+    expect(first).not.toHaveProperty("via");
+    expect(first).not.toHaveProperty("tokenId");
+    expect(second).toMatchObject({ via: "rest", tokenId: "tok_1" });
+    // An access path the panel does not know, and an id that is not a short text, are not carried.
+    expect(third).not.toHaveProperty("via");
+    expect(third).not.toHaveProperty("tokenId");
+  });
+
   it("reads only a bounded tail and drops the line the bound cut", () => {
     const path = join(dir(), "audit.jsonl");
     const old = Array.from({ length: 5000 }, (_, i) => line(1000 + i, { tool: `old_${i}` }));

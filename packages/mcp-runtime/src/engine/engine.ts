@@ -8,6 +8,7 @@ import {
 } from "@pontix/core";
 import type { z } from "zod";
 import { withAccount } from "./account-argument.js";
+import { recordedCaller, type Caller, type FailureReason, type RecordedCaller } from "./caller.js";
 import { describeError } from "./describe-error.js";
 import { qualifiedToolName } from "./names.js";
 import { refusal, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
@@ -56,7 +57,7 @@ export interface ToolCache {
 }
 
 /** What one call did, for whoever keeps the activity record. */
-export interface CallRecord {
+export interface CallRecord extends RecordedCaller {
   readonly at: number;
   readonly module: string;
   readonly tool: string;
@@ -81,6 +82,8 @@ export interface ToolFailure {
   };
   /** Safe to show a person or a model: the mapped text, never a raw upstream payload or credential. */
   readonly message: string;
+  /** Set for a refusal by the operator's rules and for a wrong account or tool, which share a code with the tool's own failures. */
+  readonly reason?: FailureReason;
 }
 
 export interface ToolSuccess {
@@ -96,8 +99,11 @@ export interface ToolSuccess {
   readonly json: string | undefined;
   /** Answered from the cache, so nothing went upstream. */
   readonly cached: boolean;
-  /** The account that answered, the primary one included. */
-  readonly account: string;
+  /**
+   * The account that answered, the primary one included. Absent for an external
+   * MCP server's tool, which has no accounts.
+   */
+  readonly account?: string;
 }
 
 export type ToolResult = ToolSuccess | ToolFailure;
@@ -124,7 +130,7 @@ export interface EngineTool {
    * that was sent, but the wording is the schema's: an unknown key of a strict
    * object or a record is named, and a refinement says what its author wrote.
    */
-  invoke(raw: unknown): Promise<ToolResult>;
+  invoke(raw: unknown, caller?: Caller): Promise<ToolResult>;
   /**
    * Runs the tool on input that was already parsed with this tool's own
    * `inputSchema`.
@@ -135,7 +141,7 @@ export interface EngineTool {
    * has not parsed with exactly this schema: it is the one door that skips
    * validation.
    */
-  invokeParsed(input: unknown): Promise<ToolResult>;
+  invokeParsed(input: unknown, caller?: Caller): Promise<ToolResult>;
 }
 
 /** The tools of a module, in the adapter's order, each served or left out and why. */
@@ -167,8 +173,8 @@ export function buildTools(
     const known = accounts.names();
     const routed = withAccount(tool.input, known, accounts.primary());
     const inputSchema = routed ?? tool.input;
-    const invokeParsed = (input: unknown): Promise<ToolResult> =>
-      run(adapter, accounts, options, recorder, tool, origin, routed !== undefined, input);
+    const invokeParsed = (input: unknown, caller?: Caller): Promise<ToolResult> =>
+      run(adapter, accounts, options, recorder, tool, origin, routed !== undefined, input, caller);
 
     return {
       kind: "served",
@@ -185,7 +191,7 @@ export function buildTools(
         readOnly: tool.readOnly,
         ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
         invokeParsed,
-        async invoke(raw) {
+        async invoke(raw, caller) {
           let parsed: Awaited<ReturnType<typeof inputSchema.safeParseAsync>>;
           try {
             parsed = await inputSchema.safeParseAsync(raw);
@@ -202,7 +208,7 @@ export function buildTools(
               .join("; ");
             return failure(new PontixError("invalid_input", `Invalid arguments for ${name}: ${problems}`));
           }
-          return invokeParsed(parsed.data);
+          return invokeParsed(parsed.data, caller);
         },
       },
     };
@@ -218,6 +224,7 @@ async function run(
   origin: ToolOrigin,
   routesAccounts: boolean,
   raw: unknown,
+  caller: Caller | undefined,
 ): Promise<ToolResult> {
   // The adapter never sees `account`: it is routing, not input.
   let input = raw;
@@ -239,6 +246,7 @@ async function run(
       // Absent means the primary account, so a single-account setup
       // writes exactly what it always did.
       ...(account === undefined ? {} : { account }),
+      ...recordedCaller(caller),
       outcome,
       durationMs: Date.now() - startedAt,
       ...(error instanceof PontixError ? { code: error.code } : {}),
@@ -247,16 +255,17 @@ async function run(
       ...(described === undefined ? {} : { detail: described }),
     });
   };
-  const fail = (error: unknown): ToolFailure => {
+  const fail = (error: unknown, reason?: FailureReason): ToolFailure => {
     record("error", error);
-    return failure(error);
+    return failure(error, reason);
   };
 
   let target: ReturnType<AccountsPort["resolve"]>;
   try {
     target = accounts.resolve(asked);
   } catch (error) {
-    return fail(error);
+    // The only thing `resolve` refuses as bad input is a name the module does not have.
+    return fail(error, error instanceof PontixError && error.code === "invalid_input" ? "unknown_account" : undefined);
   }
   if (!target.primary) account = target.name;
 
@@ -270,7 +279,7 @@ async function run(
     boundPrimary: accounts.boundPrimary(),
     legacyPrimary: accounts.boundLegacyPrimary(),
   });
-  if (refused !== undefined) return fail(refusalError(refused, adapter.id, origin, target.name));
+  if (refused !== undefined) return fail(refusalError(refused, adapter.id, origin, target.name), refusalReason(refused));
 
   const { runtime } = target;
   let lease: AccountLease;
@@ -336,7 +345,18 @@ function refusalError(refused: Refusal, moduleId: string, origin: ToolOrigin, ac
   }
 }
 
-function failure(error: unknown): ToolFailure {
+function refusalReason(refused: Refusal): FailureReason {
+  switch (refused.gate) {
+    case "denied":
+      return "blocked";
+    case "writes":
+      return "writes";
+    case "third_party_data":
+      return "third_party_data";
+  }
+}
+
+export function failure(error: unknown, reason?: FailureReason): ToolFailure {
   const known = error instanceof PontixError;
   return {
     ok: false,
@@ -345,5 +365,6 @@ function failure(error: unknown): ToolFailure {
       ...(known && error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
     },
     message: describeError(error),
+    ...(reason === undefined ? {} : { reason }),
   };
 }

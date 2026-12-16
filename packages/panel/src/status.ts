@@ -8,6 +8,10 @@ export interface CallEvent {
   readonly tool: string;
   /** What `module` names. Absent means a connector, as in a report written before MCP servers existed. */
   readonly source?: "mcp-server" | "connector";
+  /** Which access path asked. Absent means MCP, as in every record written before there were others. */
+  readonly via?: "rest" | "cli";
+  /** The API token's id, never its secret. */
+  readonly tokenId?: string;
   readonly outcome: "ok" | "error" | "cached";
   readonly durationMs: number;
   readonly code?: string;
