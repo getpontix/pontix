@@ -266,6 +266,7 @@ async function run(
   // this account only. The same function that decided the listing decides this.
   const refused = refusal(tool, origin, options, {
     slot: target.primary ? "" : target.name,
+    primaryName: accounts.primary(),
     boundPrimary: accounts.boundPrimary(),
     legacyPrimary: accounts.boundLegacyPrimary(),
   });

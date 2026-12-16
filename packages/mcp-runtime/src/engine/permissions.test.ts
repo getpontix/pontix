@@ -269,11 +269,28 @@ describe("rules are bound to slots", () => {
     }
   });
 
-  it("a rule for a name is not the primary that happens to be called so now", async () => {
-    // The primary was renamed `work`; the rule was written for another account called work.
+  it("a deny naming the primary by its current name reaches the primary too, which is the safe side", async () => {
+    // The primary is called `work`, and so is no other account. A hand-written deny says `work`.
     const look = engine(withRules({ probe: { deny: [{ account: "work" }] } }), ["work", "home"]).served.get("probe_look") as EngineTool;
 
-    expect(await look.invoke({})).toMatchObject({ ok: true, account: "work" });
+    expect(await look.invoke({})).toMatchObject({ ok: false });
+    expect(await look.invoke({ account: "home" })).toMatchObject({ ok: true });
+  });
+
+  it("a deny by the primary's name does not survive a rename, where `@primary` does", async () => {
+    const byName = withRules({ probe: { deny: [{ account: "principal" }] } });
+    const renamed = engine(byName, ["maria", "home"]).served.get("probe_look") as EngineTool;
+    expect(await renamed.invoke({})).toMatchObject({ ok: true });
+  });
+
+  it("a panel grant naming the primary by its name opens nothing: grants keep the strict slot match", async () => {
+    const options = withRules({ probe: { allowWrites: [{ tool: "send", account: "principal" }, { tool: "send", account: "default" }] } });
+    const { skipped, served } = engine(options, ["principal", "home"], "principal", true);
+
+    // Listed because a grant names the tool, but the primary is not covered.
+    const send = served.get("probe_send") as EngineTool;
+    expect(skipped.has("probe_send")).toBe(false);
+    expect(await send.invoke({})).toMatchObject({ ok: false, message: expect.stringContaining("Writes are not enabled") });
   });
 
   it("an account really called `default` is its own slot, not the primary", async () => {
@@ -284,11 +301,14 @@ describe("rules are bound to slots", () => {
     expect(await look.invoke({ account: "default" })).toMatchObject({ ok: false });
   });
 
-  it("a rule for `default` does not reach the primary that the legacy alias still names", async () => {
+  it("a deny for `default` reaches the primary only where the legacy alias means the primary", async () => {
     const options = withRules({ probe: { deny: [{ account: "default" }] } });
-    const look = engine(options, ["principal"], "default", true).served.get("probe_look") as EngineTool;
 
-    expect(await look.invoke({})).toMatchObject({ ok: true });
+    const legacy = engine(options, ["principal"], "default", true).served.get("probe_look") as EngineTool;
+    expect(await legacy.invoke({})).toMatchObject({ ok: false });
+
+    const plain = engine(options, ["principal"]).served.get("probe_look") as EngineTool;
+    expect(await plain.invoke({})).toMatchObject({ ok: true });
   });
 
   it("a panel write grant for `@primary` still holds after the primary is renamed", async () => {

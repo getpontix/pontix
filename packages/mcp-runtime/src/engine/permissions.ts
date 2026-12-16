@@ -31,6 +31,8 @@ export interface PermissionOptions {
  */
 export interface CallingAccount {
   readonly slot: string;
+  /** What the primary is called now. A deny rule written with it still reaches the primary. */
+  readonly primaryName: string;
   /** What the primary was called when the server started, which is what a `--allow-writes` name meant. */
   readonly boundPrimary: string;
   /** Whether `default` meant the primary when the server started. */
@@ -88,7 +90,7 @@ export function refusal(
   calling?: CallingAccount,
 ): Refusal | undefined {
   const connector = connectorPolicy(options.permissions, origin.moduleId);
-  if (connector === "all" || (connector !== undefined && denies(connector, tool, origin, calling?.slot))) return { gate: "denied" };
+  if (connector === "all" || (connector !== undefined && denies(connector, tool, origin, calling))) return { gate: "denied" };
 
   if (!tool.readOnly) {
     const open =
@@ -116,14 +118,21 @@ function connectorPolicy(policy: PermissionPolicy | undefined, moduleId: string)
   return connector?.unreadable === true ? "all" : connector;
 }
 
-function denies(connector: ConnectorPermissions, tool: ToolShape, origin: ToolOrigin, slot: string | undefined): boolean {
+function denies(connector: ConnectorPermissions, tool: ToolShape, origin: ToolOrigin, calling: CallingAccount | undefined): boolean {
   return connector.deny.some((rule) => {
     if (rule.tool !== undefined && rule.tool !== origin.toolName) return false;
     if (rule.access === "read" && !tool.readOnly) return false;
     if (rule.access === "write" && tool.readOnly) return false;
     if (rule.access === "third_party" && tool.thirdPartyData === undefined) return false;
     // An account rule says nothing about a listing, where no account is known.
-    return rule.account === undefined || (slot !== undefined && onSlot(rule.account, slot));
+    if (rule.account === undefined) return true;
+    if (calling === undefined) return false;
+    // Wider than a grant on purpose: a hand-written deny naming the primary by
+    // its name (or by `default`, where that alias means the primary) must not
+    // silently match nothing. Wider is the safe side for a deny; only
+    // `@primary` survives a rename.
+    const namesPrimary = rule.account === calling.primaryName || (calling.legacyPrimary && rule.account === LEGACY_ACCOUNT);
+    return onSlot(rule.account, calling.slot) || (calling.slot === "" && namesPrimary);
   });
 }
 
