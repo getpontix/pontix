@@ -301,6 +301,30 @@ describe("invoke", () => {
     expect(JSON.stringify(result)).not.toContain("hunter2");
   });
 
+  it("answers with the generic failure when the schema itself throws, exposing nothing of it", async () => {
+    const world = newWorld();
+    const throwing = defineTool<Probe, z.ZodTypeAny>({
+      name: "throwing",
+      description: "Its transform throws.",
+      input: z.object({
+        n: z.number().transform((): number => {
+          throw new Error("db password hunter2");
+        }),
+      }),
+      readOnly: true,
+      async execute() {
+        world.ran.push({ tool: "throwing", who: "", input: {} });
+        return {};
+      },
+    });
+    const only = { ...adapter(world), tools: [throwing] } as unknown as Adapter<AdapterSession>;
+    const [entry] = buildTools(only, accountsOf(world, ["principal"]), {});
+    if (entry?.kind !== "served") throw new Error("the tool was not served");
+
+    expect(await entry.tool.invoke({ n: 1 })).toEqual({ ok: false, error: { code: "internal_error" }, message: GENERIC });
+    expect(world.ran).toEqual([]);
+  });
+
   it("runs on input that validates and answers with the data, its JSON and the account", async () => {
     const world = newWorld();
     const result = await tools(world, {}).get("probe_greet")?.invoke({ name: "Ana" });

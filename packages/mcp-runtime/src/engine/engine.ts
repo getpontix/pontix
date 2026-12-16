@@ -119,8 +119,10 @@ export interface EngineTool {
   /**
    * Validates `raw` against `inputSchema` and runs the tool.
    *
-   * Input that does not validate is an `invalid_input` failure naming the paths
-   * and never the values; the tool does not run and nothing is recorded.
+   * Input that does not validate is an `invalid_input` failure naming the paths;
+   * the tool does not run and nothing is recorded. The engine never adds a value
+   * that was sent, but the wording is the schema's: an unknown key of a strict
+   * object or a record is named, and a refinement says what its author wrote.
    */
   invoke(raw: unknown): Promise<ToolResult>;
   /**
@@ -184,10 +186,17 @@ export function buildTools(
         ...(tool.thirdPartyData === undefined ? {} : { thirdPartyData: tool.thirdPartyData }),
         invokeParsed,
         async invoke(raw) {
-          const parsed = await inputSchema.safeParseAsync(raw);
+          let parsed: Awaited<ReturnType<typeof inputSchema.safeParseAsync>>;
+          try {
+            parsed = await inputSchema.safeParseAsync(raw);
+          } catch (error) {
+            // Not a validation issue: a transform or refinement of the adapter's
+            // threw. Its message is the adapter's own and is not shown.
+            return failure(error);
+          }
           if (!parsed.success) {
-            // Paths and the schema's own wording, never the values sent: a
-            // rejected argument may be a secret that was put in the wrong place.
+            // Paths and the schema's own wording. The engine adds no value that
+            // was sent: a rejected argument may be a secret in the wrong place.
             const problems = parsed.error.issues
               .map((issue) => `${issue.path.length === 0 ? "input" : issue.path.join(".")}: ${issue.message}`)
               .join("; ");
