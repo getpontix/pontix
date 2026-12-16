@@ -26,6 +26,8 @@ import {
   type FieldConfirmation,
 } from "./confirmations.js";
 import { OFFICIAL_PACKAGE } from "./updates.js";
+import { permissionView, type AccountAccess, type PanelPermissions } from "./permissions.js";
+import { readActivity } from "./status.js";
 
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
@@ -188,7 +190,11 @@ export interface PanelModule {
     consent?: ConsentState;
     /** The adapter's own name for the tool, which is what the consent endpoint takes. */
     consentKey?: string;
+    /** What the permission rules do with this tool on each account, the primary first. */
+    access?: readonly AccountAccess[];
   }[];
+  /** The connector's permission rules and whether they can be read and changed here. */
+  readonly permissions?: PanelPermissions;
 }
 
 interface InspectOutput {
@@ -372,6 +378,8 @@ function moduleList(
   store?: AccountStore,
 ): PanelModule[] {
   const present = readPresentKeys(sources.envFile);
+  // What the server's `--allow-writes` opens, so a write it opens is shown as such.
+  const flag = readActivity(sources.statusFile).allowWrites;
   const confirmations = sources.confirmationsFile === undefined ? {} : readConfirmations(sources.confirmationsFile);
   const enabled = new Set(config.enabled);
   // Discovery reads values, and the panel only knows which variables are set.
@@ -421,6 +429,13 @@ function moduleList(
         };
       });
       const credentials = accountList[0]?.credentials ?? [];
+      const view = permissionView({
+        moduleId: module.id,
+        tools: module.tools,
+        accounts: accountList,
+        raw: config.permissions,
+        allowWrites: flag,
+      });
       const descriptions = readDescriptions(module.descriptions);
       const browserOrigins = readBrowserOrigins(module.browserOrigins);
       // The same rule the runtime enforces, re-applied from what inspect prints
@@ -473,15 +488,18 @@ function moduleList(
         configured: credentials.every((field) => !field.required || field.set),
         credentials,
         accounts: accountList,
-        tools: module.tools.map((tool) =>
-          tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0
-            ? tool
+        tools: module.tools.map((tool) => {
+          const access = view.access.get(tool.name);
+          const shown = access === undefined ? tool : { ...tool, access };
+          return tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0
+            ? shown
             : {
-                ...tool,
+                ...shown,
                 consentKey: bareToolName(module.id, tool.name),
                 consent: consentState(config, module.id, bareToolName(module.id, tool.name), tool.thirdPartyData),
-              },
-        ),
+              };
+        }),
+        permissions: view.permissions,
       };
     });
 }

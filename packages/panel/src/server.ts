@@ -1,6 +1,6 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { PanelAuth, csrfOk, readCookie, type FrontDoor, type Session } from "./auth.js";
@@ -11,6 +11,7 @@ import {
   ConfigUnreadableError,
   ID,
   bareToolName,
+  changePermissions,
   forgetAccountGrants,
   inspectConfig,
   readConfig,
@@ -18,6 +19,7 @@ import {
   toggle,
   writeConfig,
 } from "./config.js";
+import type { PermissionEdit } from "./permission-edit.js";
 import { BackgroundConfirmations } from "./confirming.js";
 import { needsConfirmation } from "./confirmations.js";
 import { accountArgs, accountSlotOf, checkModule, confirmFieldNames, inspectInstall, listModules, loginModule, type PanelModule, type Sources } from "./modules.js";
@@ -1227,6 +1229,7 @@ async function handle(
 
   const switching = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/enabled$/.exec(url.pathname);
   const consenting = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/consent$/.exec(url.pathname);
+  const permitting = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/permissions$/.exec(url.pathname);
   const checking = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/check$/.exec(url.pathname);
   if (request.method === "POST" && checking !== null) {
     if (!signedIn) {
@@ -1626,6 +1629,79 @@ async function handle(
     return;
   }
 
+  if (request.method === "POST" && permitting !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+
+    const id = permitting[1] as string;
+    if (!ID.test(id)) {
+      send(response, 400, { error: "bad_module_id" });
+      return;
+    }
+
+    const asked = readPermissionRequest(await readJson(request));
+    if (asked === undefined) {
+      send(response, 400, { error: "bad_request" });
+      return;
+    }
+    // A grant is only ever made with the owner's confirmation in the request,
+    // and before anything else is looked at: a client that forgot it is wrong.
+    if (asked.op === "addGrant" && !asked.confirmed) {
+      send(response, 400, { error: "confirmation_required" });
+      return;
+    }
+
+    // Tools and accounts are checked against what is installed now, never taken
+    // on trust: a rule that names nothing is a typo the owner would not see.
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    const known = module.tools.find((candidate) => bareToolName(id, candidate.name) === asked.tool);
+    if ((asked.op === "addGrant" || (asked.op === "addDeny" && asked.tool !== undefined)) && known === undefined) {
+      send(response, 404, { error: "unknown_tool" });
+      return;
+    }
+    if (asked.op === "addGrant" && known?.readOnly === true) {
+      send(response, 400, { error: "not_a_write_tool" });
+      return;
+    }
+    // The primary is stored as `@primary` however it is asked for, so a rename keeps the rule.
+    let account = asked.account;
+    if (asked.op === "addGrant" || (asked.op === "addDeny" && account !== undefined)) {
+      const target = module.accounts.find((candidate) => candidate.name === account || (candidate.primary && account === PRIMARY_RULE_ACCOUNT));
+      if (target === undefined) {
+        send(response, 404, { error: "unknown_account" });
+        return;
+      }
+      account = target.primary ? PRIMARY_RULE_ACCOUNT : target.name;
+    }
+
+    if (refuseUnreadableConfig(response, options.configPath)) return;
+    const edit: PermissionEdit =
+      asked.op === "addGrant"
+        ? { op: "addGrant", tool: asked.tool as string, account: account as string, confirmedAt: new Date().toISOString() }
+        : asked.op === "removeGrant"
+          ? { op: "removeGrant", tool: asked.tool as string, account: account as string }
+          : { op: asked.op, rule: { ...(asked.access === undefined ? {} : { access: asked.access }), ...(asked.tool === undefined ? {} : { tool: asked.tool }), ...(account === undefined ? {} : { account }) } };
+    const result = changePermissions(options.configPath, id, edit);
+    if (!result.ok) {
+      send(
+        response,
+        result.reason === "missing" ? 404 : 409,
+        { error: result.reason === "unreadable" ? "permissions_unreadable" : result.reason === "missing" ? "no_such_rule" : "ambiguous_rule" },
+      );
+      return;
+    }
+    send(response, 200, { modules: await listModules(readConfig(options.configPath), options.sources, options.secrets) });
+    return;
+  }
+
   if (request.method === "POST" && switching !== null) {
     if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
       send(response, 403, { error: "csrf_check_failed" });
@@ -1967,6 +2043,39 @@ function refuseLayer(response: ServerResponse, id: string, what: string, error: 
   console.error(`pontix-panel: ${what} ${id}: refused (${error.code})`);
   const status = error.code === "network" ? 502 : error.code === "install_timeout" ? 504 : error.code === "io" ? 500 : error.code === "no_previous" || error.code === "busy" ? 409 : 422;
   send(response, status, { ok: false, error: error.code, message: error.message });
+}
+
+interface PermissionRequest {
+  readonly op: "addDeny" | "removeDeny" | "addGrant" | "removeGrant";
+  readonly access?: "read" | "write" | "third_party";
+  readonly tool?: string;
+  readonly account?: string;
+  readonly confirmed: boolean;
+}
+
+/**
+ * The request for `/permissions`, or undefined when it is not exactly one of the
+ * four operations: an unknown key or a wrong type is refused rather than guessed.
+ */
+function readPermissionRequest(body: Record<string, unknown> | undefined): PermissionRequest | undefined {
+  if (body === undefined) return undefined;
+  const allowed = new Set(["op", "access", "tool", "account", "confirmed"]);
+  if (Object.keys(body).some((key) => !allowed.has(key))) return undefined;
+  const { op, access, tool, account, confirmed } = body;
+  if (op !== "addDeny" && op !== "removeDeny" && op !== "addGrant" && op !== "removeGrant") return undefined;
+  if (access !== undefined && access !== "read" && access !== "write" && access !== "third_party") return undefined;
+  if (tool !== undefined && (typeof tool !== "string" || tool === "")) return undefined;
+  if (account !== undefined && (typeof account !== "string" || account === "")) return undefined;
+  if (confirmed !== undefined && typeof confirmed !== "boolean") return undefined;
+  // A grant names one tool and one account and carries no access; nothing else may be left out.
+  if ((op === "addGrant" || op === "removeGrant") && (tool === undefined || account === undefined || access !== undefined)) return undefined;
+  return {
+    op,
+    ...(access === undefined ? {} : { access }),
+    ...(tool === undefined ? {} : { tool }),
+    ...(account === undefined ? {} : { account }),
+    confirmed: confirmed === true,
+  };
 }
 
 /** Docker and Podman each leave a marker file at the root of the container. */

@@ -86,6 +86,15 @@ describe("reading whether the server allows third-party data", () => {
   it("ignores a value that is not a boolean", () => {
     expect(readActivity(publishWith({ allowThirdPartyData: "yes" }))).not.toHaveProperty("allowThirdPartyData");
   });
+
+  it("reads what --allow-writes opens, and nothing from a value of another shape", () => {
+    expect(readActivity(publishWith({ allowWrites: true })).allowWrites).toBe(true);
+    expect(readActivity(publishWith({ allowWrites: false })).allowWrites).toBe(false);
+    expect(readActivity(publishWith({ allowWrites: ["shop:work"] })).allowWrites).toEqual(["shop:work"]);
+    expect(readActivity(publishWith({}))).not.toHaveProperty("allowWrites");
+    expect(readActivity(publishWith({ allowWrites: [1] }))).not.toHaveProperty("allowWrites");
+    expect(readActivity(publishWith({ allowWrites: "all" }))).not.toHaveProperty("allowWrites");
+  });
 });
 
 describe("telling whether a connector needs its human check passed", () => {

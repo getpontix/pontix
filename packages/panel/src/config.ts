@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { editPermissions, type PermissionEdit, type PermissionEditResult } from "./permission-edit.js";
 import {
   MODULE_ID,
   dropAccountGrants,
@@ -33,6 +34,12 @@ export interface PanelConfig {
    * Absent means none. Holds references to secrets, never their values.
    */
   readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
+  /**
+   * The file's `permissions` exactly as it is, unparsed, so the page can show
+   * what the rules do. For reading only: a write keeps the file's value unless
+   * it is given `WriteOptions.permissions`, whatever is here.
+   */
+  readonly permissions?: unknown;
 }
 
 const EMPTY: PanelConfig = { enabled: [] };
@@ -83,6 +90,7 @@ export function inspectConfig(path: string): ConfigRead {
         enabled: enabled.filter((id): id is string => typeof id === "string" && ID.test(id)),
         ...(Object.keys(consent).length === 0 ? {} : { thirdPartyConsent: consent }),
         ...(Object.keys(servers).length === 0 ? {} : { mcpServers: servers }),
+        ...("permissions" in document ? { permissions: document["permissions"] } : {}),
       },
       document,
     };
@@ -262,4 +270,18 @@ export function consentState(
 export function bareToolName(moduleId: string, qualified: string): string {
   const prefix = `${moduleId}_`;
   return qualified.startsWith(prefix) ? qualified.slice(prefix.length) : qualified;
+}
+
+/**
+ * Applies one edit to a connector's `permissions` and writes it, unless it
+ * changes nothing or cannot be done safely (then nothing is written and the
+ * reason is returned). Throws `ConfigUnreadableError` for a file that exists and
+ * cannot be read.
+ */
+export function changePermissions(path: string, moduleId: string, edit: PermissionEdit): PermissionEditResult {
+  const current = inspectConfig(path);
+  if (current.state === "unreadable") throw new ConfigUnreadableError(path);
+  const result = editPermissions(current.document["permissions"], moduleId, edit);
+  if (result.ok && result.changed) writeConfig(path, current.config, { permissions: result.permissions });
+  return result;
 }

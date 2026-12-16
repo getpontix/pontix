@@ -39,6 +39,12 @@ export interface Activity {
    */
   readonly allowThirdPartyData?: boolean;
   /**
+   * What the server's `--allow-writes` opens, as it was typed: `true` for every
+   * write tool, the entries (`wallapop:work`), or `false`. Absent from a server
+   * that does not report it, which is not the same as none.
+   */
+  readonly allowWrites?: boolean | readonly string[];
+  /**
    * When an authenticated MCP client last completed the handshake with the
    * server, and what it called itself. Absent from a server that does not
    * report it, which is not the same as "nobody connected": say nothing then.
@@ -102,6 +108,7 @@ export function readActivity(path: string): Activity {
       updatedAt?: number;
       pid?: number;
       allowThirdPartyData?: unknown;
+      allowWrites?: unknown;
       clients?: unknown;
       events?: unknown;
     };
@@ -113,6 +120,10 @@ export function readActivity(path: string): Activity {
       ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
       ...(typeof parsed.pid === "number" ? { pid: parsed.pid, running: alive(parsed.pid) } : {}),
       ...(typeof parsed.allowThirdPartyData === "boolean" ? { allowThirdPartyData: parsed.allowThirdPartyData } : {}),
+      ...(typeof parsed.allowWrites === "boolean" ? { allowWrites: parsed.allowWrites } : {}),
+      ...(Array.isArray(parsed.allowWrites) && parsed.allowWrites.every((entry) => typeof entry === "string")
+        ? { allowWrites: parsed.allowWrites as string[] }
+        : {}),
       ...(clients === undefined ? {} : { clients }),
       events,
       ageMs: Date.now() - statSync(path).mtimeMs,
