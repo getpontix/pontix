@@ -7,6 +7,29 @@
 export interface Caller {
   readonly via: "mcp" | "rest" | "cli";
   readonly tokenId?: string;
+  /**
+   * What this caller is limited to, on top of the operator's rules. Only ever
+   * narrows. Applied by the engine once the account is known, so an access path
+   * cannot forget it, and never recorded: it says what a token may do, which an
+   * audit line has no business repeating. MCP passes none.
+   */
+  readonly restriction?: CallRestriction;
+}
+
+/**
+ * A limit on one caller (an API token's scope), in the engine's own terms: no
+ * token type, so the engine stays free of whoever decides the limit.
+ */
+export interface CallRestriction {
+  /** Whether the caller may reach this tool at all. A tool it cannot reach does not exist for it. */
+  sees(tool: { readonly moduleId: string; readonly toolName: string }): boolean;
+  /** Whether the caller may use a tool that changes things. */
+  readonly writes: boolean;
+  /**
+   * Present when the caller is limited to some accounts of the module: says
+   * whether a slot is one of them (`""` is the primary). Absent means any.
+   */
+  accountFilter(moduleId: string): ((slot: string) => boolean) | undefined;
 }
 
 /** What goes into an activity event or an audit line, and nothing else about the caller. */
@@ -50,4 +73,6 @@ export type FailureReason =
   /** The account named is not one the module has. */
   | "unknown_account"
   /** The tool is not offered any more. */
-  | "unknown_tool";
+  | "unknown_tool"
+  /** The caller's own limits (an API token's scope) do not reach it. */
+  | "token_scope";

@@ -1,3 +1,23 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { PontixError } from "./errors.js";
+
+/** The latest moment a call may still be waiting for a slot, for the calls that run inside `withRateLimitBudget`. */
+const budgets = new AsyncLocalStorage<{ readonly deadline: number }>();
+
+/**
+ * Runs `run` with a ceiling on how long any limiter may make it wait in total.
+ *
+ * A caller that holds a connection open (an HTTP request) cannot queue for as
+ * long as a model can: past the ceiling `acquire` throws `rate_limited` with the
+ * wait that would have been needed, before taking a slot, so nothing is spent
+ * on a call that did not go. Without it, as for MCP, the wait is unbounded as it
+ * always was. It travels with the async context, so the adapter and the HTTP
+ * client under it need not know.
+ */
+export function withRateLimitBudget<T>(maxWaitMs: number, run: () => Promise<T>): Promise<T> {
+  return budgets.run({ deadline: Date.now() + maxWaitMs }, run);
+}
+
 /**
  * Token bucket, one per adapter.
  *
@@ -32,6 +52,12 @@ export class RateLimiter {
         return;
       }
       const waitMs = Math.ceil((1 - this.#tokens) / this.#refillPerMs);
+      const budget = budgets.getStore();
+      if (budget !== undefined && Date.now() + waitMs > budget.deadline) {
+        throw new PontixError("rate_limited", "This module's request limit is reached and the wait would be longer than this call may take. Try again later.", {
+          retryAfterMs: waitMs,
+        });
+      }
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }

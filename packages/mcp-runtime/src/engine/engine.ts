@@ -11,6 +11,7 @@ import { withAccount } from "./account-argument.js";
 import { recordedCaller, type Caller, type FailureReason, type RecordedCaller } from "./caller.js";
 import { describeError } from "./describe-error.js";
 import { qualifiedToolName } from "./names.js";
+import { accountRefusal, slotAsked, toolRefusal } from "./restriction.js";
 import { refusal, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
 
 /**
@@ -259,6 +260,23 @@ async function run(
     record("error", error);
     return failure(error, reason);
   };
+
+  // The caller's own limits, before anything about the account is revealed or a
+  // session is taken. They only narrow: the operator's rules are asked below
+  // exactly as for a caller with none.
+  const restriction = caller?.restriction;
+  if (restriction !== undefined) {
+    const out = toolRefusal(restriction, { moduleId: adapter.id, toolName: tool.name, name: origin.qualifiedName, readOnly: tool.readOnly });
+    if (out !== undefined) return fail(out, "token_scope");
+    const filter = restriction.accountFilter(adapter.id);
+    if (filter !== undefined) {
+      // Decided from the name alone, so an account that does not exist and one
+      // that is out of scope are the same answer. A tool that takes no account
+      // runs on the primary, which is the slot checked then.
+      const slot = slotAsked(accounts, asked);
+      if (slot === undefined || !filter(slot)) return fail(accountRefusal(), "token_scope");
+    }
+  }
 
   let target: ReturnType<AccountsPort["resolve"]>;
   try {

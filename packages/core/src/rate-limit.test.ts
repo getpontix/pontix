@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RateLimiter } from "./rate-limit.js";
+import { PontixError } from "./errors.js";
+import { RateLimiter, withRateLimitBudget } from "./rate-limit.js";
 
 /**
  * Politeness towards upstreams we do not own is a project rule, not an
@@ -68,5 +69,59 @@ describe("RateLimiter", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(granted).toBe(false);
+  });
+});
+
+describe("withRateLimitBudget", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("refuses a wait longer than the budget with rate_limited, before taking a slot", async () => {
+    const limiter = new RateLimiter(6); // one token every ten seconds
+    for (let i = 0; i < 6; i += 1) await limiter.acquire();
+
+    const error = await withRateLimitBudget(5_000, () => limiter.acquire()).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PontixError);
+    expect((error as PontixError).code).toBe("rate_limited");
+    expect((error as PontixError).retryAfterMs).toBeGreaterThan(5_000);
+
+    // Nothing was taken by the refused call: the slot that refills in ten seconds is still there.
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(limiter.acquire()).resolves.toBeUndefined();
+  });
+
+  it("lets a wait within the budget finish", async () => {
+    const limiter = new RateLimiter(60);
+    for (let i = 0; i < 60; i += 1) await limiter.acquire();
+    const pending = withRateLimitBudget(5_000, () => limiter.acquire());
+    await vi.advanceTimersByTimeAsync(1_100);
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it("does not limit a call made outside it", async () => {
+    const limiter = new RateLimiter(6);
+    for (let i = 0; i < 6; i += 1) await limiter.acquire();
+    let granted = false;
+    const pending = limiter.acquire().then(() => void (granted = true));
+    await vi.advanceTimersByTimeAsync(10_100);
+    await pending;
+    expect(granted).toBe(true);
+  });
+
+  it("counts the waits of one call together, not each on its own", async () => {
+    const limiter = new RateLimiter(60);
+    for (let i = 0; i < 60; i += 1) await limiter.acquire();
+    const run = withRateLimitBudget(1_500, async () => {
+      await limiter.acquire();
+      await limiter.acquire();
+    });
+    const settled = run.catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(((await settled) as PontixError).code).toBe("rate_limited");
   });
 });

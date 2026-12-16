@@ -4,7 +4,7 @@ import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
 import type { UpstreamClient, UpstreamTool } from "./client.js";
-import { describeError, failure, recordedCaller, qualifiedToolName, type Caller, type CatalogueTool, type FailureReason, type ToolResult } from "../engine/index.js";
+import { accountRefusal, describeError, failure, recordedCaller, qualifiedToolName, toolRefusal, type Caller, type CatalogueTool, type FailureReason, type ToolResult } from "../engine/index.js";
 import { DEFAULT_MAX_RESULT_BYTES, capResult } from "./result-cap.js";
 import { forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import type { ReadOnlyMemory } from "./state.js";
@@ -313,6 +313,18 @@ export class ExternalHub {
         ...(error === undefined ? {} : { detail: describeError(error) }),
       });
     };
+    // A caller's own limits, before anything is sent. An external server has no
+    // accounts, so a limit on accounts cannot be met and is a refusal too.
+    const limit = caller?.restriction;
+    if (limit !== undefined) {
+      const out =
+        toolRefusal(limit, { moduleId: tool.serverId, toolName: tool.upstreamName, name: tool.name, readOnly: !tool.mayWrite }) ??
+        (limit.accountFilter(tool.serverId) === undefined ? undefined : accountRefusal());
+      if (out !== undefined) {
+        record("error", out);
+        return refused(out, "token_scope");
+      }
+    }
     try {
       const entry = this.entries.get(tool.serverId);
       // The same polite wait connector calls get, and only for a call that will
