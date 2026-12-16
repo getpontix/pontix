@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { withRateLimitBudget, type ApiTokenScope, type ApiTokenStore } from "@pontix/core";
 import { restrictionFromScope, viewFor, type CatalogueTool, type CallRestriction } from "../engine/index.js";
+import { buildOpenApi } from "./openapi.js";
 import { errorBody, plainError, statusOf, type ApiErrorBody, type ApiErrorCode } from "./status.js";
 
 /**
@@ -87,6 +88,11 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
     if (path === `${API_PREFIX}/tools`) {
       if (method !== "GET") return fail(response, 405, "method_not_allowed", "Use GET.", { allow: "GET" });
       return send(response, 200, { tools: tools().map((tool) => describe(tool, false)) });
+    }
+
+    if (path === `${API_PREFIX}/openapi.json`) {
+      if (method !== "GET") return fail(response, 405, "method_not_allowed", "Use GET.", { allow: "GET" });
+      return send(response, 200, buildOpenApi(tools(), { version: deps.version }));
     }
 
     const toolName = nameAfter(path, `${API_PREFIX}/tools/`);

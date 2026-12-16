@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "../external/test-support/fake-upstream.js";
 import { serveHttp, type HttpHub, type HttpOptions } from "../http.js";
+import { checkDocument } from "./test-support/check-openapi.js";
 
 /**
  * The REST API through a real hub on a real socket: what a client sees.
@@ -332,6 +333,7 @@ describe("routes, methods and bodies", () => {
     for (const [path, method, allow] of [
       ["/api/v1/tools", "POST", "GET"],
       ["/api/v1/tools", "DELETE", "GET"],
+      ["/api/v1/openapi.json", "POST", "GET"],
       ["/api/v1/tools/fake_search", "PUT", "GET, POST"],
       ["/api/v1/tools/fake_search", "DELETE", "GET, POST"],
     ] as const) {
@@ -543,7 +545,7 @@ describe("what a scope narrows", () => {
     expect(search.accounts).toEqual(["work"]);
     const one = await api("/api/v1/tools/fake_search", { token });
     expect(one.json["tool"]["accounts"]).toEqual(["work"]);
-    for (const text of [list.text, one.text]) {
+    for (const text of [list.text, one.text, (await api("/api/v1/openapi.json", { token })).text]) {
       expect(text).toContain("work");
       for (const hidden of ["home", "principal", "hm"]) expect(text).not.toContain(hidden);
     }
@@ -616,6 +618,38 @@ describe("external MCP servers", () => {
     const accountToken = mint({ modules: { ext: { accounts: ["@primary"] } }, writes: true });
     expect((await api(...call("ext_read", accountToken))).status).toBe(404);
     expect(upstream.calls).toEqual([]);
+  });
+});
+
+describe("OpenAPI", () => {
+  it("is a valid document of exactly the tools the token can see", async () => {
+    const { api, mint } = await launch();
+    const token = mint({ modules: { fake: { tools: ["search", "echo"] } } });
+    const reply = await api("/api/v1/openapi.json", { token });
+    expect(reply.status).toBe(200);
+    expect(checkDocument(reply.json)).toEqual([]);
+    expect(Object.keys(reply.json["paths"]).filter((path) => path.startsWith("/api/v1/tools/fake_")).sort()).toEqual([
+      "/api/v1/tools/fake_echo",
+      "/api/v1/tools/fake_search",
+    ]);
+    expect(reply.json["paths"]["/api/v1/tools/fake_echo"]["post"]).toMatchObject({ operationId: "fake_echo", tags: ["fake"] });
+  });
+
+  it("describes an external server's tools with their own schemas, valid whatever draft they were written in", async () => {
+    const upstream = new FakeUpstream([
+      readOnly("odd", {
+        inputSchema: {
+          $schema: "http://json-schema.org/draft-07/schema#",
+          type: "object",
+          properties: { n: { $ref: "#/definitions/N" } },
+          definitions: { N: { type: "integer", minimum: 0, exclusiveMinimum: true } },
+        } as never,
+      }),
+    ]);
+    const { api, mint } = await launch({ upstream });
+    await vi.waitFor(async () => expect((await api("/api/v1/openapi.json", { token: mint() })).text).toContain("ext_odd"));
+    const doc = (await api("/api/v1/openapi.json", { token: mint() })).json;
+    expect(checkDocument(doc)).toEqual([]);
   });
 });
 
