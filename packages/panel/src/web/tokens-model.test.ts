@@ -1,4 +1,6 @@
+import { PRIMARY_RULE_ACCOUNT } from "@pontix/core";
 import { describe, expect, it } from "vitest";
+import { PRIMARY } from "./permissions-model.js";
 import { STRINGS } from "./i18n.js";
 import {
   buildRequest,
@@ -6,6 +8,7 @@ import {
   curlExample,
   emptyDraft,
   expiryDate,
+  mayChangeData,
   reachWords,
   summaryWords,
   toggled,
@@ -109,5 +112,48 @@ describe("small helpers", () => {
   it("flips a value in a list and keeps the order", () => {
     expect(toggled(["a", "b"], "c")).toEqual(["a", "b", "c"]);
     expect(toggled(["a", "b", "c"], "b")).toEqual(["a", "c"]);
+  });
+});
+
+describe("an empty list", () => {
+  const t = STRINGS.en.tokens;
+  it("means nothing in a stored scope, and no limit in the form", () => {
+    expect(reachWords({ modules: { wallapop: { tools: [] } } }, t, MODULES)).toBe("Wallapop, nothing allowed");
+    expect(reachWords({ modules: { wallapop: { accounts: [] } } }, t, MODULES)).toBe("Wallapop, nothing allowed");
+    const words = summaryWords(draft({ reach: "chosen", modules: { wallapop: { tools: [], accounts: [] } } }), MODULES, t, "en", NOW);
+    expect(words[0]).toBe("It can use: Wallapop.");
+  });
+});
+
+describe("whether a token can change data", () => {
+  it("is unknown, so yes, for everything, an external server, a module not listed and a tool not listed", () => {
+    expect(mayChangeData("*", MODULES)).toBe(true);
+    expect(mayChangeData({ docs: {} }, MODULES)).toBe(true);
+    expect(mayChangeData({ vanished: {} }, MODULES)).toBe(true);
+    expect(mayChangeData({ wallapop: { tools: ["nothing_like_it"] } }, MODULES)).toBe(true);
+  });
+
+  it("is yes when any chosen tool writes, and when all of a connector's tools are chosen", () => {
+    expect(mayChangeData({ wallapop: {} }, MODULES)).toBe(true);
+    expect(mayChangeData({ wallapop: { tools: ["search_listings", "add_favorite"] } }, MODULES)).toBe(true);
+  });
+
+  it("is no when every chosen tool only reads, or a stored list is empty", () => {
+    expect(mayChangeData({ wallapop: { tools: ["search_listings"] } }, MODULES)).toBe(false);
+    expect(mayChangeData({ wallapop: { tools: [] } }, MODULES)).toBe(false);
+  });
+
+  it("says writes are on but nothing chosen changes data", () => {
+    const t = STRINGS.en.tokens;
+    const words = summaryWords(draft({ reach: "chosen", writes: true, modules: { wallapop: { tools: ["search_listings"], accounts: [] } } }), MODULES, t, "en", NOW);
+    expect(words[1]).toBe(t.summaryWritesNone);
+    const some = summaryWords(draft({ reach: "chosen", writes: true, modules: { wallapop: { tools: [], accounts: [] } } }), MODULES, t, "en", NOW);
+    expect(some[1]).toBe(t.summaryWrites);
+  });
+});
+
+describe("the main account's stored name", () => {
+  it("is core's", () => {
+    expect(PRIMARY).toBe(PRIMARY_RULE_ACCOUNT);
   });
 });

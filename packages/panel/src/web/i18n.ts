@@ -120,6 +120,11 @@ export interface Strings {
     readonly scopeItemBoth: string;
     readonly accessRead: string;
     readonly accessWrite: string;
+    readonly accessWriteNone: string;
+    readonly scopeNothing: string;
+    readonly staleList: string;
+    readonly modulesUnavailable: string;
+    readonly retry: string;
     readonly createdOn: string;
     readonly expiresOn: string;
     readonly expiredOn: string;
@@ -160,6 +165,7 @@ export interface Strings {
     readonly summaryReach: string;
     readonly summaryReadOnly: string;
     readonly summaryWrites: string;
+    readonly summaryWritesNone: string;
     readonly summaryExpires: string;
     readonly summaryNever: string;
     readonly errName: string;
@@ -169,6 +175,7 @@ export interface Strings {
     readonly errBusy: string;
     readonly errUnreadable: string;
     readonly errGeneric: string;
+    readonly errUnknown: string;
     readonly secretTitle: string;
     readonly secretOnce: string;
     readonly secretLabel: string;
@@ -923,6 +930,11 @@ export const STRINGS: Record<Locale, Strings> = {
       scopeItemBoth: "{a}, only {b}, only on {c}",
       accessRead: "Read only",
       accessWrite: "Can change data",
+      accessWriteNone: "Writes allowed, but none of its tools changes data",
+      scopeNothing: "{a}, nothing allowed",
+      staleList: "The list may be out of date: it could not be refreshed just now.",
+      modulesUnavailable: "The connectors cannot be listed right now, so a new token cannot be made. The tokens below can still be revoked.",
+      retry: "Try again",
       createdOn: "Created {a}",
       expiresOn: "Expires {a}",
       expiredOn: "Expired {a}",
@@ -963,6 +975,7 @@ export const STRINGS: Record<Locale, Strings> = {
       summaryReach: "It can use: {a}.",
       summaryReadOnly: "It can only read: it cannot change anything.",
       summaryWrites: "It can also change data at the services, where your permissions allow it.",
+      summaryWritesNone: "Changing data is allowed, but none of the tools chosen changes data.",
       summaryExpires: "It stops working on {a}.",
       summaryNever: "It never expires.",
       errName: "Give the token a name of up to 80 characters.",
@@ -972,6 +985,7 @@ export const STRINGS: Record<Locale, Strings> = {
       errBusy: "Another Pontix process is changing the tokens right now, so nothing was changed. Try again in a moment.",
       errUnreadable: "The token file cannot be read, so nothing was changed. Fix or remove it and try again.",
       errGeneric: "The token was not created. Reload the page and try again.",
+      errUnknown: "The panel did not answer, so it is not known whether the token “{a}” was made. The list was read again: if a token with this name is there, revoke it (its secret is lost) and make another.",
       secretTitle: "Your new token",
       secretOnce: "Copy it now. It will not be shown again: Pontix keeps only a fingerprint of it. If you lose it, revoke the token and make another.",
       secretLabel: "Token “{a}”",
@@ -1739,6 +1753,11 @@ export const STRINGS: Record<Locale, Strings> = {
       scopeItemBoth: "{a}, solo {b}, solo en {c}",
       accessRead: "Solo lectura",
       accessWrite: "Puede cambiar datos",
+      accessWriteNone: "Permite escribir, pero ninguna de sus herramientas cambia datos",
+      scopeNothing: "{a}, nada permitido",
+      staleList: "La lista puede estar desactualizada: no se pudo actualizar ahora mismo.",
+      modulesUnavailable: "Ahora mismo no se pueden listar los conectores, así que no se puede crear un token nuevo. Los tokens de abajo se pueden revocar igualmente.",
+      retry: "Reintentar",
       createdOn: "Creado el {a}",
       expiresOn: "Caduca el {a}",
       expiredOn: "Caducó el {a}",
@@ -1779,6 +1798,7 @@ export const STRINGS: Record<Locale, Strings> = {
       summaryReach: "Puede usar: {a}.",
       summaryReadOnly: "Solo puede leer: no puede cambiar nada.",
       summaryWrites: "También puede cambiar datos en los servicios, donde tus permisos lo permitan.",
+      summaryWritesNone: "Se permite cambiar datos, pero ninguna de las herramientas elegidas cambia datos.",
       summaryExpires: "Dejará de funcionar el {a}.",
       summaryNever: "No caduca nunca.",
       errName: "Ponle al token un nombre de hasta 80 caracteres.",
@@ -1788,6 +1808,7 @@ export const STRINGS: Record<Locale, Strings> = {
       errBusy: "Otro proceso de Pontix está cambiando los tokens ahora mismo, así que no se cambió nada. Inténtalo de nuevo en un momento.",
       errUnreadable: "No se puede leer el archivo de tokens, así que no se cambió nada. Arréglalo o bórralo e inténtalo de nuevo.",
       errGeneric: "No se creó el token. Recarga la página e inténtalo de nuevo.",
+      errUnknown: "El panel no respondió, así que no se sabe si el token «{a}» llegó a crearse. Se volvió a leer la lista: si ves un token con ese nombre, revócalo (su secreto se perdió) y crea otro.",
       secretTitle: "Tu nuevo token",
       secretOnce: "Cópialo ahora. No se volverá a mostrar: Pontix solo guarda una huella suya. Si lo pierdes, revoca el token y crea otro.",
       secretLabel: "Token «{a}»",
