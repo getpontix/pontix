@@ -118,8 +118,8 @@ An **access adapter** owns the opposite half: how a request arrives and how an
 answer looks. The MCP one (`tools.ts`) asks the engine for the tools, registers
 each on an `McpServer` with the engine's name, description and schema, and turns
 a result into a `CallToolResult`. It keeps no routing, permission, cache or
-event logic. **MCP is the only access path today.** Nothing else calls the
-engine yet; the [roadmap](roadmap.md) says what is planned.
+event logic. **MCP and REST are the access paths today**; the
+[roadmap](roadmap.md) says what is planned.
 
 For a path that is not MCP the engine has a **catalogue**:
 `StartedModules.catalogue()` (also on what `serveHttp`, `buildServer` and
@@ -140,6 +140,29 @@ the tool's own. `invoke` takes an optional caller (`via`: `mcp`, `rest` or `cli`
 and a token id), which is written to the activity events and the audit lines as
 `via` and `tokenId`; an absent `via` means MCP, so MCP records are what they always
 were. Arguments and results are never recorded.
+
+**REST** (`src/rest/`, described for users in [rest-api](rest-api.md)) is the
+second access adapter, on the hub's port under `/api/v1`. It lists and calls the
+catalogue, turns a result's code and reason into a status from one table
+(`rest/status.ts`), and generates OpenAPI from the entries. It has its own
+checks (Host, Origin, body, content type) and its own tokens, and shares only the
+engine with MCP.
+
+Its tokens (`@pontix/core`, `api-tokens.json` beside `panel.json`) are stored as
+SHA-256 hashes with a scope, and the scope reaches the engine as a **restriction**
+on the caller. The engine applies it with the account resolved and before a
+session is taken, in the same place for a connector and for the external hub; it
+can only say no, so the operator's rules decide first and are not weakened. The
+restriction is never recorded. For an account limit the engine decides from the
+name alone, so an account outside the limit, one that does not exist and the
+primary left out answer the same, and the listing a token gets (and the
+`account` text in its schemas) names only the accounts it may use. A REST call
+may wait for a module's request limit for about 10 seconds: the limiter takes the
+bound from the async context (`withRateLimitBudget`) and refuses before taking a
+slot, so no adapter has to know. Files a call stores are noted as they are saved
+and come back beside `data` (`files`), never inside it, so what a connector
+returns is the same on every path; the file also records the tool that saved it,
+which is what lets a token limited by tool be given its files and no others.
 
 Decisions behind the shape:
 
