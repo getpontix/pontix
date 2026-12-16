@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PontixError } from "./errors.js";
-import { RateLimiter, withRateLimitBudget } from "./rate-limit.js";
+import { RateLimiter, withFirstRequestDeadline } from "./rate-limit.js";
 
 /**
  * Politeness towards upstreams we do not own is a project rule, not an
@@ -72,7 +72,7 @@ describe("RateLimiter", () => {
   });
 });
 
-describe("withRateLimitBudget", () => {
+describe("withFirstRequestDeadline", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -81,11 +81,11 @@ describe("withRateLimitBudget", () => {
     vi.useRealTimers();
   });
 
-  it("refuses a wait longer than the budget with rate_limited, before taking a slot", async () => {
+  it("refuses a wait that would pass the deadline with rate_limited, before taking a slot", async () => {
     const limiter = new RateLimiter(6); // one token every ten seconds
     for (let i = 0; i < 6; i += 1) await limiter.acquire();
 
-    const error = await withRateLimitBudget(5_000, () => limiter.acquire()).catch((caught: unknown) => caught);
+    const error = await withFirstRequestDeadline(5_000, () => limiter.acquire()).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PontixError);
     expect((error as PontixError).code).toBe("rate_limited");
     expect((error as PontixError).retryAfterMs).toBeGreaterThan(5_000);
@@ -99,7 +99,7 @@ describe("withRateLimitBudget", () => {
     const limiter = new RateLimiter(6);
     for (let i = 0; i < 5; i += 1) await limiter.acquire();
 
-    const pending = withRateLimitBudget(5_000, async () => {
+    const pending = withFirstRequestDeadline(5_000, async () => {
       await limiter.acquire();
       await limiter.acquire();
       return "done";
@@ -114,7 +114,7 @@ describe("withRateLimitBudget", () => {
     let wake = (): void => undefined;
     const woken = new Promise<void>((resolve) => (wake = resolve));
     let later: Promise<void> = Promise.resolve();
-    await withRateLimitBudget(1_000, async () => {
+    await withFirstRequestDeadline(1_000, async () => {
       later = woken.then(() => limiter.acquire());
     });
 
@@ -123,10 +123,10 @@ describe("withRateLimitBudget", () => {
     await expect(later).resolves.toBeUndefined();
   });
 
-  it("lets a wait within the budget finish", async () => {
+  it("lets a wait that ends before the deadline finish", async () => {
     const limiter = new RateLimiter(60);
     for (let i = 0; i < 60; i += 1) await limiter.acquire();
-    const pending = withRateLimitBudget(5_000, () => limiter.acquire());
+    const pending = withFirstRequestDeadline(5_000, () => limiter.acquire());
     await vi.advanceTimersByTimeAsync(1_100);
     await expect(pending).resolves.toBeUndefined();
   });

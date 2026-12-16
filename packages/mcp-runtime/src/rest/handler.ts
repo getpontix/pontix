@@ -5,7 +5,7 @@ import {
   locateStoredFile,
   scopeAllowsFile,
   sendStoredFile,
-  withRateLimitBudget,
+  withFirstRequestDeadline,
   type ApiTokenScope,
   type ApiTokenStore,
   type FilesConfig,
@@ -159,7 +159,7 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
 
     let result: Awaited<ReturnType<CatalogueTool["invoke"]>>;
     try {
-      result = await withRateLimitBudget(maxWait, () => tool.invoke(body.value, { via: "rest", tokenId: token.id, restriction: token.restriction }));
+      result = await withFirstRequestDeadline(maxWait, () => tool.invoke(body.value, { via: "rest", tokenId: token.id, restriction: token.restriction }));
     } catch {
       // The engine does not throw; whatever did is not described to a client.
       return fail(response, 500, "internal_error", "The tool failed unexpectedly. Check the server logs.");
