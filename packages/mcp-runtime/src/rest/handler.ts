@@ -9,6 +9,7 @@ import {
   type ApiTokenScope,
   type ApiTokenStore,
   type FilesConfig,
+  type Logger,
 } from "@pontix/core";
 import { restrictionFromScope, viewFor, type CatalogueTool, type CallRestriction } from "../engine/index.js";
 import { buildOpenApi } from "./openapi.js";
@@ -36,8 +37,14 @@ export interface RestDeps {
   /** The `Host` values this server answers to, as the MCP routes read them. */
   readonly allowedHosts: () => readonly string[];
   readonly version: string;
-  /** How long a call may wait for a module's request limit before it is refused. */
+  /**
+   * How long from the start of a call its first request may wait for a module's
+   * request limit before the call is refused (a deadline, see
+   * `withFirstRequestDeadline`).
+   */
   readonly maxRateWaitMs?: number;
+  /** Where an unexpected failure is recorded. Absent: nowhere. */
+  readonly logger?: Logger;
   /** For tests; 1 MiB by default. */
   readonly maxBodyBytes?: number;
   /** Where the stored files are. Absent: there are none to serve. */
@@ -54,7 +61,7 @@ export interface TokenView {
 export const API_PREFIX = "/api/v1";
 /** The same limit the MCP routes use for a body. */
 export const MAX_BODY_BYTES = 1024 * 1024;
-/** Long enough for a polite wait behind a few calls, short enough for a client that is holding a socket open. */
+/** How long a call's first request may wait for its slot: long enough for a polite wait behind a few calls, short enough for a client that is holding a socket open. */
 export const DEFAULT_MAX_RATE_WAIT_MS = 10_000;
 
 const HEADERS = {
@@ -67,7 +74,7 @@ export function isApiPath(pathname: string): boolean {
 }
 
 export function createRestHandler(deps: RestDeps): (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void> {
-  const maxWait = deps.maxRateWaitMs ?? DEFAULT_MAX_RATE_WAIT_MS;
+  const firstRequestWithinMs = deps.maxRateWaitMs ?? DEFAULT_MAX_RATE_WAIT_MS;
   const maxBody = deps.maxBodyBytes ?? MAX_BODY_BYTES;
 
   const send = (response: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void => {
@@ -122,7 +129,7 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
     const file = /^\/api\/v1\/files\/([^/]+)\/([^/]+)$/.exec(path);
     if (file !== null) {
       if (method !== "GET" && method !== "HEAD") return fail(response, 405, "method_not_allowed", "Use GET.", { allow: "GET, HEAD" });
-      return download(request, response, token, file[1] as string, file[2] as string);
+      return download(request, response, token, decodeSegment(file[1] as string), decodeSegment(file[2] as string));
     }
 
     return fail(response, 404, "not_found", "There is no such route.");
@@ -133,35 +140,43 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
    * never existed and out of scope are one answer, so a token learns nothing
    * about files it cannot have. The serving rules are the panel's own.
    */
-  function download(request: IncomingMessage, response: ServerResponse, token: TokenView, area: string, ref: string): void {
+  function download(request: IncomingMessage, response: ServerResponse, token: TokenView, area: string | undefined, ref: string | undefined): void {
     const config = deps.files?.();
     const found =
-      config === undefined || !FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)
+      config === undefined || area === undefined || ref === undefined || !FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)
         ? undefined
         : locateStoredFile(config, area, ref, Date.now(), "stored");
-    if (found === undefined || !scopeAllowsFile(token.scope, area, found.meta.tool)) {
+    if (found === undefined || area === undefined || !scopeAllowsFile(token.scope, area, found.meta.tool)) {
       return fail(response, 404, "not_found", "There is no such file.");
     }
     sendStoredFile(request, response, found, HEADERS);
   }
 
   async function call(request: IncomingMessage, response: ServerResponse, tool: CatalogueTool, token: TokenView): Promise<void> {
-    if (!isJson(request.headers["content-type"])) {
+    // A POST with nothing to say (no body, no type) is a call with no arguments;
+    // a body must say it is JSON.
+    if (!isJson(request.headers["content-type"]) && !(request.headers["content-type"] === undefined && hasNoBody(request))) {
       return fail(response, 415, "unsupported_media_type", "Send the input as application/json.");
     }
     const body = await readJson(request, maxBody);
     if (body.kind === "too_large") {
-      // The rest of the body is not read; closing the connection is what stops the sender.
-      response.once("finish", () => request.destroy());
+      // Answered now, and the rest of the body read and thrown away for a while:
+      // closing a connection that still has unread data makes the sender see a
+      // reset instead of this answer.
+      response.once("finish", () => {
+        if (!request.complete) setTimeout(() => request.destroy(), DRAIN_GRACE_MS).unref();
+      });
       return fail(response, 413, "payload_too_large", `The body is larger than ${maxBody} bytes.`, { connection: "close" });
     }
     if (body.kind === "malformed") return fail(response, 400, "bad_request", "The body is not valid JSON.");
 
     let result: Awaited<ReturnType<CatalogueTool["invoke"]>>;
     try {
-      result = await withFirstRequestDeadline(maxWait, () => tool.invoke(body.value, { via: "rest", tokenId: token.id, restriction: token.restriction }));
-    } catch {
-      // The engine does not throw; whatever did is not described to a client.
+      result = await withFirstRequestDeadline(firstRequestWithinMs, () => tool.invoke(body.value, { via: "rest", tokenId: token.id, restriction: token.restriction }));
+    } catch (error) {
+      // The engine does not throw; if something did, the operator needs to know
+      // which tool and which token, and the client is told nothing more.
+      deps.logger?.error("a REST call failed unexpectedly", { tool: tool.name, tokenId: token.id, ...describeFailure(error) });
       return fail(response, 500, "internal_error", "The tool failed unexpectedly. Check the server logs.");
     }
 
@@ -214,6 +229,34 @@ function isJson(header: string | undefined): boolean {
   return header !== undefined && /^application\/json\s*(;|$)/i.test(header);
 }
 
+/**
+ * What may be logged of an unexpected failure: its kind and where it came from.
+ * Not its message, which can quote the input or a result, and not the
+ * stack up to its first frame, where the message is repeated.
+ */
+function describeFailure(error: unknown): Record<string, string> {
+  if (!(error instanceof Error)) return { error: typeof error };
+  const code = (error as NodeJS.ErrnoException).code;
+  const frame = error.stack?.split("\n").find((line) => line.trimStart().startsWith("at "));
+  return { error: error.name, ...(typeof code === "string" ? { code } : {}), ...(frame === undefined ? {} : { at: frame.trim() }) };
+}
+
+/** A path segment as the client meant it (`%40` is `@`), or nothing when its escapes are not valid. */
+function decodeSegment(raw: string): string | undefined {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the request carries no body at all: no length, or a length of zero, and no chunked encoding. */
+function hasNoBody(request: IncomingMessage): boolean {
+  if (request.headers["transfer-encoding"] !== undefined) return false;
+  const length = request.headers["content-length"];
+  return length === undefined || Number(length) === 0;
+}
+
 /** The one path segment after a prefix, decoded, or nothing when there is none or it holds a slash. */
 function nameAfter(path: string, prefix: string): string | undefined {
   if (!path.startsWith(prefix)) return undefined;
@@ -228,23 +271,57 @@ function nameAfter(path: string, prefix: string): string | undefined {
 
 type Body = { readonly kind: "ok"; readonly value: unknown } | { readonly kind: "too_large" } | { readonly kind: "malformed" };
 
-/** Bounded in bytes, as it arrives: the header is a claim, the count is what was sent. An empty body is `{}`. */
-async function readJson(request: IncomingMessage, limit: number): Promise<Body> {
-  const declared = Number(request.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > limit) return { kind: "too_large" };
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const piece = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
-    size += piece.length;
-    if (size > limit) return { kind: "too_large" };
-    chunks.push(piece);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
-  if (text.trim() === "") return { kind: "ok", value: {} };
-  try {
-    return { kind: "ok", value: JSON.parse(text) };
-  } catch {
-    return { kind: "malformed" };
-  }
+/** After a 413, how much of the rest of a body is read and dropped, and for how long, before the connection is cut. */
+const DRAIN_MAX_BYTES = 1024 * 1024;
+const DRAIN_GRACE_MS = 2_000;
+
+/**
+ * Bounded in bytes, as it arrives: the header is a claim, the count is what was
+ * sent. An empty body is `{}`.
+ *
+ * Read with events and not `for await`: leaving that loop early destroys the
+ * request, and with it the connection the 413 has to travel on. Past the limit
+ * nothing more is kept, only counted, up to `DRAIN_MAX_BYTES`.
+ */
+function readJson(request: IncomingMessage, limit: number): Promise<Body> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (body: Body): void => {
+      if (settled) return;
+      settled = true;
+      resolve(body);
+    };
+    const refuse = (): void => {
+      chunks.length = 0;
+      settle({ kind: "too_large" });
+    };
+
+    const declared = Number(request.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > limit) refuse();
+
+    request.on("data", (chunk: Buffer | string) => {
+      size += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
+      if (settled) {
+        // Already refused: only a bounded amount is read and dropped.
+        if (size > limit + DRAIN_MAX_BYTES) request.destroy();
+        return;
+      }
+      if (size > limit) return refuse();
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    request.on("end", () => {
+      const text = Buffer.concat(chunks).toString("utf8");
+      if (text.trim() === "") return settle({ kind: "ok", value: {} });
+      try {
+        settle({ kind: "ok", value: JSON.parse(text) });
+      } catch {
+        settle({ kind: "malformed" });
+      }
+    });
+    // A connection that broke mid-body has nobody to answer; the handler's
+    // answer goes nowhere and the call is not run.
+    request.on("error", () => settle({ kind: "malformed" }));
+  });
 }

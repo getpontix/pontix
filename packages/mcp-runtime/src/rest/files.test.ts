@@ -4,7 +4,7 @@ import { defineAdapter, defineTool, type Adapter, type AdapterSession } from "@p
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFileStoreHost } from "../files.js";
-import { cleanup, launch, scratch, type Launched } from "./test-support/harness.js";
+import { MCP_TOKEN, cleanup, launch, scratch, type Launched } from "./test-support/harness.js";
 
 /**
  * Downloads over REST: a file a tool stored, fetched with a token. What it
@@ -51,12 +51,13 @@ function saver(): Adapter<AdapterSession> {
   }) as unknown as Adapter<AdapterSession>;
 }
 
-async function setup(): Promise<Launched & { filesDir: string }> {
+async function setup(extra: Parameters<typeof launch>[0] = {}): Promise<Launched & { filesDir: string }> {
   const filesDir = scratch("pontix-rest-files-");
   const launched = await launch({
     adapters: [saver()],
     env: { PONTIX_SAVER_PASSWORD: "p", PONTIX_SAVER_PASSWORD__WORK: "w" },
     files: createFileStoreHost({ env: { PONTIX_FILES_DIR: filesDir }, home: filesDir }),
+    ...extra,
   });
   return { ...launched, filesDir };
 }
@@ -139,9 +140,32 @@ describe("GET /api/v1/files/{area}/{ref}", () => {
   });
 
   it("needs a token like every route, and the MCP token is not one", async () => {
-    const launched = await setup();
+    const launched = await setup({ token: MCP_TOKEN });
     const { path } = await saved(launched, launched.mint());
     expect((await launched.api(path)).status).toBe(401);
+    // The one that opens /mcp is a different credential and opens nothing here.
+    const withMcpToken = await launched.api(path, { token: MCP_TOKEN });
+    expect(withMcpToken.status).toBe(401);
+    expect(withMcpToken.headers["www-authenticate"]).toBe('Bearer realm="pontix-api"');
+    expect(withMcpToken.text).not.toContain(CONTENT);
+  });
+
+  it("reads an encoded area (%40 for a named account) and refuses a malformed escape as a plain 404", async () => {
+    const launched = await setup();
+    const token = launched.mint();
+    const work = await saved(launched, token, "store", { account: "work" });
+    expect(work.area).toBe("saver@work");
+    const encoded = `/api/v1/files/${encodeURIComponent(work.area)}/${work.ref}`;
+    expect(encoded).toContain("%40");
+    expect((await launched.api(encoded, { token })).text).toBe(CONTENT);
+    expect((await launched.api(work.path, { token })).text).toBe(CONTENT);
+
+    const missing = await launched.api(`/api/v1/files/saver/${"a".repeat(32)}`, { token });
+    for (const bad of [`/api/v1/files/saver%40wo%E0%A4%A/${work.ref}`, `/api/v1/files/saver%zz/${work.ref}`, `/api/v1/files/saver%40work/%`, `/api/v1/files/saver%40work/${work.ref.slice(0, 30)}%G1`]) {
+      const reply = await launched.api(bad, { token });
+      expect(reply.status).toBe(404);
+      expect(reply.text).toBe(missing.text);
+    }
   });
 
   it("answers the same 404 for a file that is missing, expired, malformed, an upload or out of scope", async () => {

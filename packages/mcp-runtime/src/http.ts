@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Adapter, AdapterSession, ApiTokenStore } from "@pontix/core";
+import { createLogger, type Adapter, type AdapterSession, type ApiTokenStore } from "@pontix/core";
 import { resolveHttpMode, type HttpMode } from "./http-mode.js";
 import { createRestHandler, isApiPath } from "./rest/index.js";
 import type { ServeOptions, ThirdPartyConsent } from "./options.js";
@@ -123,6 +123,7 @@ export async function serveHttp(
     allowedHosts: hosts,
     version: options.version ?? "0.0.0",
     files: () => options.files?.serving?.(),
+    logger: createLogger(options.logLevel ?? "info", "pontix"),
     ...(options.restMaxRateWaitMs === undefined ? {} : { maxRateWaitMs: options.restMaxRateWaitMs }),
     ...(options.restMaxBodyBytes === undefined ? {} : { maxBodyBytes: options.restMaxBodyBytes }),
   });

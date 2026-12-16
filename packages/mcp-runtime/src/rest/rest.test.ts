@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { parsePermissions } from "@pontix/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -194,6 +195,70 @@ describe("routes, methods and bodies", () => {
     const big = { text: "x".repeat(200) };
     expect((await api(...call("fake_echo", token, big))).status).toBe(413);
     expect((await api(...call("fake_echo", token, { text: "fits" }))).status).toBe(200);
+  });
+});
+
+describe("bodies that are chunked, empty or of another type", () => {
+  /** A real chunked request: no Content-Length, many pieces, as a client that streams. */
+  const chunked = (port: number, token: string, pieces: number, size: number): Promise<{ status: number; text: string }> =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/api/v1/tools/fake_echo",
+          method: "POST",
+          agent: false,
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "transfer-encoding": "chunked" },
+        },
+        (res) => {
+          const parts: Buffer[] = [];
+          res.on("data", (part: Buffer) => parts.push(part));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(parts).toString("utf8") }));
+          res.on("error", reject);
+        },
+      );
+      req.on("error", reject);
+      let sent = 0;
+      const next = (): void => {
+        if (sent === pieces) return void req.end();
+        sent += 1;
+        req.write(sent === 1 ? `{"text":"${"x".repeat(size)}` : "x".repeat(size));
+        setTimeout(next, 2);
+      };
+      next();
+    });
+
+  it("answers a chunked body over the limit with a real 413, not a reset", async () => {
+    const { port, mint } = await launch({ restMaxBodyBytes: 64 });
+    const reply = await chunked(port, mint(), 40, 1024);
+    expect(reply.status).toBe(413);
+    expect(JSON.parse(reply.text)).toMatchObject({ error: { code: "payload_too_large" } });
+  });
+
+  it("runs a chunked body that fits", async () => {
+    const { port, mint } = await launch({ restMaxBodyBytes: 4096 });
+    const reply = await chunked(port, mint(), 1, 8);
+    // Not valid JSON (the string is never closed): the point is that it was read whole and judged.
+    expect(reply.status).toBe(400);
+  });
+
+  it("takes a POST with no body and no type as a call with no arguments", async () => {
+    const { api, mint } = await launch();
+    const reply = await api("/api/v1/tools/fake_search", { method: "POST", token: mint() });
+    expect(reply.status).toBe(200);
+    expect(reply.json).toMatchObject({ data: expect.anything(), cached: false });
+  });
+
+  it("keeps 415 for a body that is not JSON or says nothing of its type", async () => {
+    const { api, mint } = await launch();
+    const token = mint();
+    const plain = await api("/api/v1/tools/fake_search", { method: "POST", token, body: '{"q":"a"}', json: false, headers: { "content-type": "text/plain" } });
+    expect(plain.status).toBe(415);
+    const untyped = await api("/api/v1/tools/fake_search", { method: "POST", token, body: '{"q":"a"}', json: false });
+    expect(untyped.status).toBe(415);
+    const emptyOtherType = await api("/api/v1/tools/fake_search", { method: "POST", token, headers: { "content-type": "text/plain" } });
+    expect(emptyOtherType.status).toBe(415);
   });
 });
 
