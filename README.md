@@ -488,6 +488,12 @@ a name: lowercase letters and digits, starting with a letter, up to 24
 - **Writes are granted per account**: `--allow-writes=wallapop` lets every
   account write, `--allow-writes=wallapop:work` only that one, and
   `--allow-writes=wallapop_add_favorite:work` one tool of one account.
+- **Blocks and panel grants** live in `panel.json`, under `permissions`, and apply
+  without a restart: `{"wallapop": {"deny": [{"access": "write", "account": "work"}]}}`
+  blocks writes on `work` even if `--allow-writes` opens them, and
+  `"allowWrites": [{"tool": "add_favorite", "account": "@primary"}]` opens one
+  write tool for the primary account. A rule that cannot be read blocks.
+  See the [CLI](packages/cli/README.md#blocking-and-granting-from-paneljson).
 - Accounts share their connector's rate limiter, since they reach the same
   service from the same machine.
 

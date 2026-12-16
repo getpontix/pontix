@@ -1,5 +1,5 @@
 import type { SupervisorLike } from "./external/hub.js";
-import { PontixError, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type ThirdPartyConsent } from "@pontix/core";
+import { PontixError, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type PermissionPolicy, type ThirdPartyConsent } from "@pontix/core";
 
 /** Everything the server needs from the file store: one store per connector, and the sweep. */
 export interface FileStoreHost {
@@ -74,6 +74,15 @@ export interface ServeOptions {
    * other options this one changes while the server runs, via `setThirdPartyConsent`.
    */
   readonly thirdPartyConsent?: ThirdPartyConsent | undefined;
+  /**
+   * The control panel's rules per connector, account and tool (`permissions` in
+   * `panel.json`, read with `parsePermissions`). A deny wins over every grant,
+   * including `allowWrites`; a panel write grant opens one tool for one account
+   * and leaves third-party consent as it was. Absent means no rules: the flags
+   * and the consent alone decide, exactly as before. Changes while the server
+   * runs, via `setPermissions`.
+   */
+  readonly permissions?: PermissionPolicy | undefined;
   /**
    * The ids of the modules to serve, out of the adapters handed in. Omit it and
    * every one of them is served.
@@ -151,7 +160,7 @@ export type { ThirdPartyConsent };
 // asks the same code. Re-exported here because this is where callers have
 // always found them.
 export { parseWriteGrant, refusal, registrable, writeGrantedFor } from "./engine/permissions.js";
-export type { PermissionOptions, Refusal, ToolOrigin } from "./engine/permissions.js";
+export type { CallingAccount, PermissionOptions, Refusal, ToolOrigin } from "./engine/permissions.js";
 
 /** A lock this process holds. Releasing it is the owner's alone. */
 export interface HeldSessionLock {

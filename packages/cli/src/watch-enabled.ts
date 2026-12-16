@@ -1,6 +1,9 @@
 import { statSync } from "node:fs";
-import type { McpServerConfig, ThirdPartyConsent, createLogger } from "@pontix/core";
+import { NO_PERMISSIONS, permissionsKey, type McpServerConfig, type PermissionPolicy, type PermissionProblem, type ThirdPartyConsent, type createLogger } from "@pontix/core";
 import { defaultConfigPath, readMcpServers, readPanelChoice, selectEnabled } from "./enabled.js";
+
+/** No file has this stamp, so the next poll reads the file again. */
+const NOT_READ = "not read";
 
 /** Often enough to feel immediate, rare enough to be free. The credential poll uses the same. */
 const POLL_MS = 2_000;
@@ -44,6 +47,16 @@ export function watchEnabled(args: {
   readonly thirdPartyConsent?: ThirdPartyConsent;
   readonly setThirdPartyConsent?: (consent: ThirdPartyConsent) => Promise<void>;
   /**
+   * The permissions being served now, so an unchanged policy is not applied
+   * again. With `setPermissions` it makes the watcher follow the file's
+   * `permissions` too. A file that cannot be read changes nothing, and one that
+   * becomes readable again is applied, even when the server started without one.
+   */
+  readonly permissions?: PermissionPolicy;
+  readonly setPermissions?: (policy: PermissionPolicy) => Promise<void>;
+  /** What did not parse in `permissions`, as it was when the server started, so only a change is logged again. */
+  readonly permissionProblems?: readonly PermissionProblem[];
+  /**
    * The external MCP servers being run now, so an unchanged `mcpServers` is not
    * applied again. With `setMcpServers` it makes the watcher follow that key too.
    */
@@ -63,43 +76,109 @@ export function watchEnabled(args: {
   let seen = args.since ?? stamp(path);
   let current = key(args.applied);
   let currentConsent = JSON.stringify(sorted(args.thirdPartyConsent ?? {}));
+  let currentPermissions = permissionsKey(args.permissions ?? NO_PERMISSIONS);
   let currentMcp = JSON.stringify(args.mcpServers ?? {});
   let running = false;
   const listInstalled = (): readonly string[] =>
     typeof args.installed === "function" ? args.installed() : args.installed;
   let seenInstalled = key(listInstalled());
 
+  /** Never rejects: a failed delivery is logged and the modules go on. */
+  const deliver = async (what: string, apply: () => Promise<void> | undefined, done: string): Promise<void> => {
+    try {
+      await apply();
+      args.logger.info(done);
+    } catch (error) {
+      args.logger.warn(`could not apply the panel's ${what}`, { problem: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  // The permissions and the consent are followed on their own clock, apart from
+  // the single-flight job below. A deny saved while an earlier edit is still
+  // starting a slow module must not wait for that start: it is read on the next
+  // poll and handed to the runtime, which sets it live at once. `seen` stays
+  // for the modules, which are not read while a job runs and so are not lost.
+  let seenFile = seen;
+  // A server that denies everything may have started with a file it could not
+  // read, and a file can become readable without its stamp changing (its mode,
+  // a volume that was not ready). So it is read again from the first poll.
+  if (args.permissions?.denyAll === true) seenFile = seen = NOT_READ;
+  let warnedAt: string | undefined;
+  let currentProblems = JSON.stringify(args.permissionProblems ?? []);
+
   const timer = setInterval(() => {
     const now = stamp(path);
     const installed = listInstalled();
     const installedNow = key(installed);
-    if ((now === seen && installedNow === seenInstalled) || running) return;
-    seen = now;
-    seenInstalled = installedNow;
+    const fileMoved = now !== seenFile;
+    const modulesMoved = (now !== seen || installedNow !== seenInstalled) && !running;
+    if (!fileMoved && !modulesMoved) return;
+    seenFile = now;
+    if (modulesMoved) {
+      seen = now;
+      seenInstalled = installedNow;
+    }
 
     const choice = readPanelChoice(path);
     if (choice.state === "unreadable") {
-      args.logger.warn("panel config changed and could not be read; keeping the modules being served", { path });
+      // Read again on the next poll, whatever its stamp says: the edit that
+      // could not be read may be a deny. Said once per version of the file.
+      seenFile = NOT_READ;
+      if (modulesMoved) seen = NOT_READ;
+      if (warnedAt !== now) args.logger.warn("the panel config could not be read; keeping the modules and the permissions in force", { path });
+      warnedAt = now;
       return;
     }
-    const wanted = choice.state === "none" ? (args.whenNoChoice?.() ?? installed) : selectEnabled(installed, choice.ids);
-    // An absent file records no consent, as it records no choice.
+
+    // An absent file records no consent and no rules, as it records no choice.
     const consent = choice.state === "none" ? {} : choice.consent;
     const consentKey = JSON.stringify(sorted(consent));
+    const parsed = choice.state === "none" ? undefined : choice.permissions;
+    const policy = parsed?.policy ?? NO_PERMISSIONS;
+    const permissionsKeyNow = permissionsKey(policy);
+
+    // Said once per change of what is wrong, also when the rules themselves
+    // came out the same: a typo that changes nothing is still worth hearing.
+    const problemsKey = JSON.stringify(parsed?.problems ?? []);
+    if (fileMoved && args.setPermissions !== undefined && problemsKey !== currentProblems) {
+      currentProblems = problemsKey;
+      for (const problem of parsed?.problems ?? []) {
+        args.logger.warn("a permissions entry in the panel config is not valid", { path: problem.path, reason: problem.reason });
+      }
+    }
+
+    // Both are handed over now, not queued behind a module job, and the keys are
+    // taken as applied now so that the next poll does not hand them over again.
+    // The runtime sets them live when it is called and only reconciles in its queue.
+    // Neither waits for the other: a setter settles only when that queue gets to
+    // it, so a consent held back behind the rules could land after a newer one.
+    const deliveries: Promise<void>[] = [];
+    if (args.setPermissions !== undefined && permissionsKeyNow !== currentPermissions) {
+      currentPermissions = permissionsKeyNow;
+      deliveries.push(deliver("permissions", () => args.setPermissions?.(policy), "permissions changed"));
+    }
+    if (args.setThirdPartyConsent !== undefined && consentKey !== currentConsent) {
+      currentConsent = consentKey;
+      deliveries.push(deliver("third-party consent", () => args.setThirdPartyConsent?.(consent), "third-party consent changed"));
+    }
+
+    if (!modulesMoved) return;
+    const wanted = choice.state === "none" ? (args.whenNoChoice?.() ?? installed) : selectEnabled(installed, choice.ids);
     const enabledChanged = key(wanted) !== current;
-    const consentChanged = args.setThirdPartyConsent !== undefined && consentKey !== currentConsent;
     // Unreadable here is not "none": the file was readable a moment ago, so a
     // half-written one is not a reason to stop servers that are running.
     const mcp = args.setMcpServers === undefined ? undefined : readMcpServers(path);
     const mcpKey = mcp === undefined ? undefined : JSON.stringify(mcp.servers);
     const mcpChanged = mcpKey !== undefined && mcpKey !== currentMcp;
-    if (!enabledChanged && !consentChanged && !mcpChanged) return;
+    if (!enabledChanged && !mcpChanged) return;
 
     running = true;
     void (async () => {
-      // Modules first: a consent for a module that is about to start is read
-      // from the options when it registers, and one for a module going away
-      // has nothing left to re-register.
+      // The rules before anything that serves a tool. A module switched on in
+      // the same edit that tightened them would otherwise start under the old,
+      // laxer rules and be tightened a moment later: for that moment it would
+      // answer calls the operator had already blocked.
+      await Promise.all(deliveries);
       if (enabledChanged) {
         try {
           await args.setEnabled(wanted);
@@ -107,17 +186,6 @@ export function watchEnabled(args: {
           args.logger.info("modules changed", { enabled: wanted.join(",") });
         } catch (error) {
           args.logger.warn("could not apply the panel's modules", {
-            problem: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-      if (consentChanged) {
-        try {
-          await args.setThirdPartyConsent?.(consent);
-          currentConsent = consentKey;
-          args.logger.info("third-party consent changed");
-        } catch (error) {
-          args.logger.warn("could not apply the panel's third-party consent", {
             problem: error instanceof Error ? error.message : String(error),
           });
         }

@@ -1,0 +1,230 @@
+import { isAccountName } from "./accounts.js";
+import { MODULE_ID } from "./third-party-consent.js";
+
+/**
+ * What the operator allowed or blocked per connector, account and tool.
+ *
+ * The control panel writes it into `panel.json` under `permissions` and
+ * `pontix serve` reads it, so both sides share this one type and this one
+ * parser, as they do for third-party consent. It is deliberately not part of
+ * `@pontix/core/adapter`: a connector must not be able to read the rules that
+ * govern it.
+ *
+ * Rules are bound to account *slots*, not names: `@primary` is the primary
+ * account whatever it is called today, and any other value names a non-primary
+ * account. Renaming the primary therefore neither loses a rule nor moves it.
+ */
+
+/** The primary account's slot in a rule. Not a valid account name, so no account can collide with it. */
+export const PRIMARY_RULE_ACCOUNT = "@primary";
+
+export type AccessClass = "read" | "write" | "third_party";
+
+/** Every field is optional and they combine with AND; a missing one means any. `{}` denies the connector. */
+export interface DenyRule {
+  readonly access?: AccessClass;
+  /** The adapter's own tool name, not the qualified one a model sees. */
+  readonly tool?: string;
+  /** An account name, or `PRIMARY_RULE_ACCOUNT`. */
+  readonly account?: string;
+}
+
+/** The owner's confirmation that one tool may write on one account. It never covers third-party consent. */
+export interface WriteGrant {
+  readonly tool: string;
+  readonly account: string;
+  readonly confirmedAt?: string;
+}
+
+export interface ConnectorPermissions {
+  /** True when the entry could not be understood: the whole connector is denied, because its denies are unknown. */
+  readonly unreadable: boolean;
+  readonly deny: readonly DenyRule[];
+  readonly allowWrites: readonly WriteGrant[];
+}
+
+export interface PermissionPolicy {
+  /** True when `permissions` was not an object, or the file could not be read: nothing is served. */
+  readonly denyAll: boolean;
+  /** A map, not a record: a connector id such as `constructor` must not find a prototype member. */
+  readonly connectors: ReadonlyMap<string, ConnectorPermissions>;
+}
+
+export interface PermissionProblem {
+  /** Where in the file, e.g. `permissions.wallapop.deny[1]`. */
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface ParsedPermissions {
+  readonly policy: PermissionPolicy;
+  /** Everything that did not parse, with what it caused. Never carries a value from the file other than keys. */
+  readonly problems: readonly PermissionProblem[];
+}
+
+/** No `permissions` key: today's behaviour exactly. */
+export const NO_PERMISSIONS: PermissionPolicy = { denyAll: false, connectors: new Map() };
+
+/** What a server uses when the file that holds the rules cannot be read: it cannot know the denies, so it serves nothing. */
+export const DENY_EVERYTHING: PermissionPolicy = { denyAll: true, connectors: new Map() };
+
+const ACCESS: readonly string[] = ["read", "write", "third_party"];
+const DENY_KEYS = new Set(["access", "tool", "account"]);
+const GRANT_KEYS = new Set(["tool", "account", "confirmedAt"]);
+
+/**
+ * The policy a `panel.json` `permissions` value holds, failing closed.
+ *
+ * - absent: no policy;
+ * - not an object: every connector is denied;
+ * - a connector entry that is not an object, has a key other than `deny` and
+ *   `allowWrites`, or has a `deny` that does not parse:
+ *   that whole connector is denied, because what it meant to block is unknown;
+ * - an `allowWrites` entry that does not parse grants nothing.
+ *
+ * Whatever is dropped or widened is named in `problems`, for the log.
+ */
+export function parsePermissions(value: unknown): ParsedPermissions {
+  if (value === undefined) return { policy: NO_PERMISSIONS, problems: [] };
+  if (!isRecord(value)) {
+    return {
+      policy: DENY_EVERYTHING,
+      problems: [{ path: "permissions", reason: "is not an object, so every connector is denied" }],
+    };
+  }
+
+  const problems: PermissionProblem[] = [];
+  const connectors = new Map<string, ConnectorPermissions>();
+  for (const [id, entry] of Object.entries(value)) {
+    const path = `permissions.${id}`;
+    if (!MODULE_ID.test(id)) {
+      problems.push({ path, reason: "is not a connector id, so it matches nothing" });
+      continue;
+    }
+    connectors.set(id, parseConnector(entry, path, problems));
+  }
+  return { policy: { denyAll: false, connectors }, problems };
+}
+
+const UNREADABLE_CONNECTOR: ConnectorPermissions = { unreadable: true, deny: [], allowWrites: [] };
+
+function parseConnector(entry: unknown, path: string, problems: PermissionProblem[]): ConnectorPermissions {
+  if (!isRecord(entry)) {
+    problems.push({ path, reason: "is not an object, so the whole connector is denied" });
+    return UNREADABLE_CONNECTOR;
+  }
+  // An unknown key is most likely a typo of `deny` (`denny`), and ignoring it
+  // would silently drop a block the operator wrote, so it denies the connector.
+  for (const key of Object.keys(entry)) {
+    if (key !== "deny" && key !== "allowWrites") {
+      problems.push({ path: `${path}.${key}`, reason: "is not a known key, so the whole connector is denied" });
+      return UNREADABLE_CONNECTOR;
+    }
+  }
+
+  const deny: DenyRule[] = [];
+  const rawDeny = entry["deny"];
+  if (rawDeny !== undefined) {
+    if (!Array.isArray(rawDeny)) {
+      problems.push({ path: `${path}.deny`, reason: "is not a list, so the whole connector is denied" });
+      return UNREADABLE_CONNECTOR;
+    }
+    for (const [index, rule] of rawDeny.entries()) {
+      const parsed = parseDeny(rule);
+      if (typeof parsed === "string") {
+        problems.push({ path: `${path}.deny[${index}]`, reason: `${parsed}, so the whole connector is denied` });
+        return UNREADABLE_CONNECTOR;
+      }
+      deny.push(parsed);
+    }
+  }
+
+  const allowWrites: WriteGrant[] = [];
+  const rawGrants = entry["allowWrites"];
+  if (rawGrants !== undefined) {
+    if (!Array.isArray(rawGrants)) {
+      problems.push({ path: `${path}.allowWrites`, reason: "is not a list and grants nothing" });
+    } else {
+      for (const [index, grant] of rawGrants.entries()) {
+        const parsed = parseGrant(grant);
+        if (typeof parsed === "string") problems.push({ path: `${path}.allowWrites[${index}]`, reason: `${parsed} and grants nothing` });
+        else allowWrites.push(parsed);
+      }
+    }
+  }
+  return { unreadable: false, deny, allowWrites };
+}
+
+/** The rule, or why it does not parse. An unknown key counts: ignoring it would silently change what the rule means. */
+function parseDeny(rule: unknown): DenyRule | string {
+  if (!isRecord(rule)) return "is not an object";
+  if (Object.keys(rule).some((key) => !DENY_KEYS.has(key))) return "has a key that is not access, tool or account";
+  const { access, tool, account } = rule;
+  if (access !== undefined && !(typeof access === "string" && ACCESS.includes(access))) return "has an access that is not read, write or third_party";
+  if (tool !== undefined && !isName(tool)) return "has a tool that is not a name";
+  if (account !== undefined && !isRuleAccount(account)) return "has an account that is not an account name or @primary";
+  return {
+    ...(access === undefined ? {} : { access: access as AccessClass }),
+    ...(tool === undefined ? {} : { tool: tool as string }),
+    ...(account === undefined ? {} : { account: account as string }),
+  };
+}
+
+function parseGrant(grant: unknown): WriteGrant | string {
+  if (!isRecord(grant)) return "is not an object";
+  // Not a narrowing, so no safety reason, but a typo (`acount`) is better told
+  // than half read: an entry that is not exactly understood grants nothing.
+  if (Object.keys(grant).some((key) => !GRANT_KEYS.has(key))) return "has a key that is not tool, account or confirmedAt";
+  const { tool, account, confirmedAt } = grant;
+  if (!isName(tool)) return "has no tool";
+  if (!isRuleAccount(account)) return "has no account that is an account name or @primary";
+  if (confirmedAt !== undefined && typeof confirmedAt !== "string") return "has a confirmedAt that is not text";
+  return { tool, account, ...(confirmedAt === undefined ? {} : { confirmedAt }) };
+}
+
+/**
+ * A stable text for a policy, so a watcher can tell whether the one it reads now
+ * is the one being served. Rule order is kept: it is what the file says.
+ */
+export function permissionsKey(policy: PermissionPolicy): string {
+  if (policy.denyAll) return "deny-all";
+  return JSON.stringify(
+    [...policy.connectors].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
+/**
+ * `permissions` with an account's write grants removed, for when the account is
+ * removed: a later account with the same name must not inherit them. Denies stay.
+ *
+ * Works on the raw value so that nothing it cannot parse is rewritten; the same
+ * value comes back (same reference) when there was nothing to drop.
+ * `PRIMARY_RULE_ACCOUNT` names the primary.
+ */
+export function dropAccountGrants(raw: unknown, moduleId: string, account: string): unknown {
+  if (!isRecord(raw) || !Object.hasOwn(raw, moduleId)) return raw;
+  const entry = raw[moduleId];
+  if (!isRecord(entry) || !Array.isArray(entry["allowWrites"])) return raw;
+  const kept = entry["allowWrites"].filter((grant) => !(isRecord(grant) && grant["account"] === account));
+  if (kept.length === entry["allowWrites"].length) return raw;
+
+  const { allowWrites: _dropped, ...others } = entry;
+  const next = kept.length === 0 ? others : { ...others, allowWrites: kept };
+  const result: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    // An entry left with nothing in it is dropped, so the file does not collect
+    // empty connector objects; an empty one means nothing, it does not deny.
+    if (id === moduleId) {
+      if (Object.keys(next).length > 0) Object.defineProperty(result, id, { value: next, enumerable: true, writable: true, configurable: true });
+    } else {
+      Object.defineProperty(result, id, { value, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return Object.keys(result).length === 0 ? undefined : result;
+}
+
+const isName = (value: unknown): value is string => typeof value === "string" && value !== "";
+const isRuleAccount = (value: unknown): value is string =>
+  typeof value === "string" && (value === PRIMARY_RULE_ACCOUNT || isAccountName(value));
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);

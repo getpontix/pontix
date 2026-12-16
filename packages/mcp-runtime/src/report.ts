@@ -52,6 +52,14 @@ export interface StatusReport {
    */
   readonly allowThirdPartyData?: boolean;
   /**
+   * What the server's `--allow-writes` opens: `true` for every write tool, or the
+   * grants as they were typed (`wallapop:work`, `mercadona_add_to_cart`), `false`
+   * for none. It is what lets the panel say that a write is open by the server
+   * flag and so cannot be closed there; a deny in `permissions` still can. Names
+   * only, no secret. Absent in a report from an older server: not known.
+   */
+  readonly allowWrites?: boolean | readonly string[];
+  /**
    * MCP clients that completed the handshake with this server since it started.
    * Written by every server that knows how to count them, so a reader can tell
    * "nobody has connected" (count 0) from an older server that cannot say
@@ -104,14 +112,23 @@ export class StatusReporter {
   readonly #path: string;
   readonly #startedAt = Date.now();
   readonly #allowThirdPartyData: boolean | undefined;
+  readonly #allowWrites: boolean | readonly string[] | undefined;
   #modules: readonly ModuleStatus[] = [];
   readonly #audit: AuditLog | undefined;
   #mcpServers: readonly ExternalServerStatus[] = [];
   #events: CallEvent[] = [];
   #clients: ClientsReport = { count: 0 };
 
-  constructor(path: string, options: { readonly allowThirdPartyData?: boolean | undefined; readonly audit?: AuditLog | undefined } = {}) {
+  constructor(
+    path: string,
+    options: {
+      readonly allowThirdPartyData?: boolean | undefined;
+      readonly allowWrites?: boolean | readonly string[] | undefined;
+      readonly audit?: AuditLog | undefined;
+    } = {},
+  ) {
     this.#path = path;
+    this.#allowWrites = options.allowWrites;
     this.#audit = options.audit;
     this.#allowThirdPartyData = options.allowThirdPartyData;
   }
@@ -168,6 +185,7 @@ export class StatusReporter {
       modules: this.#modules,
       ...(this.#mcpServers.length === 0 ? {} : { mcpServers: this.#mcpServers }),
       ...(this.#allowThirdPartyData === undefined ? {} : { allowThirdPartyData: this.#allowThirdPartyData }),
+      ...(this.#allowWrites === undefined ? {} : { allowWrites: this.#allowWrites }),
       clients: this.#clients,
       events: this.#events,
     };

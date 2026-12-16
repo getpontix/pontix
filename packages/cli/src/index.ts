@@ -189,7 +189,12 @@ async function main(argv: readonly string[]): Promise<void> {
     secretsPath,
     ...(secretKey === undefined ? {} : { secretKey }),
   };
-  const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent } = await resolveModules(named, logLevel);
+  const { adapters, loadedEntries, enabled, follow, since, thirdPartyConsent, permissions } = await resolveModules(named, logLevel);
+  // What did not parse is said once, with its consequence: a rule that is not
+  // understood denies rather than allows, and the operator must hear which.
+  for (const problem of permissions.problems) {
+    createLogger(logLevel, "pontix").warn("a permissions entry in the panel config is not valid", { path: problem.path, reason: problem.reason });
+  }
   // The external MCP servers the panel configured. An entry that does not parse
   // is left out and said so here, once: it never stops the rest from starting.
   const mcp = readMcpServers() ?? { servers: {}, errors: [] };
@@ -202,6 +207,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const serveOptions = {
     ...shared,
     thirdPartyConsent,
+    permissions: permissions.policy,
     mcpServers: mcp.servers,
     ...(enabled === undefined ? {} : { enabled }),
     ...(mayStartEmpty() ? { allowEmpty: true } : {}),
@@ -218,6 +224,8 @@ async function main(argv: readonly string[]): Promise<void> {
       enabled,
       since,
       thirdPartyConsent,
+      permissions: permissions.policy,
+      permissionProblems: permissions.problems,
       mcpServers: mcp.servers,
       logger: createLogger(logLevel, "pontix"),
     });

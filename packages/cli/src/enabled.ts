@@ -1,7 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseMcpServers, parseThirdPartyConsent, type ParsedMcpServers, type ThirdPartyConsent } from "@pontix/core";
+import {
+  DENY_EVERYTHING,
+  NO_PERMISSIONS,
+  parseMcpServers,
+  parsePermissions,
+  parseThirdPartyConsent,
+  type ParsedMcpServers,
+  type ParsedPermissions,
+  type ThirdPartyConsent,
+} from "@pontix/core";
 
 /**
  * Which modules the operator chose to run.
@@ -44,7 +53,13 @@ export function readEnabledIds(path = defaultConfigPath()): readonly string[] | 
  */
 export type PanelChoice =
   | { readonly state: "none" }
-  | { readonly state: "chosen"; readonly ids: readonly string[]; readonly consent: ThirdPartyConsent }
+  | {
+      readonly state: "chosen";
+      readonly ids: readonly string[];
+      readonly consent: ThirdPartyConsent;
+      /** Read from the same bytes as the rest, so a choice and its rules are never from two different files. */
+      readonly permissions: ParsedPermissions;
+    }
   | { readonly state: "unreadable" };
 
 export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
@@ -56,6 +71,7 @@ export function readPanelChoice(path = defaultConfigPath()): PanelChoice {
       state: "chosen",
       ids: ids(document),
       consent: parseThirdPartyConsent(document["thirdPartyConsent"]),
+      permissions: parsePermissions(document["permissions"]),
     };
   } catch {
     return { state: "unreadable" };
@@ -108,6 +124,33 @@ export function readMcpServers(path = defaultConfigPath()): ParsedMcpServers | u
 export function readThirdPartyConsent(path = defaultConfigPath()): ThirdPartyConsent {
   const choice = readPanelChoice(path);
   return choice.state === "chosen" ? choice.consent : {};
+}
+
+/**
+ * The permissions a server starts with. Unlike a running server, a starting one
+ * has no policy to keep when the file cannot be read, and its denies are
+ * unknown, so it serves no connector tool at all (and says why, in `problems`).
+ * No file means no policy.
+ */
+export function permissionsAtStartup(choice: PanelChoice, path = defaultConfigPath()): ParsedPermissions {
+  if (choice.state === "chosen") return choice.permissions;
+  if (choice.state === "none") return { policy: NO_PERMISSIONS, problems: [] };
+  return {
+    policy: DENY_EVERYTHING,
+    problems: [{ path, reason: "exists but cannot be read, so its denies are unknown and no connector tool is served; fix the file" }],
+  };
+}
+
+/**
+ * For a server that names its modules: the file is read once, as the consent is,
+ * so what is wrong in it stays wrong until a restart, and the log says so.
+ */
+export function readPermissions(path = defaultConfigPath()): ParsedPermissions {
+  const { policy, problems } = permissionsAtStartup(readPanelChoice(path), path);
+  return {
+    policy,
+    problems: problems.map((problem) => ({ ...problem, reason: `${problem.reason} (read once at start: restart after fixing it)` })),
+  };
 }
 
 export function defaultConfigPath(): string {

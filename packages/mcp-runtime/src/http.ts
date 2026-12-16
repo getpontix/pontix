@@ -34,6 +34,8 @@ export interface HttpHub {
   readonly setEnabled: (ids: readonly string[]) => Promise<void>;
   /** See `StartedModules.setThirdPartyConsent`. */
   readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
+  /** See `StartedModules.setPermissions`. */
+  readonly setPermissions: StartedModules["setPermissions"];
   /** See `StartedModules.replaceModule`. */
   readonly replaceModule: StartedModules["replaceModule"];
   /** See `StartedModules.addModule`. */
@@ -221,6 +223,7 @@ export async function serveHttp(
     server: httpServer,
     setEnabled: started.setEnabled,
     setThirdPartyConsent: started.setThirdPartyConsent,
+    setPermissions: started.setPermissions,
     replaceModule: started.replaceModule,
     addModule: started.addModule,
     removeModule: started.removeModule,

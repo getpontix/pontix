@@ -11,6 +11,7 @@ import {
   ConfigUnreadableError,
   ID,
   bareToolName,
+  forgetAccountGrants,
   inspectConfig,
   readConfig,
   setConsent,
@@ -1092,6 +1093,16 @@ async function handle(
           message: `Account "${name}" comes from the environment file, which the panel does not edit. Delete ${names} there and restart the server.`,
         });
         return;
+      }
+      // The account goes with its write grants, so one added later under the
+      // same name starts with none. Before the credentials, so a failed write
+      // leaves the account as it was. An account that stays (its credentials
+      // are also in the environment file) keeps them.
+      if (inEnv.length === 0) {
+        // An unreadable config may hold grants for this account that cannot be
+        // dropped, so the account is not removed: its credentials stay as they are.
+        if (refuseUnreadableConfig(response, options.configPath)) return;
+        forgetAccountGrants(options.configPath, id, name);
       }
       options.secrets.forget(id, undefined, name);
       if (inEnv.length > 0) {
