@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.26.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.25.0...@pontix/panel@0.26.0) (2026-12-16)
+
+
+### Features
+
+* **panel:** create, see and revoke API tokens ([#217](https://github.com/getpontix/pontix/issues/217)) ([54dc184](https://github.com/getpontix/pontix/commit/54dc1849593fcc9af43887fb717a4c2f4dba51fe))
+* **panel:** manage a connector's permissions from its page ([#213](https://github.com/getpontix/pontix/issues/213)) ([7d0fb6d](https://github.com/getpontix/pontix/commit/7d0fb6decd1419a9ecc47969e83bf8935f6dd20a))
+* **runtime:** call the tools over a REST API with scoped tokens ([#216](https://github.com/getpontix/pontix/issues/216)) ([af4ce48](https://github.com/getpontix/pontix/commit/af4ce486dae336b625789b7d4aaa6a89792bf714))
+* **runtime:** control tools per connector, account and tool ([#212](https://github.com/getpontix/pontix/issues/212)) ([7c740a2](https://github.com/getpontix/pontix/commit/7c740a24021b353d614d07df87d682052ae0b99b))
+* **runtime:** one catalogue of tools, usable without MCP ([#215](https://github.com/getpontix/pontix/issues/215)) ([9d29b7a](https://github.com/getpontix/pontix/commit/9d29b7ab9751faa204055192f8cb0ccb7ba84a4d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.12.0
+    * @pontix/mcp-runtime bumped to 0.17.0
+  * devDependencies
+    * @pontix/cli bumped to 0.29.0
+
 ## [0.25.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.24.0...@pontix/panel@0.25.0) (2026-12-15)
 
 

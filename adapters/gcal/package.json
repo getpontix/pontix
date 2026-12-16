@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-gcal",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Pontix connector for Google Calendar: lists, creates and deletes events on your primary calendar through the official API.",
   "keywords": [
     "pontix",

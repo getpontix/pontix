@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.11.0...@pontix/core@0.12.0) (2026-12-16)
+
+
+### Features
+
+* **panel:** manage a connector's permissions from its page ([#213](https://github.com/getpontix/pontix/issues/213)) ([7d0fb6d](https://github.com/getpontix/pontix/commit/7d0fb6decd1419a9ecc47969e83bf8935f6dd20a))
+* **runtime:** call the tools over a REST API with scoped tokens ([#216](https://github.com/getpontix/pontix/issues/216)) ([af4ce48](https://github.com/getpontix/pontix/commit/af4ce486dae336b625789b7d4aaa6a89792bf714))
+* **runtime:** control tools per connector, account and tool ([#212](https://github.com/getpontix/pontix/issues/212)) ([7c740a2](https://github.com/getpontix/pontix/commit/7c740a24021b353d614d07df87d682052ae0b99b))
+
 ## [0.11.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.10.0...@pontix/core@0.11.0) (2026-12-15)
 
 

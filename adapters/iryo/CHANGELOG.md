@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-iryo@0.2.2...@pontix/adapter-iryo@0.2.3) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.12.0
+  * peerDependencies
+    * @pontix/core bumped to 0.12.0
+
 ## [0.2.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-iryo@0.2.1...@pontix/adapter-iryo@0.2.2) (2026-12-15)
 
 
