@@ -10,7 +10,7 @@ import type { z } from "zod";
 import { withAccount } from "./account-argument.js";
 import { describeError } from "./describe-error.js";
 import { qualifiedToolName } from "./names.js";
-import { refusal, writeGrantedFor, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
+import { refusal, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
 
 /**
  * Running a connector's tools, whatever asked for them.
@@ -252,20 +252,6 @@ async function run(
     return failure(error);
   };
 
-  // Asked again here, not only when the tool was listed: a consent withdrawn
-  // since then must refuse a host that still holds the tool. Writes are
-  // decided below, per account, with the same rule.
-  const refused = refusal(tool, origin, options);
-  if (refused?.gate === "third_party_data") {
-    return fail(
-      new PontixError(
-        "not_supported",
-        `${origin.qualifiedName} returns other people's data (${refused.returns.join(", ")}) and the operator has not allowed it. ` +
-          "Allow it in the control panel, or start the server with allowThirdPartyData.",
-      ),
-    );
-  }
-
   let target: ReturnType<AccountsPort["resolve"]>;
   try {
     target = accounts.resolve(asked);
@@ -274,20 +260,16 @@ async function run(
   }
   if (!target.primary) account = target.name;
 
-  // The tool was let in because some grant matches it; whether this account is
-  // covered can only be asked now.
-  if (
-    !tool.readOnly &&
-    !writeGrantedFor(origin, target.primary ? "" : target.name, options.allowWrites, accounts.boundPrimary(), accounts.boundLegacyPrimary())
-  ) {
-    return fail(
-      new PontixError(
-        "not_supported",
-        `Writes are not enabled for account "${target.name}" of ${adapter.id}. ` +
-          `Grant it with --allow-writes=${adapter.id}:${target.name}, or ${adapter.id} for every account.`,
-      ),
-    );
-  }
+  // Asked again here, not only when the tool was listed, and with the account
+  // the call is for: a consent or a permission changed since then must refuse a
+  // host that still holds the tool, and a write grant or a deny may be about
+  // this account only. The same function that decided the listing decides this.
+  const refused = refusal(tool, origin, options, {
+    slot: target.primary ? "" : target.name,
+    boundPrimary: accounts.boundPrimary(),
+    legacyPrimary: accounts.boundLegacyPrimary(),
+  });
+  if (refused !== undefined) return fail(refusalError(refused, adapter.id, origin, target.name));
 
   const { runtime } = target;
   let lease: AccountLease;
@@ -325,6 +307,29 @@ async function run(
     // Given back whatever happened: a session swapped out while this call
     // was running is closed only once the last call using it returns.
     lease.done();
+  }
+}
+
+/** Says what to do about a refusal, never what was sent: no input value reaches this text. */
+function refusalError(refused: Refusal, moduleId: string, origin: ToolOrigin, accountName: string): PontixError {
+  switch (refused.gate) {
+    case "denied":
+      return new PontixError(
+        "not_supported",
+        `The operator blocked ${origin.qualifiedName} for account "${accountName}" in the control panel.`,
+      );
+    case "third_party_data":
+      return new PontixError(
+        "not_supported",
+        `${origin.qualifiedName} returns other people's data (${refused.returns.join(", ")}) and the operator has not allowed it. ` +
+          "Allow it in the control panel, or start the server with allowThirdPartyData.",
+      );
+    case "writes":
+      return new PontixError(
+        "not_supported",
+        `Writes are not enabled for account "${accountName}" of ${moduleId}. ` +
+          `Grant it with --allow-writes=${moduleId}:${accountName}, or ${moduleId} for every account.`,
+      );
   }
 }
 

@@ -15,4 +15,4 @@ export type {
 export { describeError } from "./describe-error.js";
 export { qualifiedToolName } from "./names.js";
 export { parseWriteGrant, refusal, registrable, writeGrantedFor } from "./permissions.js";
-export type { PermissionOptions, Refusal, ToolOrigin } from "./permissions.js";
+export type { CallingAccount, PermissionOptions, Refusal, ToolOrigin } from "./permissions.js";

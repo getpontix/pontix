@@ -1,6 +1,6 @@
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession, type McpServerConfig } from "@pontix/core";
+import { PontixError, RateLimiter, createLogger, type Adapter, type AdapterSession, type McpServerConfig, type PermissionPolicy } from "@pontix/core";
 import { dirname, join } from "node:path";
 import { AuditLog } from "./audit.js";
 import { BrowserPool } from "./browser.js";
@@ -37,8 +37,8 @@ const SHUTDOWN_GRACE_MS = 3_000;
 export async function serveAdapters(
   adapters: readonly Adapter<AdapterSession>[],
   options: ServeOptions = {},
-): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "replaceModule" | "addModule" | "removeModule" | "setMcpServers">> {
-  const { server, close, setEnabled, setThirdPartyConsent, replaceModule, addModule, removeModule, setMcpServers } = await buildServer(adapters, options);
+): Promise<Pick<StartedModules, "setEnabled" | "setThirdPartyConsent" | "setPermissions" | "replaceModule" | "addModule" | "removeModule" | "setMcpServers">> {
+  const { server, close, setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers } = await buildServer(adapters, options);
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
@@ -57,7 +57,7 @@ export async function serveAdapters(
   // the next process to find dead.
   process.stdin.once("end", () => void shutdown());
   process.stdin.once("close", () => void shutdown());
-  return { setEnabled, setThirdPartyConsent, replaceModule, addModule, removeModule, setMcpServers };
+  return { setEnabled, setThirdPartyConsent, setPermissions, replaceModule, addModule, removeModule, setMcpServers };
 }
 
 /**
@@ -91,6 +91,14 @@ export interface StartedModules {
    * sessions use the new consent. Resolves once applied; never rejects.
    */
   readonly setThirdPartyConsent: (consent: ThirdPartyConsent) => Promise<void>;
+  /**
+   * Replaces the control panel's rules (`permissions`). Applied like the consent:
+   * each started module whose served tools change is taken off every connected
+   * server and registered again, accounts and sessions are left alone, and a
+   * call is decided against the new rules at once, even through a tool handle
+   * registered before. Resolves once applied; never rejects.
+   */
+  readonly setPermissions: (policy: PermissionPolicy | undefined) => Promise<void>;
   /**
    * Swaps the code behind a loaded module, for a newer version of the same
    * adapter. Runs in the same queue as `setEnabled`, so the two never overlap.
@@ -179,6 +187,9 @@ export async function startModules(
   // through this object each time a tool is registered or reported, so a change
   // reaches sessions opened afterwards without anything being rebuilt.
   let consent: ThirdPartyConsent = given.thirdPartyConsent ?? {};
+  // Live in the same way, and for the same reason: a call decides against this
+  // object, so a rule changed or removed applies to a tool that is still held.
+  let permissions: PermissionPolicy | undefined = given.permissions;
   // One browser for the whole server, made from the host environment (where
   // PONTIX_LOGIN_CDP_URL and PONTIX_LOGIN_BROWSER live) and not from a module's
   // credential env. Nothing starts until a module with browserOrigins opens.
@@ -187,6 +198,9 @@ export async function startModules(
     ...given,
     get thirdPartyConsent() {
       return consent;
+    },
+    get permissions() {
+      return permissions;
     },
   };
 
@@ -248,7 +262,11 @@ export async function startModules(
   const reporter =
     options.statusFile === undefined
       ? undefined
-      : new StatusReporter(options.statusFile, { allowThirdPartyData: options.allowThirdPartyData === true, audit });
+      : new StatusReporter(options.statusFile, {
+          allowThirdPartyData: options.allowThirdPartyData === true,
+          allowWrites: options.allowWrites ?? false,
+          audit,
+        });
 
   const slots = new Map<string, Slot>(
     resolved.map((entry) => [
@@ -406,9 +424,10 @@ export async function startModules(
     scheduleRetry(slot);
   };
 
-  const applyConsent = async (next: ThirdPartyConsent): Promise<void> => {
-    const previous = consent;
+  const applyChoices = async (next: ThirdPartyConsent, nextPermissions: PermissionPolicy | undefined): Promise<void> => {
+    const previous = { thirdPartyConsent: consent, permissions };
     consent = next;
+    permissions = nextPermissions;
     // Modules to start again run after every running module has its tools
     // changed: a start can be slow, and a revoke must not wait behind it.
     const revive: Slot[] = [];
@@ -423,8 +442,8 @@ export async function startModules(
           continue;
         }
         if (slot.current?.register === undefined) continue;
-        const before = servedToolNames(adapter, { ...given, thirdPartyConsent: previous });
-        const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next });
+        const before = servedToolNames(adapter, { ...given, ...previous });
+        const after = servedToolNames(adapter, { ...given, thirdPartyConsent: next, permissions: nextPermissions });
         if (before.join("\0") === after.join("\0")) continue;
         // Taken back and registered again rather than patched per tool: the
         // handles are what remove them, and the SDK says so to each client.
@@ -645,7 +664,8 @@ export async function startModules(
   return {
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
-    setThirdPartyConsent: (next) => (closed ? Promise.resolve() : enqueue(() => applyConsent(next))),
+    setThirdPartyConsent: (next) => (closed ? Promise.resolve() : enqueue(() => applyChoices(next, permissions))),
+    setPermissions: (next) => (closed ? Promise.resolve() : enqueue(() => applyChoices(consent, next))),
     replaceModule: (id, adapter) => {
       const slot = slots.get(id);
       if (slot === undefined) {
@@ -712,6 +732,7 @@ export async function buildServer(
   modules: () => readonly ModuleStatus[];
   setEnabled: StartedModules["setEnabled"];
   setThirdPartyConsent: StartedModules["setThirdPartyConsent"];
+  setPermissions: StartedModules["setPermissions"];
   replaceModule: StartedModules["replaceModule"];
   addModule: StartedModules["addModule"];
   removeModule: StartedModules["removeModule"];
@@ -722,6 +743,7 @@ export async function buildServer(
   return { server: started.build(), modules: started.modules, close: started.close,
     setEnabled: started.setEnabled,
     setThirdPartyConsent: started.setThirdPartyConsent,
+    setPermissions: started.setPermissions,
     replaceModule: started.replaceModule,
     addModule: started.addModule,
     removeModule: started.removeModule,

@@ -1,0 +1,212 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { DENY_EVERYTHING, NO_PERMISSIONS, defineAdapter, defineTool, parsePermissions, type AdapterSession } from "@pontix/core";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { ServeOptions } from "./options.js";
+import { buildServer } from "./server.js";
+
+/**
+ * The control panel's rules, seen the way a client sees them, while the server
+ * runs: what is listed, what a call is told, what is recorded and who is
+ * notified.
+ */
+const empty = z.object({});
+const rules = (value: unknown) => parsePermissions(value).policy;
+
+function connector(id: string) {
+  const make = (name: string, readOnly: boolean) =>
+    defineTool<AdapterSession, typeof empty>({
+      name,
+      description: name,
+      input: empty,
+      readOnly,
+      async execute() {
+        return { ran: name };
+      },
+    });
+  return defineAdapter<AdapterSession>({
+    id,
+    displayName: id,
+    homepage: "https://example.test",
+    sourceKind: "private_api",
+    category: "other",
+    credentials: { fields: [{ name: "token", env: `PONTIX_${id.toUpperCase()}_TOKEN`, description: "Token", secret: true, required: true }] },
+    tools: [make("look", true), make("send", false)] as never,
+    async createSession() {
+      return { async healthcheck() {}, async close() {} };
+    },
+  });
+}
+
+const dirs: string[] = [];
+const teardown: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  await Promise.all(teardown.splice(0).map((close) => close()));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function serve(options: ServeOptions = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "pontix-permissions-"));
+  dirs.push(dir);
+  const statusFile = join(dir, "status.json");
+  const built = await buildServer([connector("alpha"), connector("beta")], {
+    env: { PONTIX_ALPHA_TOKEN: "t", PONTIX_BETA_TOKEN: "t" },
+    statusFile,
+    ...options,
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  let changes = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    changes += 1;
+  });
+  await Promise.all([built.server.connect(serverTransport), client.connect(clientTransport)]);
+  teardown.push(async () => {
+    await client.close();
+    await built.close();
+  });
+  const names = async () => (await client.listTools()).tools.map((tool) => tool.name).sort();
+  const call = async (name: string) => {
+    const result = await client.callTool({ name, arguments: {} });
+    return { isError: result.isError === true, text: ((result.content as Array<{ text: string }>)[0] as { text: string }).text };
+  };
+  const report = () => JSON.parse(readFileSync(statusFile, "utf8")) as { allowWrites?: unknown; events: Array<Record<string, unknown>> };
+  return { built, client, names, call, report, changes: () => changes };
+}
+
+describe("permissions given at start", () => {
+  it("do not list a tool a rule hides, and list the rest", async () => {
+    const served = await serve({ permissions: rules({ alpha: { deny: [{ tool: "look" }] } }) });
+
+    expect(await served.names()).toEqual(["beta_look", "pontix_status"]);
+  });
+
+  it("serve a write tool a panel grant opens, and refuse it on another account", async () => {
+    const served = await serve({ permissions: rules({ alpha: { allowWrites: [{ tool: "send", account: "@primary" }] } }) });
+
+    expect(await served.names()).toEqual(["alpha_look", "alpha_send", "beta_look", "pontix_status"]);
+    expect(await served.call("alpha_send")).toEqual({ isError: false, text: expect.stringContaining("send") });
+  });
+
+  it("tell a client the operator blocked an account's call, and record it", async () => {
+    const served = await serve({ permissions: rules({ alpha: { deny: [{ account: "@primary" }] } }) });
+
+    expect(await served.names()).toContain("alpha_look");
+    const answer = await served.call("alpha_look");
+
+    expect(answer).toEqual({
+      isError: true,
+      text: '[not_supported] The operator blocked alpha_look for account "principal" in the control panel.',
+    });
+    expect(served.report().events[0]).toMatchObject({ module: "alpha", tool: "alpha_look", outcome: "error", code: "not_supported" });
+  });
+
+  it("serve nothing from any connector when the policy is the unreadable-file one, and still serve pontix_status", async () => {
+    const served = await serve({ permissions: DENY_EVERYTHING });
+
+    expect(await served.names()).toEqual(["pontix_status"]);
+  });
+});
+
+describe("permissions changing while the server runs", () => {
+  it("remove a tool and tell the client, then bring it back", async () => {
+    const served = await serve();
+    expect(await served.names()).toEqual(["alpha_look", "beta_look", "pontix_status"]);
+
+    await served.built.setPermissions(rules({ alpha: { deny: [{ tool: "look" }] } }));
+    await vi.waitFor(() => expect(served.changes()).toBeGreaterThan(0));
+    expect(await served.names()).toEqual(["beta_look", "pontix_status"]);
+
+    await served.built.setPermissions(NO_PERMISSIONS);
+    expect(await served.names()).toEqual(["alpha_look", "beta_look", "pontix_status"]);
+  });
+
+  it("list a write tool a grant opens and take it away when the grant goes", async () => {
+    const served = await serve();
+
+    await served.built.setPermissions(rules({ beta: { allowWrites: [{ tool: "send", account: "@primary" }] } }));
+    expect(await served.names()).toContain("beta_send");
+    expect(await served.call("beta_send")).toMatchObject({ isError: false });
+
+    await served.built.setPermissions(undefined);
+    expect(await served.names()).not.toContain("beta_send");
+  });
+
+  it("refuse the very next call, with no tool list change, when a rule is about an account", async () => {
+    const served = await serve();
+    expect(await served.call("alpha_look")).toMatchObject({ isError: false });
+
+    await served.built.setPermissions(rules({ alpha: { deny: [{ account: "@primary" }] } }));
+
+    expect(await served.names()).toContain("alpha_look");
+    expect(await served.call("alpha_look")).toMatchObject({ isError: true, text: expect.stringContaining("blocked alpha_look") });
+  });
+
+  it("do not tell the client when nothing it can see changed", async () => {
+    const served = await serve();
+
+    await served.built.setPermissions(rules({ alpha: { deny: [{ account: "work" }] }, other: { deny: [{}] } }));
+    await served.built.setPermissions(rules({ alpha: { deny: [{ account: "work" }, { tool: "gone" }] } }));
+    await new Promise((done) => setTimeout(done, 30));
+
+    expect(served.changes()).toBe(0);
+  });
+
+  it("register again only the module whose tools changed", async () => {
+    const served = await serve();
+    const registered: string[] = [];
+    const register = served.built.server.registerTool.bind(served.built.server) as (name: string, ...rest: never[]) => unknown;
+    vi.spyOn(served.built.server, "registerTool").mockImplementation(((name: string, ...rest: never[]) => {
+      registered.push(name);
+      return register(name, ...rest);
+    }) as never);
+
+    await served.built.setPermissions(rules({ alpha: { deny: [{ tool: "look" }] } }));
+    await served.built.setPermissions(rules({ alpha: { deny: [{ tool: "look" }] }, beta: { deny: [{ account: "work" }] } }));
+
+    expect(registered).toEqual([]);
+    await served.built.setPermissions(NO_PERMISSIONS);
+
+    // alpha got its tool back and was registered again; beta never was.
+    expect(registered).toEqual(["alpha_look"]);
+    expect(await served.call("beta_look")).toMatchObject({ isError: false });
+  });
+
+  it("deny wins over the server flag, live", async () => {
+    const served = await serve({ allowWrites: true });
+    expect(await served.names()).toContain("alpha_send");
+
+    await served.built.setPermissions(rules({ alpha: { deny: [{ access: "write" }] } }));
+
+    expect(await served.names()).not.toContain("alpha_send");
+    expect(await served.names()).toContain("beta_send");
+  });
+});
+
+describe("what the status file says about the flag", () => {
+  it("says nothing is open by the flag when it was not given", async () => {
+    const served = await serve();
+    await served.call("alpha_look");
+
+    expect(served.report().allowWrites).toBe(false);
+  });
+
+  it("says what the flag opens, as typed", async () => {
+    const served = await serve({ allowWrites: ["alpha:work", "beta_send"] });
+    await served.call("alpha_look");
+
+    expect(served.report().allowWrites).toEqual(["alpha:work", "beta_send"]);
+  });
+
+  it("says every write tool is open for a bare flag", async () => {
+    const served = await serve({ allowWrites: true });
+    await served.call("alpha_look");
+
+    expect(served.report().allowWrites).toBe(true);
+  });
+});

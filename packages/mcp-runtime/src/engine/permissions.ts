@@ -1,17 +1,40 @@
-import { LEGACY_ACCOUNT, isAccountName, type ThirdPartyConsent } from "@pontix/core";
+import {
+  LEGACY_ACCOUNT,
+  PRIMARY_RULE_ACCOUNT,
+  isAccountName,
+  type ConnectorPermissions,
+  type PermissionPolicy,
+  type ThirdPartyConsent,
+} from "@pontix/core";
 
 /**
  * What the rules for serving a tool read from the operator's choices.
  *
- * Only these three, and read from the object each time rather than copied: the
- * consent changes while the server runs (the server exposes it through a getter),
- * so a copy taken at start would go on serving what was withdrawn. `ServeOptions`
- * carries these fields with the same types, so it is passed as it is.
+ * Read from the object each time rather than copied: the consent and the
+ * permissions change while the server runs (the server exposes them through
+ * getters), so a copy taken at start would go on serving what was withdrawn.
+ * `ServeOptions` carries these fields with the same types, so it is passed as it is.
  */
 export interface PermissionOptions {
   readonly allowWrites?: boolean | readonly string[] | undefined;
   readonly allowThirdPartyData?: boolean | undefined;
   readonly thirdPartyConsent?: ThirdPartyConsent | undefined;
+  /** The control panel's per-connector rules. Absent means none: the flags and consent alone decide. */
+  readonly permissions?: PermissionPolicy | undefined;
+}
+
+/**
+ * The account a call runs on, known only at call time.
+ *
+ * The slot is what rules are bound to: the empty string is the primary account
+ * whatever it is called, any other value is a non-primary account's name.
+ */
+export interface CallingAccount {
+  readonly slot: string;
+  /** What the primary was called when the server started, which is what a `--allow-writes` name meant. */
+  readonly boundPrimary: string;
+  /** Whether `default` meant the primary when the server started. */
+  readonly legacyPrimary: boolean;
 }
 
 /** Where a tool lives, which is what a write grant is matched against. */
@@ -29,30 +52,95 @@ export interface ToolOrigin {
  * in the other they opened some and this tool is not among them.
  */
 export type Refusal =
-  | { readonly gate: "writes"; readonly granted: "nothing" | "other" }
+  /** The control panel's rules block it: the operator's explicit no, which nothing else overrides. */
+  | { readonly gate: "denied" }
+  /**
+   * `nothing` and `other` are for listing, when no account is known; `account`
+   * is for a call: some grant opens this tool, but not for the account it runs on.
+   */
+  | { readonly gate: "writes"; readonly granted: "nothing" | "other" | "account" }
   | { readonly gate: "third_party_data"; readonly returns: readonly string[] };
+
+type ToolShape = { readonly readOnly: boolean; readonly thirdPartyData?: readonly string[] };
 
 /**
  * The one place the rules for serving a tool are written.
  *
- * Registering a tool, reporting which tools are served and logging why one is
- * missing all ask this, and none of them may keep a copy of the rule: a status
- * that disagreed with what is actually served would be worse than no status,
- * and an inline copy of this check is how that happens.
+ * Registering a tool, reporting which tools are served, logging why one is
+ * missing and deciding a call all ask this, and none of them may keep a copy of
+ * the rule: a status that disagreed with what is actually served would be worse
+ * than no status, and an inline copy of this check is how that happens.
+ *
+ * The order is the precedence: a deny, then writes (the `--allow-writes` flag or
+ * a panel grant), then third-party consent. A deny wins over every grant.
+ *
+ * `calling` is absent when listing, because no account is known yet: then only
+ * what holds for every account can refuse, so a tool is hidden by a deny that
+ * names no account and is otherwise listed. The accounts of a module change
+ * while the server runs and a tool is not registered again for that, so hiding
+ * a tool "because it is denied on every account it has" would be wrong the
+ * moment an account is added. A call has its account and is decided exactly.
  */
 export function refusal(
-  tool: { readonly readOnly: boolean; readonly thirdPartyData?: readonly string[] },
+  tool: ToolShape,
   origin: ToolOrigin,
   options: PermissionOptions,
+  calling?: CallingAccount,
 ): Refusal | undefined {
-  if (!tool.readOnly && !writeGranted(origin, options.allowWrites)) {
-    const named = Array.isArray(options.allowWrites) && options.allowWrites.length > 0;
-    return { gate: "writes", granted: named ? "other" : "nothing" };
+  const connector = connectorPolicy(options.permissions, origin.moduleId);
+  if (connector === "all" || (connector !== undefined && denies(connector, tool, origin, calling?.slot))) return { gate: "denied" };
+
+  if (!tool.readOnly) {
+    const open =
+      calling === undefined
+        ? matchingGrants(origin, options.allowWrites) !== "none" || grantedBy(connector, origin, undefined)
+        : writeGrantedFor(origin, calling.slot, options.allowWrites, calling.boundPrimary, calling.legacyPrimary) ||
+          grantedBy(connector, origin, calling.slot);
+    if (!open) {
+      if (calling !== undefined) return { gate: "writes", granted: "account" };
+      const named = Array.isArray(options.allowWrites) && options.allowWrites.length > 0;
+      return { gate: "writes", granted: named ? "other" : "nothing" };
+    }
   }
   if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true && !consented(tool, origin, options)) {
     return { gate: "third_party_data", returns: tool.thirdPartyData };
   }
   return undefined;
+}
+
+/** `all` when every tool of the connector is denied, the connector's rules otherwise, none when it has none. */
+function connectorPolicy(policy: PermissionPolicy | undefined, moduleId: string): ConnectorPermissions | "all" | undefined {
+  if (policy === undefined) return undefined;
+  if (policy.denyAll) return "all";
+  const connector = policy.connectors.get(moduleId);
+  return connector?.unreadable === true ? "all" : connector;
+}
+
+function denies(connector: ConnectorPermissions, tool: ToolShape, origin: ToolOrigin, slot: string | undefined): boolean {
+  return connector.deny.some((rule) => {
+    if (rule.tool !== undefined && rule.tool !== origin.toolName) return false;
+    if (rule.access === "read" && !tool.readOnly) return false;
+    if (rule.access === "write" && tool.readOnly) return false;
+    if (rule.access === "third_party" && tool.thirdPartyData === undefined) return false;
+    // An account rule says nothing about a listing, where no account is known.
+    return rule.account === undefined || (slot !== undefined && onSlot(rule.account, slot));
+  });
+}
+
+/** Whether a panel grant opens this tool: for a given slot, or with none known, for any account. */
+function grantedBy(connector: ConnectorPermissions | undefined, origin: ToolOrigin, slot: string | undefined): boolean {
+  return (
+    connector?.allowWrites.some((grant) => grant.tool === origin.toolName && (slot === undefined || onSlot(grant.account, slot))) ?? false
+  );
+}
+
+/**
+ * Whether a rule's account is this slot. `@primary` is the empty slot; any name
+ * is a non-primary account of that name, never the primary that happens to be
+ * called so now.
+ */
+function onSlot(account: string, slot: string): boolean {
+  return account === PRIMARY_RULE_ACCOUNT ? slot === "" : slot !== "" && account === slot;
 }
 
 /** Every kind the tool declares now is among those the operator agreed to for it. */
@@ -92,10 +180,6 @@ export function parseWriteGrant(grant: string): { readonly target: string; reado
   const account = grant.slice(colon + 1);
   const target = grant.slice(0, colon);
   return target !== "" && isAccountName(account) ? { target, account } : undefined;
-}
-
-function writeGranted(origin: ToolOrigin, allowWrites: PermissionOptions["allowWrites"]): boolean {
-  return matchingGrants(origin, allowWrites) !== "none";
 }
 
 /**

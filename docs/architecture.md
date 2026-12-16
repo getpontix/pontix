@@ -104,7 +104,8 @@ inside this package. The engine (`packages/mcp-runtime/src/engine/`) takes the
 tools of a module and runs a call. It owns:
 
 - which tools are served at all, and the one permission policy that decides it:
-  the write gate (per account), and the third-party-data consent
+  the operator's deny rules, the write gate (per account), and the
+  third-party-data consent (see "Permissions" below)
 - validating input against the tool's schema, and the optional `account`
   argument that routes a call
 - which account answers, the per-account cache, the session lease and its
@@ -138,6 +139,65 @@ Decisions behind the shape:
   path enters through `invokeParsed`, which does not parse. Parsing twice would
   apply a schema's defaults and transforms twice. `invokeParsed` is for a host
   that has already parsed with exactly that schema, and for no other input.
+
+#### Permissions (`permissions` in `panel.json`)
+
+The operator can block a connector, a tool or an access class, and can open one
+write tool for one account, without a restart. The file holds, per connector:
+
+```json
+"permissions": {
+  "wallapop": {
+    "deny": [{ "access": "write", "account": "work" }, { "tool": "search_listings" }],
+    "allowWrites": [{ "tool": "add_favorite", "account": "@primary", "confirmedAt": "2026-12-16T10:00:00.000Z" }]
+  }
+}
+```
+
+- A `deny` rule has up to three fields, all optional, all of which must match:
+  `access` (`read`, `write` or `third_party`; a tool is read or write by
+  `readOnly`, and is also `third_party` when it declares `thirdPartyData`),
+  `tool` (the adapter's own name) and `account`. `{}` denies the connector.
+- An `allowWrites` entry needs a `tool` and an `account`. It opens the write gate
+  for that tool on that account and nothing else: third-party consent is still
+  asked.
+- **Precedence**: a deny first, then writes (the `--allow-writes` flag or a panel
+  grant), then third-party consent. A deny wins over every grant, the flag
+  included. No `permissions` key means exactly what it meant before it existed.
+- **Accounts are slots.** `account` is a name, or `@primary` for the primary
+  account (not a valid account name, so no account collides with it). A rule for
+  `work` is about the non-primary account called `work`; it is never the primary
+  that happens to be called `work` after a rename, and `default` is an ordinary
+  name here. Renaming the primary neither loses a rule nor moves it.
+- **Fails closed.** A grant that does not parse grants nothing. A `deny` that
+  does not parse, or a connector entry that is not an object, denies that whole
+  connector. A `permissions` value that is not an object denies every connector.
+  Each is logged with its path. If `pontix serve` cannot read the file at start,
+  it serves no connector tool (and says why in its log; `pontix_status` still
+  answers); a running server that cannot read it keeps the rules it has, and
+  applies the file as soon as it is readable.
+- **Listing and calling.** The same function decides both. A tool is left out of
+  the list when a deny that names no account covers it. A deny that names an
+  account does not hide the tool: accounts come and go while the server runs and
+  tools are not registered again for that, so "denied on every account" cannot be
+  kept true at listing time. It is refused at call time, which knows the account,
+  with a `not_supported` error that says the operator blocked that tool for that
+  account in the control panel, and the call is recorded in the activity. A write
+  tool opened only by a panel grant is listed.
+- **Live.** `pontix serve` follows the file like the consent. A change
+  re-registers only the connectors whose served tools changed, and a call is
+  decided against the rules as they are now, even through a tool handle that was
+  registered before. When one edit changes the rules and switches a connector on,
+  the rules are applied first. `pontix serve <module>` (modules named) reads the
+  file once, as it does the consent.
+- **Removing an account** from the panel drops that account's `allowWrites`, so
+  an account added later under the same name does not inherit them. Its denies
+  stay.
+- External MCP servers keep their own switches for now.
+
+`status.json` also carries `allowWrites`: what `--allow-writes` opens (`true`,
+the list as typed, or `false`), so the panel can say a write is open by the
+server flag, which only a deny can override.
 
 #### Several accounts of one module
 

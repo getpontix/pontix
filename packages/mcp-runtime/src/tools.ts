@@ -43,7 +43,9 @@ export function registerTools(
     for (const entry of buildTools(adapter, accounts, options, reporter)) {
       if (entry.kind === "skipped") {
         const { refusal: refused, name } = entry;
-        if (refused.gate === "writes") {
+        if (refused.gate === "denied") {
+          logger.warn("not serving a tool the operator blocked in the control panel", { tool: name });
+        } else if (refused.gate === "writes") {
           logger.warn(
             refused.granted === "nothing"
               ? "skipping write-capable tool; enable it explicitly with allowWrites"
