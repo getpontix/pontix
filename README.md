@@ -386,9 +386,10 @@ pontix serve --http                    # loopback, no token needed
 ```
 
 ```
-streamable HTTP  /mcp     current MCP clients, and what Alexa+ asks for
-server-sent      /sse     what Home Assistant's MCP integration speaks
-liveness         /health  no credential, so a tunnel can check it
+streamable HTTP  /mcp      current MCP clients, and what Alexa+ asks for
+server-sent      /sse      what Home Assistant's MCP integration speaks
+REST             /api/v1   the same tools for scripts, with API tokens
+liveness         /health   no credential, so a tunnel can check it
 ```
 
 Two transports because the clients worth reaching disagree, and dropping either
@@ -406,11 +407,19 @@ the accounts these connectors are logged into. `pontix serve --http --http-host
 | `PONTIX_HTTP_TOKEN` | Bearer token. Required off loopback, ≥24 characters. |
 | `PONTIX_HTTP_HOST` / `--http-host` | `127.0.0.1` |
 | `PONTIX_HTTP_PORT` / `--http-port` | `7800` |
+| `PONTIX_API_TOKENS_FILE` | Where the REST API's tokens are kept. `api-tokens.json` beside `panel.json` by default. |
 | `PONTIX_HTTP_ALLOWED_HOSTS` | Comma-separated `Host` header values to answer to, each an exact, case-sensitive match against the whole header (`pontix.example.com` on port 443, `pontix.lan:7800` with an explicit port). **Set this behind a proxy or a tunnel**, where the Host a client sends is the external name and never matches the bound address. Replaces the loopback defaults. |
 
 Host and origin are checked by default, resolved from what is actually
 listening: without it, a page in a browser on the same network can be pointed
 at this hub as if it were the page's own origin.
+
+**REST.** The same tools are available as `/api/v1` for anything that does not
+speak MCP: `TOKEN=$(pontix tokens create --name scripts --module fuel)`, then
+`curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7800/api/v1/tools`. It
+has its own tokens (never the MCP one), each limited to the modules, tools and
+accounts you choose, read-only unless you say otherwise, with an OpenAPI
+document per token. See [docs/rest-api.md](docs/rest-api.md).
 
 ### One shared server for every client on this machine
 

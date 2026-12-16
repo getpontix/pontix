@@ -62,6 +62,13 @@ export interface StoredFileMeta {
   readonly mimeType: string;
   readonly size: number;
   readonly createdAt: number;
+  /**
+   * The connector's own name for the tool that saved it, when a tool call did.
+   * What lets a token limited to some tools be given the files of those tools
+   * and no others. Absent on files saved before it was recorded: those are not
+   * handed to a token limited by tool.
+   */
+  readonly tool?: string;
 }
 
 /**
@@ -148,10 +155,10 @@ export function parseFileMeta(text: string): StoredFileMeta | undefined {
   }
   if (typeof value !== "object" || value === null) return undefined;
   const meta = value as Record<string, unknown>;
-  const { name, mimeType, size, createdAt } = meta;
+  const { name, mimeType, size, createdAt, tool } = meta;
   if (typeof name !== "string" || typeof mimeType !== "string") return undefined;
   if (typeof size !== "number" || typeof createdAt !== "number") return undefined;
-  return { name, mimeType, size, createdAt };
+  return { name, mimeType, size, createdAt, ...(typeof tool === "string" ? { tool } : {}) };
 }
 
 

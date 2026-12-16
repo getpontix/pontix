@@ -10,7 +10,9 @@ import type { z } from "zod";
 import { withAccount } from "./account-argument.js";
 import { recordedCaller, type Caller, type FailureReason, type RecordedCaller } from "./caller.js";
 import { describeError } from "./describe-error.js";
+import { collectSavedFiles, type SavedFile } from "./saved-files.js";
 import { qualifiedToolName } from "./names.js";
+import { accountRefusal, slotAsked, toolRefusal } from "./restriction.js";
 import { refusal, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
 
 /**
@@ -53,6 +55,7 @@ export interface AccountLease {
 
 export interface ToolCache {
   get(key: string): unknown;
+  set(key: string, value: unknown): void;
   wrap(key: string, produce: () => Promise<unknown>): Promise<unknown>;
 }
 
@@ -104,6 +107,12 @@ export interface ToolSuccess {
    * MCP server's tool, which has no accounts.
    */
   readonly account?: string;
+  /**
+   * Files this call stored, for a caller that has to fetch them itself. Beside
+   * `data`, never in it: what a connector returns is not changed to say so.
+   * Absent when it stored none.
+   */
+  readonly files?: readonly SavedFile[];
 }
 
 export type ToolResult = ToolSuccess | ToolFailure;
@@ -260,6 +269,23 @@ async function run(
     return failure(error, reason);
   };
 
+  // The caller's own limits, before anything about the account is revealed or a
+  // session is taken. They only narrow: the operator's rules are asked below
+  // exactly as for a caller with none.
+  const restriction = caller?.restriction;
+  if (restriction !== undefined) {
+    const out = toolRefusal(restriction, { moduleId: adapter.id, toolName: tool.name, name: origin.qualifiedName, readOnly: tool.readOnly });
+    if (out !== undefined) return fail(out, "token_scope");
+    const filter = restriction.accountFilter(adapter.id);
+    if (filter !== undefined) {
+      // Decided from the name alone, so an account that does not exist and one
+      // that is out of scope are the same answer. A tool that takes no account
+      // runs on the primary, which is the slot checked then.
+      const slot = slotAsked(accounts, asked);
+      if (slot === undefined || !filter(slot)) return fail(accountRefusal(), "token_scope");
+    }
+  }
+
   let target: ReturnType<AccountsPort["resolve"]>;
   try {
     target = accounts.resolve(asked);
@@ -288,7 +314,9 @@ async function run(
   } catch (error) {
     return fail(error);
   }
-  const execute = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
+  const saved: SavedFile[] = [];
+  const execute = async (): Promise<unknown> =>
+    collectSavedFiles(tool.name, saved, () => tool.execute(lease.session, input, lease.context));
 
   // Everything from here on is inside the boundary that returns the lease: an
   // input no cache key can be made from must not keep a session borrowed.
@@ -303,14 +331,23 @@ async function run(
       const key = JSON.stringify(input);
       // Asked before the call so a served-from-cache answer is reported as
       // such: a panel showing "12 calls" is misleading if 11 never left.
-      wasCached = cache.get(key) !== undefined;
-      data = await cache.wrap(key, execute);
+      const hit = cache.get(key);
+      wasCached = hit !== undefined;
+      if (hit !== undefined) {
+        data = hit;
+      } else {
+        data = await execute();
+        // An answer that stored a file is not kept: a second call would get the
+        // data without the references to the file, and a REST caller would have
+        // no way to reach it. Storing again is what it did before caching.
+        if (saved.length === 0) cache.set(key, data);
+      }
     }
     record(wasCached ? "cached" : "ok");
     // After the record: the call did succeed. A result that cannot be encoded
     // then becomes a second, failed event, as it always has.
     const json = JSON.stringify(data, null, 2) as string | undefined;
-    return { ok: true, data, json, cached: wasCached, account: target.name };
+    return { ok: true, data, json, cached: wasCached, account: target.name, ...(saved.length === 0 ? {} : { files: saved }) };
   } catch (error) {
     return fail(error);
   } finally {

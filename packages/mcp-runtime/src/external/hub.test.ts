@@ -438,3 +438,41 @@ describe("the call timeout", () => {
     expect(plain.options.client).toBeUndefined();
   });
 });
+
+describe("a restricted caller", () => {
+  const limit = (over: { sees?: boolean; writes?: boolean; accounts?: boolean } = {}) => ({
+    sees: () => over.sees ?? true,
+    writes: over.writes ?? false,
+    accountFilter: () => (over.accounts === true ? () => true : undefined),
+  });
+
+  async function started() {
+    const upstream = new FakeUpstream([readOnly("read"), tool("write")]);
+    const { hub, supervisors } = hubWith({ s: upstream });
+    await hub.setServers({ s: stdioConfig({ tools: { write: true } }) }, new Set());
+    await vi.waitFor(() => expect(hub.has("s_write")).toBe(true));
+    const entry = (name: string) => hub.catalogue().find((candidate) => candidate.name === name)!;
+    return { hub, upstream, entry, supervisors };
+  }
+
+  it("is refused a tool outside its scope, a write without write access and an account limit, before anything is sent", async () => {
+    const { hub, upstream, entry } = await started();
+    const via = (restriction: ReturnType<typeof limit>) => ({ via: "rest" as const, tokenId: "t", restriction });
+
+    expect(await entry("s_read").invoke({}, via(limit({ sees: false })))).toMatchObject({ ok: false, reason: "token_scope" });
+    expect(await entry("s_write").invoke({}, via(limit()))).toMatchObject({ ok: false, reason: "token_scope" });
+    // An external server has no accounts, so a limit on them cannot be met.
+    expect(await entry("s_read").invoke({}, via(limit({ accounts: true })))).toMatchObject({ ok: false, reason: "token_scope" });
+    expect(upstream.calls).toEqual([]);
+    await hub.close();
+  });
+
+  it("runs a read tool in scope and a write tool with write access", async () => {
+    const { hub, upstream, entry } = await started();
+    const via = (restriction: ReturnType<typeof limit>) => ({ via: "rest" as const, tokenId: "t", restriction });
+    expect(await entry("s_read").invoke({}, via(limit()))).toMatchObject({ ok: true });
+    expect(await entry("s_write").invoke({}, via(limit({ writes: true })))).toMatchObject({ ok: true });
+    expect(upstream.calls).toHaveLength(2);
+    await hub.close();
+  });
+});

@@ -1,4 +1,6 @@
 export * from "./accounts.js";
+export * from "./api-token-scope.js";
+export * from "./api-tokens.js";
 export * from "./adapter.js";
 export * from "./auth.js";
 export * from "./browser-auth.js";
@@ -10,6 +12,8 @@ export * from "./errors.js";
 export * from "./http.js";
 export * from "./instant.js";
 export * from "./file-area.js";
+export * from "./file-lock.js";
+export * from "./file-serve.js";
 export * from "./files.js";
 export * from "./logger.js";
 export * from "./login.js";

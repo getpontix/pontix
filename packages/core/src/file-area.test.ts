@@ -88,6 +88,12 @@ describe("parseFileMeta", () => {
     expect(parseFileMeta("null")).toBeUndefined();
     expect(parseFileMeta(JSON.stringify({ ...meta, size: "1" }))).toBeUndefined();
   });
+
+  it("keeps the tool that saved it when it is text, and drops it otherwise", () => {
+    const meta = { name: "a", mimeType: "x/y", size: 1, createdAt: 2 };
+    expect(parseFileMeta(JSON.stringify({ ...meta, tool: "download_media" }))).toEqual({ ...meta, tool: "download_media" });
+    expect(parseFileMeta(JSON.stringify({ ...meta, tool: 3 }))).toEqual(meta);
+  });
 });
 
 describe("locateStoredFile", () => {

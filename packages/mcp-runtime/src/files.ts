@@ -16,6 +16,7 @@ import {
   measureFiles,
   parseFileMeta,
   readFilesConfig,
+  readFilesServing,
   readPublicUrl,
   resolveStoredFolder,
   sanitizeFileName,
@@ -28,6 +29,7 @@ import {
   type UploadedFile,
   type UploadedFileContent,
 } from "@pontix/core";
+import { noteSavedFile, savingTool } from "./engine/saved-files.js";
 import type { FileStoreHost } from "./options.js";
 
 /** How often a save may start the retention sweep; the start-up sweep is separate. */
@@ -282,19 +284,23 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
         total = (total ?? 0) + bytes;
         if (total > settings.maxTotalBytes) throw new FileStoreFullError(settings.maxTotalBytes, { adapterId });
       });
+      const tool = savingTool();
       const meta: StoredFileMeta = {
         name: sanitizeFileName(input.name),
         mimeType: input.mimeType,
         size,
         createdAt: now(),
+        ...(tool === undefined ? {} : { tool }),
       };
       await writeFile(join(folder, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
+      const expiresAt = new Date(meta.createdAt + settings.ttlMs);
+      noteSavedFile({ area, ref, name: meta.name, mimeType: meta.mimeType, size, expiresAt: expiresAt.toISOString() });
       return {
         ref,
         name: meta.name,
         mimeType: meta.mimeType,
         size,
-        expiresAt: new Date(meta.createdAt + settings.ttlMs),
+        expiresAt,
         url: `${base}/files/${area}/${ref}`,
       };
     } catch (error) {
@@ -308,7 +314,10 @@ export function createFileStoreHost(options: FileStoreHostOptions): FileStoreHos
     }
   };
 
-  return { forModule, sweep };
+  // What the REST download route reads from, as the panel does: lenient, because a
+  // malformed value must not stop files that are already there from being served.
+  const serving = (): FilesConfig => readFilesServing(options.env, options.home);
+  return { forModule, sweep, serving };
 }
 
 interface ByteSource {

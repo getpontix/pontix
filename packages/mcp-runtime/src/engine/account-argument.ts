@@ -31,13 +31,27 @@ export function withAccount(
   if (object.shape !== undefined && "account" in object.shape) return undefined;
 
   return object.extend({
-    account: z
-      .string()
-      .optional()
-      .describe(
-        `Which account to use. Omit it for the primary account (${primary}). Accounts: ${known.join(", ")}.` +
-          // The old name of the primary account, so callers written against it still work.
-          (known.includes(LEGACY_ACCOUNT) ? "" : ` "${LEGACY_ACCOUNT}" also means the primary account.`),
-      ),
+    account: z.string().optional().describe(accountDescription(known, primary, { primaryAllowed: true, legacyAlias: !known.includes(LEGACY_ACCOUNT) })),
   });
+}
+
+/**
+ * What the `account` argument says about itself. One text for every reader, so
+ * a caller limited to some accounts is shown the same sentence with only its own.
+ *
+ * `primaryAllowed` false is a caller that may not use the primary account, so
+ * "omit it" would send it where it cannot go: the argument is then required and
+ * says nothing about the primary, whose name it need not learn.
+ */
+export function accountDescription(
+  visible: readonly string[],
+  primary: string,
+  { primaryAllowed, legacyAlias }: { readonly primaryAllowed: boolean; readonly legacyAlias: boolean },
+): string {
+  if (!primaryAllowed) return `Which account to use. Required. Accounts: ${visible.join(", ")}.`;
+  return (
+    `Which account to use. Omit it for the primary account (${primary}). Accounts: ${visible.join(", ")}.` +
+    // The old name of the primary account, so callers written against it still work.
+    (legacyAlias ? ` "${LEGACY_ACCOUNT}" also means the primary account.` : "")
+  );
 }
