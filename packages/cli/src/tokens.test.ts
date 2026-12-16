@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiTokenStore } from "@pontix/core";
@@ -108,5 +108,53 @@ describe("pontix tokens list and revoke", () => {
     expect(() => run([])).toThrow(/Usage/);
     expect(() => run(["revoke"])).toThrow(/Usage/);
     expect(() => run(["list", "extra"])).toThrow(/Usage/);
+  });
+});
+
+describe("pontix tokens refuses what it did not understand", () => {
+  const refused = (named: string[], flags: string[], pattern: RegExp): void => {
+    expect(() => run(named, flags)).toThrow(pattern);
+    expect(store.list()).toEqual([]);
+    expect(out).toBe("");
+  };
+
+  it("makes nothing for a flag it does not know, so a typo cannot widen a token", () => {
+    refused(["create"], ["--name", "a", "--module", "fuel", "--expire", "30d"], /Unknown option "--expire"/);
+    refused(["create"], ["--name", "a", "--modul", "fuel"], /Unknown option "--modul"/);
+    refused(["create"], ["--name", "a", "--writes"], /Unknown option "--writes"/);
+    refused(["create"], ["--name", "a", "--env-file", "x"], /Unknown option "--env-file"/);
+  });
+
+  it("refuses --flag=value, saying how to write it, rather than ignoring it", () => {
+    refused(["create"], ["--name", "a", "--expires=30d"], /Write the value as a separate word: --expires <value>/);
+    refused(["create"], ["--name=a"], /Unknown option "--name=a"/);
+    refused(["create"], ["--name", "a", "--write=false"], /Unknown option "--write=false"/);
+  });
+
+  it("refuses a stray argument", () => {
+    refused(["create", "oops"], ["--name", "a"], /Usage/);
+    refused(["create", "-x"], ["--name", "a"], /Usage/);
+    expect(() => run(["list", "extra"])).toThrow(/Usage/);
+    expect(() => run(["revoke", "id", "extra"])).toThrow(/Usage/);
+  });
+
+  it("takes only --tokens-file on list and revoke, once", () => {
+    expect(() => run(["list"], ["--name", "a"])).toThrow(/Unknown option "--name"/);
+    expect(() => run(["revoke", "x"], ["--write"])).toThrow(/Unknown option "--write"/);
+    expect(() => run(["list"], ["--tokens-file", "a", "--tokens-file", "b"])).toThrow(/given once/);
+    run(["list"], ["--tokens-file", "ignored-here-the-caller-opened-the-store"]);
+  });
+});
+
+describe("pontix tokens list and the entries that were ignored", () => {
+  it("says on stderr which entry was ignored and keeps stdout to the JSON", () => {
+    run(["create"], ["--name", "ok"]);
+    err = "";
+    out = "";
+    const file = JSON.parse(readFileSync(store.path, "utf8")) as { tokens: unknown[] };
+    writeFileSync(store.path, JSON.stringify({ version: 1, tokens: [...file.tokens, { id: "broken" }] }));
+    run(["list"]);
+    expect(err).toBe("Warning: tokens[1] has no name, so it is ignored.\n");
+    expect(JSON.parse(out).tokens).toHaveLength(1);
   });
 });

@@ -22,12 +22,37 @@ export interface TokensIo {
   readonly now?: () => number;
 }
 
+/** What each action takes: flags with a value, and switches. Anything else is refused. */
+const CREATE_FLAGS = { value: ["--name", "--module", "--tool", "--account", "--expires", "--tokens-file"], switches: ["--write"] };
+const OTHER_FLAGS = { value: ["--tokens-file"], switches: [] as string[] };
+
 export function runTokens(named: readonly string[], flags: readonly string[], io: TokensIo): void {
   const [action, id] = named;
+  // Before anything is made: a flag that was not understood must not leave a
+  // token with the scope or the expiry it was meant to change.
+  checkFlags(flags, action === "create" ? CREATE_FLAGS : OTHER_FLAGS);
   if (action === "create" && named.length === 1) return create(flags, io);
   if (action === "list" && named.length === 1) return list(io);
   if (action === "revoke" && id !== undefined && named.length === 2) return revoke(id, io);
   throw new Error(TOKENS_USAGE);
+}
+
+function checkFlags(flags: readonly string[], allowed: { readonly value: readonly string[]; readonly switches: readonly string[] }): void {
+  const seen = new Set<string>();
+  for (let index = 0; index < flags.length; index += 1) {
+    const flag = flags[index] as string;
+    if (allowed.switches.includes(flag)) continue;
+    if (!allowed.value.includes(flag)) {
+      const bare = flag.split("=")[0] as string;
+      const hint = flag.includes("=") && [...allowed.value, ...allowed.switches].includes(bare) ? ` Write the value as a separate word: ${bare} <value>.` : "";
+      throw new Error(`Unknown option "${flag}".${hint}\n${TOKENS_USAGE}`);
+    }
+    index += 1; // its value
+    if (flag === "--tokens-file") {
+      if (seen.has(flag)) throw new Error("--tokens-file is given once.");
+      seen.add(flag);
+    }
+  }
 }
 
 function create(flags: readonly string[], io: TokensIo): void {
@@ -56,6 +81,9 @@ function create(flags: readonly string[], io: TokensIo): void {
 function list(io: TokensIo): void {
   const problem = io.store.problem();
   if (problem !== undefined) throw new Error(`${io.store.path} cannot be read (${problem}), so no token is valid. Fix or remove the file.`);
+  // Entries that were not understood are not valid tokens; say so, or a token
+  // that "is not there" looks like one that was never made.
+  for (const problem of io.store.problems()) io.err(`Warning: ${problem.path} ${problem.reason}.\n`);
   const now = io.now?.() ?? Date.now();
   const tokens = io.store.list().map((token) => ({
     ...token,
