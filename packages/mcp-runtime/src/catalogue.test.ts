@@ -226,6 +226,28 @@ describe("running a tool through an entry", () => {
     expect(events(file)).toMatchObject([{ tool: "probe_greet", outcome: "error", code: "not_supported", via: "cli" }]);
   });
 
+  it("does not run an entry held across its module being switched off or removed", async () => {
+    const { started } = await setup({ adapters: [connector(), connector("other")] });
+    const off = find(started, "probe_greet");
+    const gone = find(started, "other_greet");
+    await started.setEnabled(["other"]);
+    await started.removeModule("other");
+
+    for (const held of [off, gone]) {
+      expect(await held.invoke({ name: "Ana" })).toMatchObject({ ok: false, error: { code: "upstream_changed" }, reason: "unknown_tool" });
+    }
+  });
+
+  it("runs the new version through an entry held across a replacement", async () => {
+    const { started } = await setup({ adapters: [connector()] });
+    const held = find(started, "probe_greet");
+    const next = connector();
+    const tools = next.tools.map((each) => (each.name === "greet" ? { ...each, execute: async () => ({ hello: "from the new version" }) } : each));
+    await started.replaceModule("probe", { ...next, tools } as never);
+
+    expect(await held.invoke({ name: "Ana" })).toMatchObject({ ok: true, data: { hello: "from the new version" } });
+  });
+
   it("goes through an external server with the same check, limit and record as an MCP call", async () => {
     const file = statusFile();
     const upstream = new FakeUpstream([readOnly("get")]);

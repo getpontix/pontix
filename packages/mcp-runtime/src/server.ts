@@ -15,7 +15,7 @@ import { installProxyHandlers } from "./external/proxy-handlers.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
 import { StatusReporter } from "./report.js";
 import { servedToolNames, start, type StartedModule } from "./startup.js";
-import { connectorCatalogue, type CatalogueTool } from "./engine/index.js";
+import { connectorCatalogue, failure, type Caller, type CatalogueTool } from "./engine/index.js";
 import { qualifiedToolName, registerStatusTool, unmatchedRuleTools, unmatchedWriteGrants } from "./tools.js";
 
 /** How long cleanup gets on a signal before the process exits regardless. */
@@ -692,6 +692,12 @@ export async function startModules(
     retryUnavailable,
   );
 
+  /** A slot's tools as catalogue entries, under the condition `build` registers a module: on, and up. */
+  const servedTools = (slot: Slot): CatalogueTool[] =>
+    slot.enabled && slot.current?.accounts !== undefined && slot.current.register !== undefined
+      ? connectorCatalogue(slot.resolved.adapter, slot.current.accounts, options, reporter)
+      : [];
+
   return {
     modules: currentModules,
     setEnabled: (ids) => (closed ? Promise.resolve() : enqueue(() => apply(ids))),
@@ -737,13 +743,23 @@ export async function startModules(
     setMcpServers: (servers) => (closed ? Promise.resolve() : enqueue(() => hub.setServers(servers, new Set(slots.keys())))),
     externalServers: () => hub.statuses(),
     catalogue: () => {
-      const tools: CatalogueTool[] = [];
-      for (const slot of slots.values()) {
-        // The condition `build` registers a module under: on, and up.
-        if (slot.enabled && slot.current?.accounts !== undefined && slot.current.register !== undefined) {
-          tools.push(...connectorCatalogue(slot.resolved.adapter, slot.current.accounts, options, reporter));
-        }
-      }
+      const tools = [...slots.values()].flatMap((slot) => {
+        const current = slot.current;
+        return servedTools(slot).map((tool) => ({
+          ...tool,
+          // Found again by name when its module changed since it was listed: an
+          // entry held across that must not run the old version, nor a module
+          // that was switched off. An external tool is looked up the same way.
+          invoke: (raw: unknown, caller?: Caller) => {
+            const live = slots.get(tool.moduleId);
+            if (live === slot && slot.enabled && slot.current === current) return tool.invoke(raw, caller);
+            const now = live === undefined ? undefined : servedTools(live).find((candidate) => candidate.name === tool.name);
+            return now === undefined
+              ? Promise.resolve(failure(new PontixError("upstream_changed", `The tool ${tool.name} is no longer offered.`), "unknown_tool"))
+              : now.invoke(raw, caller);
+          },
+        }));
+      });
       // The hub leaves out any name a connector or `pontix_status` holds.
       return [...tools, ...hub.catalogue()];
     },
