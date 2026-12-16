@@ -70,6 +70,7 @@ export const DENY_EVERYTHING: PermissionPolicy = { denyAll: true, connectors: ne
 
 const ACCESS: readonly string[] = ["read", "write", "third_party"];
 const DENY_KEYS = new Set(["access", "tool", "account"]);
+const GRANT_KEYS = new Set(["tool", "account", "confirmedAt"]);
 
 /**
  * The policy a `panel.json` `permissions` value holds, failing closed.
@@ -171,6 +172,9 @@ function parseDeny(rule: unknown): DenyRule | string {
 
 function parseGrant(grant: unknown): WriteGrant | string {
   if (!isRecord(grant)) return "is not an object";
+  // Not a narrowing, so no safety reason, but a typo (`acount`) is better told
+  // than half read: an entry that is not exactly understood grants nothing.
+  if (Object.keys(grant).some((key) => !GRANT_KEYS.has(key))) return "has a key that is not tool, account or confirmedAt";
   const { tool, account, confirmedAt } = grant;
   if (!isName(tool)) return "has no tool";
   if (!isRuleAccount(account)) return "has no account that is an account name or @primary";

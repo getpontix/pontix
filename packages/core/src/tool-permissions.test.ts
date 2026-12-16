@@ -107,6 +107,9 @@ describe("parsePermissions", () => {
       { tool: "x", account: "Work" },
       { tool: "x", account: "*" },
       { tool: "x", account: "work", confirmedAt: 12 },
+      // A typo of a key is not half read: the entry grants nothing.
+      { tool: "x", account: "work", acount: "home" },
+      { tool: "x", account: "work", note: "later key" },
     ];
     const { policy, problems } = parsePermissions({ wallapop: { allowWrites: [...bad, good] } });
 
