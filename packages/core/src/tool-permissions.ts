@@ -1,5 +1,5 @@
 import { LEGACY_ACCOUNT, isAccountName } from "./accounts.js";
-import { MODULE_ID } from "./third-party-consent.js";
+import { MODULE_ID, type ThirdPartyConsent } from "./third-party-consent.js";
 
 /**
  * What the operator allowed or blocked per connector, account and tool.
@@ -316,6 +316,22 @@ export function grantedBy(connector: ConnectorPermissions | undefined, names: To
   return (
     connector?.allowWrites.some((grant) => grantNamesTool(grant.tool, names) && (slot === undefined || onSlot(grant.account, slot))) ?? false
   );
+}
+
+/**
+ * Whether the third-party-data gate lets this tool through: it returns nothing
+ * of the kind, or the server allows it all (`allowThirdPartyData`), or every kind
+ * the tool declares now is among those the operator agreed to for it.
+ */
+export function thirdPartyOpen(
+  tool: ToolFacts,
+  names: ToolNames,
+  allowAll: boolean | undefined,
+  consent: ThirdPartyConsent | undefined,
+): boolean {
+  if (tool.thirdPartyData === undefined || allowAll === true) return true;
+  const kinds = consent?.[names.moduleId]?.[names.toolName];
+  return kinds !== undefined && tool.thirdPartyData.every((kind) => kinds.includes(kind));
 }
 
 /** What the server's `--allow-writes` holds, as the runtime takes it. */

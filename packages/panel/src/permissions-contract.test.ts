@@ -1,4 +1,4 @@
-import { parsePermissions, type DenyRule, type WriteGrant } from "@pontix/core";
+import { parsePermissions, type DenyRule, type ThirdPartyConsent, type WriteGrant } from "@pontix/core";
 import { refusal } from "@pontix/mcp-runtime";
 import { describe, expect, it } from "vitest";
 import { permissionView } from "./permissions.js";
@@ -67,7 +67,68 @@ const FLAGS: readonly (boolean | readonly string[] | undefined)[] = [
   ["other"],
 ];
 
+// What the operator agreed to for the tools that return other people's data:
+// nothing, all of it, and less than the tool declares now (stale).
+const CONSENTS: readonly (ThirdPartyConsent | undefined)[] = [
+  undefined,
+  { shop: { chats: ["names"], message: ["names"] } },
+  { shop: { chats: ["names", "emails"], message: ["names", "emails"] } },
+  { shop: { chats: [], message: [] } },
+  { shop: { other: ["names"] } },
+];
+
 describe("the panel and the engine agree on what a rule does", () => {
+  it("says a tool is available for an account exactly when the engine would run it, consent and the server's flags included", () => {
+    let compared = 0;
+    for (const accounts of ACCOUNT_SETS) {
+      for (const deny of DENIES.slice(0, 8)) {
+        for (const allowWrites of GRANTS.slice(0, 4)) {
+          for (const flag of FLAGS.slice(0, 5)) {
+            for (const consent of CONSENTS) {
+              for (const allowThirdPartyData of [undefined, false, true]) {
+                const raw = { [MODULE]: { deny, allowWrites } };
+                const { policy } = parsePermissions(raw);
+                const view = permissionView({ moduleId: MODULE, tools: TOOLS, accounts, raw, allowWrites: flag, allowThirdPartyData, consent });
+                const primary = accounts.find((account) => account.primary)?.name ?? "";
+                const others = accounts.filter((account) => !account.primary).map((account) => account.name);
+                for (const tool of TOOLS) {
+                  const origin = { moduleId: MODULE, qualifiedName: tool.name, toolName: tool.name.slice(MODULE.length + 1) };
+                  for (const shown of view.access.get(tool.name) ?? []) {
+                    const isPrimary = accounts.find((candidate) => candidate.name === shown.account)?.primary === true;
+                    const decided = refusal(
+                      tool,
+                      origin,
+                      { permissions: policy, allowWrites: flag, allowThirdPartyData, thirdPartyConsent: consent },
+                      { slot: isPrimary ? "" : shown.account, primaryName: primary, boundPrimary: primary, legacyPrimary: !others.includes("default") },
+                    );
+                    const where = JSON.stringify({ accounts: accounts.map((a) => a.name), deny, allowWrites, flag, consent, allowThirdPartyData, tool: tool.name, account: shown.account });
+                    expect(shown.available, where).toBe(decided === undefined);
+                    compared += 1;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(5000);
+  });
+
+  it("names the rules that block a tool, by their place in the list", () => {
+    const view = permissionView({
+      moduleId: MODULE,
+      tools: TOOLS,
+      accounts: ACCOUNT_SETS[1] ?? [],
+      raw: { [MODULE]: { deny: [{ access: "read" }, { tool: "buy" }, { account: "work" }] } },
+      allowWrites: true,
+    });
+
+    expect(view.access.get("shop_look")?.map((entry) => entry.blockedBy)).toEqual([[0], [0, 2]]);
+    expect(view.access.get("shop_buy")?.map((entry) => entry.blockedBy)).toEqual([[1], [1, 2]]);
+    expect(view.access.get("shop_look")?.every((entry) => !entry.available)).toBe(true);
+  });
+
   it("over every combination of rules, grants, flags and accounts", () => {
     let compared = 0;
     for (const accounts of ACCOUNT_SETS) {

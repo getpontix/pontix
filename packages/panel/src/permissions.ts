@@ -1,12 +1,14 @@
 import {
   LEGACY_ACCOUNT,
   canonicalAccount,
-  denied,
   denyNamesTool,
   grantNamesTool,
   grantedBy,
+  denyMatches,
   parsePermissions,
+  thirdPartyOpen,
   writeGrantedFor,
+  type ThirdPartyConsent,
   type AllowWritesFlag,
   type ConnectorPermissions,
   type DenyRule,
@@ -25,6 +27,15 @@ export interface AccountAccess {
    * `grant` is a confirmation given in the panel.
    */
   readonly opened?: "grant" | "flag";
+  /**
+   * The engine would run this tool for this account: not blocked, the write gate
+   * open when it writes, and the third-party gate open when it returns other
+   * people's data. The three gates, so a page never says "available" for a tool
+   * that one of them keeps off.
+   */
+  readonly available: boolean;
+  /** Which of the connector's rules (by position in `rules`) block it here. Absent when none does. */
+  readonly blockedBy?: readonly number[];
 }
 
 /** A hand-written or panel-written deny, with what taking it away would let through. */
@@ -64,6 +75,10 @@ export interface PermissionInput {
   /** `permissions` from the file, as it is. */
   readonly raw: unknown;
   readonly allowWrites: AllowWritesFlag;
+  /** The server runs with `--allow-third-party-data`. */
+  readonly allowThirdPartyData?: boolean | undefined;
+  /** What the operator agreed to for tools that return other people's data. */
+  readonly consent?: ThirdPartyConsent | undefined;
 }
 
 export interface PermissionView {
@@ -105,10 +120,19 @@ export function permissionView(input: PermissionInput): PermissionView {
   ): AccountAccess => {
     const names = named(tool);
     const slot = account.primary ? "" : account.name;
-    const blocked = unreadable || denied(deny, tool, names, { slot, primaryName: primary, legacyPrimary });
+    const calling = { slot, primaryName: primary, legacyPrimary };
+    const blockedBy = deny.deny.flatMap((rule, index) => (denyMatches(rule, tool, names, calling) ? [index] : []));
+    const blocked = unreadable || blockedBy.length > 0;
     const flag = !tool.readOnly && writeGrantedFor(names, slot, input.allowWrites, primary, legacyPrimary);
     const grant = !tool.readOnly && grantedBy(rules, names, slot);
-    return { account: account.name, blocked, ...(flag ? { opened: "flag" as const } : grant ? { opened: "grant" as const } : {}) };
+    const open = tool.readOnly || flag || grant;
+    return {
+      account: account.name,
+      blocked,
+      ...(flag ? { opened: "flag" as const } : grant ? { opened: "grant" as const } : {}),
+      available: !blocked && open && thirdPartyOpen(tool, names, input.allowThirdPartyData, input.consent),
+      ...(blockedBy.length === 0 ? {} : { blockedBy }),
+    };
   };
 
   const access = new Map<string, readonly AccountAccess[]>();

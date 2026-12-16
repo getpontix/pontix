@@ -2,6 +2,7 @@ import {
   denied,
   grantedBy,
   matchingGrants,
+  thirdPartyOpen,
   writeGrantedFor,
   type ConnectorPermissions,
   type PermissionPolicy,
@@ -113,8 +114,8 @@ export function refusal(
       return { gate: "writes", granted: named ? "other" : "nothing" };
     }
   }
-  if (tool.thirdPartyData !== undefined && options.allowThirdPartyData !== true && !consented(tool, origin, options)) {
-    return { gate: "third_party_data", returns: tool.thirdPartyData };
+  if (!thirdPartyOpen(tool, origin, options.allowThirdPartyData, options.thirdPartyConsent)) {
+    return { gate: "third_party_data", returns: tool.thirdPartyData ?? [] };
   }
   return undefined;
 }
@@ -125,17 +126,6 @@ function connectorPolicy(policy: PermissionPolicy | undefined, moduleId: string)
   if (policy.denyAll) return "all";
   const connector = policy.connectors.get(moduleId);
   return connector?.unreadable === true ? "all" : connector;
-}
-
-/** Every kind the tool declares now is among those the operator agreed to for it. */
-function consented(
-  tool: { readonly name?: string; readonly thirdPartyData?: readonly string[] },
-  origin: ToolOrigin,
-  options: PermissionOptions,
-): boolean {
-  const kinds = options.thirdPartyConsent?.[origin.moduleId]?.[origin.toolName];
-  if (kinds === undefined || tool.thirdPartyData === undefined) return false;
-  return tool.thirdPartyData.every((kind) => kinds.includes(kind));
 }
 
 /**

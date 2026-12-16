@@ -93,6 +93,10 @@ export interface ToolInScope {
   readonly openedOn: readonly { readonly account: string; readonly how: "grant" | "flag" }[];
   /** How many accounts the scope covers. */
   readonly covers: number;
+  /** The server would run it on every account in scope. */
+  readonly available: boolean;
+  /** Positions (in the connector's rules) of the rules that block it in scope, each once. */
+  readonly blockers: readonly number[];
 }
 
 export function toolInScope(tool: PanelTool, scope: string): ToolInScope {
@@ -103,6 +107,8 @@ export function toolInScope(tool: PanelTool, scope: string): ToolInScope {
     blockedOn,
     openedOn: access.flatMap((entry) => (entry.opened === undefined ? [] : [{ account: entry.account, how: entry.opened }])),
     covers: access.length,
+    available: access.length > 0 && access.every((entry) => entry.available),
+    blockers: [...new Set(access.flatMap((entry) => entry.blockedBy ?? []))].sort((a, b) => a - b),
   };
 }
 

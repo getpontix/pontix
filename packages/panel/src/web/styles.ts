@@ -97,11 +97,15 @@ export const STYLES = `
   th{font-size:.72rem;color:var(--ink-faint);font-weight:600}
   td.when{font-family:var(--mono);color:var(--ink-soft);white-space:nowrap}
   td.env,td.tool,td.num{font-family:var(--mono)}
-  table.tools td:first-child{width:1%;white-space:nowrap;padding-right:1.4rem}
-  table.tools td:nth-child(2){width:1%;white-space:nowrap;padding-right:1.4rem;vertical-align:top}
-  td.what{color:var(--ink-soft);cursor:help}
-  .scroll{overflow-x:auto}
-  table.tools td.access{vertical-align:top;min-width:11rem;max-width:18rem}
+  /* Two columns: what the tool is, then what can be done about it. Fixed, so a long name or sentence wraps instead of pushing a column out of the panel. */
+  table.tools{table-layout:fixed}
+  table.tools td,table.tools th{vertical-align:top;overflow-wrap:anywhere}
+  table.tools th:first-child,table.tools td.tool{width:55%;padding-right:1.2rem}
+  table.tools td.tool{font-family:inherit}
+  table.tools .tname{font-family:var(--mono)}
+  table.tools .kind,table.tools .others{font-size:.76rem}
+  table.tools .kind{color:var(--ink-faint)}
+  table.tools .what{color:var(--ink-soft);cursor:help;margin-top:.25rem}
   td.access .acts{margin-top:.3rem;display:flex;flex-wrap:wrap;gap:.4rem}
   td.access .acts .quiet.narrow{margin:0}
   td.access .hint{color:var(--ink-faint);font-size:.74rem}
@@ -428,5 +432,11 @@ export const STYLES = `
     .head{grid-template-columns:2rem minmax(0,1fr) auto;row-gap:.5rem}
     .state{grid-column:2/-1}
     .body{padding-left:0}
+    /* Each row becomes one block, the controls under the text. The headings stay for screen readers only. */
+    table.tools,table.tools tbody,table.tools tr,table.tools td{display:block;width:auto}
+    table.tools thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+    table.tools tr{padding:.6rem 0;border-bottom:1px solid var(--hairline)}
+    table.tools td{border-bottom:0;padding:0 0 .3rem}
+    table.tools th:first-child,table.tools td.tool{width:auto;padding-right:0}
   }
 `;

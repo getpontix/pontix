@@ -138,6 +138,11 @@ export interface Strings {
     readonly whenThirdParty: string;
     readonly ruleOn: string;
     readonly ruleNoTool: string;
+    readonly blockedByRule: string;
+    readonly thirdPartyOff: string;
+    readonly thirdPartyStale: string;
+    readonly thirdPartyOn: string;
+    readonly thirdPartyFlag: string;
     readonly grantRule: string;
     readonly grantDate: string;
     readonly unreadable: string;
@@ -272,7 +277,6 @@ export interface Strings {
   readonly colNeed: string;
   readonly colState: string;
   readonly colPermissions: string;
-  readonly colWhat: string;
   readonly required: string;
   readonly optional: string;
   readonly secret: string;
@@ -324,8 +328,6 @@ export interface Strings {
   readonly othersDataWhy: string;
   readonly consentAllow: string;
   readonly consentRevoke: string;
-  readonly consentAllowed: string;
-  readonly consentStale: string;
   readonly consentSaved: string;
   readonly consentRevoked: string;
   readonly consentFailed: string;
@@ -825,8 +827,8 @@ export const STRINGS: Record<Locale, Strings> = {
       flagNote: "You can block it here, but not revoke it: change the server's --allow-writes option.",
       block: "Block",
       unblock: "Unblock",
-      allow: "Allow",
-      revoke: "Revoke",
+      allow: "Allow changes",
+      revoke: "Remove permission to change",
       remove: "Remove",
       otherRule: "Blocked by another rule. See the rules below.",
       chooseAccount: "To allow it, choose an account.",
@@ -849,6 +851,11 @@ export const STRINGS: Record<Locale, Strings> = {
       whenReads: "only reads",
       whenThirdParty: "returns other people's data",
       ruleOn: "{a} (account {b})",
+      blockedByRule: "Blocked by this rule: {a}",
+      thirdPartyOff: "Off: it returns other people's data and you have not allowed it yet",
+      thirdPartyStale: "Off: it now returns more kinds of other people's data, so it needs your permission again",
+      thirdPartyOn: "Allowed to return other people's data",
+      thirdPartyFlag: "Allowed to return other people's data by the server's --allow-third-party-data option",
       ruleNoTool: "It names a tool this connector does not have, so it matches nothing.",
       grantRule: "{a} may change data on {b}",
       grantDate: "{a}, confirmed {b}",
@@ -984,7 +991,6 @@ export const STRINGS: Record<Locale, Strings> = {
     colNeed: "Need",
     colState: "State",
     colPermissions: "Permissions",
-    colWhat: "What it does",
     required: "required",
     optional: "optional",
     secret: "secret",
@@ -1060,10 +1066,8 @@ export const STRINGS: Record<Locale, Strings> = {
     othersData: "other people's data",
     othersDataWhy:
       "{a}: off until you allow it here, tool by tool. What a tool returns goes to your model provider, and a third party's name cannot be taken back. Starting pontix with --allow-third-party-data allows every tool instead.",
-    consentAllow: "Allow",
-    consentRevoke: "Revoke",
-    consentAllowed: "allowed",
-    consentStale: "needs consent again",
+    consentAllow: "Allow other people's data",
+    consentRevoke: "Remove permission for other people's data",
     consentSaved: "{a} allowed",
     consentRevoked: "{a} revoked",
     consentFailed: "Could not save. Reloading.",
@@ -1550,8 +1554,8 @@ export const STRINGS: Record<Locale, Strings> = {
       flagNote: "Aquí puedes bloquearla, pero no revocarla: cambia la opción --allow-writes del servidor.",
       block: "Bloquear",
       unblock: "Desbloquear",
-      allow: "Permitir",
-      revoke: "Revocar",
+      allow: "Permitir cambios",
+      revoke: "Quitar permiso de cambios",
       remove: "Quitar",
       otherRule: "Bloqueada por otra regla. Mira las reglas de abajo.",
       chooseAccount: "Para permitirla, elige una cuenta.",
@@ -1574,6 +1578,11 @@ export const STRINGS: Record<Locale, Strings> = {
       whenReads: "solo lee",
       whenThirdParty: "devuelve datos de otras personas",
       ruleOn: "{a} (cuenta {b})",
+      blockedByRule: "Bloqueada por esta regla: {a}",
+      thirdPartyOff: "Apagada: devuelve datos de otras personas y aún no lo permites",
+      thirdPartyStale: "Apagada: ahora devuelve más tipos de datos de otras personas y necesita tu permiso otra vez",
+      thirdPartyOn: "Permitida para devolver datos de otras personas",
+      thirdPartyFlag: "Permitida para devolver datos de otras personas por la opción --allow-third-party-data del servidor",
       ruleNoTool: "Nombra una herramienta que este conector no tiene, así que no afecta a nada.",
       grantRule: "{a} puede cambiar datos en {b}",
       grantDate: "{a}, confirmado el {b}",
@@ -1710,7 +1719,6 @@ export const STRINGS: Record<Locale, Strings> = {
     colNeed: "Necesidad",
     colState: "Estado",
     colPermissions: "Permisos",
-    colWhat: "Qué hace",
     required: "obligatoria",
     optional: "opcional",
     secret: "secreta",
@@ -1786,10 +1794,8 @@ export const STRINGS: Record<Locale, Strings> = {
     othersData: "datos de otras personas",
     othersDataWhy:
       "{a}: desactivada hasta que la permitas aquí, herramienta por herramienta. Lo que devuelve una herramienta va a tu proveedor de IA, y el nombre de un tercero no se puede recuperar. Arrancar pontix con --allow-third-party-data permite todas las herramientas en su lugar.",
-    consentAllow: "Permitir",
-    consentRevoke: "Revocar",
-    consentAllowed: "permitida",
-    consentStale: "requiere un nuevo permiso",
+    consentAllow: "Permitir datos de otras personas",
+    consentRevoke: "Quitar permiso de datos de otras personas",
     consentSaved: "{a} permitida",
     consentRevoked: "{a} revocada",
     consentFailed: "No se pudo guardar. Recargando.",

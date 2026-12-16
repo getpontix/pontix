@@ -89,32 +89,55 @@ export function permissionsToolbar(module: PanelModule, state: AppState): string
   );
 }
 
-/** One tool's access: what it is now in the chosen scope, and the one thing to do about it. */
+/** The agreement for a tool that returns other people's data: its words and its one button. */
+function thirdPartyPart(module: PanelModule, tool: PanelTool, t: Strings["permissions"], strings: Strings, withButton: boolean): { line: string; button: string } {
+  if (tool.thirdPartyData === undefined || tool.thirdPartyData.length === 0) return { line: "", button: "" };
+  const allowed = tool.consent === "allowed";
+  const line = tool.thirdPartyFlag === true ? t.thirdPartyFlag : allowed ? t.thirdPartyOn : tool.consent === "stale" ? t.thirdPartyStale : t.thirdPartyOff;
+  const button =
+    withButton && tool.consentKey !== undefined
+      ? `<button type="button" class="quiet narrow" data-consent="${esc(module.id)}" data-tool="${esc(tool.consentKey)}" data-allow="${allowed ? "0" : "1"}">` +
+        `${esc(allowed ? strings.consentRevoke : strings.consentAllow)}</button>`
+      : "";
+  return { line, button };
+}
+
+/**
+ * One tool's access: what it is now in the chosen scope, whether the server
+ * would run it, and what can be done about each gate (blocked, writes, other
+ * people's data). The state is said in words, so it is not carried by a colour.
+ */
 export function accessCell(module: PanelModule, tool: PanelTool, state: AppState): string {
-  const t = stringsFor(state).permissions;
+  const strings = stringsFor(state);
+  const t = strings.permissions;
   const scope = scopeOf(state.perm, module);
   const now = toolInScope(tool, scope);
   const name = bareName(module.id, tool.name);
   const account = blockAccount(module, scope);
   const rule: DenyRule = { tool: name, ...(account === undefined ? {} : { account }) };
+  const hasRules = module.permissions !== undefined;
   const can = editable(module);
+  const third = thirdPartyPart(module, tool, t, strings, true);
 
-  // Said in words, so the state is not carried by a colour.
   const lines: string[] = [];
-  if (now.blocked === "all") lines.push(`<strong>${esc(t.blocked)}</strong>`);
-  else if (now.blocked === "some") lines.push(`<strong>${esc(fmt(t.blockedOn, { a: now.blockedOn.join(", ") }))}</strong>`);
-  if (tool.readOnly) {
-    if (now.blocked !== "all") lines.push(esc(t.available));
-  } else if (now.openedOn.length === 0) {
-    if (now.blocked !== "all") lines.push(esc(t.writeOff));
-  } else if (now.blocked === "all") {
+  if (hasRules) {
+    if (now.blocked === "all") lines.push(`<strong>${esc(t.blocked)}</strong>`);
+    else if (now.blocked === "some") lines.push(`<strong>${esc(fmt(t.blockedOn, { a: now.blockedOn.join(", ") }))}</strong>`);
+  }
+  if (!hasRules || now.blocked !== "all") {
+    const gates: string[] = [];
+    if (hasRules && !tool.readOnly) {
+      if (now.openedOn.length === 0) gates.push(esc(t.writeOff));
+      else if (now.openedOn.every((opened) => opened.how === "flag") && now.openedOn.length === now.covers) gates.push(esc(t.writeOnFlag));
+      else if (now.covers === 1) gates.push(esc(now.openedOn[0]?.how === "flag" ? t.writeOnFlag : t.writeOnGrant));
+      else gates.push(esc(fmt(t.writeOnAccounts, { a: now.openedOn.map((opened) => opened.account).join(", ") })));
+    }
+    if (third.line !== "") gates.push(esc(third.line));
+    lines.push(...gates);
+    // What the server says it would run, when no gate has anything to add.
+    if (hasRules && gates.length === 0 && now.available) lines.push(esc(t.available));
+  } else if (!tool.readOnly && now.openedOn.length > 0) {
     lines.push(`<span class="others">${esc(t.blockedWasOpen)}</span>`);
-  } else if (now.openedOn.every((opened) => opened.how === "flag") && now.openedOn.length === now.covers) {
-    lines.push(esc(t.writeOnFlag));
-  } else if (now.covers === 1) {
-    lines.push(esc(now.openedOn[0]?.how === "flag" ? t.writeOnFlag : t.writeOnGrant));
-  } else {
-    lines.push(esc(fmt(t.writeOnAccounts, { a: now.openedOn.map((opened) => opened.account).join(", ") })));
   }
 
   const actions: string[] = [];
@@ -123,7 +146,11 @@ export function accessCell(module: PanelModule, tool: PanelTool, state: AppState
     if (exact) {
       actions.push(`<button type="button" class="quiet narrow" data-perm-deny="remove"${ruleAttrs(module.id, rule)}>${esc(t.unblock)}</button>`);
     } else if (now.blocked === "all") {
-      lines.push(`<span class="hint">${esc(t.otherRule)}</span>`);
+      // One rule is named, so the owner knows what to remove; several are left to the list.
+      const only = now.blockers.length === 1 ? module.permissions?.rules[now.blockers[0] as number] : undefined;
+      lines.push(
+        `<span class="hint">${esc(only === undefined ? t.otherRule : fmt(t.blockedByRule, { a: sentence(module, only.rule, t) }))}</span>`,
+      );
     } else {
       actions.push(`<button type="button" class="quiet narrow" data-perm-deny="add"${ruleAttrs(module.id, rule)}>${esc(t.block)}</button>`);
     }
@@ -142,8 +169,9 @@ export function accessCell(module: PanelModule, tool: PanelTool, state: AppState
       }
     }
   }
+  if (third.button !== "") actions.push(third.button);
 
-  return `<td class="access">${lines.map((line) => `<div>${line}</div>`).join("")}${
+  return `<td role="cell" class="access">${lines.map((line) => `<div>${line}</div>`).join("")}${
     actions.length === 0 ? "" : `<div class="acts">${actions.join("")}</div>`
   }</td>`;
 }

@@ -119,7 +119,7 @@ describe("the modules pane", () => {
     // for a model and the panel is not the place to write a second. Asserted on
     // the cell rather than on the page, because the long form is *supposed* to
     // be on the page: it is the title attribute.
-    const cells = [...html.matchAll(/<td class="what" title="([^"]*)">([^<]*)<\/td>/g)];
+    const cells = [...html.matchAll(/<div class="what" title="([^"]*)">([^<]*)<\/div>/g)];
     const first = cells[0];
 
     expect(first).toBeDefined();
@@ -272,16 +272,17 @@ describe("the modules pane", () => {
     });
 
     const none = modulesView(state({ modules: [withConsent("none")] }));
-    expect(none).toContain('data-consent="mercadona" data-tool="list_recipients" data-allow="1">Allow<');
-    expect(none).not.toContain("needs consent again");
+    expect(none).toContain('data-consent="mercadona" data-tool="list_recipients" data-allow="1">Allow other people&#39;s data<');
+    expect(none).toContain("Off: it returns other people&#39;s data and you have not allowed it yet");
+    expect(none).not.toContain("needs your permission again");
 
     const allowed = modulesView(state({ modules: [withConsent("allowed")] }));
-    expect(allowed).toContain('data-tool="list_recipients" data-allow="0">Revoke<');
-    expect(allowed).toContain(">allowed<");
+    expect(allowed).toContain('data-tool="list_recipients" data-allow="0">Remove permission for other people&#39;s data<');
+    expect(allowed).toContain("Allowed to return other people&#39;s data");
 
     const stale = modulesView(state({ modules: [withConsent("stale")] }));
-    expect(stale).toContain("needs consent again");
-    expect(stale).toContain('data-allow="1">Allow<');
+    expect(stale).toContain("needs your permission again");
+    expect(stale).toContain('data-allow="1">Allow other people&#39;s data<');
 
     // A tool that returns nobody else's data has no control at all.
     expect(none.match(/data-consent=/g)).toHaveLength(1);
@@ -296,8 +297,8 @@ describe("the modules pane", () => {
         ],
       }),
     );
-    expect(html).toContain("requiere un nuevo permiso");
-    expect(html).toContain(">Permitir<");
+    expect(html).toContain("necesita tu permiso otra vez");
+    expect(html).toContain(">Permitir datos de otras personas<");
   });
 
   it("shows a persistent notice, in both languages, when the config cannot be read", () => {

@@ -984,21 +984,30 @@ Everything the panel does for an account is scoped to that section.
 
 ## Allowing and blocking tools
 
-Each connector's page has an **Access** column in its tools table. It is the
-editor for the `permissions` key of `panel.json` (the rules themselves are
+Each connector's page has a tools table of two columns: the tool (its name, what
+kind it is and its description) and its **Access** (its state and every control).
+On a narrow screen each row becomes one block with the controls under the text.
+The state is the server's answer, not a guess: it says "Available" only when the
+tool is not blocked, its write is allowed if it writes, and its use of other
+people's data is allowed if it returns any (also when `--allow-third-party-data`
+opens it). The Access column is the editor for the `permissions` key of `panel.json` (the rules themselves are
 described in [architecture](../../docs/architecture.md#permissions-permissions-in-paneljson)).
 
 - **Block and Unblock** work for any tool, with no confirmation. With several
   accounts a selector above the table chooses what the controls are about: "All
   accounts" (a block with no account in it) or one account (a block that names
   it). With one account there is no selector and a block covers everything.
-- **Allow** is for a write tool that nothing opens yet. It opens a dialog that
+- **Allow changes** is for a write tool that nothing opens yet. It opens a dialog that
   names the tool, the account and the tool's own description, and says the AI will
   be able to run it and it may change or delete data in that account. Only its
   confirm button saves a grant, for that one tool and that one account. With
   several accounts and "All accounts" chosen there is no Allow, only a hint to
-  choose an account; there is no "allow all writes" anywhere. **Revoke** takes a
+  choose an account; there is no "allow all writes" anywhere. **Remove permission to change** takes a
   grant back in one click.
+- **Allow other people's data** sits in the same cell, for a tool that returns
+  such data (see below); the state says "Off: it returns other people's data and
+  you have not allowed it yet" until you do. When a single rule blocks a tool
+  that this page did not add, the cell names it; with several it points to the list.
 - A write opened by the server's `--allow-writes` flag (read from `status.json`) is
   said to be, and can be blocked but not revoked here. The panel reads the flag
   from the last report of the server, so a flag changed since its last start is
@@ -1072,10 +1081,10 @@ every connector off leaves only `pontix_status` rather than refusing to start.
 **Installing, updating or removing an adapter package still needs a restart**,
 and so does changing `--allow-writes`. Blocks and write grants made in the panel
 do not (see "Allowing and blocking tools"), and neither does third-party data: a tool that
-returns other people's data stays unregistered until you press **Allow** beside
+returns other people's data stays unregistered until you press **Allow other people's data** beside
 it, and registers within seconds. The panel stores the kinds the tool declares
-at that moment in `panel.json`; if an update adds a kind the tool shows "needs
-consent again" and is withdrawn until you allow it again. **Revoke** removes it
+at that moment in `panel.json`; if an update adds a kind the tool shows "needs your
+permission again" and is withdrawn until you allow it again. **Remove permission for other people's data** removes it
 the same way. Starting `pontix serve` with `--allow-third-party-data` allows
 every tool instead. A server
 started with modules named (`pontix serve <module>`) serves exactly those and

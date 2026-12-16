@@ -266,7 +266,7 @@ describe("what the page is told", () => {
       { rule: { access: "read" }, reopens: [] },
     ]);
     const module = await list();
-    expect(accessOf(module, "wallapop_add_favorite", "work")).toEqual({ account: "work", blocked: true, opened: "grant" });
+    expect(accessOf(module, "wallapop_add_favorite", "work")).toEqual({ account: "work", blocked: true, opened: "grant", available: false, blockedBy: [0] });
   });
 
   it("marks a rule or grant that names a tool the connector does not have, and only that", async () => {

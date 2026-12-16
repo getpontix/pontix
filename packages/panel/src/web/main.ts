@@ -193,6 +193,8 @@ const PERM_KINDS: Readonly<Record<string, string>> = {
   "data-perm-revoke": "grant",
   "data-perm-remove-rule": "rule",
   "data-perm-remove-grant": "listed-grant",
+  // Beside the others in the same cell, so it keeps the focus the same way.
+  "data-consent": "consent",
 };
 const PERM_SELECTOR = ["data-perm-scope", ...Object.keys(PERM_KINDS)].map((name) => `[${name}]`).join(",");
 
@@ -201,7 +203,7 @@ function focusKey(element: Element | null): string | null {
   if (element.hasAttribute("data-perm-scope")) return `scope:${element.getAttribute("data-perm-scope") ?? ""}`;
   const kind = Object.keys(PERM_KINDS).find((name) => element.hasAttribute(name));
   if (kind === undefined) return null;
-  const fields = ["data-module", "data-access", "data-tool", "data-account", "data-perm-remove-rule", "data-perm-remove-grant"];
+  const fields = ["data-consent", "data-module", "data-access", "data-tool", "data-account", "data-perm-remove-rule", "data-perm-remove-grant"];
   return JSON.stringify([PERM_KINDS[kind], ...fields.map((name) => element.getAttribute(name))]);
 }
 
@@ -1407,7 +1409,11 @@ async function consent(id: string, tool: string, allowed: boolean): Promise<void
   try {
     const answer = await setToolConsent(id, tool, allowed, state.token);
     state.modules = answer.modules;
-    redraw();
+    // The row stays open and the focus where it was: the button is in the same
+    // cell as the other controls, and they are used one after the other.
+    const place = focusKey(document.activeElement);
+    redrawKeepingOpen();
+    restoreFocus(place);
     toast(fmt(allowed ? t.consentSaved : t.consentRevoked, { a: `${id}_${tool}` }));
   } catch (error) {
     if (refusedAsUnreadable(error)) return;

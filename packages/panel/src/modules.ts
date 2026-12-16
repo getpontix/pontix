@@ -190,6 +190,8 @@ export interface PanelModule {
     consent?: ConsentState;
     /** The adapter's own name for the tool, which is what the consent endpoint takes. */
     consentKey?: string;
+    /** `flag` when the server runs with `--allow-third-party-data`, which allows every such tool whatever was agreed. */
+    thirdPartyFlag?: true;
     /** What the permission rules do with this tool on each account, the primary first. */
     access?: readonly AccountAccess[];
   }[];
@@ -379,7 +381,8 @@ function moduleList(
 ): PanelModule[] {
   const present = readPresentKeys(sources.envFile);
   // What the server's `--allow-writes` opens, so a write it opens is shown as such.
-  const flag = readActivity(sources.statusFile).allowWrites;
+  const activity = readActivity(sources.statusFile);
+  const flag = activity.allowWrites;
   const confirmations = sources.confirmationsFile === undefined ? {} : readConfirmations(sources.confirmationsFile);
   const enabled = new Set(config.enabled);
   // Discovery reads values, and the panel only knows which variables are set.
@@ -435,6 +438,8 @@ function moduleList(
         accounts: accountList,
         raw: config.permissions,
         allowWrites: flag,
+        allowThirdPartyData: activity.allowThirdPartyData,
+        consent: config.thirdPartyConsent,
       });
       const descriptions = readDescriptions(module.descriptions);
       const browserOrigins = readBrowserOrigins(module.browserOrigins);
@@ -495,6 +500,7 @@ function moduleList(
             ? shown
             : {
                 ...shown,
+                ...(activity.allowThirdPartyData === true ? { thirdPartyFlag: true as const } : {}),
                 consentKey: bareToolName(module.id, tool.name),
                 consent: consentState(config, module.id, bareToolName(module.id, tool.name), tool.thirdPartyData),
               };

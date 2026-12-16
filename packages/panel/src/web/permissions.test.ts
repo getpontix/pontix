@@ -7,12 +7,15 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { modulesView } from "./views/modules.js";
 import { permissionDialogMarkup } from "./views/permissions.js";
 
-type Access = { account: string; blocked: boolean; opened?: "grant" | "flag" };
+type Access = { account: string; blocked: boolean; opened?: "grant" | "flag"; blockedBy?: number[] };
+/** What the server would add: available when not blocked and, for a write, opened. */
+const served = (readOnly: boolean, entries: Access[]): NonNullable<PanelModule["tools"][number]["access"]> =>
+  entries.map((entry) => ({ ...entry, available: !entry.blocked && (readOnly || entry.opened !== undefined) }));
 type Rules = NonNullable<PanelModule["permissions"]>;
 
 const TOOLS = (access: (tool: string) => Access[]): PanelModule["tools"] => [
-  { name: "shop_look", readOnly: true, description: "Looks.", access: access("look") },
-  { name: "shop_buy", readOnly: false, description: "Buys a thing for you. <b>Careful</b>.", access: access("buy") },
+  { name: "shop_look", readOnly: true, description: "Looks.", access: served(true, access("look")) },
+  { name: "shop_buy", readOnly: false, description: "Buys a thing for you. <b>Careful</b>.", access: served(false, access("buy")) },
 ];
 
 function module(over: { accounts?: string[]; access?: (tool: string) => Access[]; permissions?: Partial<Rules> | undefined; withRules?: boolean }): PanelModule {
@@ -48,7 +51,7 @@ describe("the tools table with permissions", () => {
     expect(html).toContain('data-perm-deny="add" data-module="shop" data-tool="look">Block<');
     expect(html).toContain('data-perm-deny="add" data-module="shop" data-tool="buy">Block<');
     // One account: a grant is for that account, stored as the primary.
-    expect(html).toContain('data-perm-allow data-module="shop" data-tool="buy" data-account="@primary">Allow<');
+    expect(html).toContain('data-perm-allow data-module="shop" data-tool="buy" data-account="@primary">Allow changes<');
     expect(html).toContain("Off: it cannot change data until you allow it");
     expect(html).toContain("Available");
   });
@@ -77,10 +80,10 @@ describe("the tools table with permissions", () => {
     const html = render(module({ accounts: ["principal", "work"] }), "en", "work");
 
     expect(html).toContain('<option value="work" selected>work</option>');
-    expect(html).toContain('data-perm-allow data-module="shop" data-tool="buy" data-account="work">Allow<');
+    expect(html).toContain('data-perm-allow data-module="shop" data-tool="buy" data-account="work">Allow changes<');
     expect(html).toContain('data-perm-deny="add" data-module="shop" data-tool="look" data-account="work">Block<');
     const primary = render(module({ accounts: ["principal", "work"] }), "en", "principal");
-    expect(primary).toContain('data-tool="buy" data-account="@primary">Allow<');
+    expect(primary).toContain('data-tool="buy" data-account="@primary">Allow changes<');
   });
 
   it("falls back to all accounts when the chosen account is gone", () => {
@@ -90,7 +93,7 @@ describe("the tools table with permissions", () => {
   it("shows a grant as allowed with Revoke, and the flag as allowed with no Revoke", () => {
     const grant = render(module({ access: (tool) => [{ account: "principal", blocked: false, ...(tool === "buy" ? { opened: "grant" as const } : {}) }] }));
     expect(grant).toContain("Allowed to change data");
-    expect(grant).toContain('data-perm-revoke data-module="shop" data-tool="buy" data-account="@primary">Revoke<');
+    expect(grant).toContain('data-perm-revoke data-module="shop" data-tool="buy" data-account="@primary">Remove permission to change<');
     expect(grant).not.toContain("data-perm-allow");
 
     const flag = render(module({ access: (tool) => [{ account: "principal", blocked: false, ...(tool === "buy" ? { opened: "flag" as const } : {}) }] }));
@@ -115,9 +118,29 @@ describe("the tools table with permissions", () => {
     expect(exact).toContain('data-perm-deny="remove" data-module="shop" data-tool="look">Unblock<');
     expect(exact).toContain("<strong>Blocked</strong>");
 
-    const other = render(module({ access: () => [blocked("principal")], permissions: { rules: [{ rule: { access: "read" }, reopens: [] }] } }));
-    expect(other).toContain("Blocked by another rule. See the rules below.");
-    expect(other).not.toContain('data-tool="look">');
+    // Several rules: the list below says which. One rule: it is named here.
+    const several = render(
+      module({
+        access: () => [{ ...blocked("principal"), blockedBy: [0, 1] }],
+        permissions: { rules: [{ rule: { access: "read" }, reopens: [] }, { rule: { access: "third_party" }, reopens: [] }] },
+      }),
+    );
+    expect(several).toContain("Blocked by another rule. See the rules below.");
+    expect(several).not.toContain('data-tool="look">');
+
+    const one = render(module({ access: () => [{ ...blocked("principal"), blockedBy: [0] }], permissions: { rules: [{ rule: { access: "read" }, reopens: [] }] } }));
+    expect(one).toContain("Blocked by this rule: ");
+    expect(one).not.toContain("Blocked by another rule");
+    expect(render(module({ access: () => [{ ...blocked("principal"), blockedBy: [0] }], permissions: { rules: [{ rule: { access: "read" }, reopens: [] }] } }), "es")).toContain("Bloqueada por esta regla: ");
+  });
+
+  it("puts what the tool is in one cell and everything to do about it in the other", () => {
+    const html = render(module({}));
+
+    expect(html.match(/<th role="columnheader">/g)).toHaveLength(2);
+    // Name, kind, description, in that order, in the first cell.
+    expect(html).toMatch(/<td role="cell" class="tool"><div class="tname">shop_buy<\/div><div class="kind">writes<\/div><div class="what"/);
+    expect(html).not.toContain("colspan");
   });
 
   it("warns on the row that a blocked write is open and will run again when unblocked", () => {
@@ -220,12 +243,12 @@ describe("the same states in Spanish", () => {
       const html = render(mod, "es");
       expect(html).not.toMatch(/\{[a-z]\}/);
       expect(html).not.toContain(">Block<");
-      expect(html).not.toContain(">Allow<");
+      expect(html).not.toContain(">Allow changes<");
       expect(html).not.toContain("Unblock");
     }
     const html = render(module({}), "es");
     expect(html).toContain(">Bloquear<");
-    expect(html).toContain(">Permitir<");
+    expect(html).toContain(">Permitir cambios<");
     expect(html).toContain("Apagada: no puede cambiar datos hasta que la permitas");
     expect(render(module({ accounts: ["principal", "work"] }), "es")).toContain("Todas las cuentas");
   });
