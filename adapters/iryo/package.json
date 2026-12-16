@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-iryo",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Pontix connector for iryo, the Spanish high-speed train operator: station search and train journeys with fares for a date. Anonymous and read-only; it runs inside a real browser, which must be configured, and may ask the owner to confirm they are human once.",
   "keywords": [
     "pontix",

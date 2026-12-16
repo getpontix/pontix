@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.4](https://github.com/getpontix/pontix/compare/@pontix/adapter-idealista@0.2.3...@pontix/adapter-idealista@0.2.4) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.12.0
+  * peerDependencies
+    * @pontix/core bumped to 0.12.0
+
 ## [0.2.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-idealista@0.2.2...@pontix/adapter-idealista@0.2.3) (2026-12-15)
 
 

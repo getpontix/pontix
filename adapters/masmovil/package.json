@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-masmovil",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pontix connector for MásMóvil (Spain): your lines, this period's data, minutes and SMS, your plan and add-ons, and your invoices with their PDFs. Read-only; it reads your own account through a real browser where you are signed in.",
   "keywords": [
     "pontix",
