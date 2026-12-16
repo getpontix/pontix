@@ -314,6 +314,72 @@ describe("following the panel's permissions", () => {
     expect(policies[0]?.denyAll).toBe(true);
   });
 
+  it("hands a deny over while an earlier edit is still starting a module, and applies that edit's modules afterwards", async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((done) => (release = done));
+    const started: string[][] = [];
+    policies = [];
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: createLogger("error", "test"),
+      setEnabled: async (ids) => {
+        started.push([...ids]);
+        // The first start hangs, as a module that is slow to log in does.
+        if (started.length === 1) await hold;
+      },
+      permissions: NO_PERMISSIONS,
+      setPermissions: async (policy) => {
+        policies.push(policy);
+      },
+    });
+
+    choose(["alpha", "beta"]);
+    await vi.waitFor(() => expect(started).toEqual([["alpha", "beta"]]));
+
+    // A second edit while that start hangs: a deny and one more module.
+    write({ enabled: ["alpha", "beta", "gamma"], permissions: deny("look"), note: "second edit" });
+
+    await vi.waitFor(() => expect(policies).toHaveLength(1));
+    // Handed over with the start still hanging, and the second edit's module not yet applied.
+    expect(started).toEqual([["alpha", "beta"]]);
+
+    release();
+    await vi.waitFor(() => expect(started).toEqual([["alpha", "beta"], ["alpha", "beta", "gamma"]]));
+    // Not handed over a second time with the modules.
+    expect(policies).toHaveLength(1);
+  });
+
+  it("logs what is wrong in the rules once per change of it, also when the rules come out the same", async () => {
+    const warned: string[] = [];
+    const logger = { warn: (_m: string, f: { path: string }) => warned.push(f.path), info: () => undefined, error: () => undefined, debug: () => undefined };
+    stop = watchEnabled({
+      installed: INSTALLED,
+      applied: ["alpha"],
+      path,
+      pollMs: 10,
+      logger: logger as never,
+      setEnabled: async () => undefined,
+      permissions: NO_PERMISSIONS,
+      setPermissions: async () => undefined,
+    });
+
+    // `../x` is not a connector id: ignored, so the rules are the same as none.
+    write({ enabled: ["alpha"], permissions: { "../x": {} }, note: "1" });
+    await vi.waitFor(() => expect(warned).toEqual(["permissions.../x"]));
+
+    // Another edit with the same problem: not said again.
+    write({ enabled: ["alpha"], permissions: { "../x": {} }, note: "22" });
+    await new Promise((done) => setTimeout(done, 80));
+    expect(warned).toEqual(["permissions.../x"]);
+
+    // A different problem is said.
+    write({ enabled: ["alpha"], permissions: { "../y": {} }, note: "333" });
+    await vi.waitFor(() => expect(warned).toEqual(["permissions.../x", "permissions.../y"]));
+  });
+
   it("is not followed when the host offers no way to apply it", async () => {
     stop = watchEnabled({
       installed: INSTALLED,

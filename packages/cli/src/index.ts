@@ -225,6 +225,7 @@ async function main(argv: readonly string[]): Promise<void> {
       since,
       thirdPartyConsent,
       permissions: permissions.policy,
+      permissionProblems: permissions.problems,
       mcpServers: mcp.servers,
       logger: createLogger(logLevel, "pontix"),
     });
