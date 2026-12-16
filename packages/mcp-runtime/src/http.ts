@@ -122,6 +122,7 @@ export async function serveHttp(
     catalogue: started.catalogue,
     allowedHosts: hosts,
     version: options.version ?? "0.0.0",
+    files: () => options.files?.serving?.(),
     ...(options.restMaxRateWaitMs === undefined ? {} : { maxRateWaitMs: options.restMaxRateWaitMs }),
     ...(options.restMaxBodyBytes === undefined ? {} : { maxBodyBytes: options.restMaxBodyBytes }),
   });

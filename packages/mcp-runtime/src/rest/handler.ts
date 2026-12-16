@@ -1,5 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { withRateLimitBudget, type ApiTokenScope, type ApiTokenStore } from "@pontix/core";
+import {
+  FILE_AREA_PATTERN,
+  FILE_REF_PATTERN,
+  locateStoredFile,
+  scopeAllowsFile,
+  sendStoredFile,
+  withRateLimitBudget,
+  type ApiTokenScope,
+  type ApiTokenStore,
+  type FilesConfig,
+} from "@pontix/core";
 import { restrictionFromScope, viewFor, type CatalogueTool, type CallRestriction } from "../engine/index.js";
 import { buildOpenApi } from "./openapi.js";
 import { errorBody, plainError, statusOf, type ApiErrorBody, type ApiErrorCode } from "./status.js";
@@ -30,6 +40,8 @@ export interface RestDeps {
   readonly maxRateWaitMs?: number;
   /** For tests; 1 MiB by default. */
   readonly maxBodyBytes?: number;
+  /** Where the stored files are. Absent: there are none to serve. */
+  readonly files?: () => FilesConfig | undefined;
 }
 
 /** What a route needs to know about the token that asked. */
@@ -107,8 +119,31 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
       return call(request, response, entry, token);
     }
 
+    const file = /^\/api\/v1\/files\/([^/]+)\/([^/]+)$/.exec(path);
+    if (file !== null) {
+      if (method !== "GET" && method !== "HEAD") return fail(response, 405, "method_not_allowed", "Use GET.", { allow: "GET, HEAD" });
+      return download(request, response, token, file[1] as string, file[2] as string);
+    }
+
     return fail(response, 404, "not_found", "There is no such route.");
   };
+
+  /**
+   * A file a tool stored, for a token whose scope reaches it. Missing, expired,
+   * never existed and out of scope are one answer, so a token learns nothing
+   * about files it cannot have. The serving rules are the panel's own.
+   */
+  function download(request: IncomingMessage, response: ServerResponse, token: TokenView, area: string, ref: string): void {
+    const config = deps.files?.();
+    const found =
+      config === undefined || !FILE_AREA_PATTERN.test(area) || !FILE_REF_PATTERN.test(ref)
+        ? undefined
+        : locateStoredFile(config, area, ref, Date.now(), "stored");
+    if (found === undefined || !scopeAllowsFile(token.scope, area, found.meta.tool)) {
+      return fail(response, 404, "not_found", "There is no such file.");
+    }
+    sendStoredFile(request, response, found, HEADERS);
+  }
 
   async function call(request: IncomingMessage, response: ServerResponse, tool: CatalogueTool, token: TokenView): Promise<void> {
     if (!isJson(request.headers["content-type"])) {
@@ -135,6 +170,7 @@ export function createRestHandler(deps: RestDeps): (request: IncomingMessage, re
         data: result.data ?? null,
         ...(result.account === undefined ? {} : { account: result.account }),
         cached: result.cached,
+        ...(result.files === undefined ? {} : { files: result.files.map((file) => ({ ...file, path: `${API_PREFIX}/files/${file.area}/${file.ref}` })) }),
       });
     }
     const retryAfter = result.error.retryAfterMs;

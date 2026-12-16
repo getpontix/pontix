@@ -90,3 +90,23 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isList = (value: unknown): value is unknown[] => Array.isArray(value);
 const isScopeAccount = (value: unknown): value is string =>
   typeof value === "string" && (value === PRIMARY_RULE_ACCOUNT || isAccountName(value));
+
+/**
+ * Whether the scope may fetch a stored file, from its area and what was
+ * recorded when it was saved. The area is `<module>` for the primary account
+ * and `<module>@<account>` for another, so the module and the account are known;
+ * the tool is known only for files saved since it was recorded.
+ *
+ * Fails closed: a scope that narrows tools gets no file whose tool is not
+ * recorded, and one that narrows accounts gets only those of its accounts.
+ */
+export function scopeAllowsFile(scope: ApiTokenScope, area: string, savedByTool: string | undefined): boolean {
+  const at = area.indexOf("@");
+  const moduleId = at === -1 ? area : area.slice(0, at);
+  const slot = at === -1 ? "" : area.slice(at + 1);
+  const entry = moduleScope(scope, moduleId);
+  if (entry === undefined) return false;
+  if (entry.accounts !== undefined && !entry.accounts.some((account) => onSlot(account, slot))) return false;
+  if (entry.tools !== undefined && (savedByTool === undefined || !entry.tools.includes(savedByTool))) return false;
+  return true;
+}

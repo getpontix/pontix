@@ -31,7 +31,7 @@ describe("buildOpenApi", () => {
     );
     expect(checkDocument(doc)).toEqual([]);
     const paths = doc["paths"] as Record<string, Json>;
-    expect(Object.keys(paths)).toEqual(expect.arrayContaining(["/api/v1/tools/fuel_search", "/api/v1/tools/fuel_send", "/api/v1/tools/gcal_list"]));
+    expect(Object.keys(paths)).toEqual(expect.arrayContaining(["/api/v1/files/{area}/{ref}", "/api/v1/tools/fuel_search", "/api/v1/tools/fuel_send", "/api/v1/tools/gcal_list"]));
     const search = (paths["/api/v1/tools/fuel_search"] as Json)["post"] as Json;
     expect(search).toMatchObject({ operationId: "fuel_search", tags: ["fuel"], summary: "fuel_search does something." });
     expect(search["requestBody"]).toMatchObject({ required: true });

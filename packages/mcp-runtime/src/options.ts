@@ -1,5 +1,5 @@
 import type { SupervisorLike } from "./external/hub.js";
-import { PontixError, type FileStore, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type PermissionPolicy, type ThirdPartyConsent } from "@pontix/core";
+import { PontixError, type FileStore, type FilesConfig, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type PermissionPolicy, type ThirdPartyConsent } from "@pontix/core";
 
 /** Everything the server needs from the file store: one store per connector, and the sweep. */
 export interface FileStoreHost {
@@ -7,6 +7,11 @@ export interface FileStoreHost {
   readonly forModule: (adapterId: string, account?: string) => FileStore;
   /** Deletes what is past retention. Best effort: it never throws. Saves also sweep, at most once an hour, without waiting. */
   readonly sweep: () => Promise<void>;
+  /**
+   * Where the files are and how long they stay, for something that serves them
+   * (the REST download). Absent on a host that does not.
+   */
+  readonly serving?: () => FilesConfig;
 }
 
 /**

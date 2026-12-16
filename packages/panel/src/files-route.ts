@@ -1,7 +1,9 @@
 import { createReadStream, type ReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { pipeline } from "node:stream/promises";
-import { FILE_AREA_PATTERN, FILE_REF_PATTERN, locateStoredFile, type FilesConfig, type StoredFileKind } from "@pontix/core";
+import { FILE_AREA_PATTERN, FILE_REF_PATTERN, contentDisposition, locateStoredFile, sendStoredFile, type FilesConfig, type StoredFileKind } from "@pontix/core";
+
+// The rules for handing a file out live in core, where the REST API uses them too.
+export { contentDisposition };
 
 /** Where a stored file is served from. Behind the session gate. */
 export const FILES_PATH = /^\/files\/([^/]+)\/(?:(uploads)\/)?([^/]+)$/;
@@ -41,17 +43,6 @@ export function downloadHash(area: string, ref: string): string {
 }
 
 /**
- * `Content-Disposition` for a name that came from a stranger: always an
- * attachment, never inline, with an ASCII fallback for old clients and the real
- * name percent-encoded (RFC 8187) so no byte of it can end the header.
- */
-export function contentDisposition(name: string): string {
-  const fallback = name.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
-  const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
-}
-
-/**
  * Streams one stored file, or answers 404 for anything that is not a live one.
  * Every refusal reads the same on purpose: a caller learns nothing about which
  * refs exist.
@@ -70,22 +61,5 @@ export function serveStoredFile(
     response.end(JSON.stringify({ error: "no_file" }));
     return;
   }
-  // Whatever the sender claimed it is, it is bytes to save, never a page to
-  // render: no type to sniff, no script to run, even if it is opened in a tab.
-  response.setHeader("content-security-policy", "default-src 'none'; sandbox");
-  response.setHeader("cross-origin-resource-policy", "same-origin");
-  response.writeHead(200, {
-    "content-type": "application/octet-stream",
-    "content-disposition": contentDisposition(found.meta.name),
-    "content-length": String(found.blobSize),
-  });
-  if (request.method === "HEAD") {
-    response.end();
-    return;
-  }
-  // `pipeline` tears both ends down when either fails or closes early, so a
-  // client that goes away mid-download cannot leave the file descriptor open.
-  // A file gone between the lookup and the read (the sweep) lands here too: the
-  // headers are out, so the best that can be done is to end the response short.
-  pipeline(open(found.blobPath), response).catch(() => response.destroy());
+  sendStoredFile(request, response, found, {}, open);
 }

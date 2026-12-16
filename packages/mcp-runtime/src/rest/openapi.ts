@@ -66,6 +66,26 @@ export function buildOpenApi(tools: readonly CatalogueTool[], options: OpenApiOp
     },
   };
 
+  paths["/api/v1/files/{area}/{ref}"] = {
+    get: {
+      operationId: "downloadFile",
+      summary: "Download a file a tool stored",
+      description:
+        "The `area` and `ref` come from the `files` of a call's result. The file is sent as an attachment of unknown type. " +
+        "A token whose scope limits tools or accounts is given only the files of those tools and accounts; " +
+        "a file that is missing, expired or out of reach is a plain 404.",
+      tags: ["pontix"],
+      parameters: [
+        { name: "area", in: "path", required: true, schema: { type: "string" } },
+        { name: "ref", in: "path", required: true, schema: { type: "string" } },
+      ],
+      responses: {
+        "200": { description: "The bytes.", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
+        ...errorRefs(["401", "403", "404", "500"]),
+      },
+    },
+  };
+
   const used = new Set<string>(Object.keys(schemas));
   const tags = new Map<string, true>([["pontix", true]]);
   for (const tool of tools) {

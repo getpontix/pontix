@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   parseApiTokenScope,
   scopeAllowsAccount,
+  scopeAllowsFile,
   scopeLimitsAccounts,
   scopeSeesTool,
   type ApiTokenScope,
@@ -205,5 +206,35 @@ describe("api token scope", () => {
     const scope = parseApiTokenScope({ modules: { fuel: {} } }) as ApiTokenScope;
     expect(scopeSeesTool(scope, "constructor", "x")).toBe(false);
     expect(scopeSeesTool(scope, "toString", "x")).toBe(false);
+  });
+});
+
+describe("scopeAllowsFile", () => {
+  const scope = (value: unknown): ApiTokenScope => parseApiTokenScope(value) as ApiTokenScope;
+
+  it("reads the module and the account from the area, the primary being the bare module", () => {
+    const wide = scope({ modules: { telegram: {} } });
+    expect(scopeAllowsFile(wide, "telegram", undefined)).toBe(true);
+    expect(scopeAllowsFile(wide, "telegram@work", undefined)).toBe(true);
+    expect(scopeAllowsFile(wide, "wallapop", undefined)).toBe(false);
+    // A module that merely starts with the name is not the module.
+    expect(scopeAllowsFile(wide, "telegram2@work", undefined)).toBe(false);
+    expect(scopeAllowsFile(scope({ modules: "*" }), "anything@x", undefined)).toBe(true);
+  });
+
+  it("limits by account, strictly", () => {
+    const primary = scope({ modules: { telegram: { accounts: ["@primary"] } } });
+    expect(scopeAllowsFile(primary, "telegram", undefined)).toBe(true);
+    expect(scopeAllowsFile(primary, "telegram@work", undefined)).toBe(false);
+    const work = scope({ modules: { telegram: { accounts: ["work"] } } });
+    expect(scopeAllowsFile(work, "telegram@work", undefined)).toBe(true);
+    expect(scopeAllowsFile(work, "telegram", undefined)).toBe(false);
+  });
+
+  it("limits by tool and fails closed when the tool was not recorded", () => {
+    const tools = scope({ modules: { telegram: { tools: ["download_media"] } } });
+    expect(scopeAllowsFile(tools, "telegram", "download_media")).toBe(true);
+    expect(scopeAllowsFile(tools, "telegram", "other")).toBe(false);
+    expect(scopeAllowsFile(tools, "telegram", undefined)).toBe(false);
   });
 });

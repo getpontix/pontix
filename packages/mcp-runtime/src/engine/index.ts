@@ -22,3 +22,5 @@ export { qualifiedToolName } from "./names.js";
 export { parseWriteGrant, refusal, registrable, writeGrantedFor } from "./permissions.js";
 export type { CallingAccount, PermissionOptions, Refusal, ToolOrigin } from "./permissions.js";
 export { accountRefusal, restrictionFromScope, slotAsked, toolRefusal, viewFor } from "./restriction.js";
+export { collectSavedFiles, noteSavedFile, savingTool } from "./saved-files.js";
+export type { SavedFile } from "./saved-files.js";

@@ -10,6 +10,7 @@ import type { z } from "zod";
 import { withAccount } from "./account-argument.js";
 import { recordedCaller, type Caller, type FailureReason, type RecordedCaller } from "./caller.js";
 import { describeError } from "./describe-error.js";
+import { collectSavedFiles, type SavedFile } from "./saved-files.js";
 import { qualifiedToolName } from "./names.js";
 import { accountRefusal, slotAsked, toolRefusal } from "./restriction.js";
 import { refusal, type PermissionOptions, type Refusal, type ToolOrigin } from "./permissions.js";
@@ -105,6 +106,12 @@ export interface ToolSuccess {
    * MCP server's tool, which has no accounts.
    */
   readonly account?: string;
+  /**
+   * Files this call stored, for a caller that has to fetch them itself. Beside
+   * `data`, never in it: what a connector returns is not changed to say so.
+   * Absent when it stored none.
+   */
+  readonly files?: readonly SavedFile[];
 }
 
 export type ToolResult = ToolSuccess | ToolFailure;
@@ -306,7 +313,9 @@ async function run(
   } catch (error) {
     return fail(error);
   }
-  const execute = async (): Promise<unknown> => tool.execute(lease.session, input, lease.context);
+  const saved: SavedFile[] = [];
+  const execute = async (): Promise<unknown> =>
+    collectSavedFiles(tool.name, saved, () => tool.execute(lease.session, input, lease.context));
 
   // Everything from here on is inside the boundary that returns the lease: an
   // input no cache key can be made from must not keep a session borrowed.
@@ -328,7 +337,7 @@ async function run(
     // After the record: the call did succeed. A result that cannot be encoded
     // then becomes a second, failed event, as it always has.
     const json = JSON.stringify(data, null, 2) as string | undefined;
-    return { ok: true, data, json, cached: wasCached, account: target.name };
+    return { ok: true, data, json, cached: wasCached, account: target.name, ...(saved.length === 0 ? {} : { files: saved }) };
   } catch (error) {
     return fail(error);
   } finally {
