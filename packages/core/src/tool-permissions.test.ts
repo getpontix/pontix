@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DENY_EVERYTHING,
   NO_PERMISSIONS,
+  denyMatches,
   dropAccountGrants,
+  grantedBy,
+  matchingGrants,
+  onSlot,
+  parseWriteGrant,
+  writeGrantedFor,
   parsePermissions,
   permissionsKey,
   type ConnectorPermissions,
@@ -211,5 +217,64 @@ describe("dropAccountGrants", () => {
     const value = { wallapop: { allowWrites: [null, { tool: "a", account: "work" }, "junk"] } };
 
     expect(dropAccountGrants(value, "wallapop", "work")).toEqual({ wallapop: { allowWrites: [null, "junk"] } });
+  });
+});
+
+describe("matching", () => {
+  const names = { moduleId: "wallapop", qualifiedName: "wallapop_add_favorite", toolName: "add_favorite" };
+  const write = { readOnly: false };
+  const read = { readOnly: true };
+  const work = { slot: "work", primaryName: "main", legacyPrimary: false };
+  const primary = { slot: "", primaryName: "main", legacyPrimary: false };
+
+  it("binds @primary to the empty slot and a name to a non-primary account of that name", () => {
+    expect(onSlot("@primary", "")).toBe(true);
+    expect(onSlot("@primary", "work")).toBe(false);
+    expect(onSlot("work", "work")).toBe(true);
+    expect(onSlot("work", "")).toBe(false);
+  });
+
+  it("matches a deny by access, tool (own or prefixed name) and account, all together", () => {
+    expect(denyMatches({ access: "write" }, write, names, work)).toBe(true);
+    expect(denyMatches({ access: "write" }, read, names, work)).toBe(false);
+    expect(denyMatches({ access: "read" }, read, names, work)).toBe(true);
+    expect(denyMatches({ access: "third_party" }, write, names, work)).toBe(false);
+    expect(denyMatches({ access: "third_party" }, { readOnly: true, thirdPartyData: ["names"] }, names, work)).toBe(true);
+    expect(denyMatches({ tool: "add_favorite" }, write, names, work)).toBe(true);
+    expect(denyMatches({ tool: "wallapop_add_favorite" }, write, names, work)).toBe(true);
+    expect(denyMatches({ tool: "add" }, write, names, work)).toBe(false);
+    expect(denyMatches({}, read, names, work)).toBe(true);
+    expect(denyMatches({ tool: "add_favorite", account: "work" }, write, names, work)).toBe(true);
+    expect(denyMatches({ tool: "add_favorite", account: "other" }, write, names, work)).toBe(false);
+  });
+
+  it("lets an account rule say nothing about a listing, and a deny name the primary by its name", () => {
+    expect(denyMatches({ account: "work" }, write, names, undefined)).toBe(false);
+    expect(denyMatches({ account: "@primary" }, write, names, primary)).toBe(true);
+    expect(denyMatches({ account: "main" }, write, names, primary)).toBe(true);
+    expect(denyMatches({ account: "default" }, write, names, primary)).toBe(false);
+    expect(denyMatches({ account: "default" }, write, names, { ...primary, legacyPrimary: true })).toBe(true);
+    expect(denyMatches({ account: "main" }, write, names, work)).toBe(false);
+  });
+
+  it("finds a panel grant for one slot, or for any when none is known", () => {
+    const rules = connector({ allowWrites: [{ tool: "add_favorite", account: "work" }] });
+    expect(grantedBy(rules, names, "work")).toBe(true);
+    expect(grantedBy(rules, names, "")).toBe(false);
+    expect(grantedBy(rules, names, undefined)).toBe(true);
+    expect(grantedBy(rules, { ...names, toolName: "other" }, "work")).toBe(false);
+    expect(grantedBy(undefined, names, undefined)).toBe(false);
+  });
+
+  it("reads the --allow-writes flag by exact names and slots", () => {
+    expect(writeGrantedFor(names, "", true, "main")).toBe(true);
+    expect(writeGrantedFor(names, "", false, "main")).toBe(false);
+    expect(writeGrantedFor(names, "work", ["wallapop:work"], "main")).toBe(true);
+    expect(writeGrantedFor(names, "", ["wallapop:work"], "main")).toBe(false);
+    expect(writeGrantedFor(names, "", ["wallapop:main"], "main")).toBe(true);
+    expect(writeGrantedFor(names, "work", ["wallapop_add_favorite"], "main")).toBe(true);
+    expect(writeGrantedFor(names, "work", ["wallapop_add"], "main")).toBe(false);
+    expect(matchingGrants(names, ["wallapop:work", ":x"])).toEqual(["work"]);
+    expect(parseWriteGrant("wallapop:")).toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@ export * from "./http-mode.js";
 export { serveAdapters, buildServer } from "./server.js";
 export { qualifiedToolName } from "./tools.js";
 export { parseWriteGrant } from "./options.js";
+export { refusal, type CallingAccount, type PermissionOptions, type ToolOrigin } from "./engine/permissions.js";
 export type { ServeOptions, ModuleStatus, ThirdPartyConsent } from "./options.js";
 export { StatusReporter } from "./report.js";
 export type { CallEvent, StatusReport } from "./report.js";
