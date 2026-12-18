@@ -522,7 +522,40 @@ export interface Strings {
     readonly toolsMany: string;
     readonly needsConsent: string;
     readonly listingProblem: string;
-    readonly httpSoon: string;
+    readonly fUrl: string;
+    readonly fUrlHint: string;
+    readonly fHeaders: string;
+    readonly fHeadersHint: string;
+    readonly hNone: string;
+    readonly hAdd: string;
+    readonly hRemoveAria: string;
+    readonly hPrefix: string;
+    readonly hPrefixPlaceholder: string;
+    readonly hPrefixIs: string;
+    readonly urlChangeNote: string;
+    readonly fTransportHintRemote: string;
+    readonly remoteWarnTitle: string;
+    readonly remoteWarn: string;
+    readonly remoteAckLabel: string;
+    readonly errAckRemote: string;
+    readonly errUrl: string;
+    readonly errUrlSecret: string;
+    readonly errUrlQuery: string;
+    readonly errUrlScheme: string;
+    readonly errHeaderName: string;
+    readonly errHeaderReserved: string;
+    readonly errHeaderDuplicate: string;
+    readonly errHeaderSecretName: string;
+    readonly errHeaderSecretShared: string;
+    readonly errInvalidServer: string;
+    readonly testFailedDetail: string;
+    readonly testMissingSecret: string;
+    readonly testInvalidHeader: string;
+    readonly testRedirected: string;
+    readonly testAuthFailed: string;
+    readonly testTimeout: string;
+    readonly testUnavailable: string;
+    readonly testCouldNot: string;
     readonly formAddTitle: string;
     readonly formEditTitle: string;
     readonly fId: string;
@@ -1345,8 +1378,8 @@ export const STRINGS: Record<Locale, Strings> = {
     activitySourceConnector: "connector",
     mcp: {
       title: "MCP servers",
-      explain: "An MCP server is a small program, usually published by a service such as Dokploy, that gives your AI tools to use that service. Pontix downloads it, runs it and passes its tools on to your AI. You choose which tools to expose; tools that change things stay off until you confirm each one.",
-      notSandbox: "A server is third-party code that runs on this machine with your permissions. Pontix pins its version and checks its integrity, but this is not a sandbox: only add servers you trust.",
+      explain: "An MCP server gives your AI tools to use a service such as Dokploy or GitHub. It is either a small program that Pontix downloads and runs on this machine, or a server the service itself hosts at a URL, which Pontix connects to. Pontix passes its tools on to your AI. You choose which tools to expose; tools that change things stay off until you confirm each one.",
+      notSandbox: "A server you run here is third-party code with your permissions: Pontix pins its version and checks its integrity, but this is not a sandbox, so only add servers you trust. A remote server runs elsewhere, but it receives what your AI sends it, so add only services you trust with that data.",
       loading: "Reading the MCP servers...",
       loadFailed: "Could not read the MCP servers.",
       add: "Add MCP server",
@@ -1370,14 +1403,47 @@ export const STRINGS: Record<Locale, Strings> = {
       toolsMany: "{n} tools",
       needsConsent: "Needs your confirmation before it is served: {a}. Open Test connection to review and confirm.",
       listingProblem: "Tool list: {a}",
-      httpSoon: "Connecting to a server that runs elsewhere is not available yet; this one cannot be edited or tested.",
+      fUrl: "Address (URL)",
+      fUrlHint: "The MCP address the service publishes, such as https://mcp.example.com/mcp. It must start with https:// (http:// only for this machine) and carry no ? or #: tokens go in headers. A redirect is refused, so give the final address.",
+      fHeaders: "Headers",
+      fHeadersHint: "Sent with every request, usually a token the service asks for. Mark tokens as Secret: they are stored encrypted and never shown again. Pontix sets headers such as Content-Type itself.",
+      hNone: "No headers.",
+      hAdd: "Add header",
+      hRemoveAria: "Remove header {a}",
+      hPrefix: "Prefix",
+      hPrefixPlaceholder: "Prefix, e.g. Bearer ",
+      hPrefixIs: "prefix: {a}",
+      urlChangeNote: "Changing the address clears the last test; test the connection again to review the tools.",
+      fTransportHintRemote: "Nothing is installed here: Pontix connects to the address you give it and sends it your AI's calls. Tokens go in headers, never in the address.",
+      remoteWarnTitle: "Your data goes to this service.",
+      remoteWarn: "Pontix sends your AI's tool calls, with their arguments, to this service, and passes its tool descriptions and results back to your AI. No code from the service runs on this machine. Add only services you trust with that data.",
+      remoteAckLabel: "I understand, and I trust this service",
+      errAckRemote: "Confirm that you trust this service.",
+      errUrl: "Enter a full address, such as https://mcp.example.com/mcp.",
+      errUrlSecret: "Do not put a user name or password in the address: use a header.",
+      errUrlQuery: "The address cannot have ? or #. Put a token in a header instead.",
+      errUrlScheme: "Use https://. http:// is only allowed for localhost.",
+      errHeaderName: "Use a header name such as Authorization or X-Api-Key.",
+      errHeaderReserved: "Pontix sets this header itself. Choose another name.",
+      errHeaderDuplicate: "This header is used twice (names ignore case).",
+      errHeaderSecretName: "A secret header's name must start with a letter and use only letters, digits, hyphens and underscores.",
+      errHeaderSecretShared: "Two secret headers would be stored under the same name (a hyphen counts as an underscore). Rename one.",
+      errInvalidServer: "The panel did not accept these settings.",
+      testFailedDetail: "{a} ({b})",
+      testMissingSecret: "A header's secret is not stored. Edit the server and enter it again.",
+      testInvalidHeader: "A header's value cannot be sent as it is (for example, it has a line break). Edit the server and enter it again.",
+      testRedirected: "The server redirected Pontix to another address. Pontix does not follow redirects, because that would hand your headers to another site. Edit the server and use the address it redirects to.",
+      testAuthFailed: "The service rejected the credentials. Check the token in your headers.",
+      testTimeout: "The service did not answer in time.",
+      testUnavailable: "The service could not be reached.",
+      testCouldNot: "The test could not be completed.",
       formAddTitle: "Add an MCP server",
       formEditTitle: "Edit {a}",
       fId: "Name",
       fIdHint: "A short name you choose, such as dokploy. Its tools appear to your AI as dokploy_<tool>. Lowercase letters, digits and dashes, starting with a letter.",
       fTransport: "Where the MCP program runs",
       transportStdio: "On this machine: Pontix downloads it from npm and runs it",
-      transportHttp: "The service offers its own MCP server at a URL (not available yet)",
+      transportHttp: "The service hosts its own MCP server at a URL: Pontix connects to it",
       fPackage: "npm package",
       fPackageHint: "The name the program is published under on npmjs.com, such as @dokploy/mcp. The service's documentation gives it.",
       fTransportHint: "This is about the small MCP program, not your service. Your service can live anywhere: the program reaches it over the network, at the URL you give it under Settings below. Almost every MCP server, Dokploy's included, runs on this machine.",
@@ -1427,7 +1493,7 @@ export const STRINGS: Record<Locale, Strings> = {
       errExists: "A server with that id already exists.",
       errUnknownField: "The panel did not accept one of the fields for this kind of server.",
       errNoStore: "This panel cannot store secrets: set PONTIX_SECRET_KEY.",
-      errSecretName: "That name cannot be used for a stored secret.",
+      errSecretName: "That name cannot be used for a stored secret. Use letters, digits, hyphens and underscores, starting with a letter.",
       errConfigUnreadable: "panel.json cannot be read, so nothing was changed.",
       errConnectors: "Could not check which connectors are installed. Try again.",
       errNetwork: "The panel did not answer.",
@@ -2182,8 +2248,8 @@ export const STRINGS: Record<Locale, Strings> = {
     activitySourceConnector: "conector",
     mcp: {
       title: "Servidores MCP",
-      explain: "Un servidor MCP es un pequeño programa, normalmente publicado por un servicio como Dokploy, que da a tu IA herramientas para usar ese servicio. Pontix lo descarga, lo ejecuta y pasa sus herramientas a tu IA. Tú eliges qué herramientas exponer; las que cambian cosas quedan apagadas hasta que confirmes cada una.",
-      notSandbox: "Un servidor es código de terceros que se ejecuta en esta máquina con tus permisos. Pontix fija su versión y comprueba su integridad, pero no es un entorno aislado: añade solo servidores de confianza.",
+      explain: "Un servidor MCP da a tu IA herramientas para usar un servicio como Dokploy o GitHub. Puede ser un pequeño programa que Pontix descarga y ejecuta en esta máquina, o un servidor que el propio servicio aloja en una URL y al que Pontix se conecta. Pontix pasa sus herramientas a tu IA. Tú eliges qué herramientas exponer; las que cambian cosas quedan apagadas hasta que confirmes cada una.",
+      notSandbox: "Un servidor que ejecutas aquí es código de terceros con tus permisos: Pontix fija su versión y comprueba su integridad, pero no es un entorno aislado, así que añade solo servidores de confianza. Un servidor remoto se ejecuta en otro sitio, pero recibe lo que tu IA le envía: añade solo servicios en los que confíes con esos datos.",
       loading: "Leyendo los servidores MCP...",
       loadFailed: "No se pudieron leer los servidores MCP.",
       add: "Añadir servidor MCP",
@@ -2207,14 +2273,47 @@ export const STRINGS: Record<Locale, Strings> = {
       toolsMany: "{n} herramientas",
       needsConsent: "Necesita tu confirmación antes de servirse: {a}. Abre Probar conexión para revisarlas y confirmarlas.",
       listingProblem: "Lista de herramientas: {a}",
-      httpSoon: "Conectarse a un servidor que se ejecuta en otro sitio aún no está disponible; este no se puede editar ni probar.",
+      fUrl: "Dirección (URL)",
+      fUrlHint: "La dirección MCP que publica el servicio, como https://mcp.example.com/mcp. Debe empezar por https:// (http:// solo para esta máquina) y no llevar ? ni #: los tokens van en cabeceras. Se rechaza cualquier redirección, así que da la dirección final.",
+      fHeaders: "Cabeceras",
+      fHeadersHint: "Se envían con cada petición, normalmente un token que pide el servicio. Marca los tokens como Secreto: se guardan cifrados y no se vuelven a mostrar. Pontix pone él mismo cabeceras como Content-Type.",
+      hNone: "Sin cabeceras.",
+      hAdd: "Añadir cabecera",
+      hRemoveAria: "Quitar la cabecera {a}",
+      hPrefix: "Prefijo",
+      hPrefixPlaceholder: "Prefijo, p. ej. Bearer ",
+      hPrefixIs: "prefijo: {a}",
+      urlChangeNote: "Al cambiar la dirección se borra la última prueba; prueba la conexión de nuevo para revisar las herramientas.",
+      fTransportHintRemote: "No se instala nada aquí: Pontix se conecta a la dirección que le des y le envía las llamadas de tu IA. Los tokens van en cabeceras, nunca en la dirección.",
+      remoteWarnTitle: "Tus datos van a este servicio.",
+      remoteWarn: "Pontix envía a este servicio las llamadas de tu IA a sus herramientas, con sus argumentos, y devuelve a tu IA las descripciones de herramientas y los resultados que el servicio responde. Ningún código del servicio se ejecuta en esta máquina. Añade solo servicios en los que confíes con esos datos.",
+      remoteAckLabel: "Lo entiendo y confío en este servicio",
+      errAckRemote: "Confirma que confías en este servicio.",
+      errUrl: "Escribe una dirección completa, como https://mcp.example.com/mcp.",
+      errUrlSecret: "No pongas usuario ni contraseña en la dirección: usa una cabecera.",
+      errUrlQuery: "La dirección no puede llevar ? ni #. Pon el token en una cabecera.",
+      errUrlScheme: "Usa https://. http:// solo se permite para localhost.",
+      errHeaderName: "Usa un nombre de cabecera como Authorization o X-Api-Key.",
+      errHeaderReserved: "Pontix pone esta cabecera él mismo. Elige otro nombre.",
+      errHeaderDuplicate: "Esta cabecera está repetida (los nombres no distinguen mayúsculas).",
+      errHeaderSecretName: "El nombre de una cabecera secreta debe empezar por una letra y usar solo letras, dígitos, guiones y guiones bajos.",
+      errHeaderSecretShared: "Dos cabeceras secretas se guardarían con el mismo nombre (un guion cuenta como guion bajo). Cambia el nombre de una.",
+      errInvalidServer: "El panel no aceptó estos ajustes.",
+      testFailedDetail: "{a} ({b})",
+      testMissingSecret: "Falta guardar el secreto de una cabecera. Edita el servidor y escríbelo de nuevo.",
+      testInvalidHeader: "El valor de una cabecera no se puede enviar tal cual (por ejemplo, tiene un salto de línea). Edita el servidor y escríbelo de nuevo.",
+      testRedirected: "El servidor redirigió a Pontix a otra dirección. Pontix no sigue redirecciones, porque entregaría tus cabeceras a otro sitio. Edita el servidor y usa la dirección a la que redirige.",
+      testAuthFailed: "El servicio rechazó las credenciales. Revisa el token de tus cabeceras.",
+      testTimeout: "El servicio no respondió a tiempo.",
+      testUnavailable: "No se pudo llegar al servicio.",
+      testCouldNot: "No se pudo completar la prueba.",
       formAddTitle: "Añadir un servidor MCP",
       formEditTitle: "Editar {a}",
       fId: "Nombre",
       fIdHint: "Un nombre corto que eliges, como dokploy. Tu IA verá sus herramientas como dokploy_<herramienta>. Minúsculas, dígitos y guiones, empezando por una letra.",
       fTransport: "Dónde se ejecuta el programa MCP",
       transportStdio: "En esta máquina: Pontix lo descarga de npm y lo ejecuta",
-      transportHttp: "El servicio ofrece su propio servidor MCP en una URL (aún no disponible)",
+      transportHttp: "El servicio aloja su propio servidor MCP en una URL: Pontix se conecta a él",
       fPackage: "Paquete de npm",
       fPackageHint: "El nombre con el que el programa está publicado en npmjs.com, como @dokploy/mcp. Lo indica la documentación del servicio.",
       fTransportHint: "Se refiere al pequeño programa MCP, no a tu servicio. Tu servicio puede estar en cualquier sitio: el programa lo alcanza por la red, en la URL que le das en Configuración, más abajo. Casi todos los servidores MCP, incluido el de Dokploy, se ejecutan en esta máquina.",
@@ -2264,7 +2363,7 @@ export const STRINGS: Record<Locale, Strings> = {
       errExists: "Ya existe un servidor con ese id.",
       errUnknownField: "El panel no aceptó uno de los campos para este tipo de servidor.",
       errNoStore: "Este panel no puede guardar secretos: define PONTIX_SECRET_KEY.",
-      errSecretName: "Ese nombre no se puede usar para un secreto guardado.",
+      errSecretName: "Ese nombre no se puede usar para un secreto guardado. Usa letras, dígitos, guiones y guiones bajos, empezando por una letra.",
       errConfigUnreadable: "No se puede leer panel.json, así que no se cambió nada.",
       errConnectors: "No se pudo comprobar qué conectores están instalados. Inténtalo de nuevo.",
       errNetwork: "El panel no respondió.",

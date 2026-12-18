@@ -1,7 +1,7 @@
 import { esc } from "../format.js";
 import { MCP_CATALOG, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
 import { format as fmt, type Strings } from "../i18n.js";
-import { refusalText } from "../mcp-controller.js";
+import { refusalText, testFailureText } from "../mcp-controller.js";
 import {
   descriptionText,
   groupCount,
@@ -10,7 +10,8 @@ import {
   titleText,
   toolGroups,
   needsConfirmation,
-  runsNewCode,
+  needsAck,
+  rowsOfForm,
   visibleTools,
   changedTools,
   type McpEnvRow,
@@ -55,7 +56,17 @@ function fieldError(t: Strings["mcp"], form: McpForm, field: string): string {
   return key === undefined ? "" : `<span class="ferr" role="alert" id="mcp-err-${esc(field)}">${esc(t[key])}</span>`;
 }
 
+/** The prefix box of a header's secret: free text, with `Bearer ` offered. Its trailing space matters, so nothing trims it. */
+function prefixInput(t: Strings["mcp"], row: McpEnvRow): string {
+  const k = row.key;
+  return (
+    `<label class="sr" for="mcp-env-prefix-${k}">${esc(t.hPrefix)}</label>` +
+    `<input id="mcp-env-prefix-${k}" data-env-prefix="${k}" list="mcp-prefix-options" value="${esc(row.prefix)}" placeholder="${esc(t.hPrefixPlaceholder)}" autocomplete="off" spellcheck="false">`
+  );
+}
+
 function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
+  const headers = form.transport === "http";
   const k = row.key;
   const err = fieldError(t, form, `env:${k}`);
   const described = err === "" ? "" : ` aria-invalid="true" aria-describedby="mcp-err-env:${k}"`;
@@ -64,14 +75,15 @@ function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
     return (
       `<div class="envrow" data-env-row="${k}">` +
       `<label class="sr" for="mcp-env-name-${k}">${esc(t.envName)}</label>` +
-      `<input id="mcp-env-name-${k}" data-env-name="${k}" value="${esc(row.name)}" placeholder="API_KEY" autocomplete="off" spellcheck="false"${described}>` +
+      `<input id="mcp-env-name-${k}" data-env-name="${k}" value="${esc(row.name)}" placeholder="${headers ? "Authorization" : "API_KEY"}" autocomplete="off" spellcheck="false"${described}>` +
       `<label class="sr" for="mcp-env-kind-${k}">${esc(t.envKind)}</label>` +
       `<select id="mcp-env-kind-${k}" data-env-kind="${k}"><option value="value"${row.kind === "value" ? " selected" : ""}>${esc(t.envKindValue)}</option>` +
       `<option value="secret"${row.kind === "secret" ? " selected" : ""}>${esc(t.envKindSecret)}</option></select>` +
       `<label class="sr" for="mcp-env-value-${k}">${esc(t.envValue)}</label>` +
       `<input id="mcp-env-value-${k}" data-env-value="${k}" type="${row.kind === "secret" ? "password" : "text"}" ` +
       `${row.kind === "secret" ? 'autocomplete="new-password" ' : 'autocomplete="off" '}value="${esc(row.value)}"${described}>` +
-      `<button type="button" class="quiet narrow" data-env-drop="${k}" aria-label="${esc(fmt(t.envRemoveAria, { a: row.name === "" ? t.envName : row.name }))}">${esc(t.envRemove)}</button>` +
+      `${headers && row.kind === "secret" ? prefixInput(t, row) : ""}` +
+      `<button type="button" class="quiet narrow" data-env-drop="${k}" aria-label="${esc(fmt(headers ? t.hRemoveAria : t.envRemoveAria, { a: row.name === "" ? t.envName : row.name }))}">${esc(t.envRemove)}</button>` +
       `${err}</div>`
     );
   }
@@ -87,16 +99,19 @@ function envRow(t: Strings["mcp"], form: McpForm, row: McpEnvRow): string {
       `<div class="envrow" data-env-row="${k}">${name}` +
       `<label class="sr" for="mcp-env-value-${k}">${esc(fmt(t.envValueOf, { a: row.name }))}</label>` +
       `<input id="mcp-env-value-${k}" data-env-value="${k}" value="${esc(row.value)}" autocomplete="off"${described}>` +
-      `<button type="button" class="quiet narrow" data-env-clear="${k}" aria-label="${esc(fmt(t.envRemoveAria, { a: row.name }))}">${esc(t.envRemove)}</button>${err}</div>`
+      `<button type="button" class="quiet narrow" data-env-clear="${k}" aria-label="${esc(fmt(headers ? t.hRemoveAria : t.envRemoveAria, { a: row.name }))}">${esc(t.envRemove)}</button>${err}</div>`
     );
   }
   // A saved secret: whether it is set, and nothing else. Replace opens an empty password box.
-  const status = `<span class="${row.secretSet ? "set" : "unset"}">${esc(row.secretSet ? t.envIsSet : t.envNotSet)}</span>`;
+  const status =
+    `<span class="${row.secretSet ? "set" : "unset"}">${esc(row.secretSet ? t.envIsSet : t.envNotSet)}</span>` +
+    (headers && row.action !== "replace" && row.prefix !== "" ? `<span class="faint">${esc(fmt(t.hPrefixIs, { a: row.prefix }))}</span>` : "");
   if (row.action === "replace") {
     return (
       `<div class="envrow" data-env-row="${k}">${name}${status}` +
       `<label class="sr" for="mcp-env-value-${k}">${esc(fmt(t.envNewSecretOf, { a: row.name }))}</label>` +
       `<input id="mcp-env-value-${k}" data-env-value="${k}" type="password" autocomplete="new-password" value="${esc(row.value)}"${described}>` +
+      `${headers ? prefixInput(t, row) : ""}` +
       `<button type="button" class="quiet narrow" data-env-keep="${k}">${esc(t.cancel)}</button>${err}</div>`
     );
   }
@@ -117,12 +132,16 @@ function textField(t: Strings["mcp"], form: McpForm, name: string, label: string
   );
 }
 
-/** The third-party warning and the checkbox that acknowledges it; both forms use it as is. */
+/**
+ * The acknowledgement and the checkbox that gives it; the catalog form uses it as is. A package is
+ * code that runs here; a remote server runs none here, so what is acknowledged is the data it is sent.
+ */
 function ackMarkup(t: Strings["mcp"], form: McpForm): string {
+  const remote = form.transport === "http";
   return (
-    `<div class="note warn" role="note"><strong>${esc(t.codeWarnTitle)}</strong> ${esc(t.codeWarn)}</div>` +
+    `<div class="note warn" role="note"><strong>${esc(remote ? t.remoteWarnTitle : t.codeWarnTitle)}</strong> ${esc(remote ? t.remoteWarn : t.codeWarn)}</div>` +
     `<label class="check"><input type="checkbox" data-mcp-ack${form.ack ? " checked" : ""}` +
-    `${form.errors["ack"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-ack"'}> ${esc(t.ackLabel)}</label>` +
+    `${form.errors["ack"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-ack"'}> ${esc(remote ? t.remoteAckLabel : t.ackLabel)}</label>` +
     fieldError(t, form, "ack")
   );
 }
@@ -138,9 +157,25 @@ function formMarkup(state: AppState, form: McpForm): string {
   if (form.catalog !== null) return catalogFormMarkup(state, form, form.catalog);
   const t = stringsFor(state).mcp;
   const add = form.mode === "add";
+  const remote = form.transport === "http";
   const field = (name: string, label: string, value: string, extra = "", hint = "") => textField(t, form, name, label, value, extra, hint);
-  const rows = form.env.map((row) => envRow(t, form, row)).join("");
-  const ack = runsNewCode(form) ? ackMarkup(t, form) : "";
+  const rows = rowsOfForm(form).map((row) => envRow(t, form, row)).join("");
+  const ack = needsAck(form) ? ackMarkup(t, form) : "";
+  // A saved server's transport is fixed: the radios only show it.
+  const radio = (value: "stdio" | "http", label: string) =>
+    `<label class="check"><input type="radio" name="mcp-transport" data-mcp-transport="${value}" value="${value}"${form.transport === value ? " checked" : ""}${add ? "" : " disabled"}> ${esc(label)}</label>`;
+  const settings = remote
+    ? field("url", t.fUrl, form.url, ' placeholder="https://mcp.example.com/mcp"', t.fUrlHint) +
+      `<fieldset class="envset"><legend>${esc(t.fHeaders)}</legend><p class="hint inline">${esc(t.fHeadersHint)}</p>${rows === "" ? `<p class="hint inline">${esc(t.hNone)}</p>` : rows}` +
+      `<datalist id="mcp-prefix-options"><option value="Bearer "></option></datalist>` +
+      `<button type="button" class="quiet narrow" data-env-add>${esc(t.hAdd)}</button></fieldset>` +
+      (add ? "" : `<p class="hint">${esc(t.urlChangeNote)}</p>`)
+    : field("package", t.fPackage, form.package, ' placeholder="@scope/package"', t.fPackageHint) +
+      field("version", t.fVersion, form.version, ' placeholder="1.2.3"', t.fVersionHint) +
+      field("bin", t.fBin, form.bin, "", t.fBinHint) +
+      `<fieldset class="envset"><legend>${esc(t.fEnv)}</legend><p class="hint inline">${esc(t.fEnvHint)}</p>${rows === "" ? `<p class="hint inline">${esc(t.envNone)}</p>` : rows}` +
+      `<button type="button" class="quiet narrow" data-env-add>${esc(t.envAdd)}</button></fieldset>` +
+      (add ? "" : `<p class="hint">${esc(t.versionChangeNote)}</p>`);
   return (
     `<form class="mform" data-mcp-form="${add ? "add" : esc(form.id)}" novalidate aria-label="${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}">` +
     `<h2>${esc(add ? t.formAddTitle : fmt(t.formEditTitle, { a: form.id }))}</h2>` +
@@ -148,15 +183,11 @@ function formMarkup(state: AppState, form: McpForm): string {
     (add ? field("id", t.fId, form.id, ' maxlength="40"', t.fIdHint) : "") +
     `<div class="kv"><span class="k" id="mcp-transport-label">${esc(t.fTransport)}</span>` +
     `<div role="radiogroup" aria-labelledby="mcp-transport-label" class="transports">` +
-    `<label class="check"><input type="radio" name="mcp-transport" value="stdio" checked> ${esc(t.transportStdio)}</label>` +
-    `<label class="check"><input type="radio" name="mcp-transport" value="http" disabled> ${esc(t.transportHttp)}</label></div></div>` +
-    `<p class="hint">${esc(t.fTransportHint)}</p>` +
-    field("package", t.fPackage, form.package, ' placeholder="@scope/package"', t.fPackageHint) +
-    field("version", t.fVersion, form.version, ' placeholder="1.2.3"', t.fVersionHint) +
-    field("bin", t.fBin, form.bin, "", t.fBinHint) +
-    `<fieldset class="envset"><legend>${esc(t.fEnv)}</legend><p class="hint inline">${esc(t.fEnvHint)}</p>${rows === "" ? `<p class="hint inline">${esc(t.envNone)}</p>` : rows}` +
-    `<button type="button" class="quiet narrow" data-env-add>${esc(t.envAdd)}</button></fieldset>` +
-    (add ? "" : `<p class="hint">${esc(t.versionChangeNote)}</p>`) +
+    radio("stdio", t.transportStdio) +
+    radio("http", t.transportHttp) +
+    `</div></div>` +
+    `<p class="hint">${esc(remote ? t.fTransportHintRemote : t.fTransportHint)}</p>` +
+    settings +
     ack +
     formButtons(t, form) +
     `</form>`
@@ -325,7 +356,7 @@ function testMarkup(state: AppState, server: McpServerView, test: McpTestState):
   const outcome = test.outcome;
   if (outcome === undefined) return "";
   if (!outcome.ok) {
-    return `<p class="note" role="alert">${esc(fmt(t.testFailed, { a: outcome.error.code, b: outcome.error.message }))}</p>`;
+    return `<p class="note" role="alert">${esc(testFailureText(stringsFor(state), outcome.error))}</p>`;
   }
   // A remote server has no package, so nothing to pin.
   const integrity = outcome.integrity;
@@ -354,7 +385,6 @@ function card(state: AppState, server: McpServerView): string {
   const editing = form !== null && form.mode === "edit" && form.id === server.id;
   const { label, lamp } = stateOf(t, server);
   const live = server.status;
-  const http = server.transport !== "stdio";
   const test = state.mcp.tests[server.id];
   const id = esc(server.id);
   const tools = live?.toolCount ?? 0;
@@ -372,11 +402,10 @@ function card(state: AppState, server: McpServerView): string {
     (needs.length === 0
       ? ""
       : `<p class="note" role="status">${esc(fmt(t.needsConsent, { a: needs.join(", ") }))}</p>`) +
-    (http ? `<p class="hint">${esc(t.httpSoon)}</p>` : "") +
     (editing && form !== null
       ? formMarkup(state, form)
-      : `<div class="macts"><button type="button" class="quiet narrow" data-mcp-edit="${id}"${http ? " disabled" : ""}>${esc(t.edit)}</button>` +
-        `<button type="button" class="quiet narrow" data-mcp-test="${id}"${http || test?.phase === "running" ? " disabled" : ""}>${esc(t.test)}</button>` +
+      : `<div class="macts"><button type="button" class="quiet narrow" data-mcp-edit="${id}">${esc(t.edit)}</button>` +
+        `<button type="button" class="quiet narrow" data-mcp-test="${id}"${test?.phase === "running" ? " disabled" : ""}>${esc(t.test)}</button>` +
         `<button type="button" class="quiet narrow" data-mcp-remove="${id}" aria-label="${esc(fmt(t.removeAria, { a: server.id }))}">${esc(t.remove)}</button></div>`) +
     (test === undefined ? "" : testMarkup(state, server, test)) +
     `</article>`

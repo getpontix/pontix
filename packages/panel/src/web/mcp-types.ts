@@ -64,6 +64,46 @@ export const EXACT_VERSION =
 export const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 export const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** An RFC 9110 header field name, as the server's rule reads it. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** What the secret store can hold as a name, once a header's hyphens are read as underscores. */
+const HEADER_SECRET_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+/** Headers the transport or the protocol own; the server refuses them too. */
+const RESERVED_HEADERS: ReadonlySet<string> = new Set([
+  "host",
+  "content-length",
+  "content-type",
+  "accept",
+  "connection",
+  "transfer-encoding",
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "last-event-id",
+]);
+
+/** The name a header's secret is stored under: the header's name with `-` read as `_` (`X-Api-Key` is `X_Api_Key`). */
+export function headerSecretName(header: string): string {
+  return header.replaceAll("-", "_");
+}
+
+/**
+ * Why a remote server's address is not acceptable, as a key of the `mcp`
+ * strings, or undefined when it is. The server's own rules, said before sending:
+ * https (or http to this machine), no sign-in in the address, no query or fragment.
+ */
+export function urlProblem(value: string): "errUrl" | "errUrlSecret" | "errUrlQuery" | "errUrlScheme" | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "errUrl";
+  }
+  if (url.username !== "" || url.password !== "") return "errUrlSecret";
+  if (url.search !== "" || url.hash !== "" || value.includes("?") || value.includes("#")) return "errUrlQuery";
+  if (url.protocol === "https:") return undefined;
+  const loopback = url.hostname === "localhost" || url.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(url.hostname);
+  return url.protocol === "http:" && loopback ? undefined : "errUrlScheme";
+}
 
 export interface McpEnvRow {
   /** Identifies the row across redraws; the name can be edited. */
@@ -79,16 +119,24 @@ export interface McpEnvRow {
   readonly secretSet: boolean;
   /** For an existing secret: leave it, type a new one, or remove it. For a value row, `clear` removes it. */
   action: "keep" | "replace" | "clear";
+  /** Headers only: text put before a secret's value, such as `Bearer `. Empty for none. */
+  prefix: string;
 }
 
 export interface McpForm {
   readonly mode: "add" | "edit";
+  /** Where the server runs: fixed when editing. */
+  transport: "stdio" | "http";
   id: string;
+  /** The address of a remote server. */
+  url: string;
+  /** What a remote server is sent with every request. Rows share their keys with `env`. */
+  headers: McpEnvRow[];
   package: string;
   version: string;
   bin: string;
   env: McpEnvRow[];
-  /** The owner's acknowledgement that this installs and runs third-party code. */
+  /** The owner's acknowledgement: that a package is third-party code that will run here, or that a remote vendor is sent the AI's calls. */
   ack: boolean;
   /** Field errors by field, each a key of the `mcp` strings. */
   errors: Record<string, string>;
@@ -104,7 +152,7 @@ export interface McpForm {
 }
 
 export function newForm(): McpForm {
-  return { mode: "add", id: "", package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1, catalog: null, values: {} };
+  return { mode: "add", transport: "stdio", id: "", url: "", headers: [], package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1, catalog: null, values: {} };
 }
 
 /** The short form for a catalog entry: the name and the defaults are filled in, nothing else is. */
@@ -119,19 +167,28 @@ export function catalogForm(entry: CatalogEntry): McpForm {
   };
 }
 
-export function editForm(server: McpServerView): McpForm {
-  const env: McpEnvRow[] = Object.entries(server.env ?? {}).map(([name, ref], index) => ({
-    key: index + 1,
+function rowsOf(refs: Readonly<Record<string, McpRef>> | undefined, from: number): McpEnvRow[] {
+  return Object.entries(refs ?? {}).map(([name, ref], index) => ({
+    key: from + index,
     name,
     kind: ref.kind,
     value: ref.kind === "value" ? ref.value : "",
     existing: ref.kind,
     secretSet: ref.kind === "secret" && ref.set,
     action: "keep",
+    prefix: ref.kind === "secret" ? (ref.prefix ?? "") : "",
   }));
+}
+
+export function editForm(server: McpServerView): McpForm {
+  const env = rowsOf(server.env, 1);
+  const headers = rowsOf(server.headers, env.length + 1);
   return {
     mode: "edit",
+    transport: server.transport,
     id: server.id,
+    url: server.url ?? "",
+    headers,
     package: server.package ?? "",
     version: server.version ?? "",
     bin: server.bin ?? "",
@@ -141,32 +198,76 @@ export function editForm(server: McpServerView): McpForm {
     refusal: null,
     saving: false,
     original: server,
-    nextKey: env.length + 1,
+    nextKey: env.length + headers.length + 1,
     catalog: null,
     values: {},
   };
 }
 
 export function newRow(form: McpForm): McpEnvRow {
-  const row: McpEnvRow = { key: form.nextKey, name: "", kind: "value", value: "", existing: null, secretSet: false, action: "replace" };
+  const row: McpEnvRow = { key: form.nextKey, name: "", kind: "value", value: "", existing: null, secretSet: false, action: "replace", prefix: "" };
   form.nextKey += 1;
   return row;
 }
 
-/** Whether saving would run different code than is saved now: a new server, or another package or version. */
+/** Whether saving would run different code than is saved now: a new package server, or another package or version. A remote server runs none here. */
 export function runsNewCode(form: McpForm): boolean {
+  if (form.transport === "http") return false;
   return form.mode === "add" || form.package.trim() !== form.original?.package || form.version.trim() !== form.original?.version;
 }
 
+/** Whether the owner must acknowledge before saving: new code to run here, or a remote vendor that is not the saved one. */
+export function needsAck(form: McpForm): boolean {
+  if (form.transport === "http") return form.mode === "add" || form.url.trim() !== form.original?.url;
+  return runsNewCode(form);
+}
+
+/** The rows of the list this form edits: the headers of a remote server, else the variables. */
+export function rowsOfForm(form: McpForm): McpEnvRow[] {
+  return form.transport === "http" ? form.headers : form.env;
+}
+
 /** The rows that will be sent: a row without a name is a blank the owner never filled. */
-function activeRows(form: McpForm): McpEnvRow[] {
-  return form.env.filter((row) => row.existing !== null || row.name.trim() !== "");
+function activeRows(rows: readonly McpEnvRow[]): McpEnvRow[] {
+  return rows.filter((row) => row.existing !== null || row.name.trim() !== "");
+}
+
+/** Whether the row will hold a secret once saved. */
+function endsAsSecret(row: McpEnvRow): boolean {
+  return row.existing === "secret" && row.action !== "replace" ? true : row.kind === "secret";
+}
+
+/** The header rows' errors: a name that is a token, not Pontix's own, not repeated, and for a secret one the store can hold. */
+function headerErrors(form: McpForm, errors: Record<string, string>): void {
+  const seen = new Set<string>();
+  const stored = new Map<string, number>();
+  for (const row of activeRows(form.headers)) {
+    const field = `env:${row.key}`;
+    const name = row.name.trim();
+    if (row.action === "clear") continue;
+    const lower = name.toLowerCase();
+    if (!HEADER_NAME.test(name)) errors[field] = "errHeaderName";
+    else if (RESERVED_HEADERS.has(lower)) errors[field] = "errHeaderReserved";
+    else if (seen.has(lower)) errors[field] = "errHeaderDuplicate";
+    else if (endsAsSecret(row) && !HEADER_SECRET_NAME.test(headerSecretName(name))) errors[field] = "errHeaderSecretName";
+    else if (endsAsSecret(row) && stored.has(headerSecretName(name))) errors[field] = "errHeaderSecretShared";
+    else if (row.action === "replace" && row.kind === "secret" && row.value === "") errors[field] = "errEnvSecret";
+    seen.add(lower);
+    if (endsAsSecret(row)) stored.set(headerSecretName(name), row.key);
+  }
 }
 
 /** Field errors, keyed by field (`id`, `package`, `version`, `bin`, `ack`, `env:<key>`); empty when the form can be sent. */
 export function validateForm(form: McpForm): Record<string, string> {
   const errors: Record<string, string> = {};
   if (form.mode === "add" && !SERVER_ID.test(form.id.trim())) errors["id"] = "errId";
+  if (form.transport === "http") {
+    const problem = urlProblem(form.url.trim());
+    if (problem !== undefined) errors["url"] = problem;
+    if (needsAck(form) && !form.ack) errors["ack"] = "errAckRemote";
+    headerErrors(form, errors);
+    return errors;
+  }
   if (form.catalog !== null) {
     // The package, version and integrity are the entry's and were checked with the catalog; only what the owner types is.
     for (const field of form.catalog.env) {
@@ -180,7 +281,7 @@ export function validateForm(form: McpForm): Record<string, string> {
   if (form.bin.trim() !== "" && !BIN_NAME.test(form.bin.trim())) errors["bin"] = "errBin";
   if (runsNewCode(form) && !form.ack) errors["ack"] = "errAck";
   const seen = new Set<string>();
-  for (const row of activeRows(form)) {
+  for (const row of activeRows(form.env)) {
     const field = `env:${row.key}`;
     const name = row.name.trim();
     if (row.action === "clear") continue;
@@ -192,15 +293,28 @@ export function validateForm(form: McpForm): Record<string, string> {
   return errors;
 }
 
-type EnvBody = Record<string, { value: string } | { secretValue: string } | null>;
+type EnvBody = Record<string, { value: string } | { secretValue: string; prefix?: string } | null>;
+
+/** What a typed row sends: a header's prefix goes with its secret, and only when there is one. */
+function entryOf(row: McpEnvRow, headers: boolean): { value: string } | { secretValue: string; prefix?: string } {
+  if (row.kind !== "secret") return { value: row.value };
+  return { secretValue: row.value, ...(headers && row.prefix !== "" ? { prefix: row.prefix } : {}) };
+}
 
 /** The body of `POST /api/mcp-servers`. */
 export function addBody(form: McpForm): Record<string, unknown> {
   if (form.catalog !== null) return catalogBody(form, form.catalog);
+  if (form.transport === "http") {
+    const headers: EnvBody = {};
+    for (const row of activeRows(form.headers)) {
+      if (row.action !== "clear") headers[row.name.trim()] = entryOf(row, true);
+    }
+    return { id: form.id.trim(), transport: "http", url: form.url.trim(), ...(Object.keys(headers).length === 0 ? {} : { headers }) };
+  }
   const env: EnvBody = {};
-  for (const row of activeRows(form)) {
+  for (const row of activeRows(form.env)) {
     if (row.action === "clear") continue;
-    env[row.name.trim()] = row.kind === "secret" ? { secretValue: row.value } : { value: row.value };
+    env[row.name.trim()] = entryOf(row, false);
   }
   return {
     id: form.id.trim(),
@@ -242,27 +356,39 @@ export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, 
 export function editBody(form: McpForm): Record<string, unknown> {
   const original = form.original;
   const body: Record<string, unknown> = {};
+  if (form.transport === "http") {
+    if (form.url.trim() !== original?.url) body["url"] = form.url.trim();
+    const headers = changedRows(form.headers, original?.headers, true);
+    if (Object.keys(headers).length > 0) body["headers"] = headers;
+    return body;
+  }
   if (form.package.trim() !== original?.package) body["package"] = form.package.trim();
   if (form.version.trim() !== original?.version) body["version"] = form.version.trim();
   if (form.bin.trim() !== (original?.bin ?? "")) body["bin"] = form.bin.trim() === "" ? null : form.bin.trim();
-  const env: EnvBody = {};
-  for (const row of form.env) {
+  const env = changedRows(form.env, original?.env, false);
+  if (Object.keys(env).length > 0) body["env"] = env;
+  return body;
+}
+
+/** What differs in a list of variables or headers: a new or changed entry as itself, a removed one as `null`, an untouched one not at all. */
+function changedRows(rows: readonly McpEnvRow[], saved: Readonly<Record<string, McpRef>> | undefined, headers: boolean): EnvBody {
+  const out: EnvBody = {};
+  for (const row of rows) {
     const name = row.name.trim();
     if (row.existing === null) {
       if (name === "" || row.action === "clear") continue;
-      env[name] = row.kind === "secret" ? { secretValue: row.value } : { value: row.value };
+      out[name] = entryOf(row, headers);
       continue;
     }
-    if (row.action === "clear") env[row.name] = null;
+    if (row.action === "clear") out[row.name] = null;
     else if (row.existing === "value") {
-      const before = original?.env?.[row.name];
+      const before = saved?.[row.name];
       // A literal that was not touched is not sent; one that became a secret is.
-      if (row.kind === "secret") env[row.name] = { secretValue: row.value };
-      else if (before?.kind !== "value" || before.value !== row.value) env[row.name] = { value: row.value };
-    } else if (row.action === "replace") env[row.name] = row.kind === "value" ? { value: row.value } : { secretValue: row.value };
+      if (row.kind === "secret") out[row.name] = entryOf(row, headers);
+      else if (before?.kind !== "value" || before.value !== row.value) out[row.name] = { value: row.value };
+    } else if (row.action === "replace") out[row.name] = entryOf(row, headers);
   }
-  if (Object.keys(env).length > 0) body["env"] = env;
-  return body;
+  return out;
 }
 
 // -- The tool picker ---------------------------------------------------------------

@@ -18,6 +18,8 @@ export interface ReceivedRequest {
 export interface UpstreamOptions {
   /** Refuses any request whose Authorization header is not exactly this, with a 401. */
   readonly requireAuthorization?: string;
+  /** Refuses any request that lacks this header (name in lower case), with a 401. */
+  readonly requireHeader?: { readonly name: string; readonly value: string };
   /** Answers every request with this redirect, and nothing else. */
   readonly redirectTo?: string;
 }
@@ -46,6 +48,10 @@ export async function startUpstream(options: UpstreamOptions = {}): Promise<Upst
       res.writeHead(401, { "content-type": "text/plain" }).end("unauthorized");
       return;
     }
+    if (options.requireHeader !== undefined && req.headers[options.requireHeader.name] !== options.requireHeader.value) {
+      res.writeHead(401, { "content-type": "text/plain" }).end("unauthorized");
+      return;
+    }
     if (req.method !== "POST") {
       // No event stream and no session to close: the client treats 405 as "not offered".
       res.writeHead(405).end();
@@ -54,7 +60,13 @@ export async function startUpstream(options: UpstreamOptions = {}): Promise<Upst
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
-      const message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id?: number; method: string; params?: { protocolVersion?: string } };
+      let message: { id?: number; method: string; params?: { protocolVersion?: string } };
+      try {
+        message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as typeof message;
+      } catch {
+        res.writeHead(400, { "content-type": "text/plain" }).end("bad request");
+        return;
+      }
       if (message.id === undefined) {
         // A notification: accepted, nothing to say.
         res.writeHead(202).end();

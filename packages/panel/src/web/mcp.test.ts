@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { McpApi, McpResult } from "./mcp-api.js";
-import { createMcpController } from "./mcp-controller.js";
+import { createMcpController, refusalText, testFailureText } from "./mcp-controller.js";
 import { LOCALES } from "./i18n.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
 import { MCP_CATALOG } from "./mcp-catalog.js";
@@ -10,9 +10,13 @@ import {
   catalogForm,
   editBody,
   editForm,
+  needsAck,
+  runsNewCode,
+  urlProblem,
   groupCount,
   newForm,
   newPicker,
+  newRow,
   pickerSummary,
   toolGroups,
   validateForm,
@@ -102,7 +106,9 @@ describe("add form", () => {
     const html = mcpView(state);
     expect(html).toContain("Third-party code.");
     expect(html).toContain("data-mcp-ack");
-    expect(html).toContain("disabled> The service offers its own MCP server at a URL");
+    // Both ways to add a server are on offer: the remote one is no longer "not available yet".
+    expect(html).toContain('value="http"> The service hosts its own MCP server at a URL');
+    expect(html).not.toContain("not available yet");
     // Each field explains itself, and the transport hint says it is about the program, not the service.
     expect(html).toContain("This is about the small MCP program, not your service.");
     expect(html).toContain("such as @dokploy/mcp");
@@ -115,14 +121,14 @@ describe("add form", () => {
     Object.assign(form, { id: "docs", package: "@acme/docs", version: "^1.0.0", ack: true });
     expect(validateForm(form)).toEqual({ version: "errVersion" });
     form.version = "1.0.0";
-    form.env.push({ key: 9, name: "bad name", kind: "secret", value: "", existing: null, secretSet: false, action: "replace" });
+    form.env.push({ key: 9, name: "bad name", kind: "secret", value: "", existing: null, secretSet: false, action: "replace", prefix: "" });
     expect(validateForm(form)).toEqual({ "env:9": "errEnvName" });
   });
   it("builds the body with secrets as secretValue", () => {
     const form = newForm();
     Object.assign(form, { id: "docs", package: "@acme/docs", version: "1.0.0", bin: "docs", ack: true });
-    form.env.push({ key: 1, name: "TOKEN", kind: "secret", value: "s3", existing: null, secretSet: false, action: "replace" });
-    form.env.push({ key: 2, name: "MODE", kind: "value", value: "x", existing: null, secretSet: false, action: "replace" });
+    form.env.push({ key: 1, name: "TOKEN", kind: "secret", value: "s3", existing: null, secretSet: false, action: "replace", prefix: "" });
+    form.env.push({ key: 2, name: "MODE", kind: "value", value: "x", existing: null, secretSet: false, action: "replace", prefix: "" });
     expect(addBody(form)).toEqual({ id: "docs", transport: "stdio", package: "@acme/docs", version: "1.0.0", bin: "docs", env: { TOKEN: { secretValue: "s3" }, MODE: { value: "x" } } });
   });
   it("edit sends only what changed and never an untouched secret", () => {
@@ -502,7 +508,7 @@ describe("a typed secret in a new row", () => {
   it("survives a redraw", () => {
     const state = stateWith();
     state.mcp.form = newForm();
-    state.mcp.form.env.push({ key: 1, name: "TOKEN", kind: "secret", value: "typed", existing: null, secretSet: false, action: "replace" });
+    state.mcp.form.env.push({ key: 1, name: "TOKEN", kind: "secret", value: "typed", existing: null, secretSet: false, action: "replace", prefix: "" });
     expect(mcpView(state)).toMatch(/type="password" autocomplete="new-password" value="typed"/);
   });
 });
@@ -529,6 +535,357 @@ describe("a form closed while saving", () => {
     expect(state.mcp.tests["docs"]).toBeUndefined();
     expect(state.mcp.pickers["docs"]).toBeUndefined();
     expect(redraw).toHaveBeenCalled();
+  });
+});
+
+// -- Remote (HTTP) servers -----------------------------------------------------------
+
+const REMOTE: McpServerView = {
+  id: "gh",
+  enabled: true,
+  transport: "http",
+  tools: {},
+  url: "https://mcp.example.com/mcp",
+  headers: { Authorization: { kind: "secret", set: true, prefix: "Bearer " }, "X-Org": { kind: "value", value: "acme" } },
+  status: { state: "ready", tools: [], toolCount: 2, needsConsent: [] },
+};
+
+function remoteForm() {
+  const form = newForm();
+  form.transport = "http";
+  return form;
+}
+
+function headerRow(form: ReturnType<typeof newForm>, over: Partial<ReturnType<typeof newRow>>) {
+  const row = { ...newRow(form), ...over };
+  form.headers.push(row);
+  return row;
+}
+
+describe("remote server: address rules", () => {
+  it("accepts https and http to this machine only", () => {
+    for (const ok of ["https://mcp.example.com/mcp", "http://localhost:7800/mcp", "http://127.0.0.1/mcp", "http://127.5.5.5:1/x", "http://[::1]:9/mcp"]) {
+      expect(urlProblem(ok), ok).toBeUndefined();
+    }
+    expect(urlProblem("http://mcp.example.com/mcp")).toBe("errUrlScheme");
+    expect(urlProblem("ftp://mcp.example.com")).toBe("errUrlScheme");
+    expect(urlProblem("not a url")).toBe("errUrl");
+    expect(urlProblem("")).toBe("errUrl");
+  });
+  it("refuses a query, a fragment (even an empty one) and a sign-in in the address", () => {
+    expect(urlProblem("https://mcp.example.com/mcp?token=x")).toBe("errUrlQuery");
+    expect(urlProblem("https://mcp.example.com/mcp?")).toBe("errUrlQuery");
+    expect(urlProblem("https://mcp.example.com/mcp#frag")).toBe("errUrlQuery");
+    expect(urlProblem("https://me:pw@mcp.example.com/mcp")).toBe("errUrlSecret");
+    expect(urlProblem("https://me@mcp.example.com/mcp")).toBe("errUrlSecret");
+  });
+});
+
+describe("remote server: the add form", () => {
+  it("shows the address and headers, no package fields, and enables the remote radio", () => {
+    const state = stateWith();
+    state.mcp.form = remoteForm();
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-f="url"');
+    expect(html).toContain("data-env-add");
+    expect(html).toContain("Add header");
+    expect(html).not.toContain('data-mcp-f="package"');
+    expect(html).toMatch(/value="http" checked>/);
+    expect(html).not.toMatch(/data-mcp-transport="http"[^>]*disabled/);
+  });
+  it("words the acknowledgement about data, not code, and keeps the package wording for a package", () => {
+    const state = stateWith();
+    state.mcp.form = remoteForm();
+    const remote = mcpView(state);
+    expect(remote).toContain("Your data goes to this service.");
+    expect(remote).toContain("sends your AI&#39;s tool calls, with their arguments");
+    expect(remote).toContain("No code from the service runs on this machine");
+    expect(remote).toContain("I understand, and I trust this service");
+    expect(remote).not.toContain("Third-party code.");
+    expect(remote).not.toContain("I trust this package");
+    state.mcp.form = newForm();
+    const local = mcpView(state);
+    expect(local).toContain("Third-party code.");
+    expect(local).toContain("I understand, and I trust this package");
+    expect(local).not.toContain("Your data goes to this service.");
+  });
+  it("words it in Spanish with tú", () => {
+    const state = stateWith(LIST, "es");
+    state.mcp.form = remoteForm();
+    const html = mcpView(state);
+    expect(html).toContain("Tus datos van a este servicio.");
+    expect(html).toContain("Lo entiendo y confío en este servicio");
+    expect(html).not.toMatch(/\busted\b/i);
+  });
+  it("does not ask for the npm acknowledgement for a remote server", () => {
+    const form = remoteForm();
+    expect(runsNewCode(form)).toBe(false);
+    Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp" });
+    expect(validateForm(form)).toEqual({ ack: "errAckRemote" });
+    form.ack = true;
+    expect(validateForm(form)).toEqual({});
+    // Not a package server's fields: nothing about a package is checked.
+    expect(validateForm(form)).not.toHaveProperty("package");
+  });
+  it("checks the id and the address before sending", () => {
+    const form = remoteForm();
+    form.ack = true;
+    expect(validateForm(form)).toEqual({ id: "errId", url: "errUrl" });
+    Object.assign(form, { id: "gh", url: "http://mcp.example.com/mcp" });
+    expect(validateForm(form)).toEqual({ url: "errUrlScheme" });
+  });
+  it("refuses a header name that is not a name, one Pontix sets itself (any case), and a repeat (any case)", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });
+    const bad = headerRow(form, { name: "Bad Name" });
+    const reserved = headerRow(form, { name: "Content-Type" });
+    const reservedLower = headerRow(form, { name: "mcp-session-id" });
+    const first = headerRow(form, { name: "X-Org" });
+    const again = headerRow(form, { name: "x-org" });
+    expect(validateForm(form)).toEqual({
+      [`env:${bad.key}`]: "errHeaderName",
+      [`env:${reserved.key}`]: "errHeaderReserved",
+      [`env:${reservedLower.key}`]: "errHeaderReserved",
+      [`env:${again.key}`]: "errHeaderDuplicate",
+    });
+    expect(first.key).not.toBe(again.key);
+  });
+  it("refuses every reserved header the server refuses", () => {
+    for (const name of ["Host", "Content-Length", "Content-Type", "Accept", "Connection", "Transfer-Encoding", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-Id"]) {
+      const form = remoteForm();
+      Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });
+      const row = headerRow(form, { name });
+      expect(validateForm(form), name).toEqual({ [`env:${row.key}`]: "errHeaderReserved" });
+    }
+  });
+  it("lets a hyphenated header be a secret, and refuses two that would be stored under one name", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });
+    headerRow(form, { name: "X-Api-Key", kind: "secret", value: "k" });
+    expect(validateForm(form)).toEqual({});
+    const clash = headerRow(form, { name: "X_Api_Key", kind: "secret", value: "j" });
+    expect(validateForm(form)).toEqual({ [`env:${clash.key}`]: "errHeaderSecretShared" });
+    // As a plain value nothing is stored, so the two names do not clash.
+    clash.kind = "value";
+    expect(validateForm(form)).toEqual({});
+  });
+  it("refuses a secret header whose name still does not fit the store, and an empty secret", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });
+    const dotted = headerRow(form, { name: "X.Key", kind: "secret", value: "k" });
+    const empty = headerRow(form, { name: "Authorization", kind: "secret", value: "" });
+    expect(validateForm(form)).toEqual({ [`env:${dotted.key}`]: "errHeaderSecretName", [`env:${empty.key}`]: "errEnvSecret" });
+    // A plain value may have a name the store could not hold.
+    dotted.kind = "value";
+    expect(validateForm(form)).toEqual({ [`env:${empty.key}`]: "errEnvSecret" });
+  });
+  it("builds the add body with secrets as secretValue, the prefix only on a secret, and blank rows left out", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: " gh ", url: " https://mcp.example.com/mcp ", ack: true });
+    headerRow(form, { name: "Authorization", kind: "secret", value: "tok", prefix: "Bearer " });
+    headerRow(form, { name: "X-Api-Key", kind: "secret", value: "k2" });
+    headerRow(form, { name: "X-Org", kind: "value", value: "acme", prefix: "ignored " });
+    headerRow(form, { name: "  ", kind: "value", value: "" });
+    expect(addBody(form)).toEqual({
+      id: "gh",
+      transport: "http",
+      url: "https://mcp.example.com/mcp",
+      headers: { Authorization: { secretValue: "tok", prefix: "Bearer " }, "X-Api-Key": { secretValue: "k2" }, "X-Org": { value: "acme" } },
+    });
+  });
+  it("sends no headers key when there are none", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "gh", url: "https://mcp.example.com/mcp" });
+    expect(addBody(form)).toEqual({ id: "gh", transport: "http", url: "https://mcp.example.com/mcp" });
+  });
+  it("switches between the two kinds of server without losing what was typed, and asks again to acknowledge", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openAdd();
+    ctl.openCustom();
+    Object.assign(state.mcp.form!, { package: "@a/b", ack: true });
+    ctl.setTransport("http");
+    expect(state.mcp.form).toMatchObject({ transport: "http", package: "@a/b", ack: false });
+    ctl.addRow();
+    expect(state.mcp.form!.headers).toHaveLength(1);
+    expect(state.mcp.form!.env).toHaveLength(0);
+    ctl.setTransport("stdio");
+    ctl.addRow();
+    expect(state.mcp.form!.env).toHaveLength(1);
+    ctl.removeNewRow(state.mcp.form!.headers[0]!.key);
+    expect(state.mcp.form!.headers).toHaveLength(0);
+  });
+  it("shows a secret header's prefix box only for a secret, with Bearer on offer, and keeps what was typed", () => {
+    const state = stateWith();
+    state.mcp.form = remoteForm();
+    const row = headerRow(state.mcp.form, { name: "Authorization", kind: "value" });
+    expect(mcpView(state)).not.toContain("data-env-prefix");
+    row.kind = "secret";
+    row.prefix = "Bearer ";
+    const html = mcpView(state);
+    expect(html).toContain(`data-env-prefix="${row.key}"`);
+    expect(html).toContain('value="Bearer "');
+    expect(html).toContain('<option value="Bearer ">');
+  });
+  it("saves through the API with the built body, and shows a refusal translated", async () => {
+    const add = vi.fn().mockResolvedValue({ ok: true, value: { server: REMOTE } });
+    const { ctl, state } = controller(fakeApi({ add }));
+    ctl.openAdd();
+    ctl.openCustom();
+    ctl.setTransport("http");
+    Object.assign(state.mcp.form!, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });
+    await ctl.submitForm();
+    expect(add).toHaveBeenCalledWith({ id: "gh", transport: "http", url: "https://mcp.example.com/mcp" }, null);
+    expect(state.mcp.list?.servers.some((server) => server.id === "gh")).toBe(true);
+  });
+});
+
+describe("remote server: edit", () => {
+  it("lists the headers as set / value, with the saved prefix, and never a value", () => {
+    const state = stateWith({ ...LIST, servers: [REMOTE] });
+    state.mcp.form = editForm(REMOTE);
+    const html = mcpView(state);
+    expect(html).toContain('value="https://mcp.example.com/mcp"');
+    expect(html).toContain(">set<");
+    expect(html).toContain("prefix: Bearer ");
+    expect(html).toContain('value="acme"');
+    expect(html).not.toMatch(/type="password"[^>]*value="[^"]+"/);
+    // The kind of server is fixed.
+    expect(html).toMatch(/data-mcp-transport="http" value="http" checked disabled/);
+    // Nothing to acknowledge while the address stays.
+    expect(html).not.toContain("data-mcp-ack");
+  });
+  it("sends nothing when nothing changed, and does not send an untouched secret", () => {
+    const form = editForm(REMOTE);
+    expect(editBody(form)).toEqual({});
+    expect(validateForm(form)).toEqual({});
+  });
+  it("sends a new address, a replaced secret with its prefix, an added header, a changed value and null for a removed one", () => {
+    const form = editForm(REMOTE);
+    form.url = "https://mcp2.example.com/mcp";
+    const auth = form.headers.find((row) => row.name === "Authorization")!;
+    auth.action = "replace";
+    auth.value = "new-token";
+    const org = form.headers.find((row) => row.name === "X-Org")!;
+    org.action = "clear";
+    headerRow(form, { name: "X-Team", kind: "value", value: "core" });
+    expect(editBody(form)).toEqual({
+      url: "https://mcp2.example.com/mcp",
+      headers: { Authorization: { secretValue: "new-token", prefix: "Bearer " }, "X-Org": null, "X-Team": { value: "core" } },
+    });
+    org.action = "keep";
+    org.value = "other";
+    expect(editBody(form).headers).toMatchObject({ "X-Org": { value: "other" } });
+  });
+  it("lets the prefix change along with a new secret value, and asks for no new secret to change nothing else", () => {
+    const form = editForm(REMOTE);
+    const auth = form.headers.find((row) => row.name === "Authorization")!;
+    auth.action = "replace";
+    auth.value = "t";
+    auth.prefix = "Token ";
+    expect(editBody(form)).toEqual({ headers: { Authorization: { secretValue: "t", prefix: "Token " } } });
+    auth.prefix = "";
+    expect(editBody(form)).toEqual({ headers: { Authorization: { secretValue: "t" } } });
+  });
+  it("requires the acknowledgement again when the address changes, about data", () => {
+    const form = editForm(REMOTE);
+    form.url = "https://other.example.com/mcp";
+    expect(needsAck(form)).toBe(true);
+    expect(validateForm(form)).toEqual({ ack: "errAckRemote" });
+    form.ack = true;
+    expect(validateForm(form)).toEqual({});
+  });
+  it("opens the edit form for a remote server and drops its test when the address changes", async () => {
+    const edit = vi.fn().mockResolvedValue({ ok: true, value: { server: { ...REMOTE, url: "https://other.example.com/mcp" } } });
+    const state = stateWith({ ...LIST, servers: [REMOTE] });
+    const { ctl } = controller(fakeApi({ edit }), state);
+    ctl.openEdit("gh");
+    expect(state.mcp.form).toMatchObject({ mode: "edit", transport: "http", url: "https://mcp.example.com/mcp" });
+    state.mcp.tests["gh"] = { phase: "done", runId: "r", outcome: { ...DONE, integrity: undefined } as never, pinning: false };
+    state.mcp.pickers["gh"] = newPicker(TOOLS);
+    ctl.syncForm({ url: "https://other.example.com/mcp", package: "", version: "", bin: "", ack: true, rows: state.mcp.form!.headers.map(({ key, name, kind, value, prefix }) => ({ key, name, kind, value, prefix })) });
+    await ctl.submitForm();
+    expect(edit).toHaveBeenCalledWith("gh", { url: "https://other.example.com/mcp" }, null);
+    expect(state.mcp.tests["gh"]).toBeUndefined();
+    expect(state.mcp.pickers["gh"]).toBeUndefined();
+  });
+});
+
+describe("remote server: card and test", () => {
+  it("enables Edit and Test and no longer says it cannot be edited", () => {
+    const html = mcpView(stateWith({ ...LIST, servers: [REMOTE] }));
+    expect(html).toContain("https://mcp.example.com/mcp");
+    expect(html).toMatch(/data-mcp-edit="gh">/);
+    expect(html).toMatch(/data-mcp-test="gh">/);
+    expect(html).not.toContain("cannot be edited or tested");
+    expect(html).not.toContain("not available yet");
+  });
+  it("keeps Test off only while a test runs", () => {
+    const state = stateWith({ ...LIST, servers: [REMOTE] });
+    state.mcp.tests["gh"] = { phase: "running", pinning: false };
+    expect(mcpView(state)).toMatch(/data-mcp-test="gh" disabled>/);
+  });
+  it("shows a success without integrity: no integrity row, no pin button, and the picker", async () => {
+    const { integrity: _integrity, ...noIntegrity } = DONE;
+    const answers = [{ state: "done", runId: "r", ...noIntegrity }];
+    const api = fakeApi({
+      startTest: () => Promise.resolve({ ok: true, value: { runId: "r", state: "running" } }),
+      testResult: () => Promise.resolve({ ok: true, value: answers.shift() as never }),
+    });
+    const state = stateWith({ ...LIST, servers: [REMOTE] });
+    const { ctl } = controller(api, state);
+    await ctl.startTest("gh");
+    const html = mcpView(state);
+    expect(html).toContain("Server: Docs v1.2.3");
+    expect(html).toContain("2 tools");
+    expect(html).not.toContain("data-pin");
+    expect(html).not.toContain("Integrity");
+    expect(html).toContain('data-tool="read_a"');
+    // And Pin does nothing for it.
+    const edit = vi.fn();
+    const again = controller(fakeApi({ edit }), state);
+    await again.ctl.pin("gh");
+    expect(edit).not.toHaveBeenCalled();
+  });
+  it("translates each code a remote test answers with, and keeps the panel's detail", () => {
+    const t = stringsFor(emptyState("en"));
+    const cases: [string, string, string][] = [
+      ["missing_secret", 'The secret "mcp.gh.Authorization" for the Authorization header is not set.', "A header's secret is not stored"],
+      ["invalid_header", "The Authorization header cannot be sent.", "cannot be sent as it is"],
+      ["upstream_changed", "The server redirected to https://other.example.com.", "Pontix does not follow redirects"],
+      ["auth_failed", "The server answered 401.", "rejected the credentials"],
+      ["timeout", "The server did not answer in time.", "did not answer in time"],
+      ["upstream_unavailable", "Could not reach it.", "could not be reached"],
+      ["test_failed", "The test could not be completed.", "could not be completed"],
+    ];
+    for (const [code, message, words] of cases) {
+      const text = testFailureText(t, { code, message });
+      expect(text, code).toContain(words);
+      expect(text, code).toContain(message);
+      expect(text, code).not.toContain(`(${code})`);
+    }
+    // A code with no words of its own keeps the generic line.
+    expect(testFailureText(t, { code: "weird", message: "x" })).toBe("The test failed (weird): x");
+  });
+  it("shows the redirect's target in the card, escaped", async () => {
+    const state = stateWith({ ...LIST, servers: [REMOTE] });
+    state.mcp.tests["gh"] = {
+      phase: "done",
+      runId: "r",
+      outcome: { ok: false, error: { code: "upstream_changed", message: "Redirected to <b>https://evil.example</b>." } },
+      pinning: false,
+    };
+    const html = mcpView(state);
+    expect(html).toContain("&lt;b&gt;https://evil.example&lt;/b&gt;");
+    expect(html).not.toContain("<b>https://evil");
+  });
+  it("translates the refusals a remote form can meet, in both languages", () => {
+    for (const locale of LOCALES) {
+      const t = stringsFor(emptyState(locale));
+      expect(refusalText(t, "bad_secret_name", "")).toBe(t.mcp.errSecretName);
+      expect(refusalText(t, "no_credential_store", "")).toBe(t.mcp.errNoStore);
+      expect(refusalText(t, "invalid_server", "headers would share one stored secret.")).toBe(`${t.mcp.errInvalidServer} headers would share one stored secret.`);
+      expect(refusalText(t, "invalid_server", "")).toBe(t.mcp.errInvalidServer);
+    }
   });
 });
 

@@ -667,35 +667,52 @@ export class McpServersApi {
     if (!isRecord(requested)) throw new McpApiError(400, `bad_${field}`, `${field} must be an object.`);
     for (const [name, raw] of Object.entries(requested)) {
       const previous = existing.get(name);
+      // The store name of the secret a name held before, which is what must go with it.
+      const held = previous !== undefined && "secret" in previous ? mcpSecretName(id, previous.secret) : undefined;
       if (raw === null) {
         if (!editing) throw new McpApiError(400, `bad_${field}`, `${field}.${name} cannot be cleared on a new server.`);
         result.delete(name);
-        if (previous !== undefined && "secret" in previous) plan.forget.add(name);
+        if (held !== undefined) plan.forget.add(held);
         continue;
       }
       const entry = readEntry(field, name, raw);
       if ("value" in entry) {
         result.set(name, { value: entry.value });
         // A name that held a secret and now holds a plain value must not leave the secret behind.
-        if (previous !== undefined && "secret" in previous) plan.forget.add(name);
+        if (held !== undefined) plan.forget.add(held);
         continue;
       }
       if (this.#options.secrets === undefined) {
         throw new McpApiError(501, "no_credential_store", "This panel has nowhere to keep a secret; set PONTIX_SECRET_KEY.");
       }
-      // The secret is stored under the header's own name, so the name must be one the store can hold;
-      // saying so now beats a store error halfway through the request.
-      if (field === "headers" && !MCP_HEADER_SECRET_NAME.test(name)) {
+      // A header's secret is stored under its name with `-` read as `_` (`X-Api-Key` is `X_Api_Key`), since
+      // the store only holds letters, digits and underscores; saying so now beats a store error halfway through.
+      const secretName = field === "headers" ? name.replaceAll("-", "_") : name;
+      if (field === "headers" && !MCP_HEADER_SECRET_NAME.test(secretName)) {
         throw new McpApiError(
           400,
           "bad_secret_name",
-          `The ${name} header cannot hold a stored secret: its name must start with a letter and use only letters, digits and underscores (up to 64).`,
+          `The ${name} header cannot hold a stored secret: its name must start with a letter and use only letters, digits, hyphens and underscores (up to 64).`,
         );
       }
-      plan.set.set(name, entry.secretValue);
-      result.set(name, { secret: mcpSecretKey(id, name), ...(entry.prefix === undefined ? {} : { prefix: entry.prefix }) });
+      plan.set.set(secretName, entry.secretValue);
+      result.set(name, { secret: mcpSecretKey(id, secretName), ...(entry.prefix === undefined ? {} : { prefix: entry.prefix }) });
     }
+    if (field === "headers") this.#refuseSharedSecret(result);
     return result;
+  }
+
+  /** Two headers cannot share one stored secret (`X-Api-Key` and `X_Api_Key` both read `X_Api_Key`): replacing one would change the other. */
+  #refuseSharedSecret(headers: ReadonlyMap<string, Ref>): void {
+    const owner = new Map<string, string>();
+    for (const [name, entry] of headers) {
+      if (!("secret" in entry)) continue;
+      const other = owner.get(entry.secret);
+      if (other !== undefined) {
+        throw new McpApiError(400, "invalid_server", `The ${other} and ${name} headers would share one stored secret; rename one of them.`);
+      }
+      owner.set(entry.secret, name);
+    }
   }
 
   /**
