@@ -392,6 +392,47 @@ describe("pontix login --io=json against a self-hosted server", () => {
   });
 });
 
+describe("a refused server address, in the language of the prompt", () => {
+  it("is said in Spanish, from the code core gives, and asked for again", async () => {
+    const h = harness();
+    const t = terminal(["http://ci.example.com", "https://ci.example.com/a\\b", "https://ci.example.com"], "es");
+    expect(await login(h, t, async () => TOKEN)).toBe(0);
+    expect(t.said).toContain("La dirección del servidor debe empezar por https://. No se admite http sin cifrar.");
+    expect(t.said.join("\n")).toMatch(/barras invertidas/);
+    expect(t.said.join("\n")).not.toMatch(/must start with|not allowed/i);
+    expect(store.get("ci", "serverUrl")).toBe("https://ci.example.com/");
+  });
+
+  it("is said in English by core's own message when the prompt is English", async () => {
+    const h = harness();
+    const t = terminal(["http://ci.example.com", "https://ci.example.com"], "en");
+    expect(await login(h, t, async () => TOKEN)).toBe(0);
+    expect(t.said.join("\n")).toMatch(/must start with https:\/\//);
+  });
+
+  it("explains a saved address that is no longer acceptable in Spanish too", async () => {
+    store.set("ci", "serverUrl", "http://old.example.com/");
+    const lines: string[] = [];
+    const output = new Writable({
+      write(chunk, _e, done) {
+        lines.push(...String(chunk).split("\n").filter((line) => line !== ""));
+        done();
+      },
+    });
+    const w = { input: new PassThrough(), lines, output };
+    const code = await runLogin(["ci"], ["--io=json"], {
+      env: {},
+      jsonLogin: () => createJsonLogin({ input: w.input, output: w.output, locale: "es" }),
+      captureField: async () => TOKEN,
+      loadAdapter: async () => adapter(),
+      openStore: () => store,
+    });
+    expect(code).toBe(1);
+    expect(w.lines.join("\n")).toContain("La dirección del servidor debe empezar por https://");
+    expect(w.lines.join("\n")).toContain("Guarda una dirección nueva");
+  });
+});
+
 describe("the browser capture of a text token", () => {
   type Handler = (arg?: unknown) => void;
   class FakePage {
