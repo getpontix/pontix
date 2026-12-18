@@ -82,10 +82,14 @@ describe("a remote server through the hub", () => {
 
     const before = first.received.length;
     await hub.setServers({ remote: httpConfig({ url: first.url, headers: authHeader, tools: { read: false } }) }, new Set());
-    expect(first.received.length).toBe(before);
 
+    // A reconnect would be asynchronous, so asserting right here could pass before it happened.
+    // Instead the next change is awaited to the point where the new connection has answered: a
+    // reconnect to `first` started by the tool choices would have reached it long before that.
     await hub.setServers({ remote: httpConfig({ url: second.url, headers: authHeader }) }, new Set());
     await vi.waitFor(() => expect(second.received.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(hub.statuses()[0]?.state).toBe("ready"));
+    expect(first.received.length).toBe(before);
     expect(second.received.at(-1)?.headers.authorization).toBe(`Bearer ${TOKEN}`);
 
     await hub.setServers({ remote: httpConfig({ url: second.url, headers: { Authorization: { secret: "mcp.remote.OTHER", prefix: "Bearer " } } }) }, new Set());
@@ -111,6 +115,17 @@ describe("a remote server's failures", () => {
     await supervisor.start();
     expect(supervisor.status.state).toBe("unavailable");
     expect(supervisor.status.error).toEqual({ code: "missing_secret", message: 'The secret "mcp.remote.TOKEN" for the Authorization header is not set.' });
+    expect(supervisor.status.retryAt).toBeUndefined();
+    expect(remote.received).toEqual([]);
+  });
+
+  it("reports a header value that cannot be sent as unavailable, without quoting it and without retrying", async () => {
+    const remote = await upstream();
+    const supervisor = supervise(remote.url, authHeader, { TOKEN: "line1\nsecret-tail-1234" });
+    await supervisor.start();
+    expect(supervisor.status.state).toBe("unavailable");
+    expect(supervisor.status.error?.code).toBe("invalid_header");
+    expect(JSON.stringify(supervisor.status.error)).not.toContain("secret-tail-1234");
     expect(supervisor.status.retryAt).toBeUndefined();
     expect(remote.received).toEqual([]);
   });
@@ -152,6 +167,17 @@ describe("a remote server's failures", () => {
     expect(message).not.toContain("/steal");
     expect(redirecting.received.length).toBeGreaterThan(0);
     expect(elsewhere.received).toEqual([]);
+  });
+});
+
+describe("a remote server's call timeout", () => {
+  it("is handed to the client the supervisor builds, from limits.callTimeoutMs", () => {
+    const create = externalSupervisors({ rootDir: undefined, logger: quiet(), resolveSecret: () => undefined });
+    const supervisor = create("remote", httpConfig({ limits: { callTimeoutMs: 1234 } })) as unknown as { options: { client?: { callTimeoutMs?: number } } };
+    // Reads the supervisor's own options, as the stdio test does: the wiring is visible without connecting.
+    expect(supervisor.options.client?.callTimeoutMs).toBe(1234);
+    const plain = create("other", httpConfig()) as unknown as { options: { client?: unknown } };
+    expect(plain.options.client).toBeUndefined();
   });
 });
 
