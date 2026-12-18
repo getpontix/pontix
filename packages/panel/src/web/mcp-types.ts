@@ -1,5 +1,5 @@
 import type { McpTestOutcome, TestedTool } from "../mcp-server-test.js";
-import type { CatalogEntry } from "./mcp-catalog.js";
+import { askedFields, type CatalogEntry } from "./mcp-catalog.js";
 
 /**
  * What the MCP servers pane reads and writes: the shapes `/api/mcp-servers`
@@ -157,14 +157,9 @@ export function newForm(): McpForm {
 
 /** The short form for a catalog entry: the name and the defaults are filled in, nothing else is. */
 export function catalogForm(entry: CatalogEntry): McpForm {
-  return {
-    ...newForm(),
-    id: entry.id,
-    package: entry.package,
-    version: entry.version,
-    catalog: entry,
-    values: Object.fromEntries(entry.env.map((field) => [field.name, field.default ?? ""])),
-  };
+  const values = Object.fromEntries(askedFields(entry).map((field) => [field.name, field.default ?? ""]));
+  if (entry.transport === "http") return { ...newForm(), transport: "http", id: entry.id, url: entry.url, catalog: entry, values };
+  return { ...newForm(), id: entry.id, package: entry.package, version: entry.version, catalog: entry, values };
 }
 
 function rowsOf(refs: Readonly<Record<string, McpRef>> | undefined, from: number): McpEnvRow[] {
@@ -261,19 +256,19 @@ function headerErrors(form: McpForm, errors: Record<string, string>): void {
 export function validateForm(form: McpForm): Record<string, string> {
   const errors: Record<string, string> = {};
   if (form.mode === "add" && !SERVER_ID.test(form.id.trim())) errors["id"] = "errId";
+  if (form.catalog !== null) {
+    // The package, version, integrity and address are the entry's and were checked with the catalog; only what the owner types is.
+    for (const field of askedFields(form.catalog)) {
+      if (field.required && (form.values[field.name] ?? "").trim() === "") errors[`cat:${field.name}`] = "errRequired";
+    }
+    if (!form.ack) errors["ack"] = form.transport === "http" ? "errAckRemote" : "errAck";
+    return errors;
+  }
   if (form.transport === "http") {
     const problem = urlProblem(form.url.trim());
     if (problem !== undefined) errors["url"] = problem;
     if (needsAck(form) && !form.ack) errors["ack"] = "errAckRemote";
     headerErrors(form, errors);
-    return errors;
-  }
-  if (form.catalog !== null) {
-    // The package, version and integrity are the entry's and were checked with the catalog; only what the owner types is.
-    for (const field of form.catalog.env) {
-      if (field.required && (form.values[field.name] ?? "").trim() === "") errors[`cat:${field.name}`] = "errRequired";
-    }
-    if (!form.ack) errors["ack"] = "errAck";
     return errors;
   }
   if (!PACKAGE_NAME.test(form.package.trim())) errors["package"] = "errPackage";
@@ -332,6 +327,18 @@ export function addBody(form: McpForm): Record<string, unknown> {
  * empty optional field is left out; a secret goes as `secretValue`.
  */
 export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, unknown> {
+  if (entry.transport === "http") {
+    const headers: EnvBody = {};
+    for (const header of entry.headers) {
+      if (header.kind === "value") {
+        headers[header.name] = { value: header.value ?? "" };
+        continue;
+      }
+      const typed = (form.values[header.name] ?? "").trim();
+      if (typed !== "") headers[header.name] = { secretValue: typed, ...(header.prefix === undefined || header.prefix === "" ? {} : { prefix: header.prefix }) };
+    }
+    return { id: form.id.trim(), transport: "http", url: entry.url, ...(Object.keys(headers).length === 0 ? {} : { headers }) };
+  }
   const env: EnvBody = {};
   for (const field of entry.env) {
     const value = (form.values[field.name] ?? "").trim();

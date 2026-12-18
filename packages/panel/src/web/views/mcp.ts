@@ -1,5 +1,5 @@
 import { esc } from "../format.js";
-import { MCP_CATALOG, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
+import { MCP_CATALOG, askedFields, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText, testFailureText } from "../mcp-controller.js";
 import {
@@ -237,11 +237,17 @@ function catalogFormMarkup(state: AppState, form: McpForm, entry: CatalogEntry):
     `<p class="hint">${esc(entry.description[state.locale])}</p>` +
     (form.refusal === null ? "" : `<p class="note" role="alert">${esc(form.refusal.message)}</p>`) +
     textField(t, form, "id", t.fId, form.id, ' maxlength="40"', t.fIdHint) +
-    entry.env.map((field) => catalogField(state, form, field)).join("") +
+    askedFields(entry).map((field) => catalogField(state, form, field)).join("") +
     ackMarkup(t, form) +
     formButtons(t, form) +
     `</form>`
   );
+}
+
+/** A remote entry's address without the scheme, for its card: host and path. */
+function entryAddress(url: string): string {
+  const parsed = new URL(url);
+  return `${parsed.host}${parsed.pathname}`;
 }
 
 /** The "Add MCP server" chooser: one card per catalog entry, then Custom. */
@@ -250,7 +256,7 @@ function chooserMarkup(state: AppState): string {
   const cards = MCP_CATALOG.map(
     (entry) =>
       `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
-      `<code class="mpkg">${esc(`${entry.package}@${entry.version}`)}</code></div></div>` +
+      `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div></div>` +
       `<p class="tdesc">${esc(entry.description[state.locale])}</p>` +
       `<div class="macts"><button type="button" class="primary narrow" data-mcp-pick="${esc(entry.id)}" aria-label="${esc(fmt(t.chooserPickAria, { a: entry.title }))}">${esc(t.chooserPick)}</button>` +
       `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,

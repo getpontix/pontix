@@ -3,7 +3,7 @@ import type { McpApi, McpResult } from "./mcp-api.js";
 import { createMcpController, refusalText, testFailureText } from "./mcp-controller.js";
 import { LOCALES } from "./i18n.js";
 import { emptyState, stringsFor, type AppState } from "./state.js";
-import { MCP_CATALOG } from "./mcp-catalog.js";
+import { MCP_CATALOG, type StdioCatalogEntry } from "./mcp-catalog.js";
 import {
   addBody,
   catalogBody,
@@ -154,7 +154,7 @@ describe("add form", () => {
 });
 
 describe("catalog chooser and form", () => {
-  const dokploy = MCP_CATALOG.find((entry) => entry.id === "dokploy")!;
+  const dokploy = MCP_CATALOG.find((entry): entry is StdioCatalogEntry => entry.id === "dokploy")!;
 
   it("Add opens a chooser with Dokploy and Custom, and the custom form is one click away", () => {
     const { ctl, state } = controller(fakeApi());
@@ -255,6 +255,47 @@ describe("catalog chooser and form", () => {
     const html = mcpView(state);
     expect(html).not.toContain("Pin this integrity");
     expect(html).not.toContain("data-pin=");
+  });
+  it("GitHub: the card shows the address, the form asks only for the token and uses the data acknowledgement", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openAdd();
+    const chooser = mcpView(state);
+    expect(chooser).toContain('data-mcp-entry="github"');
+    expect(chooser).toContain("api.githubcopilot.com/mcp/");
+    expect(chooser).toContain("https://github.com/github/github-mcp-server");
+    ctl.openCatalog("github");
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-catalog="github"');
+    expect(html).toMatch(/data-mcp-cat="Authorization" type="password" autocomplete="new-password"/);
+    expect(html).not.toContain('data-mcp-cat="X-MCP-Toolsets"');
+    expect(html).toContain("Personal access token");
+    expect(html).toContain("data-mcp-ack");
+    expect(html).toContain(stringsFor(state).mcp.remoteWarnTitle);
+    expect(html).not.toContain(stringsFor(state).mcp.codeWarnTitle);
+  });
+  it("GitHub: a missing token and the acknowledgement are flagged", async () => {
+    const add = vi.fn();
+    const { ctl, state } = controller(fakeApi({ add }));
+    ctl.openCatalog("github");
+    await ctl.submitForm();
+    expect(add).not.toHaveBeenCalled();
+    expect(state.mcp.form?.errors).toEqual({ "cat:Authorization": "errRequired", ack: "errAckRemote" });
+  });
+  it("GitHub: builds the remote body with the Bearer-prefixed secret and the fixed toolsets", () => {
+    const github = MCP_CATALOG.find((entry) => entry.id === "github")!;
+    const form = catalogForm(github);
+    Object.assign(form, { ack: true, values: { Authorization: " ghp_abc " } });
+    expect(validateForm(form)).toEqual({});
+    expect(addBody(form)).toEqual({
+      id: "github",
+      transport: "http",
+      url: "https://api.githubcopilot.com/mcp/",
+      headers: {
+        Authorization: { secretValue: "ghp_abc", prefix: "Bearer " },
+        "X-MCP-Toolsets": { value: "repos,issues,pull_requests,users" },
+      },
+    });
+    expect(catalogBody(form, github)).toEqual(addBody(form));
   });
   it("escapes a hostile typed value and has every catalog string", () => {
     const state = stateWith();
