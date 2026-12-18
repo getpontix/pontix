@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MCP_CATALOG, catalogEntry } from "./mcp-catalog.js";
-import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID } from "./mcp-types.js";
+import { MCP_CATALOG, askedFields, catalogEntry } from "./mcp-catalog.js";
+import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID, headerSecretName, urlProblem } from "./mcp-types.js";
+
+const MCP_HEADER_SECRET_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const RESERVED = ["host", "content-length", "content-type", "accept", "connection", "transfer-encoding", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
 
 /** The guard that keeps a hand-edited catalog from shipping a malformed pin. */
 describe("the MCP catalog", () => {
@@ -11,11 +14,55 @@ describe("the MCP catalog", () => {
 
   it("includes Dokploy, pinned", () => {
     const dokploy = catalogEntry("dokploy");
-    expect(dokploy?.package).toBe("@dokploy/mcp");
-    expect(dokploy?.version).toBe("0.30.7");
+    expect(dokploy?.transport === "http" ? undefined : dokploy?.package).toBe("@dokploy/mcp");
+    expect(dokploy?.transport === "http" ? undefined : dokploy?.version).toBe("0.30.7");
+  });
+
+  it("includes GitHub as a remote entry with a fixed address and toolsets", () => {
+    const github = catalogEntry("github");
+    expect(github?.transport).toBe("http");
+    if (github?.transport !== "http") return;
+    expect(github.url).toBe("https://api.githubcopilot.com/mcp/");
+    expect(github.headers.find((header) => header.name === "X-MCP-Toolsets")?.value).toBe("repos,issues,pull_requests,users");
+    expect(github.headers.map((header) => header.name.toLowerCase())).not.toContain("x-mcp-readonly");
   });
 
   for (const entry of MCP_CATALOG) {
+    if (entry.transport === "http") {
+      describe(entry.id, () => {
+        it("has an id the add form accepts, a title, a source and both languages", () => {
+          expect(entry.id).toMatch(SERVER_ID);
+          expect(entry.title).not.toBe("");
+          expect(entry.source).toMatch(/^https:\/\//);
+          expect(entry.description.en).not.toBe("");
+          expect(entry.description.es).not.toBe("");
+        });
+        it("has an address the server accepts", () => {
+          expect(urlProblem(entry.url)).toBeUndefined();
+          expect(entry.url).toMatch(/^https:\/\//);
+        });
+        it("has unique headers that are allowed, with storable secret names and non-empty fixed values", () => {
+          const names = entry.headers.map((header) => header.name.toLowerCase());
+          expect(new Set(names).size).toBe(names.length);
+          for (const header of entry.headers) {
+            expect(RESERVED).not.toContain(header.name.toLowerCase());
+            for (const text of [header.label, header.hint]) {
+              expect(text.en.trim()).not.toBe("");
+              expect(text.es.trim()).not.toBe("");
+            }
+            if (header.kind === "secret") {
+              expect(headerSecretName(header.name)).toMatch(MCP_HEADER_SECRET_NAME);
+              expect(header.value).toBeUndefined();
+            } else {
+              expect((header.value ?? "").trim()).not.toBe("");
+              expect(header.prefix).toBeUndefined();
+            }
+          }
+          expect(askedFields(entry).every((field) => field.kind === "secret")).toBe(true);
+        });
+      });
+      continue;
+    }
     describe(entry.id, () => {
       it("has an id the add form accepts, and a package name", () => {
         expect(entry.id).toMatch(SERVER_ID);

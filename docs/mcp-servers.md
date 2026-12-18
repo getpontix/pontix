@@ -45,6 +45,8 @@ The panel keeps a short catalog of servers it knows. Picking an entry means you 
 6. In the tool list, keep the read-only tools you want and turn on any write tool you need. Each write tool asks for confirmation. Then save.
 7. Switch the server on. `pontix serve` picks the change up without a restart, and connected clients see the new tools.
 
+**GitHub** is a remote entry: GitHub hosts the server at `https://api.githubcopilot.com/mcp/`, so nothing is installed here and you tick the acknowledgement that your AI's calls are sent to GitHub. You only give a personal access token (a classic one with the `repo`, `read:org` and `read:user` scopes, or a fine-grained one with read access to the repositories you choose; an organization may need to approve it). The entry limits the server to the `repos`, `issues`, `pull_requests` and `users` toolsets to keep the tool list short; you can change that afterwards with **Edit**, in the `X-MCP-Toolsets` header.
+
 ### Custom server (advanced)
 
 For a server that is not in the catalog, choose **Custom (advanced)** in the chooser. For a server the vendor hosts at a URL, see [Remote server (HTTP)](#remote-server-http) below. For a package, you give the **name** (lowercase letters, digits and dashes; it becomes the tool prefix and must not match a connector id or `pontix`), the **npm package** and its **exact version** (`1.2.3`, never a range or a tag), and the **settings** (environment variables), each a plain value or a secret. The MCP program runs on this machine; a service hosted elsewhere is reached at the URL you put in the settings. After the first **Test connection**, choose **Pin this integrity**, then continue from step 6 above.

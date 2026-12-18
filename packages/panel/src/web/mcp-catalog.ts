@@ -35,19 +35,54 @@ export interface CatalogOption {
   readonly label: CatalogText;
 }
 
-export interface CatalogEntry {
+/** One header a remote entry sends: a secret the owner types, or a plain value the entry fixes. */
+export interface CatalogHeader {
+  readonly name: string;
+  /** A secret is asked for and stored encrypted; a value is fixed by the entry and never asked. */
+  readonly kind: "secret" | "value";
+  /** Text put before a secret's value, such as `Bearer `. */
+  readonly prefix?: string;
+  /** The fixed value, for `kind: "value"` only. */
+  readonly value?: string;
+  readonly label: CatalogText;
+  readonly hint: CatalogText;
+  readonly required: boolean;
+}
+
+interface CatalogBase {
   /** Also the suggested server name: lowercase letters, digits and dashes. */
   readonly id: string;
   readonly title: string;
   readonly description: CatalogText;
-  /** Where the program's source and documentation live. */
+  /** Where the program's or the service's source and documentation live. */
   readonly source: string;
+}
+
+/** A remote server the vendor hosts: nothing is installed here, the entry fixes the address. */
+export interface HttpCatalogEntry extends CatalogBase {
+  readonly transport: "http";
+  readonly url: string;
+  readonly headers: readonly CatalogHeader[];
+}
+
+export interface StdioCatalogEntry extends CatalogBase {
+  readonly transport?: "stdio";
   readonly package: string;
   /** Exact, never a range or a tag. */
   readonly version: string;
   /** `npm view <package>@<version> dist.integrity`. */
   readonly integrity: string;
   readonly env: readonly CatalogEnvField[];
+}
+
+export type CatalogEntry = StdioCatalogEntry | HttpCatalogEntry;
+
+/** What the owner fills in for an entry: its variables, or the secret headers of a remote one. */
+export function askedFields(entry: CatalogEntry): readonly CatalogEnvField[] {
+  if (entry.transport !== "http") return entry.env;
+  return entry.headers
+    .filter((header) => header.kind === "secret")
+    .map((header) => ({ name: header.name, kind: "secret" as const, required: header.required, label: header.label, hint: header.hint }));
 }
 
 export const MCP_CATALOG: readonly CatalogEntry[] = [
@@ -131,6 +166,38 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
             label: { en: "Everything: all 604 tools, including settings, users and backups", es: "Todo: las 604 herramientas, incluidos ajustes, usuarios y copias de seguridad" },
           },
         ],
+      },
+    ],
+  },
+  {
+    id: "github",
+    title: "GitHub",
+    transport: "http",
+    description: {
+      en: "Lets your AI read and work with your GitHub repositories, issues and pull requests. It is limited to the repos, issues, pull_requests and users toolsets to keep the tool list short.",
+      es: "Permite a tu IA consultar y trabajar con tus repositorios, issues y pull requests de GitHub. Se limita a los conjuntos de herramientas repos, issues, pull_requests y users para que la lista de herramientas sea corta.",
+    },
+    source: "https://github.com/github/github-mcp-server",
+    url: "https://api.githubcopilot.com/mcp/",
+    headers: [
+      {
+        name: "Authorization",
+        kind: "secret",
+        prefix: "Bearer ",
+        required: true,
+        label: { en: "Personal access token", es: "Token de acceso personal" },
+        hint: {
+          en: "Create a classic token at github.com/settings/tokens with the repo, read:org and read:user scopes, or a fine-grained token with read access to the repositories you choose. Organizations may need to approve it. Stored encrypted; never shown again.",
+          es: "Crea un token clásico en github.com/settings/tokens con los permisos repo, read:org y read:user, o un token detallado (fine-grained) con acceso de lectura a los repositorios que elijas. Las organizaciones pueden tener que aprobarlo. Se guarda cifrado y no se vuelve a mostrar.",
+        },
+      },
+      {
+        name: "X-MCP-Toolsets",
+        kind: "value",
+        value: "repos,issues,pull_requests,users",
+        required: true,
+        label: { en: "Toolsets", es: "Conjuntos de herramientas" },
+        hint: { en: "Fixed by this entry; edit the server afterwards to change it.", es: "Lo fija esta entrada; edita el servidor después para cambiarlo." },
       },
     ],
   },
