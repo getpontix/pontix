@@ -118,6 +118,56 @@ async function readBodyStart(response: Response): Promise<{ upstreamBody?: strin
   }
 }
 
+/** Same ceiling as `fetch`, so a connector sees no difference in how long a chain may run. */
+const MAX_REDIRECTS = 10;
+
+/** The statuses `fetch` follows on its own; any other 3xx is an answer and is handed back. */
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * What may leave the origin a request was meant for. None of these carries a
+ * credential, and a server that redirects usually wants them to pick a
+ * representation. `content-type` is added by `headersForHop` only while a body
+ * still travels with the request.
+ */
+const CROSS_ORIGIN_HEADERS = new Set(["accept", "accept-language", "user-agent"]);
+
+/**
+ * The headers one hop of a redirect chain may carry.
+ *
+ * `fetch` follows a redirect by itself and, across origins, drops only
+ * `Authorization` and `Cookie`. A connector can carry its credential in any
+ * header (`x-api-key`, `token`), so the browser's list is not enough: it would
+ * hand that key to whatever origin the service redirects to. The rule here is
+ * the opposite one: off the original origin, nothing goes except an allowlist
+ * of headers that carry no credential.
+ */
+function headersForHop(
+  headers: Readonly<Record<string, string>>,
+  sameOrigin: boolean,
+  hasBody: boolean,
+): { sent: Record<string, string>; stripped: string[] } {
+  if (sameOrigin) return { sent: { ...headers }, stripped: [] };
+
+  const sent: Record<string, string> = {};
+  const stripped: string[] = [];
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (CROSS_ORIGIN_HEADERS.has(lower) || (lower === "content-type" && hasBody)) sent[name] = value;
+    else stripped.push(lower);
+  }
+  return { sent, stripped };
+}
+
+/** Frees the connection of a response nobody will read, such as the 3xx of a hop. */
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Nothing left to free; the redirect itself is what matters.
+  }
+}
+
 /**
  * Rate-limited HTTP client with bounded retries.
  *
@@ -238,8 +288,8 @@ export class HttpClient {
         lastError = new Error(`status ${response.status}`);
       } catch (error) {
         // A PontixError here is a decision this loop already made, never a
-        // transient failure: `#send` runs `fetch` and nothing else, so the only
-        // ones that reach this point were thrown by the `try` above — refused
+        // transient failure: `#send` runs `fetch` and the redirect rule, so the
+        // only ones that reach this point were thrown by the `try` above — refused
         // credentials, or a status it judged final. Retrying a decision is what
         // sent a GET answered 404 three times, because the catch could not tell
         // it from a dropped connection. The answer to a 404 is the same 404.
@@ -327,18 +377,93 @@ export class HttpClient {
         headers["content-type"] = options.headers?.["content-type"] ?? "application/json";
       }
 
-      const init: RequestInit = {
-        method: options.method ?? "GET",
-        headers,
-        signal: controller.signal,
-      };
-      if (options.body !== undefined) {
-        init.body = encoded ? (options.body as string) : JSON.stringify(options.body);
-      }
-      return await fetch(url, init);
+      const body =
+        options.body === undefined ? undefined : encoded ? (options.body as string) : JSON.stringify(options.body);
+      return await this.#follow(url, options.method ?? "GET", headers, body, controller.signal);
     } finally {
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", abort);
+    }
+  }
+
+  /**
+   * Sends the request and follows its redirects itself, so that the headers of
+   * each hop are chosen by that hop's origin and not by `fetch`'s short list.
+   *
+   * The origin that counts is the one the request was first aimed at: the
+   * client's headers are meant for it alone. A hop elsewhere gets the allowlist
+   * only, and a later hop back to the original origin gets everything again,
+   * since the origin is what is being judged, hop by hop. One signal covers the
+   * whole chain, so the timeout and a caller's cancel apply to it as a whole.
+   */
+  async #follow(
+    firstUrl: string,
+    firstMethod: string,
+    firstHeaders: Readonly<Record<string, string>>,
+    firstBody: string | undefined,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    const originalOrigin = new URL(firstUrl).origin;
+    let current = new URL(firstUrl);
+    let method = firstMethod;
+    let headers = firstHeaders;
+    let body = firstBody;
+
+    for (let hops = 0; ; hops += 1) {
+      const { sent, stripped } = headersForHop(headers, current.origin === originalOrigin, body !== undefined);
+      if (stripped.length > 0) {
+        this.#options.logger.warn("redirected off the original origin; withheld the client's headers", {
+          adapterId: this.#options.adapterId,
+          origin: current.origin,
+          withheld: stripped,
+        });
+      }
+
+      const init: RequestInit = { method, headers: sent, signal, redirect: "manual" };
+      if (body !== undefined) init.body = body;
+      const response = await fetch(current.href, init);
+
+      // With `redirect: "manual"` undici hands back the real 3xx and its
+      // `location`, not an opaque filtered response. A 3xx without a
+      // `location` is an answer like any other, as it is for `fetch`.
+      const location = response.headers.get("location");
+      if (!REDIRECT_STATUS.has(response.status) || location === null) return response;
+
+      await discardBody(response);
+      if (hops >= MAX_REDIRECTS) {
+        throw new PontixError("upstream_unavailable", `Request to ${current.origin} was redirected more than ${MAX_REDIRECTS} times`, {
+          adapterId: this.#options.adapterId,
+          upstreamStatus: response.status,
+        });
+      }
+
+      let next: URL;
+      try {
+        next = new URL(location, current);
+      } catch (cause) {
+        throw new PontixError("upstream_changed", `${current.origin} redirected to an address that is not a URL`, {
+          adapterId: this.#options.adapterId,
+          cause,
+        });
+      }
+      if (next.protocol !== "http:" && next.protocol !== "https:") {
+        throw new PontixError("upstream_changed", `${current.origin} redirected to a ${next.protocol} address, which is not followed`, {
+          adapterId: this.#options.adapterId,
+        });
+      }
+
+      // The rewrite `fetch` makes: a 303 turns anything but HEAD into a GET,
+      // and a POST answered 301 or 302 does too. 307 and 308 keep both method
+      // and body. A body that is dropped takes its content-type with it.
+      const toGet =
+        (response.status === 303 && method !== "GET" && method !== "HEAD") ||
+        ((response.status === 301 || response.status === 302) && method === "POST");
+      if (toGet) {
+        method = "GET";
+        body = undefined;
+        headers = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "content-type"));
+      }
+      current = next;
     }
   }
 
