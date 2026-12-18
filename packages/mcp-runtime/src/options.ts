@@ -1,5 +1,5 @@
 import type { SupervisorLike } from "./external/hub.js";
-import { PontixError, type FileStore, type FilesConfig, type LogLevel, type McpServerConfig, type McpStdioServerConfig, type PermissionPolicy, type ThirdPartyConsent } from "@pontix/core";
+import { PontixError, type FileStore, type FilesConfig, type LogLevel, type McpServerConfig, type PermissionPolicy, type ThirdPartyConsent } from "@pontix/core";
 
 /** Everything the server needs from the file store: one store per connector, and the sweep. */
 export interface FileStoreHost {
@@ -149,7 +149,7 @@ export interface ServeOptions {
   /** Rotate the audit log at this size, in bytes. For tests; defaults to 10 MiB. */
   readonly auditMaxBytes?: number | undefined;
   /** Starts an external server in place of installing and spawning it. For tests. */
-  readonly mcpSupervisors?: ((id: string, config: McpStdioServerConfig) => SupervisorLike) | undefined;
+  readonly mcpSupervisors?: ((id: string, config: McpServerConfig) => SupervisorLike) | undefined;
   /** A ready-made lock provider, in place of `locksDir`. For tests. */
   readonly sessionLocks?: SessionLocks | undefined;
   /** How often an account waiting on another process's lock asks again, in ms. */

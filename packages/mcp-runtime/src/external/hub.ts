@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { PontixError, RateLimiter, mcpSecretModule, type Logger, type PontixErrorCode, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, RateLimiter, mcpSecretModule, type Logger, type PontixErrorCode, type McpServerConfig } from "@pontix/core";
 import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
@@ -8,6 +8,7 @@ import { accountRefusal, describeError, failure, recordedCaller, qualifiedToolNa
 import { DEFAULT_MAX_RESULT_BYTES, capResult } from "./result-cap.js";
 import { forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import type { ReadOnlyMemory } from "./state.js";
+import { createHttpSupervisor, type HttpServerDeps } from "./http.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
 
 /**
@@ -46,7 +47,7 @@ export interface ExternalHubDeps {
   /** What `statuses()` would say may have changed: publish it. Called after every announce. */
   readonly onStatus?: () => void;
   /** Throws when the server cannot be set up at all, which the hub reports as its problem. */
-  readonly createSupervisor: (id: string, config: McpStdioServerConfig) => SupervisorLike;
+  readonly createSupervisor: (id: string, config: McpServerConfig) => SupervisorLike;
   /** Where the names last seen read-only are kept between runs. Absent: remembered for this run only. */
   readonly memory?: ReadOnlyMemory | undefined;
   /** Injected so tests need no real waiting. Used for re-list retries. */
@@ -413,7 +414,6 @@ export class ExternalHub {
       this.entries.set(id, { id, config, key, problem, upstream: [], listing: 0, relistRetries: 0, wasReadOnly: new Set() });
     };
     if (connectorIds.has(id)) return failed("its id is the id of a connector");
-    if (config.transport !== "stdio") return failed("remote servers are not supported yet");
 
     let supervisor: SupervisorLike;
     try {
@@ -558,10 +558,10 @@ function restartKey(config: McpServerConfig): string {
 }
 
 /**
- * The factory for the stdio servers `startModules` runs, or one that refuses
- * every server with `reason` when there is nowhere to install them.
+ * The factory for the external servers `startModules` runs. A remote server
+ * needs no directory; a stdio one is refused when there is nowhere to install it.
  */
-export function stdioSupervisors(
+export function externalSupervisors(
   deps: Omit<StdioServerDeps, "rootDir" | "resolveSecret"> & {
     readonly rootDir: string | undefined;
     /** Told which server is asking, so it can refuse a key that is not that server's. */
@@ -570,6 +570,17 @@ export function stdioSupervisors(
 ): ExternalHubDeps["createSupervisor"] {
   return (id, config) => {
     const { rootDir, resolveSecret, ...rest } = deps;
+    if (config.transport === "http") {
+      const { install: _install, installOptions: _installOptions, launchOptions: _launchOptions, ...shared } = rest;
+      return createHttpSupervisor(id, config, {
+        ...shared,
+        resolveSecret: (key) => resolveSecret(id, key),
+        supervisor: {
+          ...shared.supervisor,
+          ...(config.limits?.callTimeoutMs === undefined ? {} : { client: { callTimeoutMs: config.limits.callTimeoutMs } }),
+        },
+      } satisfies HttpServerDeps);
+    }
     if (rootDir === undefined) {
       throw new PontixError("invalid_input", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so MCP servers have somewhere to be installed.");
     }

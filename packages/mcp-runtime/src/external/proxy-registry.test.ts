@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ServeOptions } from "../options.js";
 import { startModules, type StartedModules } from "../server.js";
-import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
+import { FakeUpstream, fakeSupervisors, httpConfig, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
 
 /**
  * External servers through a real Pontix server and a real MCP client over an
@@ -338,12 +338,13 @@ describe("hot changes and shutdown", () => {
     await expect.poll(names).toEqual(["late_x", "pontix_status"]);
   });
 
-  it("does not start a remote server, which is not supported yet, and says so", async () => {
-    const { started } = await setup({
-      servers: { remote: { transport: "http", url: "https://example.test/mcp", headers: {}, enabled: true, tools: {} } },
-    });
-    expect(started.externalServers()).toMatchObject([{ id: "remote", state: "unavailable", problem: expect.stringContaining("not supported") }]);
+  it("hands a remote server to the supervisor factory like any other", async () => {
+    const upstream = new FakeUpstream([readOnly("ping")]);
+    const { started, supervisors } = await setup({ upstreams: { remote: upstream }, servers: { remote: httpConfig() } });
+    expect(supervisors.made.get("remote")).toHaveLength(1);
+    await expect.poll(() => started.externalServers()[0]?.state).toBe("ready");
   });
+
 });
 
 describe("the audit trail", () => {

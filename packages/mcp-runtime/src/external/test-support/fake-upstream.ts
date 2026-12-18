@@ -6,7 +6,7 @@ import {
   type CallToolResult,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { McpStdioServerConfig } from "@pontix/core";
+import type { McpHttpServerConfig, McpServerConfig, McpStdioServerConfig } from "@pontix/core";
 import { UpstreamClient } from "../client.js";
 import type { SupervisorLike } from "../hub.js";
 import type { ReadyListener, SupervisorStatus } from "../supervisor.js";
@@ -122,7 +122,7 @@ export class FakeSupervisor implements SupervisorLike {
 
 /** A factory handing out one fake supervisor per server id, keeping them to inspect. */
 export function fakeSupervisors(upstreams: Record<string, FakeUpstream>): {
-  readonly create: (id: string, config: McpStdioServerConfig) => SupervisorLike;
+  readonly create: (id: string, config: McpServerConfig) => SupervisorLike;
   readonly made: Map<string, FakeSupervisor[]>;
 } {
   const made = new Map<string, FakeSupervisor[]>();
@@ -140,4 +140,8 @@ export function fakeSupervisors(upstreams: Record<string, FakeUpstream>): {
 
 export function stdioConfig(extra: Partial<McpStdioServerConfig> = {}): McpStdioServerConfig {
   return { transport: "stdio", package: "@fake/mcp", version: "1.0.0", env: {}, enabled: true, tools: {}, ...extra };
+}
+
+export function httpConfig(extra: Partial<McpHttpServerConfig> = {}): McpHttpServerConfig {
+  return { transport: "http", url: "https://example.test/mcp", headers: {}, enabled: true, tools: {}, ...extra };
 }
