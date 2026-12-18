@@ -1,4 +1,4 @@
-import { applyMapper, z } from "@pontix/core/adapter";
+import { applyMapper, upstreamChanged, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "./mappers.js";
 import { block, instant, oneLine, secondsBetween } from "./text.js";
 
@@ -18,10 +18,16 @@ export interface RepoRef {
   readonly fullName: string;
 }
 
+/** A repository id goes into the path of every later request, a write among them, so only a positive whole number is used. */
+export function repoId(value: unknown, payload: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) throw upstreamChanged(ADAPTER_ID, "A repository's id", payload);
+  return value;
+}
+
 /** The id and full name out of a repository lookup answer. Nothing else of the repository is read. */
 export function toRepoRef(payload: unknown): RepoRef {
   const mapped = applyMapper(MAPPERS, "repoLookup", payload, ADAPTER_ID);
-  return { id: mapped["id"] as number, fullName: oneLine(mapped["fullName"], 200) as string };
+  return { id: repoId(mapped["id"], payload), fullName: oneLine(mapped["fullName"], 200) as string };
 }
 
 export const LIMITS = {

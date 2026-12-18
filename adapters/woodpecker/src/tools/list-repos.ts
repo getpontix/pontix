@@ -1,7 +1,7 @@
 import { applyMapper, defineTool, upstreamChanged, z } from "@pontix/core/adapter";
 import { ADAPTER_ID, MAPPERS } from "../mappers.js";
 import type { WoodpeckerSession } from "../session.js";
-import { LIMITS, webUrl } from "../shapes.js";
+import { LIMITS, repoId, webUrl } from "../shapes.js";
 import { instant, oneLine } from "../text.js";
 
 export const listReposInput = z.object({
@@ -57,7 +57,7 @@ export function toRepoList(payload: unknown, serverUrl: string, input: { filter?
     }
   });
   const entries = matching.slice(0, input.limit).map((repo) => {
-    const id = repo["id"] as number;
+    const id = repoId(repo["id"], repo);
     const number = repo["lastNumber"];
     return {
       fullName: oneLine(repo["fullName"], LIMITS.name * 2),

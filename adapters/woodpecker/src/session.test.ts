@@ -71,6 +71,12 @@ describe("the requests", () => {
     expect(await session.repo("acme/api")).toEqual({ id: 12, fullName: "acme/api" });
   });
 
+  it.each([{ id: 0 }, { id: -1 }, { id: 2.5 }, { id: "x" }, {}])("refuses a lookup answer whose id is %j, so no address is built from it", async (id) => {
+    stubFetch(() => json({ ...id, full_name: "acme/api" }));
+    const session = (await adapter.createSession(context())) as unknown as { repo(name: string): Promise<unknown> };
+    await expect(session.repo("acme/api")).rejects.toMatchObject({ code: "upstream_changed" });
+  });
+
   it.each(["acme", "a/b/c", "../etc/passwd", "acme/..", "./api", "acme/api?x=1", "acme/api#x", "ac me/api", "acme\\api", "acme/%2e%2e", "/acme/api", "acme/api/", ""])(
     "refuses the repository name %j before any request",
     async (name) => {

@@ -62,6 +62,10 @@ describe("woodpecker_list_repos", () => {
     expect(() => toRepoList([{ id: 1 }], SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
   });
 
+  it.each([{ id: 0 }, { id: -3 }, { id: 1.5 }, { id: null }, { id: "abc" }, {}])("raises upstream-changed for a repository whose id is %j, instead of building an address from it", (id) => {
+    expect(() => toRepoList([{ ...id, full_name: "a/b" }], SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+  });
+
   it("refuses an answer that is not a list with the typed upstream-changed error", () => {
     for (const payload of [{ repos: [] }, null, "<html>", 3]) {
       expect(() => toRepoList(payload, SERVER, { limit: 5 })).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
