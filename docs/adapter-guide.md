@@ -316,6 +316,14 @@ Do not implement expiry tracking, retry-on-401, or a re-login mutex yourself —
 core already does all three, and doing it per adapter is how one connector ends
 up hammering a login endpoint.
 
+**Redirects stay on the origin they were meant for.** `HttpClient` follows
+redirects itself (up to 10). On the origin of the request it sent, every header
+goes along, including a credential you carry in a custom one such as `x-api-key`.
+On a hop to any other origin it sends none of your headers, whatever they are
+called, except `accept`, `accept-language`, `user-agent` and, while a body is
+still sent, `content-type`. A hop back to the original origin gets them all
+again. `fetch` alone would drop only `Authorization` and `Cookie` there.
+
 ### When the service rotates a credential
 
 Some services hand back a new credential while you use the old one: Keycloak
