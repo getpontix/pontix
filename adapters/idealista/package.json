@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-idealista",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Pontix connector for idealista: search homes for rent or for sale in a place, with price, size and bedroom filters, and read one listing. Anonymous and read-only; it runs inside a real browser, which must be configured, and may ask the owner to confirm they are human.",
   "keywords": [
     "pontix",

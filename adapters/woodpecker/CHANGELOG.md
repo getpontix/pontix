@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-woodpecker@0.2.0...@pontix/adapter-woodpecker@0.2.1) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.14.0
+  * peerDependencies
+    * @pontix/core bumped to 0.14.0
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-woodpecker@0.1.0...@pontix/adapter-woodpecker@0.2.0) (2026-12-18)
 
 

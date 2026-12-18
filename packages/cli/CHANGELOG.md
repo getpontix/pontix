@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.30.0...@pontix/cli@0.30.1) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.14.0
+    * @pontix/mcp-runtime bumped to 0.19.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.7
+
 ## [0.30.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.29.0...@pontix/cli@0.30.0) (2026-12-18)
 
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.19.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.18.0...@pontix/mcp-runtime@0.19.0) (2026-12-18)
+
+
+### Features
+
+* **mcp-runtime:** connect to remote MCP servers over HTTP with header secrets ([#223](https://github.com/getpontix/pontix/issues/223)) ([dfe7407](https://github.com/getpontix/pontix/commit/dfe7407e6989b67a0894b8a986ec035ac089a209))
+* **panel:** test a remote MCP server's connection from the panel ([#224](https://github.com/getpontix/pontix/issues/224)) ([eff4473](https://github.com/getpontix/pontix/commit/eff4473a4d40e7230f6c3bf1da2882cd596a307d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.14.0
+
 ## [0.18.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.17.0...@pontix/mcp-runtime@0.18.0) (2026-12-18)
 
 

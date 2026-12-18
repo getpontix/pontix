@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-fotocasa",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Pontix connector for fotocasa: search homes for rent or for sale in a place, with price, size and room filters, and read one listing. Anonymous and read-only; plain HTTP, no browser.",
   "keywords": [
     "pontix",
