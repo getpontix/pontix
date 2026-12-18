@@ -1,7 +1,8 @@
 import { join } from "node:path";
-import { PontixError, mcpSecretName, toolFingerprint, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
+import { PontixError, mcpSecretName, toolFingerprint, type McpHttpServerConfig, type McpServerConfig, type McpStdioServerConfig } from "@pontix/core";
 import type { Logger } from "@pontix/core";
 import type {
+  HttpConnection,
   InstallOptions,
   InstallRequest,
   InstalledServer,
@@ -13,8 +14,11 @@ import type {
 } from "@pontix/mcp-runtime";
 
 /**
- * "Test connection" for an external stdio MCP server (#176): install the pinned
- * version, start it exactly as `pontix serve` would, list its tools, stop it.
+ * "Test connection" for an external MCP server (#176, #201). A stdio server is
+ * installed at its pinned version, started exactly as `pontix serve` would, its
+ * tools listed, and stopped. A remote (http) server is connected to with the
+ * same headers, secrets and no-redirect rule the running hub uses, its tools
+ * listed, and closed: there is nothing to install and nothing to pin.
  *
  * It runs in the panel's process, so it shares the install directory with the
  * running server (`PONTIX_DATA_DIR` is the same in the Docker image, where the
@@ -30,7 +34,10 @@ import type {
 export interface McpTestDeps {
   readonly install: (request: InstallRequest, options: InstallOptions) => Promise<InstalledServer>;
   readonly prepareLaunch: (request: StdioLaunchRequest, options: StdioLaunchOptions) => Promise<StdioLaunch>;
-  readonly createClient: (launch: StdioLaunch, serverId: string, timeoutMs: number) => TestClient;
+  /** Resolves a remote server's headers (and so its secrets) as the hub does: `prepareHttpConnection`. */
+  readonly prepareHttp: (id: string, config: McpHttpServerConfig, resolveSecret: (key: string) => string | undefined) => Promise<HttpConnection>;
+  /** `launch` is what either kind of server hands over: a transport factory and the secrets to scrub. */
+  readonly createClient: (launch: HttpConnection, serverId: string, timeoutMs: number) => TestClient;
   /** Cuts every secret value out of a text; the runtime's `scrubSecrets`. */
   readonly scrub: (text: string, secrets: readonly string[]) => string;
   /** Whether the error is one the installer or the launcher wrote to be shown (`McpInstallError`, `McpLaunchError`). */
@@ -91,7 +98,8 @@ export type McpTestOutcome =
   | {
       readonly ok: true;
       readonly server: UpstreamInfo;
-      readonly integrity: {
+      /** What npm recorded, for a stdio server. A remote server has no package to pin, so there is none. */
+      readonly integrity?: {
         /** What the config pins, or null. */
         readonly pinned: string | null;
         /** What npm recorded for the installed package: the value to pin. Testing never pins it. */
@@ -120,6 +128,7 @@ export async function defaultDeps(): Promise<McpTestDeps> {
   return {
     install: runtime.installStdioServer,
     prepareLaunch: runtime.prepareStdioLaunch,
+    prepareHttp: (id, config, resolveSecret) => runtime.prepareHttpConnection(id, config, resolveSecret),
     createClient: (launch, serverId, timeoutMs) =>
       new runtime.UpstreamClient(launch.makeTransport, { serverId, connectTimeoutMs: timeoutMs, secrets: launch.secrets }),
     scrub: runtime.scrubSecrets,
@@ -139,6 +148,15 @@ export interface McpTestRequest {
   readonly logger: Pick<Logger, "warn">;
 }
 
+export interface McpHttpTestRequest {
+  readonly id: string;
+  readonly config: McpHttpServerConfig;
+  /** Reads one secret of this server by its `mcp.<id>.<name>` key. */
+  readonly resolveSecret: (key: string) => string | undefined;
+  /** Where a failure's details go: the panel's log, never the answer. */
+  readonly logger: Pick<Logger, "warn">;
+}
+
 class DeadlineError extends Error {}
 
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -147,6 +165,11 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
     timer = setTimeout(() => reject(new DeadlineError()), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** Connects, lists and answers, or fails as the owner is told. The caller closes the client it passed in `own`. */
+async function listTools(live: TestClient, limits: McpTestLimits) {
+  return within((async () => ({ server: await live.connect(), tools: await live.listTools() }))(), limits.sessionTimeoutMs);
 }
 
 export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps, limits: McpTestLimits): Promise<McpTestOutcome> {
@@ -178,10 +201,7 @@ export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps
     secrets = launch.secrets;
     client = deps.createClient(launch, id, limits.connectTimeoutMs);
     const live = client;
-    const { server, tools } = await within(
-      (async () => ({ server: await live.connect(), tools: await live.listTools() }))(),
-      limits.sessionTimeoutMs,
-    );
+    const { server, tools } = await listTools(live, limits);
     return {
       ok: true,
       server,
@@ -201,6 +221,33 @@ export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps
     return { ok: false, error: failure };
   } finally {
     // Never leave the child running, and never wait long for it to go.
+    if (client !== undefined) await within(client.close(), limits.closeTimeoutMs).catch(() => undefined);
+  }
+}
+
+export async function testHttpServer(request: McpHttpTestRequest, deps: McpTestDeps, limits: McpTestLimits): Promise<McpTestOutcome> {
+  const { id, config } = request;
+  let client: TestClient | undefined;
+  let secrets: readonly string[] = [];
+  try {
+    // Throws `missing_secret` or `invalid_header` before anything is sent.
+    const connection = await deps.prepareHttp(id, config, request.resolveSecret);
+    secrets = connection.secrets;
+    client = deps.createClient(connection, id, limits.connectTimeoutMs);
+    const { server, tools } = await listTools(client, limits);
+    return { ok: true, server, toolCount: tools.length, tools: tools.map((tool) => describeTool(tool, config)) };
+  } catch (error) {
+    const failure = describeFailure(error, deps.isOwnError);
+    request.logger.warn("mcp server test failed", {
+      server: id,
+      errorName: error instanceof Error ? error.name : typeof error,
+      code: failure.code,
+      // Scrubbed with every value this test sent; a message that quotes a header is cut before it is logged.
+      message: cut(deps.scrub(error instanceof Error ? error.message : String(error), secrets)),
+    });
+    // The answer is scrubbed too: the client scrubs what a server says, but a secret must not depend on that.
+    return { ok: false, error: { code: failure.code, message: deps.scrub(failure.message, secrets) } };
+  } finally {
     if (client !== undefined) await within(client.close(), limits.closeTimeoutMs).catch(() => undefined);
   }
 }

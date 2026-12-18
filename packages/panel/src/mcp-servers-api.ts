@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  MCP_HEADER_SECRET_NAME,
   McpServerConfigError,
   collidesWithConnector,
   mcpSecretKey,
@@ -18,6 +19,7 @@ import {
   DEFAULT_TEST_LIMITS,
   defaultDeps,
   secretResolver,
+  testHttpServer,
   testStdioServer,
   type McpTestDeps,
   type McpTestLimits,
@@ -212,16 +214,22 @@ const FINGERPRINT = /^sha256-[0-9a-f]{64}$/;
 const MAX_TOOLS = 1_000;
 const MAX_TOOL_NAME_CHARS = 200;
 
+/**
+ * What a test of a server is about: the package and version for stdio, the url
+ * for http. A test says nothing about a server whose key has changed since.
+ */
+function testKey(config: McpServerConfig): string {
+  return config.transport === "http" ? `http ${config.url}` : `stdio ${config.package}@${config.version}`;
+}
+
 interface SeenTools {
-  readonly package: string;
-  readonly version: string;
+  readonly key: string;
   readonly tools: ReadonlyMap<string, { readonly fingerprint: string; readonly annotations: Readonly<Record<string, unknown>>; readonly readOnly: boolean }>;
 }
 
 interface Run {
   readonly runId: string;
-  readonly package: string | undefined;
-  readonly version: string | undefined;
+  readonly key: string;
   readonly startedAt: number;
   finishedAt?: number;
   outcome?: McpTestOutcome;
@@ -467,46 +475,32 @@ export class McpServersApi {
   #startTest(id: string): Run {
     const config = readConfig(this.#options.configPath).mcpServers?.[id];
     if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
-    const stdio = config.transport === "stdio" ? config : undefined;
     const rootDir = this.#options.mcpServersDir;
-    if (stdio !== undefined && rootDir === undefined) {
+    // Only a stdio server installs anything; a remote one needs no directory.
+    if (config.transport === "stdio" && rootDir === undefined) {
       throw new McpApiError(501, "no_data_dir", "Set PONTIX_DATA_DIR (or PONTIX_MCP_SERVERS_DIR) so the panel has somewhere to install the server.");
     }
-    // Join a run only while it tests what the file names now. A run of a package
-    // or version the owner has since changed is left to finish unseen: a new run
-    // replaces it, and its outcome is dropped when it lands.
+    // Join a run only while it tests what the file names now. A run of a package,
+    // version or url the owner has since changed is left to finish unseen: a new
+    // run replaces it, and its outcome is dropped when it lands.
+    const key = testKey(config);
     const running = this.#runs.get(id);
-    if (
-      running !== undefined &&
-      running.outcome === undefined &&
-      running.package === stdio?.package &&
-      running.version === stdio?.version
-    ) {
-      return running;
-    }
+    if (running !== undefined && running.outcome === undefined && running.key === key) return running;
 
-    const run: Run = { runId: randomUUID(), package: stdio?.package, version: stdio?.version, startedAt: Date.now() };
+    const run: Run = { runId: randomUUID(), key, startedAt: Date.now() };
     this.#runs.set(id, run);
-    if (stdio === undefined || rootDir === undefined) {
-      run.outcome = { ok: false, error: { code: "not_supported", message: "Testing a remote (http) server is not supported yet." } };
-      run.finishedAt = Date.now();
-      return run;
-    }
     const store = this.#options.secrets;
+    const resolveSecret = secretResolver(id, (name) => store?.get(mcpSecretModule(id), name));
+    const logger = this.#options.logger ?? defaultLogger;
     void (async () => {
       let outcome: McpTestOutcome;
       try {
-        outcome = await testStdioServer(
-          {
-            id,
-            config: stdio,
-            rootDir,
-            resolveSecret: secretResolver(id, (name) => store?.get(mcpSecretModule(id), name)),
-            logger: this.#options.logger ?? defaultLogger,
-          },
-          this.#options.testDeps ?? (await defaultDeps()),
-          { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits },
-        );
+        const deps = this.#options.testDeps ?? (await defaultDeps());
+        const limits = { ...DEFAULT_TEST_LIMITS, ...this.#options.testLimits };
+        outcome =
+          config.transport === "http"
+            ? await testHttpServer({ id, config, resolveSecret, logger }, deps, limits)
+            : await testStdioServer({ id, config, rootDir: rootDir as string, resolveSecret, logger }, deps, limits);
       } catch {
         // Not reachable by design (the test catches its own failures); a run must still end.
         outcome = { ok: false, error: { code: "test_failed", message: "The test could not be completed." } };
@@ -517,8 +511,7 @@ export class McpServersApi {
       run.finishedAt = Date.now();
       if (outcome.ok) {
         this.#seen.set(id, {
-          package: stdio.package,
-          version: stdio.version,
+          key,
           tools: new Map(outcome.tools.map((tool) => [tool.name, { fingerprint: tool.fingerprint, annotations: tool.annotations, readOnly: tool.access === "read-only" }])),
         });
       }
@@ -531,9 +524,8 @@ export class McpServersApi {
     const config = readConfig(this.#options.configPath).mcpServers?.[id];
     if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
     const run = this.#runs.get(id);
-    // A test of other bytes than the ones configured now says nothing about them.
-    const current = config.transport === "stdio" ? { package: config.package, version: config.version } : { package: undefined, version: undefined };
-    if (run === undefined || run.package !== current.package || run.version !== current.version) {
+    // A test of other bytes (or another url) than the ones configured now says nothing about them.
+    if (run === undefined || run.key !== testKey(config)) {
       throw new McpApiError(404, "no_test", `"${id}" has not been tested since it last changed.`);
     }
     if (run.outcome === undefined) return { state: "running", runId: run.runId, startedAt: run.startedAt };
@@ -568,7 +560,7 @@ export class McpServersApi {
     }
 
     const seen = this.#seen.get(id);
-    const shown = seen !== undefined && current.transport === "stdio" && seen.package === current.package && seen.version === current.version ? seen.tools : undefined;
+    const shown = seen !== undefined && seen.key === testKey(current) ? seen.tools : undefined;
     const tools = new Map(Object.entries(current.tools));
     const consent = new Map(Object.entries(current.writeConsent ?? {}));
     const now = (this.#options.now?.() ?? new Date()).toISOString();
@@ -690,6 +682,15 @@ export class McpServersApi {
       }
       if (this.#options.secrets === undefined) {
         throw new McpApiError(501, "no_credential_store", "This panel has nowhere to keep a secret; set PONTIX_SECRET_KEY.");
+      }
+      // The secret is stored under the header's own name, so the name must be one the store can hold;
+      // saying so now beats a store error halfway through the request.
+      if (field === "headers" && !MCP_HEADER_SECRET_NAME.test(name)) {
+        throw new McpApiError(
+          400,
+          "bad_secret_name",
+          `The ${name} header cannot hold a stored secret: its name must start with a letter and use only letters, digits and underscores (up to 64).`,
+        );
       }
       plan.set.set(name, entry.secretValue);
       result.set(name, { secret: mcpSecretKey(id, name), ...(entry.prefix === undefined ? {} : { prefix: entry.prefix }) });

@@ -154,7 +154,7 @@ export const MCP_SECRET_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
  * then letters, digits and underscores. A header's secret name must fit it, or
  * the secret could be written nowhere and the launch would say "not set" forever.
  */
-const STORE_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+export const MCP_HEADER_SECRET_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /**
  * Headers the transport or the protocol own. A value from the config would
@@ -412,7 +412,7 @@ function readReferences(
       fail(`${field}.${name}.secret must be ${mcpSecretKey(serverId, "<name>")}`);
     }
     // Headers only: stdio env secrets keep the wider rule they were stored under.
-    if (field === "headers" && !STORE_FIELD.test(mcpSecretName(serverId, secret as string) ?? "")) {
+    if (field === "headers" && !MCP_HEADER_SECRET_NAME.test(mcpSecretName(serverId, secret as string) ?? "")) {
       fail(`${field}.${name}.secret name must start with a letter and use only letters, digits and underscores`);
     }
     if (allowPrefix && prefix !== undefined && typeof prefix !== "string") fail(`${field}.${name}.prefix must be a string`);
