@@ -1,6 +1,6 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, ServerUrlError, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, planCredentialWrite, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { ApiTokensApi, apiBaseUrl, panelTokenStore, parseApiTokensRoute, tokenFormModules } from "./api-tokens-api.js";
@@ -1026,25 +1026,57 @@ async function handle(
 
     // Only fields this module declared. A caller must not be able to write a
     // key the connector never asked for, nor one belonging to another.
-    const declared = new Set(
-      (await listModules(readConfig(options.configPath), options.sources, options.secrets))
-        .find((module) => module.id === id)
-        ?.credentials.map((field) => field.name) ?? [],
-    );
+    const fields =
+      (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+        (module) => module.id === id,
+      )?.credentials ?? [];
+    const declared = new Set(fields.map((field) => field.name));
 
-    const written: string[] = [];
+    // An empty box means forget it, not store an empty password.
+    const incoming: Record<string, string> = {};
     for (const [field, value] of Object.entries(values as Record<string, unknown>)) {
-      if (!declared.has(field)) continue;
-      if (typeof value !== "string") continue;
-      // An empty box means forget it, not store an empty password.
-      if (value === "") options.secrets.forget(id, field, slot);
-      else options.secrets.set(id, field, value, slot);
-      written.push(field);
+      if (declared.has(field) && typeof value === "string") incoming[field] = value;
     }
+
+    // One locked write that also decides what a changed server address takes
+    // with it: the token saved for the old address must not be sent to the new
+    // one, and must not be there for another process to read in between.
+    // Names only, of what the write took away that the request did not send.
+    const discarded: string[] = [];
+    try {
+      options.secrets.update(id, slot, (read) => {
+        const plan = planCredentialWrite(
+          {
+            fields: fields.map((field) => ({
+              name: field.name,
+              env: field.env,
+              description: "",
+              secret: field.secret,
+              required: field.required,
+              ...(field.setBy === undefined ? {} : { setBy: field.setBy }),
+              ...(field.kind === undefined ? {} : { kind: field.kind }),
+            })),
+          },
+          incoming,
+          read,
+        );
+        for (const field of plan.forget) if (!Object.hasOwn(incoming, field) && read(field) !== undefined) discarded.push(field);
+        return plan;
+      });
+    } catch (error) {
+      if (error instanceof ServerUrlError) {
+        // The code is what the page translates; the address is never echoed.
+        send(response, 400, { error: "invalid_server_url", reason: error.code, message: error.message });
+        return;
+      }
+      throw error;
+    }
+    const written = Object.keys(incoming);
 
     // Field names, never values, and never an echo of what was just saved.
     send(response, 200, {
       saved: written.sort(),
+      ...(discarded.length === 0 ? {} : { discarded: discarded.sort() }),
       modules: marked(
         await listModules(readConfig(options.configPath), options.sources, options.secrets),
         registry.confirming,
@@ -1395,6 +1427,17 @@ async function handle(
       return;
     }
     const slot = accountSlotOf(options.sources, options.secrets, id, asked);
+    // A sign-in against the person's own server needs the address first, saved
+    // in the credential form. Said here, with its own code, rather than left to
+    // fail inside a browser window that has nowhere to go.
+    const urlField = module.credentials.find((field) => field.kind === "serverUrl");
+    if (urlField !== undefined) {
+      const account = module.accounts.find((candidate) => (slot === undefined ? candidate.primary : candidate.name === slot));
+      if (account?.credentials.find((field) => field.name === urlField.name)?.set !== true) {
+        send(response, 400, { error: "server_url_missing", field: urlField.name });
+        return;
+      }
+    }
     // An account the module does not list yet may be the one this login creates, as with
     // the browser login, so only the name's shape is checked.
     const started = registry.loginSessions.start(

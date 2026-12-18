@@ -487,3 +487,39 @@ describe("an exclusive runtime reloaded concurrently, or closed mid-reload", () 
     expect(released).toEqual([1]);
   });
 });
+
+describe("a connector that declares its server URL badly", () => {
+  const field = (extra: Record<string, unknown>) => ({
+    name: "serverUrl",
+    env: "PONTIX_PROBE_SERVER_URL",
+    description: "u",
+    secret: false,
+    required: true,
+    kind: "serverUrl" as const,
+    ...extra,
+  });
+
+  it.each([
+    ["secret", { secret: true }],
+    ["optional", { required: false }],
+  ])("is refused before any session is created when the field is %s", async (_label, extra) => {
+    let sessions = 0;
+    const adapter = defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [field(extra)] },
+      tools: [],
+      async createSession() {
+        sessions += 1;
+        return { async healthcheck() {}, async close() {} } as unknown as AdapterSession;
+      },
+    });
+    await expect(
+      ModuleRuntime.open(adapter, { PONTIX_PROBE_SERVER_URL: "https://ci.example.com" }, undefined, new RateLimiter(600), logger),
+    ).rejects.toThrow(/server URL field/);
+    expect(sessions).toBe(0);
+  });
+});

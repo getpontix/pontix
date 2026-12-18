@@ -793,3 +793,46 @@ describe("the MCP secret namespace", () => {
     }
   });
 });
+
+describe("changing several fields in one write", () => {
+  it("sets and forgets in the same step, deciding from what is on disk", () => {
+    const store = open();
+    store.set("ci", "serverUrl", "https://a.example.com/");
+    store.set("ci", "token", "old");
+    // Another process writes between this instance's open and its update.
+    open().set("ci", "extra", "x");
+
+    const applied = store.update("ci", undefined, (read) => {
+      expect(read("token")).toBe("old");
+      expect(read("extra")).toBe("x");
+      return { set: { serverUrl: "https://b.example.com/" }, forget: ["token"] };
+    });
+    expect(applied.forget).toEqual(["token"]);
+
+    const after = open();
+    expect(after.get("ci", "serverUrl")).toBe("https://b.example.com/");
+    expect(after.get("ci", "token")).toBeUndefined();
+    expect(after.get("ci", "extra")).toBe("x");
+  });
+
+  it("writes nothing when the decision throws, and nothing to another account", () => {
+    const store = open();
+    store.set("ci", "token", "keep");
+    store.set("ci", "token", "other", "work");
+    expect(() =>
+      store.update("ci", undefined, () => {
+        throw new Error("refused");
+      }),
+    ).toThrow("refused");
+    store.update("ci", undefined, () => ({ set: {}, forget: ["token"] }));
+    expect(open().get("ci", "token")).toBeUndefined();
+    expect(open().get("ci", "token", "work")).toBe("other");
+  });
+
+  it("works on a named account's own slot", () => {
+    const store = open();
+    store.update("ci", "work", () => ({ set: { token: "t" }, forget: [] }));
+    expect(open().get("ci", "token", "work")).toBe("t");
+    expect(open().get("ci", "token")).toBeUndefined();
+  });
+});

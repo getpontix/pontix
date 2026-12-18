@@ -282,7 +282,13 @@ export function createSignIn(deps: SignInDeps): SignIn {
           session = error.session;
         } else {
           note.setTone("bad");
-          note.setText(error instanceof SignInError && error.error === "login_in_progress" ? t.connectBusy : t.connectFailed);
+          note.setText(
+            error instanceof SignInError && error.error === "login_in_progress"
+              ? t.connectBusy
+              : error instanceof SignInError && error.error === "server_url_missing"
+                ? t.connectNeedsServerUrl
+                : t.connectFailed,
+          );
           // Nothing started, so the window opened for it has nothing to show.
           if (inBrowser) viewer.close();
           button.setDisabled(false);

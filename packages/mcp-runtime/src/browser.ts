@@ -51,7 +51,7 @@ export interface PwResponse {
 export interface PwPage {
   on(event: "response", handler: (response: PwResponse) => void): void;
   on(event: "requestfailed" | "request", handler: (request: PwRequest) => void): void;
-  on(event: "close", handler: () => void): void;
+  on(event: "close" | "load", handler: () => void): void;
   goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
   reload?(options?: { waitUntil?: "load" }): Promise<unknown>;
   url?(): string;

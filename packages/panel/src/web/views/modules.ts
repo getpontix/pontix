@@ -339,7 +339,7 @@ function accountSection(
         ? `<td class="hint">${esc(setByLabel)}</td>`
         : state.canStore
         ? `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
-          ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
+          inputAttributes(field) +
           ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`
         : "";
       return (
@@ -442,7 +442,7 @@ function typedBody(
     field.setBy === "login"
       ? `<td class="hint">${esc(setByLabel)}</td>`
       : `<td><input class="cred" data-module="${id}" data-account="${name}" data-field="${esc(field.name)}"` +
-        ` type="${field.secret ? "password" : "text"}" autocomplete="off"` +
+        inputAttributes(field) +
         ` aria-label="${esc(label(field))}"` +
         ` placeholder="${esc(field.set ? t.replaceValue : t.enterValue)}"></td>`;
 
@@ -489,7 +489,17 @@ function typedBody(
 }
 
 /** A field's name as a person reads it: a known word in the page's language, or the key spelled out. */
-function fieldLabel(key: string, t: Strings): string {
+/**
+ * The attributes of a credential's box that depend on what the field is: a
+ * password box for a secret, a URL box for a server address. One place, so the
+ * two forms that draw these boxes cannot drift apart.
+ */
+function inputAttributes(field: { readonly secret: boolean; readonly kind?: "serverUrl" }): string {
+  const type = field.secret ? "password" : field.kind === "serverUrl" ? "url" : "text";
+  return ` type="${type}" autocomplete="off"` + (field.kind === "serverUrl" ? ` inputmode="url" spellcheck="false" autocapitalize="off"` : "");
+}
+
+export function fieldLabel(key: string, t: Strings): string {
   const known = t.fieldLabels[key];
   if (known !== undefined) return known;
   const words = key

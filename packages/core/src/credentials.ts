@@ -1,5 +1,6 @@
 import { accountEnvName, assertAccountName } from "./accounts.js";
 import { PontixError } from "./errors.js";
+import { ServerUrlError, normalizeServerUrl, serverUrlField } from "./server-url.js";
 
 export interface CredentialField {
   /** Key used in the resolved credential object. */
@@ -25,6 +26,17 @@ export interface CredentialField {
    * working exactly as any other field's does.
    */
   readonly testOnly?: true;
+  /**
+   * `"serverUrl"` marks the address of a service the person hosts themselves:
+   * the one place their token is sent. At most one per connector, required and
+   * not secret (`validateServerUrlField` refuses anything else).
+   *
+   * Core checks it in one place (https, no user info, query or fragment, no path
+   * tricks) and the adapter receives it **already normalised**: a trailing slash,
+   * a lower-case host. A stored or environment value that fails the check stops
+   * the session before it is built. Absent means an ordinary field.
+   */
+  readonly kind?: "serverUrl";
 }
 
 export interface CredentialSpec {
@@ -74,20 +86,31 @@ export function resolveCredentials(
   const resolved: Record<string, string> = {};
   const missing: string[] = [];
 
+  // The saved address wins over the environment's, like every saved value. So a
+  // secret the environment supplies for a different address is not used: it would
+  // be sent to a server it was not issued by. What is saved was saved for the
+  // saved address, and stays good.
+  const urlField = serverUrlField(spec);
+  const readStored = (name: string): string | undefined =>
+    adapterId === undefined ? undefined : account === undefined ? store?.get(adapterId, name) : store?.get(adapterId, name, account);
+  const envElsewhere =
+    urlField !== undefined && addressesDiffer(readStored(urlField.name), env[account === undefined ? urlField.env : accountEnvName(urlField.env, account)]);
+  let ignoredEnv = false;
+
   for (const field of spec.fields) {
     const envName = account === undefined ? field.env : accountEnvName(field.env, account);
-    const stored =
-      adapterId === undefined
-        ? undefined
-        : account === undefined
-          ? store?.get(adapterId, field.name)
-          : store?.get(adapterId, field.name, account);
-    const value = stored ?? env[envName];
+    const stored = readStored(field.name);
+    let fromEnv = env[envName];
+    if (envElsewhere && stored === undefined && fromEnv !== undefined && (field.secret || field.setBy === "login")) {
+      fromEnv = undefined;
+      ignoredEnv = true;
+    }
+    const value = stored ?? fromEnv;
     if (value === undefined || value === "") {
       if (field.required) missing.push(envName);
       continue;
     }
-    resolved[field.name] = value;
+    resolved[field.name] = field.kind === "serverUrl" ? checkedServerUrl(field, envName, value, adapterId) : value;
   }
 
   if (missing.length > 0) {
@@ -100,14 +123,44 @@ export function resolveCredentials(
       store === undefined
         ? `Set them in the environment file.`
         : `Set them in the control panel, or as ${missing.join(", ")} in the environment file.`;
+    const mismatch = ignoredEnv
+      ? " The saved server address is used, and the environment names a different one, so the secrets in the environment were not used: sign in again, or clear the saved address."
+      : "";
     throw new PontixError(
       "auth_required",
-      `Missing required credentials${account === undefined ? "" : ` for account "${account}"`}: ${missing.join(", ")}. ${where}`,
+      `Missing required credentials${account === undefined ? "" : ` for account "${account}"`}: ${missing.join(", ")}. ${where}${mismatch}`,
       adapterId === undefined ? {} : { adapterId },
     );
   }
 
   return Object.freeze(resolved);
+}
+
+/** Whether two supplied addresses, both present, are not the same server once normalised. */
+function addressesDiffer(saved: string | undefined, fromEnv: string | undefined): boolean {
+  if (saved === undefined || saved === "" || fromEnv === undefined || fromEnv === "") return false;
+  try {
+    return normalizeServerUrl(saved) !== normalizeServerUrl(fromEnv);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The server URL a connector will talk to, or a refusal that names the field and
+ * where it was set, never the address itself.
+ */
+function checkedServerUrl(field: CredentialField, where: string, value: string, adapterId: string | undefined): string {
+  try {
+    return normalizeServerUrl(value);
+  } catch (error) {
+    const reason = error instanceof ServerUrlError ? error.message : "It is not an acceptable address.";
+    throw new PontixError(
+      "invalid_input",
+      `The server URL "${field.name}" (${where}) cannot be used. ${reason}`,
+      adapterId === undefined ? {} : { adapterId },
+    );
+  }
 }
 
 /**

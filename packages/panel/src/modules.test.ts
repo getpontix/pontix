@@ -165,6 +165,27 @@ describe("listModules: what a login produces", () => {
     expect(modules.find((m) => m.id === "plain")).not.toHaveProperty("interactiveLogin");
   });
 
+  it("carries the server-address marker, and only the one known marker", async () => {
+    const withUrl = {
+      modules: [
+        {
+          ...inspect.modules[0],
+          id: "ci",
+          credentials: [
+            { name: "serverUrl", env: "PONTIX_CI_SERVER_URL", required: true, secret: false, kind: "serverUrl" },
+            { name: "token", env: "PONTIX_CI_TOKEN", required: true, secret: true, kind: "somethingElse" },
+          ],
+        },
+      ],
+    };
+    const [ci] = await listModules({ enabled: [] }, sources(`cat <<'EOF'\n${JSON.stringify(withUrl)}\nEOF`));
+    expect(ci?.credentials.map((field) => [field.name, field.kind])).toEqual([
+      ["serverUrl", "serverUrl"],
+      ["token", undefined],
+    ]);
+    expect(ci?.accounts[0]?.credentials.find((field) => field.name === "serverUrl")?.kind).toBe("serverUrl");
+  });
+
   it("carries the browser-login flag only where the connector signs in through a browser", async () => {
     const withBrowser = {
       modules: [{ ...inspect.modules[0], id: "shop", browserLogin: true }, inspect.modules[0], inspect.modules[1]],

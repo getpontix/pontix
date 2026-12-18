@@ -59,6 +59,11 @@ export interface PanelCredential {
   readonly secret: boolean;
   /** `"login"` when the connector's login produces the value; shown as set or unset, never typed. */
   readonly setBy?: "login";
+  /**
+   * `"serverUrl"` when this is the address of a service the person hosts. Only
+   * that known marker passes; an older CLI says nothing and the field is plain.
+   */
+  readonly kind?: "serverUrl";
   readonly set: boolean;
   /** True when the value lives in the panel's store rather than the environment. */
   readonly storedHere?: boolean;
@@ -229,6 +234,7 @@ interface InspectOutput {
       required: boolean;
       secret: boolean;
       setBy?: unknown;
+      kind?: unknown;
       testOnly?: unknown;
     }[];
     tools: readonly {
@@ -397,9 +403,10 @@ function moduleList(
       // listed names) refuses them.
       const fields = module.credentials
         .filter((field) => field.testOnly !== true)
-        .map(({ setBy, testOnly: _testOnly, ...field }) => ({
+        .map(({ setBy, kind, testOnly: _testOnly, ...field }) => ({
           ...field,
           ...(setBy === "login" ? { setBy: "login" as const } : {}),
+          ...(kind === "serverUrl" ? { kind: "serverUrl" as const } : {}),
         }));
       const spec = { fields: fields.map((field) => ({ ...field, description: "" })) };
       const lister = store?.accountsFor === undefined ? undefined : { accountsFor: (id: string) => store.accountsFor?.(id) ?? [] };

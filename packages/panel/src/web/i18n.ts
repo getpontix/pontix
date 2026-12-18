@@ -316,6 +316,20 @@ export interface Strings {
   readonly connectDone: string;
   readonly connectFailed: string;
   readonly connectBusy: string;
+  /** A connector for a self-hosted service needs its server address saved before it can sign in. */
+  readonly connectNeedsServerUrl: string;
+  /** Why a server address was refused, by the code core gives; `generic` covers any code this page does not know. */
+  readonly serverUrlProblem: {
+    readonly generic: string;
+    readonly empty: string;
+    readonly not_url: string;
+    readonly not_https: string;
+    readonly userinfo: string;
+    readonly query: string;
+    readonly fragment: string;
+    readonly bad_path: string;
+    readonly too_long: string;
+  };
   readonly connectLost: string;
   readonly connectAnswerFailed: string;
   /** Docker: the sign-in browser runs beside the panel, so the page says where to look. */
@@ -359,6 +373,8 @@ export interface Strings {
   };
   readonly saving: string;
   readonly saved: string;
+  /** The server address changed, so these saved values (`{a}`) were removed with it. */
+  readonly savedDiscarded: string;
   readonly saveFailed: string;
   readonly storedHere: string;
   readonly inEnvironment: string;
@@ -709,6 +725,7 @@ export interface Strings {
     readonly calendar: string;
     readonly messaging: string;
     readonly jobs: string;
+    readonly developer: string;
     readonly other: string;
   };
   readonly sourceKinds: {
@@ -1120,6 +1137,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectDone: "Connected",
     connectFailed: "The connection did not complete.",
     connectBusy: "A connection for this account is already running.",
+    connectNeedsServerUrl: "Save the server address above first, then connect.",
+    serverUrlProblem: {
+      generic: "That server address cannot be used. Nothing was saved.",
+      empty: "Enter the address of your server, for example https://ci.example.com.",
+      not_url: "That is not an address. Enter it in full, for example https://ci.example.com.",
+      not_https: "The address must start with https://. Plain http is not supported.",
+      userinfo: "The address must not contain a user name or password.",
+      query: "The address must not contain a query (?...).",
+      fragment: "The address must not contain a fragment (#...).",
+      bad_path: "The path in that address is not allowed: no empty segments, . or .., backslashes, encoded slashes or encoded dots.",
+      too_long: "That address is too long.",
+    },
     connectLost: "The connection is no longer running.",
     connectAnswerFailed: "That answer was not accepted. Try sending it again.",
     loginViewHint: "The sign-in opens in its own browser. Complete it there:",
@@ -1170,6 +1199,7 @@ export const STRINGS: Record<Locale, Strings> = {
     },
     saving: "Saving…",
     saved: "Saved. A running pontix picks it up within a few seconds.",
+    savedDiscarded: "Saved. Because the server address changed, {a} saved for the old server was removed. Sign in again.",
     saveFailed: "Could not save.",
     storedHere: "stored here",
     inEnvironment: "in the environment",
@@ -1534,7 +1564,7 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
       telco: "telco", delivery: "delivery", utility: "utility",
-      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", other: "other",
+      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", developer: "developer", other: "other",
     },
     statusPlanned: "requests captured, adapter not built",
     statusInstallable: "built, not installed — add it with:",
@@ -1943,6 +1973,18 @@ export const STRINGS: Record<Locale, Strings> = {
     connectDone: "Conectado",
     connectFailed: "La conexión no se completó.",
     connectBusy: "Ya hay una conexión en curso para esta cuenta.",
+    connectNeedsServerUrl: "Guarda primero la dirección del servidor, arriba, y luego conecta.",
+    serverUrlProblem: {
+      generic: "No se puede usar esa dirección de servidor. No se guardó nada.",
+      empty: "Escribe la dirección de tu servidor, por ejemplo https://ci.ejemplo.com.",
+      not_url: "Eso no es una dirección. Escríbela completa, por ejemplo https://ci.ejemplo.com.",
+      not_https: "La dirección debe empezar por https://. No se admite http sin cifrar.",
+      userinfo: "La dirección no puede incluir usuario ni contraseña.",
+      query: "La dirección no puede incluir parámetros (?...).",
+      fragment: "La dirección no puede incluir un fragmento (#...).",
+      bad_path: "La ruta de esa dirección no está permitida: sin segmentos vacíos, ni . ni .., ni barras invertidas, barras codificadas o puntos codificados.",
+      too_long: "Esa dirección es demasiado larga.",
+    },
     connectLost: "La conexión ya no está en curso.",
     connectAnswerFailed: "No se aceptó esa respuesta. Inténtalo de nuevo.",
     loginViewHint: "El inicio de sesión se abre en su propio navegador. Complétalo allí:",
@@ -1993,6 +2035,7 @@ export const STRINGS: Record<Locale, Strings> = {
     },
     saving: "Guardando…",
     saved: "Guardado. Un pontix en marcha lo recoge en unos segundos.",
+    savedDiscarded: "Guardado. Como la dirección del servidor cambió, se eliminó lo guardado para el servidor anterior: {a}. Vuelve a iniciar sesión.",
     saveFailed: "No se pudo guardar.",
     storedHere: "guardada aquí",
     inEnvironment: "en el entorno",
@@ -2359,7 +2402,7 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
       telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",
-      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", other: "otros",
+      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", developer: "desarrollo", other: "otros",
     },
     statusPlanned: "peticiones capturadas, adaptador sin construir",
     statusInstallable: "construido, sin instalar — añádelo con:",

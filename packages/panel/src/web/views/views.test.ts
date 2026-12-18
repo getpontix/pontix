@@ -1676,3 +1676,28 @@ describe("tileDescription", () => {
     expect(tileDescription("Pontix connector for X:")).toBe("Pontix connector for X:");
   });
 });
+
+describe("a connector for a service the person hosts", () => {
+  const url = { name: "serverUrl", env: "PONTIX_CI_SERVER_URL", required: true, secret: false, set: false, kind: "serverUrl" as const };
+  const token = { name: "token", env: "PONTIX_CI_TOKEN", required: true, secret: true, set: false, setBy: "login" as const };
+  const ci = (credentials: (typeof url | typeof token)[]) =>
+    single({ ...NOTEBOOK, id: "ci", displayName: "CI", credentials, interactiveLogin: true, browserLogin: true });
+
+  it("asks for the address in a box of its own kind, which the sign-in button waits for", () => {
+    const html = modulesView(state({ canStore: true, modules: [ci([url, token])] }));
+
+    const box = /<input class="cred"[^>]*data-field="serverUrl"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(box).toContain('type="url"');
+    expect(box).toContain('autocomplete="off"');
+    expect(box).toContain("aria-label=");
+    expect(html).toContain('data-save="ci"');
+    expect(html).toContain('data-signin="ci"');
+  });
+
+  it("keeps an ordinary field a text box and a secret a password box", () => {
+    const plain = { ...url, name: "label", env: "PONTIX_CI_LABEL", kind: undefined } as unknown as typeof url;
+    const html = modulesView(state({ canStore: true, modules: [ci([plain, { ...token, setBy: undefined, name: "secretOne" } as unknown as typeof token])] }));
+    expect(/<input class="cred"[^>]*data-field="label"[^>]*>/.exec(html)?.[0]).toContain('type="text"');
+    expect(/<input class="cred"[^>]*data-field="secretOne"[^>]*>/.exec(html)?.[0]).toContain('type="password"');
+  });
+});
