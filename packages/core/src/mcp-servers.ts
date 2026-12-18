@@ -149,6 +149,29 @@ const RESERVED_IDS: ReadonlySet<string> = new Set(["pontix"]);
 /** What follows `mcp.<serverId>.` in a secret key. */
 export const MCP_SECRET_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
+/**
+ * What the `SecretStore` can hold as a field (its own `FIELD` rule): a letter,
+ * then letters, digits and underscores. A header's secret name must fit it, or
+ * the secret could be written nowhere and the launch would say "not set" forever.
+ */
+const STORE_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * Headers the transport or the protocol own. A value from the config would
+ * either break the request or fight the session the SDK negotiates.
+ */
+const RESERVED_HEADERS: ReadonlySet<string> = new Set([
+  "host",
+  "content-length",
+  "content-type",
+  "accept",
+  "connection",
+  "transfer-encoding",
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "last-event-id",
+]);
+
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 /** An RFC 9110 header field name: a token. */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -293,6 +316,10 @@ function urlProblem(value: string): string | undefined {
   }
   // A credential in the URL would land in panel.json in the clear.
   if (url.username !== "" || url.password !== "") return "url must not carry a username or password";
+  // Same reason: put a token in a header, where it can be a secret.
+  if (url.search !== "" || url.hash !== "" || value.includes("?") || value.includes("#")) {
+    return "url must not carry a query string or a fragment; put a token in a header instead";
+  }
   if (url.protocol === "https:") return undefined;
   if (url.protocol === "http:") return isLoopback(url.hostname) ? undefined : "http is allowed only to localhost; use https";
   return "url must be https";
@@ -367,6 +394,9 @@ function readReferences(
   if (!isRecord(value)) return fail(`${field} must be an object`);
   for (const [name, entry] of Object.entries(value)) {
     if (!nameRule.test(name)) fail(`${field}.${name} is not a valid name`);
+    if (field === "headers" && RESERVED_HEADERS.has(name.toLowerCase())) {
+      fail(`headers.${name} is set by Pontix and cannot be declared`);
+    }
     if (!isRecord(entry)) return fail(`${field}.${name} must be an object`);
     const hasValue = "value" in entry;
     const hasSecret = "secret" in entry;
@@ -380,6 +410,10 @@ function readReferences(
     const prefix = entry["prefix"];
     if (typeof secret !== "string" || !isOwnSecretKey(serverId, secret)) {
       fail(`${field}.${name}.secret must be ${mcpSecretKey(serverId, "<name>")}`);
+    }
+    // Headers only: stdio env secrets keep the wider rule they were stored under.
+    if (field === "headers" && !STORE_FIELD.test(mcpSecretName(serverId, secret as string) ?? "")) {
+      fail(`${field}.${name}.secret name must start with a letter and use only letters, digits and underscores`);
     }
     if (allowPrefix && prefix !== undefined && typeof prefix !== "string") fail(`${field}.${name}.prefix must be a string`);
     put(out, name, {
