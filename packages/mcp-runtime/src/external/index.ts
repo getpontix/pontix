@@ -22,6 +22,15 @@ export {
   type McpInstallErrorKind,
 } from "./install.js";
 export {
+  createHttpSupervisor,
+  noRedirectFetch,
+  prepareHttpConnection,
+  type HttpConnection,
+  type HttpConnectionOptions,
+  type HttpServerDeps,
+  type ResolveSecret,
+} from "./http.js";
+export {
   MAX_STDERR_LINE_CHARS,
   McpLaunchError,
   buildChildEnv,
@@ -46,7 +55,7 @@ export {
 export {
   ExternalHub,
   mcpSecretResolver,
-  stdioSupervisors,
+  externalSupervisors,
   type ExternalHubDeps,
   type ExternalServerStatus,
   type SupervisorLike,

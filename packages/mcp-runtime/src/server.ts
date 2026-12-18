@@ -9,7 +9,7 @@ import type { ModuleAccounts } from "./module-accounts.js";
 import { readRequestsPerMinute, type ModuleStatus, type ServeOptions, type ThirdPartyConsent } from "./options.js";
 import { describeError } from "./describe-error.js";
 import { mcpServersDir } from "./external/install.js";
-import { ExternalHub, mcpSecretResolver, stdioSupervisors, type ExternalServerStatus } from "./external/hub.js";
+import { ExternalHub, mcpSecretResolver, externalSupervisors, type ExternalServerStatus } from "./external/hub.js";
 import { fileReadOnlyMemory } from "./external/state.js";
 import { installProxyHandlers } from "./external/proxy-handlers.js";
 import { MAX_RETRIES, MAX_RETRY_MS, POLL_MS, watchCredentials } from "./reload.js";
@@ -331,7 +331,7 @@ export async function startModules(
     onChange: () => {
       for (const server of connected.keys()) server.sendToolListChanged();
     },
-    createSupervisor: options.mcpSupervisors ?? stdioSupervisors({
+    createSupervisor: options.mcpSupervisors ?? externalSupervisors({
       rootDir: mcpRoot,
       logger,
       resolveSecret: mcpSecretResolver(options, (id) => slots.has(id), logger),

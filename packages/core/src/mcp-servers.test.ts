@@ -138,6 +138,30 @@ describe("secret references", () => {
     expect(reason("remote", { ...http, headers: { Authorization: { secret: "mcp.dokploy.auth" } } })).toMatch(/secret must be/);
   });
 
+  it.each(["mcp.remote.1token", "mcp.remote.my-token", "mcp.remote.my.token", "mcp.remote._x"])(
+    "refuses a header secret the store could not hold: %s",
+    (secret) => {
+      expect(reason("remote", { ...http, headers: { Authorization: { secret } } })).toMatch(/letters, digits and underscores/);
+    },
+  );
+
+  it("accepts a header secret with a prefix and a store-safe name", () => {
+    const headers = { Authorization: { secret: "mcp.remote.API_token_2", prefix: "Bearer " } };
+    expect(validateMcpServer("remote", { ...http, headers })).toMatchObject({ headers });
+  });
+
+  it("keeps the wider name rule for stdio env secrets", () => {
+    const env = { K: { secret: "mcp.dokploy.my-key.v2" } };
+    expect(validateMcpServer("dokploy", { ...stdio, env })).toMatchObject({ env });
+  });
+
+  it.each(["Host", "content-length", "CONTENT-TYPE", "Accept", "Connection", "Transfer-Encoding", "Mcp-Session-Id", "mcp-protocol-version", "Last-Event-ID"])(
+    "refuses the reserved header %s",
+    (name) => {
+      expect(reason("remote", { ...http, headers: { [name]: { value: "x" } } })).toMatch(/cannot be declared/);
+    },
+  );
+
   it("refuses an entry with both or neither of value and secret", () => {
     expect(reason("dokploy", { ...stdio, env: { K: { value: "x", secret: "mcp.dokploy.K" } } })).toMatch(/either value or secret/);
     expect(reason("dokploy", { ...stdio, env: { K: {} } })).toMatch(/either value or secret/);
@@ -161,6 +185,13 @@ describe("the http url", () => {
     "refuses %s",
     (url) => {
       expect(() => validateMcpServer("remote", { ...http, url })).toThrow(McpServerConfigError);
+    },
+  );
+
+  it.each(["https://mcp.example.com/mcp?token=abc", "https://mcp.example.com/mcp?", "https://mcp.example.com/mcp#frag", "https://mcp.example.com/mcp#"])(
+    "refuses a query string or fragment: %s",
+    (url) => {
+      expect(reason("remote", { ...http, url })).toMatch(/query string or a fragment.*header/);
     },
   );
 });

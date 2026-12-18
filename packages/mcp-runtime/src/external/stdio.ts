@@ -36,7 +36,7 @@ export const MAX_PENDING_STDERR_CHARS = 8_192;
  */
 const SDK_INHERITED = ["LOGNAME", "SHELL", "TERM", "USER"] as const;
 
-export type McpLaunchErrorKind = "missing_secret" | "reserved_env";
+export type McpLaunchErrorKind = "missing_secret" | "reserved_env" | "invalid_header";
 
 /** Thrown when the child's environment cannot be built. The message names the key, never a value. */
 export class McpLaunchError extends Error {

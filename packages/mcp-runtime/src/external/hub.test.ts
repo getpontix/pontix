@@ -5,7 +5,7 @@ import { SecretStore, mcpSecretModule } from "@pontix/core";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fileReadOnlyMemory } from "./state.js";
-import { ExternalHub, RELIST_BACKOFF_MS, stdioSupervisors, mcpSecretResolver, type SupervisorLike } from "./hub.js";
+import { ExternalHub, RELIST_BACKOFF_MS, externalSupervisors, mcpSecretResolver, type SupervisorLike } from "./hub.js";
 import { FakeUpstream, fakeSupervisors, readOnly, stdioConfig, tool } from "./test-support/fake-upstream.js";
 
 const logger = () => ({ info: vi.fn(), warn: vi.fn() });
@@ -430,7 +430,7 @@ describe("remembering read-only tools across runs", () => {
 
 describe("the call timeout", () => {
   it("is handed to the client the supervisor builds, from limits.callTimeoutMs", () => {
-    const create = stdioSupervisors({ rootDir: "/tmp/x", logger: logger(), resolveSecret: () => undefined });
+    const create = externalSupervisors({ rootDir: "/tmp/x", logger: logger(), resolveSecret: () => undefined });
     const supervisor = create("s", stdioConfig({ limits: { callTimeoutMs: 1234 } })) as unknown as { options: { client?: { callTimeoutMs?: number } } };
     // Reads the supervisor's own options: the only place the wiring is visible without spawning a server.
     expect(supervisor.options.client?.callTimeoutMs).toBe(1234);
