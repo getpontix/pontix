@@ -8,6 +8,7 @@ import { secretResolver, mcpServersRoot, type McpTestDeps, type McpTestLimits, t
 import { expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
 import { request as httpRequest } from "node:http";
 import { createPanel } from "./server.js";
+import { startUpstream, type Upstream, type UpstreamOptions } from "./test-support/http-upstream.js";
 
 const PASSPHRASE = "a-long-enough-passphrase";
 const KEY = "0123456789abcdef0123456789abcdef";
@@ -558,6 +559,7 @@ function fakes(behaviour: { onLaunch?: (request: { logger: { warn: (m: string, m
       launches.push({ request: request as unknown as Record<string, any>, secret: await request.resolveSecret("mcp.dokploy.DOKPLOY_API_KEY") });
       return { makeTransport: () => { throw new Error("fake: no transport"); }, secrets: [SECRET_VALUE] };
     },
+    prepareHttp: async () => ({ makeTransport: () => { throw new Error("fake: no transport"); }, secrets: [] }),
     scrub: scrubSecrets,
     isOwnError: (error): error is Error & { readonly kind: string } => error instanceof McpInstallError || error instanceof McpLaunchError,
     createClient: () => ({
@@ -642,16 +644,6 @@ describe("MCP servers API: test connection", () => {
     writeFileSync(join(dir, "panel.json"), JSON.stringify(stale));
     const changed = await runTest(client);
     expect(changed.body.tools.find((tool: any) => tool.name === "application-deploy")).toMatchObject({ enabled: true, consented: false });
-  });
-
-  it("does not try a remote server, which is not supported yet", async () => {
-    const fake = fakes();
-    const client = await withServer({ mcpTestDeps: fake.deps }, { id: "remote", transport: "http", url: "https://mcp.example.test/mcp" });
-
-    const tested = await runTest(client, "remote");
-
-    expect(tested).toMatchObject({ status: 200, body: { ok: false, error: { code: "not_supported" } } });
-    expect(fake.installs).toEqual([]);
   });
 
   it("answers with the install's own code and message, and still closes", async () => {
@@ -770,6 +762,165 @@ describe("MCP servers API: test connection", () => {
     for (const env of [{}, { PONTIX_DATA_DIR: "/data" }, { PONTIX_DATA_DIR: "/data", PONTIX_MCP_SERVERS_DIR: "/elsewhere" }, { PONTIX_DATA_DIR: "" }]) {
       expect(mcpServersRoot(env)).toBe(mcpServersDir(env));
     }
+  });
+});
+
+describe("MCP servers API: test connection of a remote server", () => {
+  const TOKEN = "tok-remote-9f3a7c1e5b2d";
+  const upstreams: Upstream[] = [];
+  const upstream = async (options?: UpstreamOptions) => {
+    const started = await startUpstream(options);
+    upstreams.push(started);
+    return started;
+  };
+  afterEach(async () => {
+    await Promise.all(upstreams.splice(0).map((started) => started.close()));
+  });
+
+  /** No data directory, no injected deps: a remote test needs neither, and runs on the real runtime. */
+  const withRemote = async (url: string, headers: Record<string, unknown> = { Authorization: { secretValue: TOKEN, prefix: "Bearer " } }) => {
+    const client = await start();
+    const added = await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url, headers });
+    expect(added.status).toBe(201);
+    return client;
+  };
+
+  it("connects with the stored header secret, lists the tools and never says the secret", async () => {
+    const remote = await upstream({ requireAuthorization: `Bearer ${TOKEN}` });
+    const client = await withRemote(remote.url);
+
+    const tested = await runTest(client, "remote");
+
+    expect(tested.status).toBe(200);
+    expect(tested.body).toMatchObject({ ok: true, server: { name: "panel-fixture", version: "1.0.0" }, toolCount: 2 });
+    // Nothing to pin for a remote server.
+    expect(tested.body).not.toHaveProperty("integrity");
+    const byName = Object.fromEntries(tested.body.tools.map((tool: any) => [tool.name, tool]));
+    expect(byName["read"]).toMatchObject({ access: "read-only", enabled: true });
+    expect(byName["write"]).toMatchObject({ access: "writes", enabled: false, consented: false });
+    expect(remote.received.length).toBeGreaterThan(0);
+    for (const request of remote.received) expect(request.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.stringify(tested.body)).not.toContain(TOKEN);
+  });
+
+  it("does not need a data directory, which only a stdio server does", async () => {
+    const remote = await upstream();
+    const client = await withRemote(remote.url, {});
+    const remoteTest = await client.send("POST", "/api/mcp-servers/remote/test");
+    expect(remoteTest.status).toBe(202);
+
+    await client.send("POST", "/api/mcp-servers", DOKPLOY);
+    const stdioTest = await client.send("POST", "/api/mcp-servers/dokploy/test");
+    expect(stdioTest).toMatchObject({ status: 501, body: { error: "no_data_dir" } });
+  });
+
+  it("answers missing_secret naming the header and the key, and sends nothing", async () => {
+    const remote = await upstream();
+    const client = await withRemote(remote.url);
+    store.forget(mcpSecretModule("remote"), "Authorization");
+
+    const tested = await runTest(client, "remote");
+
+    expect(tested.body).toEqual({
+      ok: false,
+      error: { code: "missing_secret", message: 'The secret "mcp.remote.Authorization" for the Authorization header is not set.' },
+    });
+    expect(remote.received).toEqual([]);
+  });
+
+  it("answers invalid_header for a secret that cannot be a header value, without quoting it", async () => {
+    const remote = await upstream();
+    const client = await withRemote(remote.url, { Authorization: { secretValue: "line1\nsecret-tail-1234" } });
+
+    const tested = await runTest(client, "remote");
+
+    expect(tested.body).toMatchObject({ ok: false, error: { code: "invalid_header" } });
+    expect(JSON.stringify(tested.body)).not.toContain("secret-tail-1234");
+    expect(remote.received).toEqual([]);
+  });
+
+  it("refuses a redirect as upstream_changed and sends neither a request nor the token to where it points", async () => {
+    const elsewhere = await upstream();
+    const redirecting = await upstream({ redirectTo: `${elsewhere.origin}/steal?x=1` });
+    const client = await withRemote(redirecting.url);
+
+    const tested = await runTest(client, "remote");
+
+    expect(tested.body).toMatchObject({ ok: false, error: { code: "upstream_changed" } });
+    expect(tested.body.error.message).toContain(elsewhere.origin);
+    expect(tested.body.error.message).not.toContain("/steal");
+    expect(JSON.stringify(tested.body)).not.toContain(TOKEN);
+    expect(elsewhere.received).toEqual([]);
+  });
+
+  it("answers auth_failed for a 401, without the token", async () => {
+    const remote = await upstream({ requireAuthorization: "Bearer something-else" });
+    const client = await withRemote(remote.url);
+
+    const tested = await runTest(client, "remote");
+
+    expect(tested.body).toMatchObject({ ok: false, error: { code: "auth_failed" } });
+    expect(JSON.stringify(tested.body)).not.toContain(TOKEN);
+  });
+
+  it("reads the secret as it is stored when the test starts, so a rotated token is used", async () => {
+    const remote = await upstream({ requireAuthorization: "Bearer rotated-token" });
+    const client = await withRemote(remote.url);
+    expect((await runTest(client, "remote")).body).toMatchObject({ ok: false, error: { code: "auth_failed" } });
+
+    store.set(mcpSecretModule("remote"), "Authorization", "rotated-token");
+
+    expect((await runTest(client, "remote")).body).toMatchObject({ ok: true });
+  });
+
+  it("keeps a test to its url: after the url changes the old test is gone and tools are checked against the new one", async () => {
+    const first = await upstream();
+    const second = await upstream();
+    const client = await withRemote(first.url, {});
+    expect((await runTest(client, "remote")).body.ok).toBe(true);
+    const stale = `sha256-${"0".repeat(64)}`;
+
+    // Against the test of this url, a fingerprint that is not the one shown is refused.
+    const refused = await client.send("PUT", "/api/mcp-servers/remote/tools", { tools: { write: true }, consent: { write: { fingerprint: stale } } });
+    expect(refused).toMatchObject({ status: 409, body: { error: "stale_fingerprint" } });
+
+    await client.send("PUT", "/api/mcp-servers/remote", { url: second.url });
+    expect(await client.get("/api/mcp-servers/remote/test")).toMatchObject({ status: 404, body: { error: "no_test" } });
+    // With no test of the new url to check against, the page's word is taken (the running server decides what is served).
+    const unchecked = await client.send("PUT", "/api/mcp-servers/remote/tools", {
+      tools: { write: true },
+      consent: { write: { fingerprint: stale, annotations: {} } },
+    });
+    expect(unchecked.status).toBe(200);
+  });
+
+  it("refuses to store a secret under a header name the store cannot hold, and stores nothing", async () => {
+    const client = await start();
+
+    const added = await client.send("POST", "/api/mcp-servers", {
+      id: "remote",
+      transport: "http",
+      url: "https://mcp.example.test/mcp",
+      headers: { "X-Api-Key": { secretValue: TOKEN } },
+    });
+
+    expect(added).toMatchObject({ status: 400, body: { error: "bad_secret_name" } });
+    expect(JSON.stringify(added.body)).not.toContain(TOKEN);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
+    expect(existsSync(join(dir, "panel.json")) ? Object.keys(filed()["mcpServers"] ?? {}) : []).toEqual([]);
+  });
+
+  it("accepts the same header as a plain value, which needs no stored secret", async () => {
+    const client = await start();
+
+    const added = await client.send("POST", "/api/mcp-servers", {
+      id: "remote",
+      transport: "http",
+      url: "https://mcp.example.test/mcp",
+      headers: { "X-Api-Key": { value: "public-key" } },
+    });
+
+    expect(added.status).toBe(201);
   });
 });
 

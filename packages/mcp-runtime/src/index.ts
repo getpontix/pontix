@@ -35,8 +35,9 @@ export {
 } from "./browser.js";
 export type { BrowserBytesResult, PwBrowser, PwContext, PwModule, PwPage, PwRequest, PwResponse } from "./browser.js";
 // What an owner-facing tool (the panel's "test connection") needs from the external-server runtime.
-export { McpInstallError, McpLaunchError, UpstreamClient, installStdioServer, mcpServersDir, prepareStdioLaunch, scrubSecrets } from "./external/index.js";
+export { McpInstallError, McpLaunchError, UpstreamClient, installStdioServer, mcpServersDir, prepareHttpConnection, prepareStdioLaunch, scrubSecrets } from "./external/index.js";
 export type {
+  HttpConnection,
   InstallOptions,
   InstallRequest,
   InstalledServer,

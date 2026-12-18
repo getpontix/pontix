@@ -404,16 +404,17 @@ export function createMcpController(deps: McpDeps): McpController {
     async pin(id) {
       const current = pane.tests[id];
       const outcome = current?.outcome;
-      if (current === undefined || outcome === undefined || !outcome.ok || current.pinning) return;
+      if (current === undefined || outcome === undefined || !outcome.ok || outcome.integrity === undefined || current.pinning) return;
+      const integrity = outcome.integrity;
       const t = deps.t();
       pane.tests[id] = { ...current, pinning: true };
       deps.redraw();
-      const result = await api.edit(id, { integrity: outcome.integrity.observed }, state.token);
+      const result = await api.edit(id, { integrity: integrity.observed }, state.token);
       const now = pane.tests[id];
       if (now === undefined) return;
       if (result.ok) {
         put(result.value.server);
-        pane.tests[id] = { ...now, pinning: false, outcome: { ...outcome, integrity: { ...outcome.integrity, pinned: outcome.integrity.observed } } };
+        pane.tests[id] = { ...now, pinning: false, outcome: { ...outcome, integrity: { ...integrity, pinned: integrity.observed } } };
         deps.toast(t.mcp.pinned);
       } else {
         pane.tests[id] = { ...now, pinning: false };

@@ -327,17 +327,21 @@ function testMarkup(state: AppState, server: McpServerView, test: McpTestState):
   if (!outcome.ok) {
     return `<p class="note" role="alert">${esc(fmt(t.testFailed, { a: outcome.error.code, b: outcome.error.message }))}</p>`;
   }
-  const { pinned, observed } = outcome.integrity;
+  // A remote server has no package, so nothing to pin.
+  const integrity = outcome.integrity;
   const pin =
-    pinned === observed
-      ? `<span class="set">${esc(t.integrityPinned)}</span>`
-      : `<span class="hint inline">${esc(fmt(t.integrityObserved, { a: observed }))}</span> ` +
-        `<button type="button" class="quiet narrow" data-pin="${id}"${test.pinning ? " disabled" : ""}>${esc(t.pin)}</button>`;
+    integrity === undefined
+      ? ""
+      : integrity.pinned === integrity.observed
+        ? `<span class="set">${esc(t.integrityPinned)}</span>`
+        : `<span class="hint inline">${esc(fmt(t.integrityObserved, { a: integrity.observed }))}</span> ` +
+          `<button type="button" class="quiet narrow" data-pin="${id}"${test.pinning ? " disabled" : ""}>${esc(t.pin)}</button>`;
   const picker = state.mcp.pickers[server.id];
   return (
     `<div class="mtest ok" role="status"><p>${esc(fmt(t.testServer, { a: outcome.server.name, b: outcome.server.version }))} · ` +
     `${esc(fmt(outcome.toolCount === 1 ? t.toolsOne : t.toolsMany, { n: outcome.toolCount }))}</p>` +
-    `<p class="integ"><span class="k">${esc(t.integrity)}</span> ${pin}</p></div>` +
+    (integrity === undefined ? "" : `<p class="integ"><span class="k">${esc(t.integrity)}</span> ${pin}</p>`) +
+    `</div>` +
     (picker === undefined ? "" : pickerMarkup(t, state, server.id, picker))
   );
 }
