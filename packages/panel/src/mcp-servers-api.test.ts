@@ -920,6 +920,29 @@ describe("MCP servers API: test connection of a remote server", () => {
     expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
   });
 
+  it("forgets a hyphenated header's mapped secret when it becomes a plain value", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: TOKEN } } });
+
+    const edited = await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": { value: "public" } } });
+
+    expect(edited.status).toBe(200);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
+    expect(filed()["mcpServers"]["remote"].headers).toEqual({ "X-Api-Key": { value: "public" } });
+  });
+
+  it("keeps the new secret when one request removes a header and sets another that maps to the same store name", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: "one" } } });
+
+    const renamed = await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": null, X_Api_Key: { secretValue: "two" } } });
+
+    expect(renamed.status).toBe(200);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual(["X_Api_Key"]);
+    expect(store.get(mcpSecretModule("remote"), "X_Api_Key")).toBe("two");
+    expect(filed()["mcpServers"]["remote"].headers).toEqual({ X_Api_Key: { secret: "mcp.remote.X_Api_Key" } });
+  });
+
   it("refuses two headers that would share one stored secret, and stores nothing", async () => {
     const client = await start();
 
