@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.7](https://github.com/getpontix/pontix/compare/@pontix/adapter-mercadona@0.7.6...@pontix/adapter-mercadona@0.7.7) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.14.0
+  * peerDependencies
+    * @pontix/core bumped to 0.14.0
+
 ## [0.7.6](https://github.com/getpontix/pontix/compare/@pontix/adapter-mercadona@0.7.5...@pontix/adapter-mercadona@0.7.6) (2026-12-18)
 
 

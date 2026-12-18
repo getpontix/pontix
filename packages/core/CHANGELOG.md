@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.13.0...@pontix/core@0.14.0) (2026-12-18)
+
+
+### Features
+
+* **mcp-runtime:** connect to remote MCP servers over HTTP with header secrets ([#223](https://github.com/getpontix/pontix/issues/223)) ([dfe7407](https://github.com/getpontix/pontix/commit/dfe7407e6989b67a0894b8a986ec035ac089a209))
+* **panel:** test a remote MCP server's connection from the panel ([#224](https://github.com/getpontix/pontix/issues/224)) ([eff4473](https://github.com/getpontix/pontix/commit/eff4473a4d40e7230f6c3bf1da2882cd596a307d))
+
+
+### Bug Fixes
+
+* **core:** keep a connector's headers on its own origin when following a redirect ([#221](https://github.com/getpontix/pontix/issues/221)) ([b33dad7](https://github.com/getpontix/pontix/commit/b33dad708092aebfb5cbafafca35b53dcac85fb8))
+
 ## [0.13.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.12.0...@pontix/core@0.13.0) (2026-12-18)
 
 

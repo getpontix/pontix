@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.28.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.27.0...@pontix/panel@0.28.0) (2026-12-18)
+
+
+### Features
+
+* **panel:** add and edit remote MCP servers from the panel ([#225](https://github.com/getpontix/pontix/issues/225)) ([80c38f4](https://github.com/getpontix/pontix/commit/80c38f48aefd34a5f6300a80d38b0ec90416685e))
+* **panel:** test a remote MCP server's connection from the panel ([#224](https://github.com/getpontix/pontix/issues/224)) ([eff4473](https://github.com/getpontix/pontix/commit/eff4473a4d40e7230f6c3bf1da2882cd596a307d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.14.0
+    * @pontix/mcp-runtime bumped to 0.19.0
+  * devDependencies
+    * @pontix/cli bumped to 0.30.1
+
 ## [0.27.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.26.0...@pontix/panel@0.27.0) (2026-12-18)
 
 
