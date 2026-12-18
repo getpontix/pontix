@@ -399,6 +399,33 @@ connector never sees the token. Signed out, a call fails with `auth_required`. I
 record (name, address, email, ID number) is never requested. Not offered: any change to the account,
 and MásMóvil Energía. See [../adapters/masmovil/README.md](../adapters/masmovil/README.md).
 
+### `woodpecker` — Woodpecker CI (your own server; one write tool)
+
+| | |
+| --- | --- |
+| Source | `official_api` — Woodpecker's REST API, the one its own web UI uses, on the server you host |
+| Category | `developer` |
+| Country | none |
+| **Field names confirmed** | **not run against a live server yet; shaped from the Woodpecker v3.21.0 source and tested against invented fixtures** |
+| Base | the address you give, plus `/api` (a sub-path such as `https://example.com/ci` is kept) |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `list_repos` | your active repositories with the status of each one's latest pipeline | none |
+| `list_pipelines` | one repository's pipelines, newest first, filtered by branch, event and status; paged | third-party data |
+| `get_pipeline` | one pipeline with its configuration errors, its workflows and every step's state, exit code and error; no logs | third-party data |
+| `why_failed` | the latest failed pipeline (or the one you name): each failing step with its exit code, error and the last log lines, in one call; also says when it did not fail, is still running, or failed before any step ran | third-party data |
+| `restart_pipeline` | **writes**: runs a pipeline again as a plain restart (no event, deploy target or variables) and returns the new pipeline, so you can follow it with `why_failed`; needs push permission on the repository | `--allow-writes` and third-party data |
+
+Credentials: the server address (`PONTIX_WOODPECKER_SERVER_URL`, https only) and a token that
+`pontix login woodpecker` takes from the server's own "CLI and API" page after you sign in to it in the
+Pontix browser. **A Woodpecker token has no scopes**: it can do everything your account can, so
+what this connector can do is a property of its code (`GET` requests, plus the one `POST` of `restart_pipeline`, which stays off until you allow writes), not of the token. Core sends
+the token to the saved address and nowhere else, and drops it when the address changes. Commit subjects,
+authors and build logs are text other people and builds wrote, so those tools wait for your opt-in and
+tell the model not to follow them. Not offered: starting a pipeline from nothing, cancelling, approving or deleting anything,
+secrets, registries and agents. See [../adapters/woodpecker/README.md](../adapters/woodpecker/README.md).
+
 ### `datadis` — Datadis electricity data (your own account, read-only)
 
 | | |

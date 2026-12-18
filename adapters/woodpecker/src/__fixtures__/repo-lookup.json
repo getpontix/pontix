@@ -1,0 +1,46 @@
+{
+  "id": 12,
+  "forge_id": 1,
+  "forge_remote_id": "1012",
+  "org_id": 5,
+  "owner": "acme",
+  "name": "api",
+  "full_name": "acme/api",
+  "avatar_url": "https://forge.example/avatars/acme.png",
+  "forge_url": "https://forge.example/acme/api",
+  "clone_url": "https://forge.example/acme/api.git",
+  "clone_url_ssh": "git@forge.example:acme/api.git",
+  "default_branch": "main",
+  "pr_enabled": true,
+  "timeout": 60,
+  "visibility": "public",
+  "visibility_sync": true,
+  "private": false,
+  "trusted": {
+    "network": false,
+    "volumes": false,
+    "security": false
+  },
+  "require_approval": "forks",
+  "approval_allowed_users": [],
+  "active": true,
+  "allow_pr": true,
+  "allow_deploy": false,
+  "config_file": ".woodpecker.yaml",
+  "cancel_previous_pipeline_events": [
+    "push"
+  ],
+  "netrc_trusted": [],
+  "config_extension_endpoint": "",
+  "config_extension_exclusive": false,
+  "config_extension_netrc": false,
+  "registry_extension_endpoint": "",
+  "registry_extension_netrc": false,
+  "secret_extension_endpoint": "",
+  "secret_extension_netrc": false,
+  "hash": "LEAK-webhook-secret",
+  "clone_secret": {
+    "login": "LEAK-clone-login",
+    "token": "LEAK-clone-token"
+  }
+}

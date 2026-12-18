@@ -703,21 +703,19 @@ async function settleServerUrl(
   es: boolean,
 ): Promise<string> {
   // Said by the stable code core gives, in the language the prompt speaks.
-  const reject = (error: unknown): Error =>
-    new Error(
-      error instanceof ServerUrlError
-        ? es
-          ? SERVER_URL_ES[error.code]
-          : error.message
-        : es
-          ? "La dirección del servidor no es válida."
-          : "The server URL is not valid.",
-    );
+  const refusalText = (error: unknown): string =>
+    error instanceof ServerUrlError
+      ? es
+        ? SERVER_URL_ES[error.code]
+        : error.message
+      : es
+        ? "La dirección del servidor no es válida."
+        : "The server URL is not valid.";
   if (saved !== undefined && (pinnedBy !== undefined || !confirm)) {
     try {
       return normalizeServerUrl(saved);
     } catch (error) {
-      const why = reject(error).message;
+      const why = refusalText(error);
       throw new Error(
         pinnedBy !== undefined
           ? `${why} ${es ? `Corrige ${pinnedBy}.` : `Fix ${pinnedBy}.`}`
@@ -741,7 +739,7 @@ async function settleServerUrl(
     try {
       return normalizeServerUrl(answer);
     } catch (error) {
-      io.say(reject(error).message);
+      io.say(refusalText(error));
     }
   }
   throw new Error(es ? "No se dio una dirección de servidor válida. No se guardó nada." : "No valid server address was given. Nothing was stored.");

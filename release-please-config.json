@@ -78,6 +78,9 @@
     },
     "adapters/masmovil": {
       "component": "@pontix/adapter-masmovil"
+    },
+    "adapters/woodpecker": {
+      "component": "@pontix/adapter-woodpecker"
     }
   }
 }

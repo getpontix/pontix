@@ -1,0 +1,83 @@
+{
+  "id": 940,
+  "number": 40,
+  "author": "alice",
+  "parent": 0,
+  "event": "push",
+  "event_reason": [
+    "push"
+  ],
+  "status": "success",
+  "errors": null,
+  "created": 1797000000,
+  "updated": 1797000060,
+  "started": 1797000005,
+  "finished": 1797000125,
+  "deploy_to": "",
+  "deploy_task": "",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "branch": "main",
+  "rerun_count": 0,
+  "ref": "refs/heads/main",
+  "refspec": "main:main",
+  "author_avatar": "https://forge.example/avatars/alice.png",
+  "forge_url": "https://forge.example/acme/api/commit/0123456789",
+  "reviewed_by": "",
+  "reviewed": 0,
+  "title": "",
+  "message": "fix: handle empty config",
+  "timestamp": 1797000000,
+  "sender": "alice",
+  "author_email": "alice@acme.example",
+  "version": "3.21.0",
+  "variables": {
+    "DEPLOY_KEY": "LEAK-variable"
+  },
+  "changed_files": [
+    "src/secret-plan.ts"
+  ],
+  "workflows": [
+    {
+      "id": 3,
+      "pipeline_id": 912,
+      "pid": 1,
+      "name": "ci",
+      "state": "success",
+      "started": 1797000008,
+      "finished": 1797000120,
+      "agent_id": 3,
+      "platform": "linux/amd64",
+      "environ": {
+        "CI_SECRET_HINT": "LEAK-environ"
+      },
+      "children": [
+        {
+          "id": 120,
+          "uuid": "uuid-120",
+          "pipeline_id": 912,
+          "pid": 1,
+          "ppid": 1,
+          "name": "clone",
+          "state": "success",
+          "exit_code": 0,
+          "started": 1797000010,
+          "finished": 1797000050,
+          "type": "clone"
+        },
+        {
+          "id": 121,
+          "uuid": "uuid-121",
+          "pipeline_id": 912,
+          "pid": 2,
+          "ppid": 1,
+          "name": "test",
+          "state": "success",
+          "exit_code": 0,
+          "started": 1797000010,
+          "finished": 1797000050,
+          "type": "commands"
+        }
+      ]
+    }
+  ]
+}
