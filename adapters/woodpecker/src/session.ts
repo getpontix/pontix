@@ -25,8 +25,13 @@ export interface GetOptions {
   readonly query?: Readonly<Record<string, string | number | undefined>>;
   /** What a 404 means for this call. Woodpecker answers 404 both for a thing that is not there and for one the account may not see. */
   readonly notFound?: string;
+  /** What a 403 means for this call, when it is not "the account is refused": a write that needs a permission says which. */
+  readonly forbidden?: string;
   readonly maxBytes?: number;
 }
+
+/** What a write takes: no query and no body, on purpose, so nothing a caller passes can change what the server does. */
+export type PostOptions = Pick<GetOptions, "what" | "notFound" | "forbidden">;
 
 /**
  * What every tool in this connector is handed.
@@ -40,8 +45,13 @@ export interface WoodpeckerSession extends AdapterSession {
   readonly serverUrl: string;
   /** Strings that must never reach a result, whatever a build printed. */
   readonly secrets: readonly string[];
-  /** One GET of `/api<path>`, answered as parsed JSON. Nothing else is ever sent to the server. */
+  /** One GET of `/api<path>`, answered as parsed JSON. */
   get(path: string, options: GetOptions): Promise<unknown>;
+  /**
+   * One POST of `/api<path>` with no query string and no body, answered as parsed JSON. It is never repeated after a failure
+   * that could have come after the server acted. Only the restart tool uses it.
+   */
+  post(path: string, options: PostOptions): Promise<unknown>;
   /** The id and full name of `owner/name`. */
   repo(fullName: string): Promise<RepoRef>;
 }
@@ -75,7 +85,7 @@ async function readText(response: Response, limit: number, what: string): Promis
  * Maps the shared client's failures onto what a person can act on. 401 and 403
  * are told apart because only one of them is the saved token's fault.
  */
-function explain(error: unknown, options: GetOptions): unknown {
+function explain(error: unknown, options: PostOptions): unknown {
   if (!(error instanceof PontixError)) return error;
   const cause = { adapterId: ADAPTER_ID, cause: error, ...(error.upstreamStatus === undefined ? {} : { upstreamStatus: error.upstreamStatus }) };
 
@@ -88,7 +98,7 @@ function explain(error: unknown, options: GetOptions): unknown {
     );
   }
   if (error.upstreamStatus === 403) {
-    return new PontixError("auth_failed", `Woodpecker refused this account (HTTP 403) while ${options.what}.`, cause);
+    return new PontixError("auth_failed", options.forbidden ?? `Woodpecker refused this account (HTTP 403) while ${options.what}.`, cause);
   }
   if (error.upstreamStatus === 404) {
     return new PontixError(
@@ -121,14 +131,15 @@ export async function createSession(context: AdapterContext): Promise<Woodpecker
     defaultHeaders: {
       accept: "application/json",
       authorization: `Bearer ${token}`,
-      "user-agent": "pontix-woodpecker (read-only client; +https://pontix.dev)",
+      "user-agent": "pontix-woodpecker (+https://pontix.dev)",
     },
   });
 
-  async function get(path: string, options: GetOptions): Promise<unknown> {
+  async function send(method: "GET" | "POST", path: string, options: GetOptions): Promise<unknown> {
     let text: string;
     try {
-      const response = await http.request(path, options.query === undefined ? {} : { query: options.query });
+      // A POST is left to the client's default for its method: not repeated, so a 503 that came after the restart cannot become two.
+      const response = await http.request(path, { method, ...(options.query === undefined ? {} : { query: options.query }) });
       text = await readText(response, options.maxBytes ?? MAX_ANSWER_BYTES, options.what);
     } catch (error) {
       // A reset or an abort while the body streams is a native error, not a PontixError: the caller still needs a typed one.
@@ -150,10 +161,15 @@ export async function createSession(context: AdapterContext): Promise<Woodpecker
     }
   }
 
+  const get = (path: string, options: GetOptions) => send("GET", path, options);
+  // No `query` and no `maxBytes` in the type, so a caller cannot add either.
+  const post = (path: string, options: PostOptions) => send("POST", path, options);
+
   return {
     serverUrl: base,
     secrets: [token],
     get,
+    post,
     async repo(fullName: string): Promise<RepoRef> {
       const [owner, name] = splitRepo(fullName);
       const payload = await get(`/repos/lookup/${owner}/${name}`, {

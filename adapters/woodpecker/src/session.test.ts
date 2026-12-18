@@ -82,6 +82,63 @@ describe("the requests", () => {
   );
 });
 
+describe("the restart request", () => {
+  type Poster = { post(path: string, options: { what: string; notFound?: string; forbidden?: string }): Promise<unknown> };
+  const options = { what: "restarting pipeline 41 of acme/api", forbidden: "no push permission on acme/api", notFound: "no pipeline 41" };
+
+  it("is one POST to the pipeline's path with no query string, no body and the saved token", async () => {
+    const fetchMock = stubFetch(() => json({ number: 42 }));
+    const session = (await adapter.createSession(context("https://example.test/ci/"))) as unknown as Poster;
+    expect(await session.post("/repos/12/pipelines/41", options)).toEqual({ number: 42 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://example.test/ci/api/repos/12/pipelines/41");
+    expect(new URL(url).search).toBe("");
+    expect(url).not.toMatch(/[?#]/);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+  });
+
+  it("answers 403 as no permission, naming the repository and never the token", async () => {
+    const fetchMock = stubFetch(() => new Response("", { status: 403 }));
+    const session = (await adapter.createSession(context())) as unknown as Poster;
+    const error = (await session.post("/repos/12/pipelines/41", options).then(() => undefined, (caught: unknown) => caught)) as { code: string; message: string; upstreamStatus?: number };
+    expect(error).toMatchObject({ code: "auth_failed", upstreamStatus: 403 });
+    expect(error.message).toBe("no push permission on acme/api");
+    expect(error.message).not.toContain(TOKEN);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 404 as not found, once", async () => {
+    const fetchMock = stubFetch(() => new Response("", { status: 404 }));
+    const session = (await adapter.createSession(context())) as unknown as Poster;
+    await expect(session.post("/repos/12/pipelines/41", options)).rejects.toMatchObject({ code: "invalid_input", message: "no pipeline 41", upstreamStatus: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 401 as signed out, with the sign-in hint", async () => {
+    stubFetch(() => new Response("", { status: 401 }));
+    const session = (await adapter.createSession(context())) as unknown as Poster;
+    await expect(session.post("/repos/12/pipelines/41", options)).rejects.toMatchObject({ code: "auth_required", message: expect.stringMatching(/pontix login woodpecker/) });
+  });
+
+  it("never sends a restart twice after a server error that may have come after it acted", async () => {
+    const fetchMock = stubFetch(() => new Response("", { status: 503, headers: FAST }));
+    const session = (await adapter.createSession(context())) as unknown as Poster;
+    await expect(session.post("/repos/12/pipelines/41", options)).rejects.toBeInstanceOf(Error);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send it twice after a connection failure either", async () => {
+    const fetchMock = stubFetch(() => Promise.reject(new TypeError("fetch failed")));
+    const session = (await adapter.createSession(context())) as unknown as Poster;
+    await expect(session.post("/repos/12/pipelines/41", options)).rejects.toMatchObject({ code: expect.stringMatching(/upstream_unavailable|outcome_unknown/) });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("what the server can answer", () => {
   async function failure(response: () => Response, calls = 1) {
     const fetchMock = stubFetch(response);

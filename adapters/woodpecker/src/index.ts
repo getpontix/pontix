@@ -4,15 +4,17 @@ import { createSession, type WoodpeckerSession } from "./session.js";
 import { getPipeline } from "./tools/get-pipeline.js";
 import { listPipelines } from "./tools/list-pipelines.js";
 import { listRepos } from "./tools/list-repos.js";
+import { restartPipeline } from "./tools/restart-pipeline.js";
 import { whyFailedTool } from "./tools/why-failed.js";
 
 /**
- * Woodpecker CI connector, read-only, for a server the person hosts.
+ * Woodpecker CI connector, for a server the person hosts: four read-only tools
+ * and one write, `restart_pipeline`, which is off until the operator allows it.
  *
  * Woodpecker has a documented REST API, and it is what its own web UI uses, so
  * this is an official source. It has no read-only token: a Woodpecker token is
- * the whole account, so the connector only ever sends GET requests, and the
- * README says what that does and does not protect.
+ * the whole account, so the connector sends GET requests, plus the one POST of
+ * the restart tool, and the README says what that does and does not protect.
  *
  * The server's address is the person's own (`kind: "serverUrl"`), and the token
  * is obtained by signing in to that server in the Pontix browser. Core checks the
@@ -56,6 +58,6 @@ export default defineAdapter<WoodpeckerSession>({
     startUrl: { from: "serverUrl", path: "/user/cli-and-api" },
     capture: { method: "POST", path: "/api/user/token", body: "text", into: "token" },
   },
-  tools: [listRepos, listPipelines, getPipeline, whyFailedTool],
+  tools: [listRepos, listPipelines, getPipeline, whyFailedTool, restartPipeline],
   createSession,
 });

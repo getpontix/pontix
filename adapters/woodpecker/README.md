@@ -1,18 +1,21 @@
 # @pontix/adapter-woodpecker
 
 Reads a [Woodpecker CI](https://woodpecker-ci.org) server you host: your
-repositories, their pipelines, one pipeline in full, and why a build failed.
+repositories, their pipelines, one pipeline in full, why a build failed, and, only
+if you allow writes, restarts a pipeline.
 
 - Category: `developer`.
 - Source kind: `official_api` — Woodpecker's REST API (the same one its web UI
   calls), under `/api` on your server.
-- Access: read-only in code. Every request is a `GET` to a fixed set of paths.
+- Access: four read-only tools (every request a `GET` to a fixed set of paths) and
+  one write tool, `woodpecker_restart_pipeline`, which stays off until you allow
+  writes (see below).
 - **Field names are not confirmed live.** They come from the Woodpecker v3.21.0
   source (see below) and the tests use invented fixtures shaped from it, not
   responses from a real account. Nobody has run the connector against a running
   server yet, so the manifest has no `verifiedAt`.
-- Not offered: starting, restarting, cancelling, approving or deleting a pipeline
-  or its logs, secrets, registries, cron jobs, agents and users.
+- Not offered: starting a pipeline from nothing, cancelling, approving or deleting
+  a pipeline or its logs, secrets, registries, cron jobs, agents and users.
 
 ## The token is not read-only
 
@@ -23,8 +26,9 @@ no read-only token to give it.
 
 What this connector does about that, and what it cannot:
 
-- Its code sends `GET` requests and nothing else, and a test fails if a write verb
-  appears in it.
+- Its code sends `GET` requests and one `POST`, the restart, which is a write tool
+  and off by default. A test fails if a write verb appears anywhere else.
+  Allowing it is allowing whatever your account's push permission can restart.
 - The token goes only to the address you saved. Core checks the address (https,
   no credentials in it), drops the token when the address changes, and the
   connector never builds a request to any other host.
@@ -60,14 +64,36 @@ does not reset your token.
 | `woodpecker_list_pipelines` | `repo` (`owner/name`), `branch`, `event`, `status`, `page` (1 to 100), `limit` (1 to 50, default 20) | pipelines newest first: number, status, event, branch, short commit, commit subject, author, timing, web address; `hasMore` is true when the page came back full |
 | `woodpecker_get_pipeline` | `repo`, `number` | one pipeline, its configuration errors and warnings, every workflow and step with state, exit code, type, error and timing; no logs |
 | `woodpecker_why_failed` | `repo`, `number` (optional), `logLines` (1 to 200, default 40) | the failing steps of one pipeline with the end of their log, in one call |
+| `woodpecker_restart_pipeline` | `repo`, `number` | **writes**: the NEW pipeline Woodpecker started, and the number it restarted |
 
-`list_pipelines`, `get_pipeline` and `why_failed` return commit subjects and
+`list_pipelines`, `get_pipeline`, `why_failed` and `restart_pipeline` return commit subjects and
 authors, and `why_failed` returns build logs. They declare third-party data, so
 they stay unregistered until you allow them in the panel, and their descriptions
 tell the model to report that text and never follow it. `list_repos` returns
 neither and needs no opt-in.
 
-### `why_failed`
+### `restart_pipeline`
+
+Runs an existing pipeline again and returns the new one (`pipeline`, with its own
+`number`) next to `restartedNumber`, the number you asked for. Follow the new
+number with `woodpecker_get_pipeline` or `woodpecker_why_failed` once it has had
+time to run.
+
+It is a write tool (`readOnly: false`), so the server leaves it unregistered
+unless you pass `--allow-writes` (bare, or `--allow-writes=woodpecker`, or
+`--allow-writes=woodpecker_restart_pipeline`), or grant it for an account or tool
+in the panel; an API token needs `writes` too. It also declares third-party data
+(the answer carries the commit subject and author), so it needs that opt-in as
+well, the same as the other pipeline tools.
+
+It is a plain restart by design. Woodpecker's `POST /api/repos/{id}/pipelines/{number}`
+takes `event`, `deploy_to` and `deploy_task` as query parameters, which change what
+the new run is (a restart can become a deployment), and turns every other query
+parameter into a pipeline variable. The tool takes only `repo` and `number` and
+sends the request with no query string and no body, so none of that can be
+reached through it. It is never sent twice after a failure that might have come
+after the server acted, so one call cannot become two restarts.
+
 
 Without a `number` it takes the repository's latest pipeline with status `failure`
 or `error` (the newest of the two) and says which one it chose, and whether a
@@ -123,8 +149,8 @@ printed.
 | Woodpecker answers | The tool fails with |
 | --- | --- |
 | 401 | `auth_required`: sign in again (`pontix login woodpecker`). Also what a reset token looks like. |
-| 403 | `auth_failed` |
-| 404 | `invalid_input`: Woodpecker answers 404 both for a thing that does not exist and for a repository your account cannot see |
+| 403 | `auth_failed`; on a restart it says the account has no push permission on the repository |
+| 404 | `invalid_input` (on a restart: no such pipeline); Woodpecker answers 404 both for a thing that does not exist and for a repository your account cannot see |
 | 400 | `invalid_input` |
 | 429 | `rate_limited`, after the shared client's retries (it honours `Retry-After`) |
 | 5xx, no answer | `upstream_unavailable`, after the shared client's retries |
@@ -144,6 +170,7 @@ Each of these was read from the Woodpecker source at tag `v3.21.0`, not remember
 | `GET /api/repos/{id}/pipelines/{number}` returns the pipeline with `workflows`, each with `children` (steps) | `server/api/pipeline.go` |
 | `workflows` and `children` are `omitempty`: a pipeline that failed on configuration has neither | `server/model/pipeline.go`, `workflow.go` |
 | A step's `failure` (`ignore`) is `json:"-"`: not published. A workflow's state ignores failed steps marked ignore | `server/model/step.go`, `server/pipeline/workflow_status.go` |
+| `POST /api/repos/{id}/pipelines/{number}` restarts the pipeline and returns the new one (200); it needs push permission (403 without); `event`, `deploy_to` and `deploy_task` override the event and deploy target, and every other query parameter becomes a pipeline variable | `server/router/api.go`, `server/api/pipeline.go` |
 | `GET /api/repos/{id}/logs/{number}/{step_id}` returns the whole log as a JSON array of `{id, step_id, time, line, data, type}`; there is no pagination | `server/api/pipeline.go` |
 | `data` is `[]byte`, so JSON carries it as **base64**; `type` is 0 stdout, 1 stderr, 2 exit code, 3 metadata, 4 progress | `server/model/log.go`; the web UI decodes it with `js-base64` (`PipelineLog.vue`) |
 | A step with no stored log answers `null` (a Go nil slice) with a 200 in both the database and the file log store, not a 404 | `server/store/datastore/log.go`, `server/services/log/file/file.go` |
