@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.33.0](https://github.com/getpontix/pontix/compare/pontix@0.32.0...pontix@0.33.0) (2026-12-18)
+
+
+### Features
+
+* **core:** connectors for self-hosted services, with a server URL and browser sign-in ([#218](https://github.com/getpontix/pontix/issues/218)) ([2e86388](https://github.com/getpontix/pontix/commit/2e86388b570f59af7377de4cd747d9e29122e750))
+* **woodpecker:** a Woodpecker CI connector ([#219](https://github.com/getpontix/pontix/issues/219)) ([01aa349](https://github.com/getpontix/pontix/commit/01aa349f5299ce5ba4aa530ff343f5533ae45969))
+
 ## [0.32.0](https://github.com/getpontix/pontix/compare/pontix@0.31.0...pontix@0.32.0) (2026-12-16)
 
 

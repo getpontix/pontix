@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.2.2...@pontix/adapter-masmovil@0.2.3) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.13.0
+  * peerDependencies
+    * @pontix/core bumped to 0.13.0
+
 ## [0.2.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.2.1...@pontix/adapter-masmovil@0.2.2) (2026-12-16)
 
 

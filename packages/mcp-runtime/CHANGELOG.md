@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.17.0...@pontix/mcp-runtime@0.18.0) (2026-12-18)
+
+
+### Features
+
+* **core:** connectors for self-hosted services, with a server URL and browser sign-in ([#218](https://github.com/getpontix/pontix/issues/218)) ([2e86388](https://github.com/getpontix/pontix/commit/2e86388b570f59af7377de4cd747d9e29122e750))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.13.0
+
 ## [0.17.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.16.0...@pontix/mcp-runtime@0.17.0) (2026-12-16)
 
 
