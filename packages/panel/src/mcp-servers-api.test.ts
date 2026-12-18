@@ -806,8 +806,8 @@ describe("MCP servers API: test connection of a remote server", () => {
   it("does not need a data directory, which only a stdio server does", async () => {
     const remote = await upstream();
     const client = await withRemote(remote.url, {});
-    const remoteTest = await client.send("POST", "/api/mcp-servers/remote/test");
-    expect(remoteTest.status).toBe(202);
+    const remoteTest = await runTest(client, "remote");
+    expect(remoteTest.body).toMatchObject({ ok: true });
 
     await client.send("POST", "/api/mcp-servers", DOKPLOY);
     const stdioTest = await client.send("POST", "/api/mcp-servers/dokploy/test");
@@ -894,14 +894,85 @@ describe("MCP servers API: test connection of a remote server", () => {
     expect(unchecked.status).toBe(200);
   });
 
-  it("refuses to store a secret under a header name the store cannot hold, and stores nothing", async () => {
+  it("stores a hyphenated header's secret under its name with `-` read as `_`, and sends it under the real name", async () => {
+    const remote = await upstream({ requireHeader: { name: "x-api-key", value: TOKEN } });
+    const client = await withRemote(remote.url, { "X-Api-Key": { secretValue: TOKEN } });
+
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual(["X_Api_Key"]);
+    expect(filed()["mcpServers"]["remote"].headers).toEqual({ "X-Api-Key": { secret: "mcp.remote.X_Api_Key" } });
+    const listed = await client.get("/api/mcp-servers");
+    expect(listed.body.servers[0].headers).toEqual({ "X-Api-Key": { kind: "secret", set: true } });
+    expect(JSON.stringify(listed.body)).not.toContain(TOKEN);
+
+    expect((await runTest(client, "remote")).body).toMatchObject({ ok: true });
+    expect(remote.received.some((request) => request.headers["x-api-key"] === TOKEN)).toBe(true);
+  });
+
+  it("replaces and removes a hyphenated header's secret under the same store name", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: "one" } } });
+
+    await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": { secretValue: "two" } } });
+    expect(store.get(mcpSecretModule("remote"), "X_Api_Key")).toBe("two");
+
+    const removed = await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": null } });
+    expect(removed.status).toBe(200);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
+  });
+
+  it("forgets a hyphenated header's mapped secret when it becomes a plain value", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: TOKEN } } });
+
+    const edited = await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": { value: "public" } } });
+
+    expect(edited.status).toBe(200);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
+    expect(filed()["mcpServers"]["remote"].headers).toEqual({ "X-Api-Key": { value: "public" } });
+  });
+
+  it("keeps the new secret when one request removes a header and sets another that maps to the same store name", async () => {
+    const client = await start();
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: "one" } } });
+
+    const renamed = await client.send("PUT", "/api/mcp-servers/remote", { headers: { "X-Api-Key": null, X_Api_Key: { secretValue: "two" } } });
+
+    expect(renamed.status).toBe(200);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual(["X_Api_Key"]);
+    expect(store.get(mcpSecretModule("remote"), "X_Api_Key")).toBe("two");
+    expect(filed()["mcpServers"]["remote"].headers).toEqual({ X_Api_Key: { secret: "mcp.remote.X_Api_Key" } });
+  });
+
+  it("refuses two headers that would share one stored secret, and stores nothing", async () => {
     const client = await start();
 
     const added = await client.send("POST", "/api/mcp-servers", {
       id: "remote",
       transport: "http",
       url: "https://mcp.example.test/mcp",
-      headers: { "X-Api-Key": { secretValue: TOKEN } },
+      headers: { "X-Api-Key": { secretValue: TOKEN }, X_Api_Key: { secretValue: "other-secret-value" } },
+    });
+
+    expect(added).toMatchObject({ status: 400, body: { error: "invalid_server" } });
+    expect(JSON.stringify(added.body)).not.toContain(TOKEN);
+    expect(store.fieldsFor(mcpSecretModule("remote"))).toEqual([]);
+    expect(existsSync(join(dir, "panel.json")) ? Object.keys(filed()["mcpServers"] ?? {}) : []).toEqual([]);
+
+    // The same collision against a header the server already has.
+    await client.send("POST", "/api/mcp-servers", { id: "remote", transport: "http", url: "https://mcp.example.test/mcp", headers: { "X-Api-Key": { secretValue: TOKEN } } });
+    const edited = await client.send("PUT", "/api/mcp-servers/remote", { headers: { X_Api_Key: { secretValue: "other-secret-value" } } });
+    expect(edited).toMatchObject({ status: 400, body: { error: "invalid_server" } });
+    expect(store.get(mcpSecretModule("remote"), "X_Api_Key")).toBe(TOKEN);
+  });
+
+  it("refuses to store a secret under a header name that still does not fit the store, and stores nothing", async () => {
+    const client = await start();
+
+    const added = await client.send("POST", "/api/mcp-servers", {
+      id: "remote",
+      transport: "http",
+      url: "https://mcp.example.test/mcp",
+      headers: { "1-Api.Key": { secretValue: TOKEN } },
     });
 
     expect(added).toMatchObject({ status: 400, body: { error: "bad_secret_name" } });

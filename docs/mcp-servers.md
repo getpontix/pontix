@@ -15,7 +15,7 @@ Design and decisions: [#176](https://github.com/getpontix/pontix/issues/176).
 
 ## What protects you, and what does not
 
-Read this before adding a server: **an MCP server is third-party code running on your machine.**
+Read this before adding a server: **an MCP server you install is third-party code running on your machine.** (A remote server runs no code here, but it is sent your AI's calls: see [Remote server (HTTP)](#remote-server-http).)
 
 What Pontix does:
 
@@ -47,7 +47,7 @@ The panel keeps a short catalog of servers it knows. Picking an entry means you 
 
 ### Custom server (advanced)
 
-For a server that is not in the catalog, choose **Custom (advanced)** in the chooser. You give the **name** (lowercase letters, digits and dashes; it becomes the tool prefix and must not match a connector id or `pontix`), the **npm package** and its **exact version** (`1.2.3`, never a range or a tag), and the **settings** (environment variables), each a plain value or a secret. The MCP program runs on this machine; a service hosted elsewhere is reached at the URL you put in the settings. After the first **Test connection**, choose **Pin this integrity**, then continue from step 6 above.
+For a server that is not in the catalog, choose **Custom (advanced)** in the chooser. For a server the vendor hosts at a URL, see [Remote server (HTTP)](#remote-server-http) below. For a package, you give the **name** (lowercase letters, digits and dashes; it becomes the tool prefix and must not match a connector id or `pontix`), the **npm package** and its **exact version** (`1.2.3`, never a range or a tag), and the **settings** (environment variables), each a plain value or a secret. The MCP program runs on this machine; a service hosted elsewhere is reached at the URL you put in the settings. After the first **Test connection**, choose **Pin this integrity**, then continue from step 6 above.
 
 ### How catalog entries are pinned
 
@@ -60,6 +60,26 @@ npm view @dokploy/mcp@<version> dist.integrity
 A test checks that every entry is well formed: a valid name, an exact version, a `sha512-` integrity, unique variable names and labels in both languages.
 
 Running the panel behind a reverse proxy? The proxy must pass the original `Host` header through, or the panel refuses changes to MCP servers. Traefik and Caddy do this by default; nginx needs `proxy_set_header Host $host;`.
+
+## Remote server (HTTP)
+
+Some vendors host their own MCP server and no longer publish one to npm. For those, choose **Custom (advanced)** and set **Where the MCP program runs** to *The service hosts its own MCP server at a URL*. Nothing is installed: Pontix connects to the address you give it, lists its tools and passes them on, with the same read-only default, write confirmation, limits and audit record as any other server.
+
+**The address.** It is the MCP URL the vendor publishes, such as `https://mcp.example.com/mcp`.
+
+- It must be `https://`. `http://` is accepted only for this machine (`localhost`, `127.x.x.x`, `[::1]`).
+- It cannot carry a query string (`?...`) or a fragment (`#...`), or a user name and password. A token in the address would end up in the saved settings and in logs, so tokens go in headers.
+- A redirect is refused, never followed: following it would hand your headers to another site. When a server redirects, **Test connection** fails and the message names the origin it pointed at. Edit the server and put the address it really lives at.
+
+**Headers.** Each header is sent with every request. A header is a **plain value** (stored in `panel.json`) or a **secret** (stored encrypted, never shown again; an existing one shows `set`, with Replace and Remove). A secret can have a **prefix**, text put before the value: for `Authorization` it is usually `Bearer ` (with the trailing space), so you type only the token.
+
+- A secret is stored as `mcp.<server>.<header>` with each `-` in the header's name read as `_`, so `X-Api-Key` is stored as `X_Api_Key`. Two headers that would share one stored name (`X-Api-Key` and `X_Api_Key`) are refused. After that mapping the name must start with a letter and use only letters, digits and underscores (64 at most). A plain value has no such limit.
+- Pontix sets some headers itself, and refuses them as yours: `Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and `Last-Event-Id`.
+- Pontix scrubs a secret's value from its own errors and logs, both alone and with its prefix.
+
+**What leaves your machine.** Pontix sends the service your AI's calls to its tools, with their arguments, along with your headers, and passes the service's tool descriptions and results back to your AI. Everything your AI puts into a call reaches that vendor. No code from the service runs on your machine, so the integrity pin does not apply: a remote server has nothing to pin, and the test shows no integrity row. The acknowledgement in the form is about this data, and it is asked again when you change the address. Tool descriptions are still an injection surface, so write tools stay off until you confirm them.
+
+Add only services you would trust with the data your AI works with. Changing the address clears the last test, so test again before choosing tools.
 
 ## Walkthrough: Dokploy
 
@@ -129,6 +149,5 @@ Removing a server deletes its config and its secrets. Its install directory is l
 
 ## Not supported yet
 
-- **Remote (HTTP) MCP servers.** Only local servers installed from npm run today.
-- **OAuth to a remote server.**
+- **OAuth to a remote server.** A remote server is reached with header values you provide (a token or key); the OAuth sign-in flow is not supported.
 - **Resources, prompts and sampling.** Pontix passes through tools only.

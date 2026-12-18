@@ -324,6 +324,7 @@ function syncMcpForm(): void {
   const input = (name: string): HTMLInputElement | null => root.querySelector<HTMLInputElement>(`[data-mcp-f="${name}"]`);
   const fields: FormFields = {
     ...(input("id") === null ? {} : { id: input("id")?.value ?? "" }),
+    ...(input("url") === null ? {} : { url: input("url")?.value ?? "" }),
     package: input("package")?.value ?? form.package,
     version: input("version")?.value ?? form.version,
     bin: input("bin")?.value ?? form.bin,
@@ -345,6 +346,7 @@ function syncMcpForm(): void {
           name: row.querySelector<HTMLInputElement>("[data-env-name]")?.value ?? stored?.name ?? "",
           kind: row.querySelector("[data-env-kind]") === null ? (stored?.kind ?? kind) : kind,
           value: row.querySelector<HTMLInputElement>("[data-env-value]")?.value ?? stored?.value ?? "",
+          prefix: row.querySelector<HTMLInputElement>("[data-env-prefix]")?.value ?? stored?.prefix ?? "",
         },
       ];
     }),
@@ -432,6 +434,9 @@ function wireMcp(view: HTMLElement): void {
   }
   for (const select of view.querySelectorAll<HTMLSelectElement>("[data-env-kind]")) {
     select.addEventListener("change", () => mcpPane.setRow(Number(attr(select, "data-env-kind")), { kind: select.value === "secret" ? "secret" : "value" }));
+  }
+  for (const radio of view.querySelectorAll<HTMLInputElement>("[data-mcp-transport]")) {
+    radio.addEventListener("change", () => mcpPane.setTransport(radio.value === "http" ? "http" : "stdio"));
   }
   for (const box of view.querySelectorAll<HTMLInputElement>("[data-mcp-enable]")) {
     box.addEventListener("change", () => void mcpPane.toggleEnabled(attr(box, "data-mcp-enable"), box.checked));

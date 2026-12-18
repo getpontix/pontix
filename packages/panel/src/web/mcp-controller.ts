@@ -10,6 +10,7 @@ import {
   newForm,
   newPicker,
   newRow,
+  rowsOfForm,
   toolsBody,
   validateForm,
   type McpEnvRow,
@@ -50,13 +51,15 @@ export interface McpDeps {
 /** The fields a form holds, as the page's inputs read them. */
 export interface FormFields {
   readonly id?: string;
+  /** What a remote server's address input holds. */
+  readonly url?: string;
   readonly package: string;
   readonly version: string;
   readonly bin: string;
   readonly ack: boolean;
   /** What a catalog form's field inputs hold, by variable name. Absent on the other forms. */
   readonly values?: Readonly<Record<string, string>>;
-  readonly rows: readonly { readonly key: number; readonly name: string; readonly kind: "value" | "secret"; readonly value: string }[];
+  readonly rows: readonly { readonly key: number; readonly name: string; readonly kind: "value" | "secret"; readonly value: string; readonly prefix: string }[];
 }
 
 /** The words for a refusal the panel's API gave; its own `message` is already safe English, so it only fills the gap for a code with no words here. */
@@ -81,6 +84,8 @@ export function refusalText(t: Strings, code: string, message: string): string {
       return m.errNoTest;
     case "bad_secret_name":
       return m.errSecretName;
+    case "invalid_server":
+      return `${m.errInvalidServer} ${message}`.trim();
     case "network":
       return m.errNetwork;
     case "sign_in_required":
@@ -88,6 +93,28 @@ export function refusalText(t: Strings, code: string, message: string): string {
     default:
       return message === "" ? fmt(m.errGeneric, { a: code }) : message;
   }
+}
+
+/**
+ * How a failed test reads. The codes a remote server's test answers with get
+ * words that say what to do; the rest keep the generic line. The panel's own
+ * message follows in brackets: it names the header, the secret or the address
+ * the redirect pointed at, which the owner needs and no translation can know.
+ */
+export function testFailureText(t: Strings, error: { readonly code: string; readonly message: string }): string {
+  const m = t.mcp;
+  const words: Readonly<Record<string, string>> = {
+    missing_secret: m.testMissingSecret,
+    invalid_header: m.testInvalidHeader,
+    upstream_changed: m.testRedirected,
+    auth_failed: m.testAuthFailed,
+    timeout: m.testTimeout,
+    upstream_unavailable: m.testUnavailable,
+    test_failed: m.testCouldNot,
+  };
+  const known = words[error.code];
+  if (known === undefined) return fmt(m.testFailed, { a: error.code, b: error.message });
+  return error.message === "" ? known : fmt(m.testFailedDetail, { a: known, b: error.message });
 }
 
 export interface McpController {
@@ -100,10 +127,13 @@ export interface McpController {
   openCatalog(entryId: string): void;
   /** Opens the full custom form (the chooser's "Custom (advanced)"). */
   openCustom(): void;
+  /** Chooses where a new server runs: the form shows that kind's fields. */
+  setTransport(transport: "stdio" | "http"): void;
   openEdit(id: string): void;
   closeForm(): void;
   /** Takes what the inputs hold into the form before it is redrawn. */
   syncForm(fields: FormFields): void;
+  /** Adds a blank variable (package server) or header (remote server). */
   addRow(): void;
   setRow(key: number, change: Partial<Pick<McpEnvRow, "action" | "kind">>): void;
   removeNewRow(key: number): void;
@@ -202,9 +232,21 @@ export function createMcpController(deps: McpDeps): McpController {
       deps.redraw();
     },
 
+    setTransport(transport) {
+      const form = pane.form;
+      // A saved server's transport is fixed, and a catalog entry is a package.
+      if (form === null || form.mode !== "add" || form.catalog !== null || form.transport === transport) return;
+      form.transport = transport;
+      // What was acknowledged was about the other kind of server.
+      form.ack = false;
+      form.errors = {};
+      form.refusal = null;
+      deps.redraw();
+    },
+
     openEdit(id) {
       const server = pane.list?.servers.find((candidate) => candidate.id === id);
-      if (server === undefined || server.transport !== "stdio") return;
+      if (server === undefined) return;
       pane.chooser = false;
       pane.form = editForm(server);
       deps.redraw();
@@ -220,29 +262,31 @@ export function createMcpController(deps: McpDeps): McpController {
       const form = pane.form;
       if (form === null) return;
       if (fields.id !== undefined) form.id = fields.id;
+      if (fields.url !== undefined) form.url = fields.url;
       form.package = fields.package;
       form.version = fields.version;
       form.bin = fields.bin;
       form.ack = fields.ack;
       if (fields.values !== undefined) form.values = { ...form.values, ...fields.values };
       for (const read of fields.rows) {
-        const row = form.env.find((candidate) => candidate.key === read.key);
+        const row = [...form.env, ...form.headers].find((candidate) => candidate.key === read.key);
         if (row === undefined) continue;
         // The name of a saved variable is not editable: it is the key of its secret.
         if (row.existing === null) row.name = read.name;
         row.kind = read.kind;
         row.value = read.value;
+        row.prefix = read.prefix;
       }
     },
 
     addRow() {
       if (pane.form === null) return;
-      pane.form.env.push(newRow(pane.form));
+      rowsOfForm(pane.form).push(newRow(pane.form));
       deps.redraw();
     },
 
     setRow(key, change) {
-      const row = pane.form?.env.find((candidate) => candidate.key === key);
+      const row = [...(pane.form?.env ?? []), ...(pane.form?.headers ?? [])].find((candidate) => candidate.key === key);
       if (row === undefined) return;
       if (change.action !== undefined) {
         row.action = change.action;
@@ -256,6 +300,7 @@ export function createMcpController(deps: McpDeps): McpController {
     removeNewRow(key) {
       if (pane.form === null) return;
       pane.form.env = pane.form.env.filter((row) => row.key !== key);
+      pane.form.headers = pane.form.headers.filter((row) => row.key !== key);
       deps.redraw();
     },
 
@@ -293,7 +338,7 @@ export function createMcpController(deps: McpDeps): McpController {
       }
       put(result.value.server);
       // A test of other bytes says nothing about these.
-      if (form.mode === "edit" && ("package" in body || "version" in body)) {
+      if (form.mode === "edit" && ("package" in body || "version" in body || "url" in body)) {
         delete pane.tests[form.id];
         delete pane.pickers[form.id];
       }
