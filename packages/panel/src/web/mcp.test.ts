@@ -297,6 +297,18 @@ describe("catalog chooser and form", () => {
     });
     expect(catalogBody(form, github)).toEqual(addBody(form));
   });
+  it("GitHub: drops a pasted Bearer prefix so the token is not sent as `Bearer Bearer …`", () => {
+    const github = MCP_CATALOG.find((entry) => entry.id === "github")!;
+    for (const pasted of ["Bearer ghp_abc", "bearer  ghp_abc", " BEARER ghp_abc "]) {
+      const form = catalogForm(github);
+      Object.assign(form, { ack: true, values: { Authorization: pasted } });
+      expect(catalogBody(form, github)["headers"]).toMatchObject({ Authorization: { secretValue: "ghp_abc", prefix: "Bearer " } });
+    }
+    // A token that merely starts with the letters of the prefix is kept whole.
+    const form = catalogForm(github);
+    Object.assign(form, { ack: true, values: { Authorization: "Bearerless_token" } });
+    expect(catalogBody(form, github)["headers"]).toMatchObject({ Authorization: { secretValue: "Bearerless_token" } });
+  });
   it("escapes a hostile typed value and has every catalog string", () => {
     const state = stateWith();
     state.mcp.form = catalogForm(dokploy);

@@ -322,6 +322,17 @@ export function addBody(form: McpForm): Record<string, unknown> {
 }
 
 /**
+ * A token pasted with the prefix the entry adds anyway (`Bearer ghp_…`) would be
+ * sent as `Bearer Bearer ghp_…` and only fail later, at Test connection, as a
+ * refused credential. So a leading copy of the prefix, in any case, is dropped.
+ */
+function withoutPrefix(value: string, prefix: string | undefined): string {
+  const bare = prefix?.trim();
+  if (bare === undefined || bare === "") return value;
+  return value.toLowerCase().startsWith(`${bare.toLowerCase()} `) ? value.slice(bare.length).trim() : value;
+}
+
+/**
  * The same `POST /api/mcp-servers` body for a catalog entry: the package, exact
  * version and integrity come from the entry, the env from the typed fields. An
  * empty optional field is left out; a secret goes as `secretValue`.
@@ -334,7 +345,7 @@ export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, 
         headers[header.name] = { value: header.value ?? "" };
         continue;
       }
-      const typed = (form.values[header.name] ?? "").trim();
+      const typed = withoutPrefix((form.values[header.name] ?? "").trim(), header.prefix);
       if (typed !== "") headers[header.name] = { secretValue: typed, ...(header.prefix === undefined || header.prefix === "" ? {} : { prefix: header.prefix }) };
     }
     return { id: form.id.trim(), transport: "http", url: entry.url, ...(Object.keys(headers).length === 0 ? {} : { headers }) };
