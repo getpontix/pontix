@@ -62,7 +62,22 @@ describe("woodpecker_restart_pipeline", () => {
     expect(postCalls[0]?.options.notFound).toMatch(/no pipeline number 41/);
   });
 
-  it("refuses an answer that is not a pipeline", async () => {
-    await expect(run({ repo: "acme/api", number: 41 }, [])).rejects.toBeInstanceOf(Error);
+  it.each([[[]], [null], [{ number: "x" }], [{ status: "running" }], ["<html>"]])(
+    "still reports success when the answer %j cannot be read, because the restart already happened",
+    async (answer) => {
+      const { result, post } = await run({ repo: "acme/api", number: 41 }, answer);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ repo: "acme/api", restartedNumber: 41, pipeline: null });
+      expect(result.note).toMatch(/restart was started/i);
+      expect(result.note).toMatch(/do not restart it again/i);
+    },
+  );
+
+  it("has no note when the new pipeline was read", async () => {
+    expect((await run({ repo: "acme/api", number: 41 }, running)).result.note).toBeNull();
+  });
+
+  it("tells the caller in its description not to call it again after a failure it cannot be sure of", () => {
+    expect(restartPipeline.description).toMatch(/do not call it again/i);
   });
 });
