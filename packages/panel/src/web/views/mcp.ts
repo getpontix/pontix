@@ -3,6 +3,7 @@ import { MCP_CATALOG, askedFields, type CatalogEntry, type CatalogEnvField } fro
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText, testFailureText } from "../mcp-controller.js";
 import {
+  catalogInstalled,
   descriptionText,
   groupCount,
   OTHER_GROUP,
@@ -250,13 +251,15 @@ function entryAddress(url: string): string {
   return `${parsed.host}${parsed.pathname}`;
 }
 
-/** The "Add MCP server" chooser: one card per catalog entry, then Custom. */
-function chooserMarkup(state: AppState): string {
+/** The catalog: one card per entry, then Custom. An entry already installed is marked "Added" and can still be picked again, for a second instance (another host, another key). */
+function catalogMarkup(state: AppState, servers: readonly McpServerView[]): string {
   const t = stringsFor(state).mcp;
   const cards = MCP_CATALOG.map(
     (entry) =>
       `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
-      `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div></div>` +
+      `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div>` +
+      (catalogInstalled(entry, servers) ? `<span class="madded" data-mcp-added="${esc(entry.id)}">${esc(t.catalogAdded)}</span>` : "") +
+      `</div>` +
       `<p class="tdesc">${esc(entry.description[state.locale])}</p>` +
       `<div class="macts"><button type="button" class="primary narrow" data-mcp-pick="${esc(entry.id)}" aria-label="${esc(fmt(t.chooserPickAria, { a: entry.title }))}">${esc(t.chooserPick)}</button>` +
       `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,
@@ -265,8 +268,7 @@ function chooserMarkup(state: AppState): string {
     `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>${cards}` +
     `<article class="mcard mentry" data-mcp-entry-custom><div class="mhead"><div class="mtitle"><span class="id">${esc(t.chooserCustom)}</span></div></div>` +
     `<p class="tdesc">${esc(t.chooserCustomWhy)}</p>` +
-    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article>` +
-    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-cancel>${esc(t.cancel)}</button></div></section>`
+    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article></section>`
   );
 }
 
@@ -430,10 +432,8 @@ export function mcpView(state: AppState): string {
   const t = stringsFor(state).mcp;
   const list = state.mcp.list;
   const adding = state.mcp.form?.mode === "add" ? state.mcp.form : null;
-  const choosing = state.mcp.chooser;
   const head =
-    `<div class="bar"><h1>${esc(t.title)}</h1>` +
-    `<div class="summary"><button type="button" class="primary narrow" data-mcp-add${adding === null && !choosing ? "" : " disabled"}>${esc(t.add)}</button></div></div>` +
+    `<div class="bar"><h1>${esc(t.title)}</h1></div>` +
     `<p class="sub">${esc(t.explain)}</p><p class="note" role="note">${esc(t.notSandbox)}</p>`;
   if (list === null) return `${head}<p class="empty">${esc(state.mcp.failed ? t.loadFailed : t.loading)}</p>`;
 
@@ -445,10 +445,10 @@ export function mcpView(state: AppState): string {
   return (
     head +
     (list.runtime.reported ? "" : `<p class="hint" role="status">${esc(t.statusUnavailable)}</p>`) +
-    (choosing ? chooserMarkup(state) : "") +
-    (adding === null ? "" : formMarkup(state, adding)) +
-    (list.servers.length === 0 && list.invalid.length === 0 && adding === null && !choosing ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
-    invalid
+    `<h2 class="caption">${esc(t.installedTitle)}</h2>` +
+    (list.servers.length === 0 && list.invalid.length === 0 ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
+    invalid +
+    (adding === null ? catalogMarkup(state, list.servers) : formMarkup(state, adding))
   );
 }
 

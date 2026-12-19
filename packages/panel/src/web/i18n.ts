@@ -501,7 +501,8 @@ export interface Strings {
     readonly notSandbox: string;
     readonly loading: string;
     readonly loadFailed: string;
-    readonly add: string;
+    readonly installedTitle: string;
+    readonly catalogAdded: string;
     readonly empty: string;
     readonly statusUnavailable: string;
     readonly invalidTitle: string;
@@ -1382,7 +1383,8 @@ export const STRINGS: Record<Locale, Strings> = {
       notSandbox: "A server you run here is third-party code with your permissions: Pontix pins its version and checks its integrity, but this is not a sandbox, so only add servers you trust. A remote server runs elsewhere, but it receives what your AI sends it, so add only services you trust with that data.",
       loading: "Reading the MCP servers...",
       loadFailed: "Could not read the MCP servers.",
-      add: "Add MCP server",
+      installedTitle: "Installed",
+      catalogAdded: "Added",
       empty: "No MCP servers yet. Add one to offer its tools to your AI.",
       statusUnavailable: "Live status is not available yet: it appears once Pontix is serving.",
       invalidTitle: "Entries that could not be read",
@@ -2252,7 +2254,8 @@ export const STRINGS: Record<Locale, Strings> = {
       notSandbox: "Un servidor que ejecutas aquí es código de terceros con tus permisos: Pontix fija su versión y comprueba su integridad, pero no es un entorno aislado, así que añade solo servidores de confianza. Un servidor remoto se ejecuta en otro sitio, pero recibe lo que tu IA le envía: añade solo servicios en los que confíes con esos datos.",
       loading: "Leyendo los servidores MCP...",
       loadFailed: "No se pudieron leer los servidores MCP.",
-      add: "Añadir servidor MCP",
+      installedTitle: "Instalados",
+      catalogAdded: "Añadido",
       empty: "Aún no hay servidores MCP. Añade uno para ofrecer sus herramientas a tu IA.",
       statusUnavailable: "El estado en vivo aún no está disponible: aparece cuando Pontix está sirviendo.",
       invalidTitle: "Entradas que no se pudieron leer",

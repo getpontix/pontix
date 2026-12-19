@@ -338,6 +338,7 @@ export const STYLES = `
   .mchooser h2{margin:0 0 .3rem;font-size:1rem}
   .mchooser .hint{margin:0 0 .8rem}
   .mentry .tdesc{margin:.5rem 0 0}
+  .madded{font-family:var(--mono);font-size:.74rem;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.06em}
   .mlink{font-family:var(--mono);font-size:.74rem;color:var(--accent-bright)}
   .origin.mcp{color:var(--accent-bright)}
   #mcpDialog .dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;padding:.6rem .8rem;background:var(--ground);border:1px solid var(--hairline-strong);font-family:var(--mono);font-size:.76rem}

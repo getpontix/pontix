@@ -121,11 +121,9 @@ export interface McpController {
   refresh(): Promise<void>;
   reset(): void;
   toggleEnabled(id: string, on: boolean): Promise<void>;
-  /** "Add MCP server": opens the chooser of catalog entries and Custom. */
-  openAdd(): void;
   /** Opens the short form for a catalog entry, by its id. */
   openCatalog(entryId: string): void;
-  /** Opens the full custom form (the chooser's "Custom (advanced)"). */
+  /** Opens the full custom form (the catalog's "Custom (advanced)"). */
   openCustom(): void;
   /** Chooses where a new server runs: the form shows that kind's fields. */
   setTransport(transport: "stdio" | "http"): void;
@@ -194,7 +192,6 @@ export function createMcpController(deps: McpDeps): McpController {
       waiting.clear();
       pane.list = null;
       pane.failed = false;
-      pane.chooser = false;
       pane.form = null;
       pane.tests = {};
       pane.pickers = {};
@@ -212,22 +209,14 @@ export function createMcpController(deps: McpDeps): McpController {
       deps.redraw();
     },
 
-    openAdd() {
-      pane.form = null;
-      pane.chooser = true;
-      deps.redraw();
-    },
-
     openCatalog(entryId) {
       const entry = catalogEntry(entryId);
       if (entry === undefined) return;
-      pane.chooser = false;
       pane.form = catalogForm(entry);
       deps.redraw();
     },
 
     openCustom() {
-      pane.chooser = false;
       pane.form = newForm();
       deps.redraw();
     },
@@ -247,13 +236,11 @@ export function createMcpController(deps: McpDeps): McpController {
     openEdit(id) {
       const server = pane.list?.servers.find((candidate) => candidate.id === id);
       if (server === undefined) return;
-      pane.chooser = false;
       pane.form = editForm(server);
       deps.redraw();
     },
 
     closeForm() {
-      pane.chooser = false;
       pane.form = null;
       deps.redraw();
     },

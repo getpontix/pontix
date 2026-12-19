@@ -410,7 +410,6 @@ function wirePickerRows(view: HTMLElement, id: string): void {
 
 function wireMcp(view: HTMLElement): void {
   const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
-  view.querySelector("[data-mcp-add]")?.addEventListener("click", () => mcpPane.openAdd());
   for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-pick]")) {
     button.addEventListener("click", () => mcpPane.openCatalog(attr(button, "data-mcp-pick")));
   }
