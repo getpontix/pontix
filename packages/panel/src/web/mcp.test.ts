@@ -211,12 +211,18 @@ describe("catalog and form", () => {
     expect(html).toContain('data-mcp-added="dokploy"');
     expect(html).toContain('data-mcp-added="github"');
     expect(html).toContain("Added");
-    expect(html).not.toContain('data-mcp-pick="dokploy"');
-    expect(html).not.toContain('data-mcp-pick="github"');
+    // Still pickable: a second instance (another host, another key) needs no integrity pin of its own.
+    expect(html).toContain('data-mcp-pick="dokploy"');
+    expect(html).toContain('data-mcp-pick="github"');
     // The source link stays.
     expect(html).toContain("https://github.com/Dokploy/mcp");
     expect(html).toContain("data-mcp-custom");
-    expect(mcpView(stateWith({ ...LIST, servers: [SERVER], invalid: [] }))).toContain('data-mcp-pick="dokploy"');
+    expect(mcpView(stateWith({ ...LIST, servers: [SERVER], invalid: [] }))).not.toContain('data-mcp-added="dokploy"');
+  });
+  it("does not say there are no servers when unreadable entries are listed", () => {
+    const t = stringsFor(emptyState("en")).mcp;
+    expect(mcpView(stateWith({ ...LIST, servers: [], invalid: [] }))).toContain(t.empty);
+    expect(mcpView(stateWith({ ...LIST, servers: [], invalid: [{ id: "broken", reason: "bad version" }] }))).not.toContain(t.empty);
   });
   it("catalogInstalled ignores the version and the id, and tells the transports apart", () => {
     const github = MCP_CATALOG.find((entry) => entry.id === "github")!;
@@ -226,6 +232,10 @@ describe("catalog and form", () => {
     expect(catalogInstalled(dokploy, [{ id: "r", enabled: true, transport: "http", tools: {}, url: github.url }])).toBe(false);
     expect(catalogInstalled(github, [{ ...SERVER, transport: "http", url: `${github.url}x` }])).toBe(false);
     expect(catalogInstalled(github, [])).toBe(false);
+    // The same endpoint written differently still counts.
+    const http = (url: string) => [{ ...SERVER, transport: "http" as const, url }];
+    expect(catalogInstalled(github, http("https://API.githubcopilot.com:443/mcp"))).toBe(true);
+    expect(catalogInstalled(github, http("not a url"))).toBe(false);
   });
   it("choosing an entry opens the short form: name prefilled, defaults filled, key hidden", () => {
     const { ctl, state } = controller(fakeApi());

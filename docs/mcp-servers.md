@@ -38,7 +38,7 @@ What it does **not** do:
 The panel keeps a short catalog of servers it knows. Picking an entry means you never type a package, a version or a variable name: you only give what is yours.
 
 1. Open **MCP servers** in the panel. The page lists what is **Installed**, and below it the catalog, always visible.
-2. Choose an entry, such as **Dokploy**. The catalog shows what each one does and links to its source; an entry you already added is marked **Added** instead of offering a button.
+2. Choose an entry, such as **Dokploy**. The catalog shows what each one does and links to its source; an entry you already added is marked **Added**, and you can still choose it again for a second instance, such as another Dokploy host.
 3. Fill in the form. The name is suggested; the other fields are the ones that are yours, such as a URL and an API key. A key is stored encrypted and never comes back to the browser; `panel.json` holds only a reference to it.
 4. Tick the acknowledgement that this runs third-party code, and save. A new server starts switched off.
 5. Choose **Test connection**. Pontix installs the package, starts it, lists its tools and stops it. The first install can take a minute. The catalog already pins the integrity, so there is nothing to pin.

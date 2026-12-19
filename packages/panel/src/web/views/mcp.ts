@@ -251,19 +251,17 @@ function entryAddress(url: string): string {
   return `${parsed.host}${parsed.pathname}`;
 }
 
-/** The catalog: one card per entry, then Custom. An entry already installed shows "Added" instead of its pick button. */
+/** The catalog: one card per entry, then Custom. An entry already installed is marked "Added" and can still be picked again, for a second instance (another host, another key). */
 function catalogMarkup(state: AppState, servers: readonly McpServerView[]): string {
   const t = stringsFor(state).mcp;
   const cards = MCP_CATALOG.map(
     (entry) =>
       `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
-      `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div></div>` +
+      `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div>` +
+      (catalogInstalled(entry, servers) ? `<span class="madded" data-mcp-added="${esc(entry.id)}">${esc(t.catalogAdded)}</span>` : "") +
+      `</div>` +
       `<p class="tdesc">${esc(entry.description[state.locale])}</p>` +
-      `<div class="macts">${
-        catalogInstalled(entry, servers)
-          ? `<span class="madded" data-mcp-added="${esc(entry.id)}">${esc(t.catalogAdded)}</span>`
-          : `<button type="button" class="primary narrow" data-mcp-pick="${esc(entry.id)}" aria-label="${esc(fmt(t.chooserPickAria, { a: entry.title }))}">${esc(t.chooserPick)}</button>`
-      }` +
+      `<div class="macts"><button type="button" class="primary narrow" data-mcp-pick="${esc(entry.id)}" aria-label="${esc(fmt(t.chooserPickAria, { a: entry.title }))}">${esc(t.chooserPick)}</button>` +
       `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,
   ).join("");
   return (
@@ -448,7 +446,7 @@ export function mcpView(state: AppState): string {
     head +
     (list.runtime.reported ? "" : `<p class="hint" role="status">${esc(t.statusUnavailable)}</p>`) +
     `<h2 class="caption">${esc(t.installedTitle)}</h2>` +
-    (list.servers.length === 0 ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
+    (list.servers.length === 0 && list.invalid.length === 0 ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
     invalid +
     (adding === null ? catalogMarkup(state, list.servers) : formMarkup(state, adding))
   );

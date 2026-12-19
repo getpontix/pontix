@@ -554,10 +554,25 @@ export interface McpPane {
  * Whether a catalog entry is already installed, judged by what the server
  * connects to and not by its id (the owner may have renamed it): a package
  * entry matches a server running the same package at any version, a remote
- * entry one with the same URL.
+ * entry one with the same URL once both are normalised (host case, default
+ * port, a trailing slash).
  */
+/** Two URLs naming the same endpoint: parsed, with a trailing slash on the path ignored. */
+function sameUrl(a: string | undefined, b: string): boolean {
+  const key = (url: string): string | null => {
+    try {
+      const parsed = new URL(url);
+      return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`;
+    } catch {
+      return null;
+    }
+  };
+  const left = a === undefined ? null : key(a);
+  return left !== null && left === key(b);
+}
+
 export function catalogInstalled(entry: CatalogEntry, servers: readonly McpServerView[]): boolean {
-  if (entry.transport === "http") return servers.some((server) => server.transport === "http" && server.url === entry.url);
+  if (entry.transport === "http") return servers.some((server) => server.transport === "http" && sameUrl(server.url, entry.url));
   return servers.some((server) => server.transport === "stdio" && server.package === entry.package);
 }
 
