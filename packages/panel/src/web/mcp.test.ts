@@ -6,6 +6,7 @@ import { emptyState, stringsFor, type AppState } from "./state.js";
 import { MCP_CATALOG, type StdioCatalogEntry } from "./mcp-catalog.js";
 import {
   addBody,
+  catalogInstalled,
   catalogBody,
   catalogForm,
   editBody,
@@ -153,37 +154,82 @@ describe("add form", () => {
   });
 });
 
-describe("catalog chooser and form", () => {
+describe("catalog and form", () => {
   const dokploy = MCP_CATALOG.find((entry): entry is StdioCatalogEntry => entry.id === "dokploy")!;
 
-  it("Add opens a chooser with Dokploy and Custom, and the custom form is one click away", () => {
-    const { ctl, state } = controller(fakeApi());
-    ctl.openAdd();
-    expect(state.mcp.form).toBeNull();
+  it("shows the catalog with no click, Dokploy and Custom included, and no header add button", () => {
+    const { state } = controller(fakeApi());
     const html = mcpView(state);
     expect(html).toContain('data-mcp-entry="dokploy"');
-    expect(html).toContain("data-mcp-pick=\"dokploy\"");
+    expect(html).toContain('data-mcp-pick="dokploy"');
     expect(html).toContain("https://github.com/Dokploy/mcp");
     expect(html).toContain("Custom (advanced)");
     expect(html).toContain("data-mcp-custom");
-    expect(html).toMatch(/data-mcp-add disabled/);
-    ctl.openCustom();
-    expect(state.mcp.chooser).toBe(false);
-    expect(state.mcp.form?.catalog).toBeNull();
-    expect(mcpView(state)).toContain('data-mcp-f="package"');
+    expect(html).not.toContain("data-mcp-add");
+    expect(html).not.toContain("Add MCP server");
+    expect(html).not.toContain("data-mcp-cancel");
+    // Installed comes first, then the catalog.
+    expect(html.indexOf("Installed")).toBeLessThan(html.indexOf('data-mcp-entry="dokploy"'));
   });
-  it("the chooser reads in Spanish too", () => {
-    const state = stateWith(LIST, "es");
-    state.mcp.chooser = true;
+  it("Custom opens the custom form and hides the catalog; cancelling brings it back", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openCustom();
+    expect(state.mcp.form?.catalog).toBeNull();
     const html = mcpView(state);
+    expect(html).toContain('data-mcp-f="package"');
+    expect(html).not.toContain("data-mcp-entry=");
+    expect(html).not.toContain("data-mcp-custom");
+    ctl.closeForm();
+    expect(mcpView(state)).toContain('data-mcp-entry="dokploy"');
+  });
+  it("picking an entry hides the catalog while its form is open", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openCatalog("dokploy");
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-catalog="dokploy"');
+    expect(html).not.toContain("data-mcp-pick=");
+    expect(html).toContain("data-mcp-cancel");
+  });
+  it("the catalog reads in Spanish too", () => {
+    const html = mcpView(stateWith(LIST, "es"));
+    expect(html).toContain("Instalados");
     expect(html).toContain("Gestiona desde tu IA");
     expect(html).toContain("Personalizado (avanzado)");
   });
+  it("marks an installed entry Added, without its pick button, by package or url and not by id", () => {
+    const github = MCP_CATALOG.find((entry) => entry.id === "github")!;
+    if (github.transport !== "http") throw new Error("github is a remote entry");
+    const state = stateWith({
+      ...LIST,
+      servers: [
+        { ...SERVER, id: "my-deploys", package: "@dokploy/mcp", version: "0.1.0" },
+        { ...SERVER, id: "gh-renamed", transport: "http", url: github.url },
+      ],
+      invalid: [],
+    });
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-added="dokploy"');
+    expect(html).toContain('data-mcp-added="github"');
+    expect(html).toContain("Added");
+    expect(html).not.toContain('data-mcp-pick="dokploy"');
+    expect(html).not.toContain('data-mcp-pick="github"');
+    // The source link stays.
+    expect(html).toContain("https://github.com/Dokploy/mcp");
+    expect(html).toContain("data-mcp-custom");
+    expect(mcpView(stateWith({ ...LIST, servers: [SERVER], invalid: [] }))).toContain('data-mcp-pick="dokploy"');
+  });
+  it("catalogInstalled ignores the version and the id, and tells the transports apart", () => {
+    const github = MCP_CATALOG.find((entry) => entry.id === "github")!;
+    if (github.transport !== "http") throw new Error("github is a remote entry");
+    expect(catalogInstalled(dokploy, [{ ...SERVER, id: "x", package: "@dokploy/mcp", version: "9.9.9" }])).toBe(true);
+    expect(catalogInstalled(dokploy, [{ ...SERVER, package: "@dokploy/other" }])).toBe(false);
+    expect(catalogInstalled(dokploy, [{ id: "r", enabled: true, transport: "http", tools: {}, url: github.url }])).toBe(false);
+    expect(catalogInstalled(github, [{ ...SERVER, transport: "http", url: `${github.url}x` }])).toBe(false);
+    expect(catalogInstalled(github, [])).toBe(false);
+  });
   it("choosing an entry opens the short form: name prefilled, defaults filled, key hidden", () => {
     const { ctl, state } = controller(fakeApi());
-    ctl.openAdd();
     ctl.openCatalog("dokploy");
-    expect(state.mcp.chooser).toBe(false);
     const html = mcpView(state);
     expect(html).toContain('data-mcp-catalog="dokploy"');
     expect(html).toContain('id="mcp-f-id" data-mcp-f="id" value="dokploy"');
@@ -258,11 +304,10 @@ describe("catalog chooser and form", () => {
   });
   it("GitHub: the card shows the address, the form asks only for the token and uses the data acknowledgement", () => {
     const { ctl, state } = controller(fakeApi());
-    ctl.openAdd();
-    const chooser = mcpView(state);
-    expect(chooser).toContain('data-mcp-entry="github"');
-    expect(chooser).toContain("api.githubcopilot.com/mcp/");
-    expect(chooser).toContain("https://github.com/github/github-mcp-server");
+    const catalog = mcpView(state);
+    expect(catalog).toContain('data-mcp-entry="github"');
+    expect(catalog).toContain("api.githubcopilot.com/mcp/");
+    expect(catalog).toContain("https://github.com/github/github-mcp-server");
     ctl.openCatalog("github");
     const html = mcpView(state);
     expect(html).toContain('data-mcp-catalog="github"');
@@ -540,7 +585,6 @@ describe("add flow", () => {
   it("refuses to send an invalid form and shows the error inline", async () => {
     const add = vi.fn();
     const { ctl, state } = controller(fakeApi({ add }));
-    ctl.openAdd();
     ctl.openCustom();
     await ctl.submitForm();
     expect(add).not.toHaveBeenCalled();
@@ -549,7 +593,6 @@ describe("add flow", () => {
   it("shows the API's refusal in the form", async () => {
     const add = vi.fn().mockResolvedValue({ ok: false, status: 409, error: "id_taken_by_connector", message: "" });
     const { ctl, state } = controller(fakeApi({ add }));
-    ctl.openAdd();
     ctl.openCustom();
     Object.assign(state.mcp.form!, { id: "docs", package: "@a/b", version: "1.0.0", ack: true });
     await ctl.submitForm();
@@ -753,7 +796,6 @@ describe("remote server: the add form", () => {
   });
   it("switches between the two kinds of server without losing what was typed, and asks again to acknowledge", () => {
     const { ctl, state } = controller(fakeApi());
-    ctl.openAdd();
     ctl.openCustom();
     Object.assign(state.mcp.form!, { package: "@a/b", ack: true });
     ctl.setTransport("http");
@@ -782,7 +824,6 @@ describe("remote server: the add form", () => {
   it("saves through the API with the built body, and shows a refusal translated", async () => {
     const add = vi.fn().mockResolvedValue({ ok: true, value: { server: REMOTE } });
     const { ctl, state } = controller(fakeApi({ add }));
-    ctl.openAdd();
     ctl.openCustom();
     ctl.setTransport("http");
     Object.assign(state.mcp.form!, { id: "gh", url: "https://mcp.example.com/mcp", ack: true });

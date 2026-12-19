@@ -542,8 +542,6 @@ export type McpDialog =
 export interface McpPane {
   list: McpListAnswer | null;
   failed: boolean;
-  /** Whether the "Add MCP server" chooser (catalog entries and Custom) is open. */
-  chooser: boolean;
   form: McpForm | null;
   tests: Record<string, McpTestState>;
   pickers: Record<string, McpPicker>;
@@ -552,6 +550,17 @@ export interface McpPane {
   busy: readonly string[];
 }
 
+/**
+ * Whether a catalog entry is already installed, judged by what the server
+ * connects to and not by its id (the owner may have renamed it): a package
+ * entry matches a server running the same package at any version, a remote
+ * entry one with the same URL.
+ */
+export function catalogInstalled(entry: CatalogEntry, servers: readonly McpServerView[]): boolean {
+  if (entry.transport === "http") return servers.some((server) => server.transport === "http" && server.url === entry.url);
+  return servers.some((server) => server.transport === "stdio" && server.package === entry.package);
+}
+
 export function emptyPane(): McpPane {
-  return { list: null, failed: false, chooser: false, form: null, tests: {}, pickers: {}, dialog: null, busy: [] };
+  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, busy: [] };
 }
