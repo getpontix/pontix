@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.28.0...@pontix/panel@0.29.0) (2026-12-18)
+
+
+### Features
+
+* **panel:** add GitHub's hosted MCP server to the catalog ([#226](https://github.com/getpontix/pontix/issues/226)) ([e0f04e4](https://github.com/getpontix/pontix/commit/e0f04e46ce3bd2bfc6bdf15f5c852b3397f15ab1))
+
 ## [0.28.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.27.0...@pontix/panel@0.28.0) (2026-12-18)
 
 
