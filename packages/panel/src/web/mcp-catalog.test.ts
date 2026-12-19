@@ -39,6 +39,41 @@ describe("the MCP catalog", () => {
     expect(github.headers.map((header) => header.name.toLowerCase())).not.toContain("x-mcp-readonly");
   });
 
+  describe("the Hostinger and Todoist entries", () => {
+    const stdio = (id: string) => {
+      const entry = catalogEntry(id);
+      if (entry === undefined || entry.transport === "http") throw new Error(`${id} is not a stdio entry`);
+      return entry;
+    };
+
+    it("run one of Hostinger's executables each, at one pinned release", () => {
+      const bins = { "hostinger-dns": "hostinger-dns-mcp", "hostinger-domains": "hostinger-domains-mcp", "hostinger-vps": "hostinger-vps-mcp" };
+      for (const [id, bin] of Object.entries(bins)) {
+        const entry = stdio(id);
+        expect([entry.package, entry.version, entry.bin]).toEqual(["@hostinger/mcp", "12.4.2", bin]);
+        expect(entry.integrity).toBe("sha512-H1zONnhKjBWT2iLtQnckJ61DsS2Qu2VHOU6XYyLTaaGnTZsHuOavqLimKoJ7c28sd3aYrrnXUPBx0bGON07evA==");
+      }
+    });
+
+    it("ask for the Hostinger token as the only, required, secret setting, never a deprecated name", () => {
+      for (const id of ["hostinger-dns", "hostinger-domains", "hostinger-vps"]) {
+        const { env } = stdio(id);
+        expect(env).toHaveLength(1);
+        expect(env[0]).toMatchObject({ name: "HOSTINGER_API_TOKEN", kind: "secret", required: true });
+        expect(env.map((field) => field.name)).not.toContain("API_TOKEN");
+        expect(env.map((field) => field.name)).not.toContain("APITOKEN");
+      }
+    });
+
+    it("run Todoist's stdio executable with its key as the only setting", () => {
+      const todoist = stdio("todoist");
+      expect([todoist.package, todoist.version, todoist.bin]).toEqual(["@todoist/mcp", "26.1.0", "todoist-mcp"]);
+      expect(todoist.integrity).toBe("sha512-d6DjI/pnyXJcAVuAm16APPRuVC9jV2kYISPHJrOhRcM1XvM3GZHpRRfyXVAOeTCVnN77Fs4YnImp3pvWUhVY9A==");
+      expect(todoist.env).toHaveLength(1);
+      expect(todoist.env[0]).toMatchObject({ name: "TODOIST_API_KEY", kind: "secret", required: true });
+    });
+  });
+
   for (const entry of MCP_CATALOG) {
     if (entry.transport === "http") {
       describe(entry.id, () => {

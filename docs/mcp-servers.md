@@ -47,6 +47,8 @@ The panel keeps a short catalog of servers it knows. Picking an entry means you 
 
 **GitHub** is a remote entry: GitHub hosts the server at `https://api.githubcopilot.com/mcp/`, so nothing is installed here and you tick the acknowledgement that your AI's calls are sent to GitHub. You only give a personal access token (a classic one with the `repo`, `read:org` and `read:user` scopes, or a fine-grained one with read access to the repositories you choose; an organization may need to approve it). The entry limits the server to the `repos`, `issues`, `pull_requests` and `users` toolsets to keep the tool list short; you can change that afterwards with **Edit**, in the `X-MCP-Toolsets` header.
 
+**Hostinger** has three entries, **Hostinger DNS**, **Hostinger Domains** and **Hostinger VPS**, so your AI only sees the part of your account you pick. All three run `@hostinger/mcp` ([source](https://github.com/hostinger/mcp)); the catalog names which of the package's executables to run (the entry's `bin`). **Todoist** runs `@todoist/mcp` ([source](https://github.com/todoist/todoist-mcp)). Each is a stdio server, installed and pinned like Dokploy; see [Walkthrough: Hostinger and Todoist](#walkthrough-hostinger-and-todoist).
+
 ### Custom server (advanced)
 
 For a server that is not in the catalog, choose **Custom (advanced)** at the end of the catalog. For a server the vendor hosts at a URL, see [Remote server (HTTP)](#remote-server-http) below. For a package, you give the **name** (lowercase letters, digits and dashes; it becomes the tool prefix and must not match a connector id or `pontix`), the **npm package** and its **exact version** (`1.2.3`, never a range or a tag), and the **settings** (environment variables), each a plain value or a secret. The MCP program runs on this machine; a service hosted elsewhere is reached at the URL you put in the settings. After the first **Test connection**, choose **Pin this integrity**, then continue from step 6 above.
@@ -59,7 +61,11 @@ Each entry pins an exact version and its sha512 integrity, in `packages/panel/sr
 npm view @dokploy/mcp@<version> dist.integrity
 ```
 
-A test checks that every entry is well formed: a valid name, an exact version, a `sha512-` integrity, unique variable names and labels in both languages.
+A test checks that every entry is well formed: a valid name, an exact version, a `sha512-` integrity, a valid `bin` when it names one, unique variable names and labels in both languages.
+
+When a package ships several executables, the entry names the one to run with `bin`, which is saved as the server's `bin`, the same field the custom form's **Program to run** accepts. An entry without `bin` runs the package's only executable.
+
+If a package declares an `engines.node` that the Node running Pontix does not satisfy, **Test connection** shows a notice and the log records the same warning each time the server starts. It never blocks: a package may declare more than it needs. A range Pontix cannot read gives no notice.
 
 Running the panel behind a reverse proxy? The proxy must pass the original `Host` header through, or the panel refuses changes to MCP servers. Traefik and Caddy do this by default; nginx needs `proxy_set_header Host $host;`.
 
@@ -136,6 +142,33 @@ Switch `dokploy` on. Your AI client now sees tools such as `dokploy_project-all`
 ### Updating Dokploy's server
 
 Pontix never updates the package. To move to a new version, edit the server, change the version, test again, pin the new integrity, and review the tool list: write tools whose definition changed come back switched off until you confirm them again.
+
+## Walkthrough: Hostinger and Todoist
+
+### Hostinger
+
+Hostinger publishes `@hostinger/mcp` ([source](https://github.com/hostinger/mcp)), version 12.4.2, MIT. It ships one executable per service. The catalog has three entries, and each runs one of them:
+
+| Entry | Executable | Operations it covers |
+| --- | --- | --- |
+| Hostinger DNS | `hostinger-dns-mcp` | 11: DNS records and snapshots |
+| Hostinger Domains | `hostinger-domains-mcp` | 48: portfolio, availability, WHOIS contacts, forwarding, transfers |
+| Hostinger VPS | `hostinger-vps-mcp` | 69: virtual machines, backups, snapshots, firewalls, SSH keys, Docker |
+
+Every executable offers the same seven tools: `search`, `execute-read` and `multi-execute-read` (read-only), and `execute-write`, `multi-execute-write`, `execute-destructive` and `multi-execute-destructive`. The operations are inside those tools, so Pontix's switch works on the seven tools, not on each operation. Only the three read-only tools start on. `execute-read` refuses any operation that is not a read, in the package's own code: that is the package's enforcement. Pontix's own gating is by `readOnlyHint`, and the write and destructive tools stay off until you confirm each one.
+
+The settings are one secret, `HOSTINGER_API_TOKEN`, and it is required. Create it in hPanel, in your profile's API section. **A Hostinger token has no scopes**: it can do everything your account can, so what your AI can do is limited only by the tools you switch on. Without a token the package would open an OAuth flow in a browser, which cannot work here, so the entry insists on the token. The older `API_TOKEN` and `APITOKEN` names are deprecated and are not offered.
+
+What leaves the machine: your AI's calls go to `developers.hostinger.com`, with your token. Nothing else was found sending data. Adding more than one Hostinger entry stores the token once per entry.
+
+### Todoist
+
+Todoist publishes `@todoist/mcp` ([source](https://github.com/todoist/todoist-mcp)), version 26.1.0, MIT. The entry runs `todoist-mcp`, the stdio executable, not `todoist-mcp-http`. The one setting is the secret `TODOIST_API_KEY`: in Todoist, go to **Settings → Integrations → Developer** and copy your API token. It acts as you, with access to everything in your account.
+
+- **Node.** The package declares Node `>=24`, and Pontix runs Node 22. It starts and answers on Node 22 (checked: its tool list is byte-identical to Node 24's), so the entry works, and **Test connection** shows the Node notice described above. If a later release really needs Node 24, the test will fail and the notice is the first clue.
+- **Size.** It offers **55 tools**, 25 of them read-only, and the list is about 193 KB, which is a lot for your AI to carry in every conversation. Only the 25 read-only tools start on. Narrowing the list is tracked in [#204](https://github.com/getpontix/pontix/issues/204).
+- **What leaves the machine:** your AI's calls go to Todoist's API (`api.todoist.com`), with your token. Nothing else was found sending data.
+- **Write tools.** Creating, completing, moving and deleting tasks and projects are write tools. They stay off until you confirm each one.
 
 ## Where things live
 
