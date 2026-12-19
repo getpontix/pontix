@@ -523,6 +523,20 @@ function controller(api: McpApi, state = stateWith()) {
 
 const DONE = { ok: true as const, server: { name: "Docs", version: "1.2.3" }, integrity: { pinned: null, observed: "sha512-abc" }, toolCount: 2, tools: TOOLS };
 
+describe("catalog category", () => {
+  it("keeps the chosen chip in the state and redraws", () => {
+    const state = stateWith();
+    const redraw = vi.fn();
+    const ctl = createMcpController({ state, api: fakeApi(), t: () => stringsFor(state), toast: vi.fn(), redraw, sleep: () => Promise.resolve(), pollMs: 0 });
+
+    ctl.setCategory("developer");
+    expect(state.mcp.category).toBe("developer");
+    ctl.setCategory(null);
+    expect(state.mcp.category).toBeNull();
+    expect(redraw).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("test polling and tool picker", () => {
   it("polls until done and builds the picker with the default selection", async () => {
     const answers = [{ state: "running", runId: "r" }, { state: "running", runId: "r" }, { state: "done", runId: "r", ...DONE }];
