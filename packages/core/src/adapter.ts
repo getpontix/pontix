@@ -405,6 +405,9 @@ export type AdapterCategory =
   | "messaging"
   | "jobs"
   | "developer"
+  | "infrastructure"
+  | "search"
+  | "productivity"
   | "other";
 
 /**

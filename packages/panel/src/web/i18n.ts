@@ -760,6 +760,9 @@ export interface Strings {
     readonly messaging: string;
     readonly jobs: string;
     readonly developer: string;
+    readonly infrastructure: string;
+    readonly search: string;
+    readonly productivity: string;
     readonly other: string;
   };
   readonly sourceKinds: {
@@ -1632,7 +1635,8 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
       telco: "telco", delivery: "delivery", utility: "utility",
-      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", developer: "developer", other: "other",
+      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", developer: "developer", infrastructure: "infrastructure",
+      search: "search", productivity: "productivity", other: "other",
     },
     statusPlanned: "requests captured, adapter not built",
     statusInstallable: "built, not installed — add it with:",
@@ -2504,7 +2508,8 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
       telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",
-      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", developer: "desarrollo", other: "otros",
+      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", developer: "desarrollo", infrastructure: "infraestructura",
+      search: "búsqueda", productivity: "productividad", other: "otros",
     },
     statusPlanned: "peticiones capturadas, adaptador sin construir",
     statusInstallable: "construido, sin instalar — añádelo con:",
