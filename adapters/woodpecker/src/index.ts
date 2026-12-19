@@ -28,8 +28,9 @@ export default defineAdapter<WoodpeckerSession>({
   homepage: "https://woodpecker-ci.org",
   sourceKind: "official_api",
   category: "developer",
-  // Field names and endpoints are read from the Woodpecker v3.21.0 source. No one has run this against a live server yet
-  // (issue #59 asks for that check), so there is no `verifiedAt`: it is set only by a real run, and never before one.
+  // Field names and endpoints were read from the Woodpecker v3.21.0 source, then confirmed against a live Woodpecker 3.16.0
+  // server: the browser sign-in and the four read tools, each with real data. The write tool has not been run live.
+  verifiedAt: "2026-12-19",
   credentials: {
     fields: [
       {
