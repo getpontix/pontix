@@ -201,6 +201,18 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
       },
     ],
   },
+  {
+    id: "healthvietnam",
+    title: "Health Vietnam",
+    description: {
+      en: "Evidence-based medical guides in 8 languages, 37 stateless clinical calculators, and a directory of 12,200+ Vietnam health facilities.",
+      es: "Guías médicas basadas en evidencia en 8 idiomas, 37 calculadoras clínicas sin estado y un directorio de más de 12.200 centros de salud en Vietnam.",
+    },
+    source: "https://github.com/healthvietnam/healthvietnam.com",
+    transport: "http",
+    url: "https://healthvietnam.com/mcp",
+    headers: [],
+  },
 ];
 
 export function catalogEntry(id: string): CatalogEntry | undefined {
