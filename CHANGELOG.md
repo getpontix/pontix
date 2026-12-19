@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/getpontix/pontix/compare/pontix@0.35.0...pontix@0.36.0) (2026-12-19)
+
+
+### Features
+
+* **panel:** show the MCP catalog on the servers page ([#230](https://github.com/getpontix/pontix/issues/230)) ([a04c57b](https://github.com/getpontix/pontix/commit/a04c57b17fbaaca77e2dc13fbef3dc683f3d8e6b))
+
 ## [0.35.0](https://github.com/getpontix/pontix/compare/pontix@0.34.0...pontix@0.35.0) (2026-12-18)
 
 
