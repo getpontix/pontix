@@ -4,6 +4,7 @@ import { categoryLabel, esc, mark } from "../format.js";
 import type { Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
 import { activeCategory, categoryChips } from "./category-chips.js";
+import { matchesQuery, searchBox } from "./catalog-search.js";
 
 /**
  * One row of the catalogue.
@@ -59,9 +60,7 @@ export function catalogView(state: AppState): string {
     `</div><p class="sub">${esc(t.catalogSub)}</p>` +
     // Discreet on purpose: the bundled list is a fine answer, only a stale one.
     (state.registry === "offline" ? `<p class="sub" data-registry="offline">${esc(t.catalogOffline)}</p>` : "") +
-    `<div class="csearch"><label for="catalog-search">${esc(t.catalogSearch)}</label>` +
-    `<input id="catalog-search" type="search" autocomplete="off" spellcheck="false" ` +
-    `placeholder="${esc(t.catalogSearchPlaceholder)}" value="${esc(state.catalogQuery)}"></div>` +
+    searchBox("catalog-search", t.catalogSearch, t.catalogSearchPlaceholder, state.catalogQuery) +
     `<div id="${CATALOG_RESULTS_ID}">${catalogResults(state)}</div>` +
     `<p class="sub foot">${esc(t.catalogFoot)}</p>`
   );
@@ -93,13 +92,9 @@ function categoryOf(row: Row): string {
   return row.category || "other";
 }
 
-/** Case-insensitive substring over what a person would type: id, name, category and the description as shown. */
+/** Substring over what a person would type: id, name, category and the description as shown. */
 function matches(row: Row, query: string, t: Strings): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  return [row.id, row.name, categoryLabel(t, categoryOf(row)), row.description ?? ""].some((field) =>
-    field.toLowerCase().includes(needle),
-  );
+  return matchesQuery([row.id, row.name, categoryLabel(t, categoryOf(row)), row.description ?? ""], query);
 }
 
 function groupOf(row: Row): Group {

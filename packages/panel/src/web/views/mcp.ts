@@ -1,5 +1,6 @@
 import { esc } from "../format.js";
 import { activeCategory, categoryChips } from "./category-chips.js";
+import { matchesQuery, searchBox } from "./catalog-search.js";
 import { MCP_CATALOG, askedFields, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText, testFailureText } from "../mcp-controller.js";
@@ -252,13 +253,39 @@ function entryAddress(url: string): string {
   return `${parsed.host}${parsed.pathname}`;
 }
 
-/** The catalog: one card per entry, then Custom. An entry already installed is marked "Added" and can still be picked again, for a second instance (another host, another key). */
-function catalogMarkup(state: AppState, servers: readonly McpServerView[]): string {
+/** Id of the part that a keystroke redraws; the search box above it never is. */
+export const MCP_CATALOG_RESULTS_ID = "mcp-catalog-results";
+
+/** What a person would type to find an entry: its name, what it says it does, its id and what it runs (package, or address when remote). */
+function entryFields(entry: CatalogEntry, locale: AppState["locale"]): string[] {
+  return [entry.title, entry.description[locale], entry.id, entry.transport === "http" ? entry.url : entry.package];
+}
+
+/** The catalog: a search box, the chips and one card per entry, then Custom. */
+function catalogMarkup(state: AppState): string {
   const t = stringsFor(state).mcp;
-  const categories = MCP_CATALOG.map((entry) => entry.category);
-  const active = activeCategory(categories, state.mcp.category);
-  // The chips narrow the entries only; Custom below and the installed servers above stay as they are.
-  const cards = MCP_CATALOG.filter((entry) => active === null || entry.category === active).map(
+  return (
+    `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>` +
+    searchBox("mcp-catalog-search", t.catalogSearch, t.catalogSearchPlaceholder, state.mcp.query) +
+    `<div id="${MCP_CATALOG_RESULTS_ID}">${mcpCatalogResults(state)}</div></section>`
+  );
+}
+
+/**
+ * The chips, the cards and Custom: all that a keystroke or a chip press changes.
+ *
+ * An entry already installed is marked "Added" and can still be picked again, for a
+ * second instance (another host, another key). The search and the chips narrow the
+ * entries only; Custom stays so a server can always be added by hand, and the
+ * installed servers above are never filtered.
+ */
+export function mcpCatalogResults(state: AppState): string {
+  const t = stringsFor(state).mcp;
+  const servers = state.mcp.list?.servers ?? [];
+  const searched = MCP_CATALOG.filter((entry) => matchesQuery(entryFields(entry, state.locale), state.mcp.query));
+  const active = activeCategory(MCP_CATALOG.map((entry) => entry.category), state.mcp.category);
+  const shown = searched.filter((entry) => active === null || entry.category === active);
+  const cards = shown.map(
     (entry) =>
       `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
       `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div>` +
@@ -269,12 +296,17 @@ function catalogMarkup(state: AppState, servers: readonly McpServerView[]): stri
       `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,
   ).join("");
   return (
-    `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>` +
-    categoryChips(categories, categories, active, stringsFor(state), "data-mcp-cat-filter") +
-    cards +
+    categoryChips(
+      MCP_CATALOG.map((entry) => entry.category),
+      searched.map((entry) => entry.category),
+      active,
+      stringsFor(state),
+      "data-mcp-cat-filter",
+    ) +
+    (shown.length === 0 ? `<p class="hint" data-mcp-empty role="status">${esc(t.catalogNoMatch)}</p>` : cards) +
     `<article class="mcard mentry" data-mcp-entry-custom><div class="mhead"><div class="mtitle"><span class="id">${esc(t.chooserCustom)}</span></div></div>` +
     `<p class="tdesc">${esc(t.chooserCustomWhy)}</p>` +
-    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article></section>`
+    `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article>`
   );
 }
 
@@ -454,7 +486,7 @@ export function mcpView(state: AppState): string {
     `<h2 class="caption">${esc(t.installedTitle)}</h2>` +
     (list.servers.length === 0 && list.invalid.length === 0 ? `<p class="empty">${esc(t.empty)}</p>` : cards) +
     invalid +
-    (adding === null ? catalogMarkup(state, list.servers) : formMarkup(state, adding))
+    (adding === null ? catalogMarkup(state) : formMarkup(state, adding))
   );
 }
 

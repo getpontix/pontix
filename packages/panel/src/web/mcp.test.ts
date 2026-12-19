@@ -26,7 +26,8 @@ import {
   type TestedTool,
 } from "./mcp-types.js";
 import { activityView, sourceBadge } from "./views/activity.js";
-import { mcpDialogMarkup, mcpView } from "./views/mcp.js";
+import { mcpCatalogResults, mcpDialogMarkup, mcpView } from "./views/mcp.js";
+import { fold, matchesQuery, searchBox } from "./views/catalog-search.js";
 import { navMarkup } from "./views/nav.js";
 
 const SERVER: McpServerView = {
@@ -139,6 +140,99 @@ describe("catalog category chips", () => {
     const html = mcpView(state);
     for (const entry of MCP_CATALOG) expect(html).toContain(`data-mcp-entry="${entry.id}"`);
     expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="true"/);
+  });
+});
+
+describe("catalog search", () => {
+  const stdio = MCP_CATALOG.find((entry): entry is StdioCatalogEntry => entry.transport !== "http");
+  const remote = MCP_CATALOG.find((entry) => entry.transport === "http");
+  const entryIds = (html: string): string[] => [...html.matchAll(/data-mcp-entry="([^"]+)"/g)].map((match) => match[1] ?? "");
+  const searching = (query: string, locale: "en" | "es" = "en"): AppState => {
+    const state = stateWith(LIST, locale);
+    state.mcp.query = query;
+    return state;
+  };
+
+  it("draws a labelled search box above the chips", () => {
+    const html = mcpView(stateWith());
+    expect(html).toContain('<label for="mcp-catalog-search">Search the catalog</label>');
+    expect(html).toContain('<input id="mcp-catalog-search" type="search" autocomplete="off" spellcheck="false"');
+    expect(html.indexOf("mcp-catalog-search")).toBeLessThan(html.indexOf("data-mcp-cat-filter"));
+    expect(mcpView(searching("docs"))).toContain('value="docs"');
+  });
+
+  it("finds an entry by title, by description, by id and by package", () => {
+    expect(stdio).toBeDefined();
+    if (stdio === undefined) return;
+    for (const query of [stdio.title, stdio.id, stdio.package, stdio.description.en.split(" ")[0] ?? ""]) {
+      expect(entryIds(mcpCatalogResults(searching(query)))).toContain(stdio.id);
+    }
+    // The description is matched in the panel's language, not in English.
+    expect(entryIds(mcpCatalogResults(searching(stdio.description.es, "es")))).toContain(stdio.id);
+  });
+
+  it("finds a remote entry by its address", () => {
+    expect(remote).toBeDefined();
+    if (remote === undefined) return;
+    expect(entryIds(mcpCatalogResults(searching(new URL(remote.url).host)))).toContain(remote.id);
+  });
+
+  it("ignores case and accents on both sides", () => {
+    const first = MCP_CATALOG[0];
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+    expect(entryIds(mcpCatalogResults(searching(first.title.toUpperCase())))).toContain(first.id);
+    // An accent typed into the query still finds the plain title.
+    const accented = first.title.replace(/[aeiou]/i, (vowel) => `${vowel}\u0301`);
+    expect(entryIds(mcpCatalogResults(searching(accented)))).toContain(first.id);
+    expect(fold("Búsqueda ÁÉÍÓÚ ñ")).toBe("busqueda aeiou n");
+    expect(matchesQuery(["Búsqueda"], "BUSQUEDA")).toBe(true);
+    expect(matchesQuery(["Busqueda"], "búsqueda")).toBe(true);
+    expect(matchesQuery(["Busqueda"], "  ")).toBe(true);
+    expect(matchesQuery(["Busqueda"], "otra")).toBe(false);
+  });
+
+  it("counts the chips from the matches only, and the chosen chip narrows further", () => {
+    const first = MCP_CATALOG[0];
+    if (first === undefined) return;
+    const query = first.title.toLowerCase();
+    const matching = MCP_CATALOG.filter((entry) => entry.title.toLowerCase().includes(query));
+    const html = mcpCatalogResults(searching(query));
+    expect(html).toMatch(new RegExp(`data-mcp-cat-filter="" aria-pressed="true"[^>]*>All<span class="n">${matching.length}</span>`));
+    // Every category still has its chip, with zero when the search left none of it.
+    for (const category of new Set(MCP_CATALOG.map((entry) => entry.category))) {
+      const count = matching.filter((entry) => entry.category === category).length;
+      expect(html).toMatch(new RegExp(`data-mcp-cat-filter="${category}" aria-pressed="false"[^>]*>${category}<span class="n">${count}</span>`));
+    }
+    // The chosen category narrows the matches further.
+    const state = searching("");
+    state.mcp.category = first.category;
+    expect(entryIds(mcpCatalogResults(state)).filter((id) => id !== "")).toEqual(
+      MCP_CATALOG.filter((entry) => entry.category === first.category).map((entry) => entry.id),
+    );
+    const other = MCP_CATALOG.find((entry) => entry.category !== first.category);
+    if (other === undefined) return;
+    state.mcp.query = other.title;
+    expect(entryIds(mcpCatalogResults(state))).not.toContain(other.id);
+  });
+
+  it("says nothing matches, keeps Custom and leaves the installed servers alone", () => {
+    const state = searching("zzzz-no-such-entry");
+    const catalog = mcpCatalogResults(state);
+    expect(catalog).toContain("data-mcp-empty");
+    expect(catalog).toContain("No catalog entry matches");
+    for (const entry of MCP_CATALOG) expect(catalog).not.toContain(`data-mcp-entry="${entry.id}"`);
+    expect(catalog).toContain("data-mcp-entry-custom");
+    expect(catalog).toContain("data-mcp-custom");
+    expect(mcpView(state)).toContain("@acme/docs-mcp@1.2.3");
+    expect(mcpCatalogResults(searching("zzzz-no-such-entry", "es"))).toContain("Ninguna entrada del catálogo coincide");
+    expect(mcpCatalogResults(searching(""))).not.toContain("data-mcp-empty");
+  });
+
+  it("builds the box with the markup both catalogs share", () => {
+    expect(searchBox("x", "L", "P", 'a"b')).toBe(
+      '<div class="csearch"><label for="x">L</label><input id="x" type="search" autocomplete="off" spellcheck="false" placeholder="P" value="a&quot;b"></div>',
+    );
   });
 });
 

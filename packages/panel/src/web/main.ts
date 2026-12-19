@@ -59,7 +59,7 @@ import { createFilesController } from "./files-controller.js";
 import { filesView } from "./views/files.js";
 import { mcpApi } from "./mcp-api.js";
 import { createMcpController, type FormFields } from "./mcp-controller.js";
-import { mcpDialogMarkup, mcpView, pickerRows } from "./views/mcp.js";
+import { MCP_CATALOG_RESULTS_ID, mcpCatalogResults, mcpDialogMarkup, mcpView, pickerRows } from "./views/mcp.js";
 import { updateBarMarkup, updateDialogMarkup, updateSteps, updateVisible } from "./views/pontix-update.js";
 import { CLIENTS, PLATFORMS, detectPlatform, type ClientId, type Platform } from "./client-snippets.js";
 import { modulesView } from "./views/modules.js";
@@ -408,20 +408,35 @@ function wirePickerRows(view: HTMLElement, id: string): void {
   }
 }
 
-function wireMcp(view: HTMLElement): void {
-  const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
-  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-pick]")) {
-    button.addEventListener("click", () => mcpPane.openCatalog(attr(button, "data-mcp-pick")));
+/** The handlers of what a keystroke redraws: the chips, the cards' Choose buttons and Custom. */
+function wireMcpCatalogResults(root: HTMLElement): void {
+  for (const button of root.querySelectorAll<HTMLElement>("[data-mcp-pick]")) {
+    button.addEventListener("click", () => mcpPane.openCatalog(button.getAttribute("data-mcp-pick") ?? ""));
   }
-  for (const chip of view.querySelectorAll<HTMLElement>("[data-mcp-cat-filter]")) {
+  for (const chip of root.querySelectorAll<HTMLElement>("[data-mcp-cat-filter]")) {
     chip.addEventListener("click", () => {
-      const value = attr(chip, "data-mcp-cat-filter");
+      const value = chip.getAttribute("data-mcp-cat-filter") ?? "";
       mcpPane.setCategory(value === "" ? null : value);
       // The pressed chip was replaced by the redraw, which would drop a keyboard user's place.
-      view.querySelector<HTMLElement>(`[data-mcp-cat-filter="${CSS.escape(value)}"]`)?.focus();
+      document.querySelector<HTMLElement>(`[data-mcp-cat-filter="${CSS.escape(value)}"]`)?.focus();
     });
   }
-  view.querySelector("[data-mcp-custom]")?.addEventListener("click", () => mcpPane.openCustom());
+  root.querySelector("[data-mcp-custom]")?.addEventListener("click", () => mcpPane.openCustom());
+}
+
+function wireMcp(view: HTMLElement): void {
+  const attr = (element: Element, name: string): string => element.getAttribute(name) ?? "";
+  // The box is drawn once per visit and never replaced, so it keeps its focus and caret while somebody types;
+  // a keystroke redraws only the chips and cards below it.
+  view.querySelector<HTMLInputElement>("#mcp-catalog-search")?.addEventListener("input", (event) => {
+    state.mcp.query = (event.target as HTMLInputElement).value;
+    const results = view.querySelector<HTMLElement>(`#${MCP_CATALOG_RESULTS_ID}`);
+    if (results === null) return;
+    results.innerHTML = mcpCatalogResults(state);
+    wireMcpCatalogResults(results);
+  });
+  const results = view.querySelector<HTMLElement>(`#${MCP_CATALOG_RESULTS_ID}`);
+  if (results !== null) wireMcpCatalogResults(results);
   view.querySelector("[data-mcp-form]")?.addEventListener("submit", (event) => {
     event.preventDefault();
     syncMcpForm();
