@@ -429,7 +429,7 @@ and MásMóvil Energía. See [../adapters/masmovil/README.md](../adapters/masmov
 | Source | `official_api` — Woodpecker's REST API, the one its own web UI uses, on the server you host |
 | Category | `developer` |
 | Country | none |
-| **Field names confirmed** | **not run against a live server yet; shaped from the Woodpecker v3.21.0 source and tested against invented fixtures** |
+| **Field names confirmed** | **2026-12-19, one live Woodpecker 3.16.0 server: the sign-in and the four read tools; the restart tool not run live** |
 | Base | the address you give, plus `/api` (a sub-path such as `https://example.com/ci` is kept) |
 
 | Tool | Returns | Opt-in |
