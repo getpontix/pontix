@@ -103,12 +103,16 @@ describe("mcp list view", () => {
 describe("catalog category chips", () => {
   it("renders All and one chip per category in use, with counts", () => {
     const html = mcpView(stateWith());
-    expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="true"[^>]*>All<span class="n">2<\/span>/);
-    expect(html).toMatch(/data-mcp-cat-filter="developer" aria-pressed="false"[^>]*>developer<span class="n">1<\/span>/);
-    expect(html).toMatch(/data-mcp-cat-filter="infrastructure" aria-pressed="false"[^>]*>infrastructure<span class="n">1<\/span>/);
-    // No entry is a search or a productivity one, so those categories get no chip.
-    expect(html).not.toContain('data-mcp-cat-filter="search"');
-    expect(html).not.toContain('data-mcp-cat-filter="productivity"');
+    // Counted from the catalog itself, so adding an entry does not break this test.
+    const counts = new Map<string, number>();
+    for (const entry of MCP_CATALOG) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+    expect(html).toMatch(new RegExp(`data-mcp-cat-filter="" aria-pressed="true"[^>]*>All<span class="n">${MCP_CATALOG.length}</span>`));
+    for (const [category, count] of counts) {
+      expect(html).toMatch(new RegExp(`data-mcp-cat-filter="${category}" aria-pressed="false"[^>]*>${category}<span class="n">${count}</span>`));
+    }
+    // A category no entry uses gets no chip; transport is a connector category only.
+    expect(counts.has("transport")).toBe(false);
+    expect(html).not.toContain('data-mcp-cat-filter="transport"');
     expect(html).toContain('role="group"');
   });
 
@@ -131,10 +135,9 @@ describe("catalog category chips", () => {
 
   it("reads a category with no entries as All", () => {
     const state = stateWith();
-    state.mcp.category = "search";
+    state.mcp.category = "transport";
     const html = mcpView(state);
-    expect(html).toContain('data-mcp-entry="github"');
-    expect(html).toContain('data-mcp-entry="dokploy"');
+    for (const entry of MCP_CATALOG) expect(html).toContain(`data-mcp-entry="${entry.id}"`);
     expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="true"/);
   });
 });
