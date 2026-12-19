@@ -105,6 +105,8 @@ export type McpTestOutcome =
         /** What npm recorded for the installed package: the value to pin. Testing never pins it. */
         readonly observed: string;
       };
+      /** The package declares a Node the panel is not running. A notice: the server started and answered. */
+      readonly nodeMismatch?: { readonly required: string; readonly running: string };
       readonly toolCount: number;
       readonly tools: readonly TestedTool[];
     }
@@ -202,10 +204,15 @@ export async function testStdioServer(request: McpTestRequest, deps: McpTestDeps
     client = deps.createClient(launch, id, limits.connectTimeoutMs);
     const live = client;
     const { server, tools } = await listTools(live, limits);
+    if (installed.nodeMismatch !== undefined) {
+      // Also for whoever runs the panel: the same notice the supervisor logs when the server starts.
+      request.logger.warn("mcp server package declares another Node", { server: id, ...installed.nodeMismatch });
+    }
     return {
       ok: true,
       server,
       integrity: { pinned: config.integrity ?? null, observed: installed.integrity },
+      ...(installed.nodeMismatch === undefined ? {} : { nodeMismatch: installed.nodeMismatch }),
       toolCount: tools.length,
       tools: tools.map((tool) => describeTool(tool, config)),
     };

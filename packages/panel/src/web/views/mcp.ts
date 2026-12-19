@@ -418,6 +418,9 @@ function testMarkup(state: AppState, server: McpServerView, test: McpTestState):
     `<div class="mtest ok" role="status"><p>${esc(fmt(t.testServer, { a: outcome.server.name, b: outcome.server.version }))} · ` +
     `${esc(fmt(outcome.toolCount === 1 ? t.toolsOne : t.toolsMany, { n: outcome.toolCount }))}</p>` +
     (integrity === undefined ? "" : `<p class="integ"><span class="k">${esc(t.integrity)}</span> ${pin}</p>`) +
+    (outcome.nodeMismatch === undefined
+      ? ""
+      : `<p class="note" role="note">${esc(fmt(t.testNodeMismatch, { a: outcome.nodeMismatch.required, b: outcome.nodeMismatch.running }))}</p>`) +
     `</div>` +
     (picker === undefined ? "" : pickerMarkup(t, state, server.id, picker))
   );

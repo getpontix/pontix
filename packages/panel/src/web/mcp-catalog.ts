@@ -79,6 +79,12 @@ export interface StdioCatalogEntry extends CatalogBase {
   readonly version: string;
   /** `npm view <package>@<version> dist.integrity`. */
   readonly integrity: string;
+  /**
+   * Which executable to run, for a package that ships several (`@hostinger/mcp`
+   * has one per service). Without it the installer refuses to guess. Saved as the
+   * server's `bin`, so it is checked there as the custom form's is.
+   */
+  readonly bin?: string;
   readonly env: readonly CatalogEnvField[];
 }
 

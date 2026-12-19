@@ -1,7 +1,7 @@
 import { PontixError, type Logger, type McpStdioServerConfig } from "@pontix/core";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { UpstreamClient, type UpstreamClientOptions } from "./client.js";
-import { installStdioServer, type InstallOptions, type InstalledServer } from "./install.js";
+import { installStdioServer, nodeMismatchMessage, type InstallOptions, type InstalledServer } from "./install.js";
 import { prepareStdioLaunch, type StdioLaunchOptions } from "./stdio.js";
 
 /**
@@ -262,6 +262,12 @@ export function createStdioSupervisor(serverId: string, config: McpStdioServerCo
         { serverId, package: config.package, version: config.version, integrity: config.integrity, bin: config.bin },
         { rootDir: deps.rootDir, ...deps.installOptions },
       );
+      if (installed.nodeMismatch !== undefined) {
+        deps.logger.warn("mcp server package declares another Node", {
+          server: serverId,
+          message: nodeMismatchMessage(config.package, installed.nodeMismatch),
+        });
+      }
       return prepareStdioLaunch(
         { serverId, install: installed, env: config.env, resolveSecret: deps.resolveSecret, logger: deps.logger },
         { rootDir: deps.rootDir, ...deps.launchOptions },

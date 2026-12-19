@@ -1,7 +1,7 @@
-import { PontixError, type McpHttpServerConfig } from "@pontix/core";
+import { PontixError, type McpHttpServerConfig, type McpStdioServerConfig } from "@pontix/core";
 import { McpLaunchError, scrubSecrets } from "@pontix/mcp-runtime";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_TEST_LIMITS, testHttpServer, type McpTestDeps, type TestClient } from "./mcp-server-test.js";
+import { DEFAULT_TEST_LIMITS, testHttpServer, testStdioServer, type McpTestDeps, type TestClient } from "./mcp-server-test.js";
 
 const TOKEN = "tok-unit-5b2d9f3a7c1e";
 
@@ -104,5 +104,36 @@ describe("testHttpServer", () => {
     const outcome = await testHttpServer(request(), fake.value, { ...DEFAULT_TEST_LIMITS, sessionTimeoutMs: 20, closeTimeoutMs: 20 });
 
     expect(outcome).toEqual({ ok: false, error: { code: "timeout", message: "The server did not answer in time." } });
+  });
+});
+
+describe("testStdioServer", () => {
+  const STDIO: McpStdioServerConfig = { transport: "stdio", package: "@acme/mcp", version: "1.0.0", env: {}, enabled: true, tools: {} };
+  const installed = { dir: "/x", entry: "/x/bin.js", command: "node", args: ["/x/bin.js"], integrity: "sha512-x", reused: false };
+
+  function stdioDeps(over: Partial<typeof installed> & { nodeMismatch?: { required: string; running: string } }) {
+    const base = deps();
+    const value: McpTestDeps = {
+      ...base.value,
+      install: async () => ({ ...installed, ...over }),
+      prepareLaunch: async () => ({ makeTransport: () => ({}) as never, secrets: [] }) as never,
+    };
+    return value;
+  }
+  const stdioRequest = () => ({ id: "todo", config: STDIO, rootDir: "/r", resolveSecret: () => undefined, logger: { warn: vi.fn() } });
+
+  it("carries a Node mismatch into the result and the log, and still reports ok", async () => {
+    const req = stdioRequest();
+    const outcome = await testStdioServer(req, stdioDeps({ nodeMismatch: { required: ">=24", running: "22.22.1" } }), DEFAULT_TEST_LIMITS);
+    expect(outcome).toMatchObject({ ok: true, toolCount: 2, nodeMismatch: { required: ">=24", running: "22.22.1" } });
+    expect(req.logger.warn).toHaveBeenCalledWith("mcp server package declares another Node", { server: "todo", required: ">=24", running: "22.22.1" });
+  });
+
+  it("has no notice when the package fits", async () => {
+    const req = stdioRequest();
+    const outcome = await testStdioServer(req, stdioDeps({}), DEFAULT_TEST_LIMITS);
+    expect(outcome.ok).toBe(true);
+    expect(outcome).not.toHaveProperty("nodeMismatch");
+    expect(req.logger.warn).not.toHaveBeenCalled();
   });
 });
