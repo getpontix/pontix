@@ -3,6 +3,7 @@ import type { Locale } from "../i18n.js";
 import { categoryLabel, esc, mark } from "../format.js";
 import type { Strings } from "../i18n.js";
 import { stringsFor, type AppState } from "../state.js";
+import { activeCategory, categoryChips } from "./category-chips.js";
 
 /**
  * One row of the catalogue.
@@ -76,7 +77,7 @@ export function catalogResults(state: AppState): string {
   const t = stringsFor(state);
   const rows = allRows(state);
   const searched = rows.filter((row) => matches(row, state.catalogQuery, t));
-  const active = activeCategory(rows, state);
+  const active = activeCategory(rows.map(categoryOf), state.catalogCategory);
   const shown = active === null ? searched : searched.filter((row) => categoryOf(row) === active);
 
   const body =
@@ -85,18 +86,7 @@ export function catalogResults(state: AppState): string {
       : groupsOf(shown)
           .map(([group, members]) => groupMarkup(group, members, state, t))
           .join("");
-  return chips(rows, searched, active, t) + body;
-}
-
-/**
- * The chosen category, unless it has since left the list (an uninstall, a
- * refreshed registry): a pressed chip that does not exist would filter
- * everything out with nothing to un-press, so it reads as All.
- */
-function activeCategory(rows: readonly Row[], state: AppState): string | null {
-  return state.catalogCategory !== null && rows.some((row) => categoryOf(row) === state.catalogCategory)
-    ? state.catalogCategory
-    : null;
+  return categoryChips(rows.map(categoryOf), searched.map(categoryOf), active, t, "data-cat-filter") + body;
 }
 
 function categoryOf(row: Row): string {
@@ -109,28 +99,6 @@ function matches(row: Row, query: string, t: Strings): boolean {
   if (needle === "") return true;
   return [row.id, row.name, categoryLabel(t, categoryOf(row)), row.description ?? ""].some((field) =>
     field.toLowerCase().includes(needle),
-  );
-}
-
-/**
- * Counts follow the search but not the chosen category: a chip that shows how
- * many a click would leave is only true if the other chips do not move with it.
- * The chips themselves come from every row, so one does not vanish mid-search.
- */
-function chips(all: readonly Row[], searched: readonly Row[], active: string | null, t: Strings): string {
-  const counts = new Map<string, number>();
-  for (const row of searched) counts.set(categoryOf(row), (counts.get(categoryOf(row)) ?? 0) + 1);
-  const present = [...new Set(all.map(categoryOf))].sort((a, b) => a.localeCompare(b));
-
-  const chip = (value: string | null, label: string, count: number): string =>
-    `<button type="button" class="cchip" data-cat-filter="${value === null ? "" : esc(value)}" ` +
-    `aria-pressed="${active === value}">${esc(label)}<span class="n">${count}</span></button>`;
-
-  return (
-    `<div class="cchips" role="group" aria-label="${esc(t.catalogFilterBy)}">` +
-    chip(null, t.catalogAll, searched.length) +
-    present.map((category) => chip(category, categoryLabel(t, category), counts.get(category) ?? 0)).join("") +
-    `</div>`
   );
 }
 

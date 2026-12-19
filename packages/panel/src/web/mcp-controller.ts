@@ -123,6 +123,8 @@ export interface McpController {
   toggleEnabled(id: string, on: boolean): Promise<void>;
   /** Opens the short form for a catalog entry, by its id. */
   openCatalog(entryId: string): void;
+  /** Presses a catalog category chip, or null for "All". */
+  setCategory(category: string | null): void;
   /** Opens the full custom form (the catalog's "Custom (advanced)"). */
   openCustom(): void;
   /** Chooses where a new server runs: the form shows that kind's fields. */
@@ -213,6 +215,11 @@ export function createMcpController(deps: McpDeps): McpController {
       const entry = catalogEntry(entryId);
       if (entry === undefined) return;
       pane.form = catalogForm(entry);
+      deps.redraw();
+    },
+
+    setCategory(category) {
+      pane.category = category;
       deps.redraw();
     },
 

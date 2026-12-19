@@ -100,6 +100,45 @@ describe("mcp list view", () => {
   });
 });
 
+describe("catalog category chips", () => {
+  it("renders All and one chip per category in use, with counts", () => {
+    const html = mcpView(stateWith());
+    expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="true"[^>]*>All<span class="n">2<\/span>/);
+    expect(html).toMatch(/data-mcp-cat-filter="developer" aria-pressed="false"[^>]*>developer<span class="n">1<\/span>/);
+    expect(html).toMatch(/data-mcp-cat-filter="infrastructure" aria-pressed="false"[^>]*>infrastructure<span class="n">1<\/span>/);
+    // No entry is a search or a productivity one, so those categories get no chip.
+    expect(html).not.toContain('data-mcp-cat-filter="search"');
+    expect(html).not.toContain('data-mcp-cat-filter="productivity"');
+    expect(html).toContain('role="group"');
+  });
+
+  it("labels the chips in the panel's language", () => {
+    expect(mcpView(stateWith(LIST, "es"))).toMatch(/data-mcp-cat-filter="infrastructure"[^>]*>infraestructura</);
+  });
+
+  it("narrows the catalog entries and says which chip is pressed", () => {
+    const state = stateWith();
+    state.mcp.category = "developer";
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-entry="github"');
+    expect(html).not.toContain('data-mcp-entry="dokploy"');
+    expect(html).toMatch(/data-mcp-cat-filter="developer" aria-pressed="true"/);
+    expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="false"/);
+    // Only the catalog narrows: Custom stays, and so do the installed servers.
+    expect(html).toContain("data-mcp-entry-custom");
+    expect(html).toContain("@acme/docs-mcp@1.2.3");
+  });
+
+  it("reads a category with no entries as All", () => {
+    const state = stateWith();
+    state.mcp.category = "search";
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-entry="github"');
+    expect(html).toContain('data-mcp-entry="dokploy"');
+    expect(html).toMatch(/data-mcp-cat-filter="" aria-pressed="true"/);
+  });
+});
+
 describe("add form", () => {
   it("warns about third-party code and requires the acknowledgement", () => {
     const state = stateWith();

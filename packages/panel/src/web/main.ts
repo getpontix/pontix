@@ -413,6 +413,14 @@ function wireMcp(view: HTMLElement): void {
   for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-pick]")) {
     button.addEventListener("click", () => mcpPane.openCatalog(attr(button, "data-mcp-pick")));
   }
+  for (const chip of view.querySelectorAll<HTMLElement>("[data-mcp-cat-filter]")) {
+    chip.addEventListener("click", () => {
+      const value = attr(chip, "data-mcp-cat-filter");
+      mcpPane.setCategory(value === "" ? null : value);
+      // The pressed chip was replaced by the redraw, which would drop a keyboard user's place.
+      view.querySelector<HTMLElement>(`[data-mcp-cat-filter="${CSS.escape(value)}"]`)?.focus();
+    });
+  }
   view.querySelector("[data-mcp-custom]")?.addEventListener("click", () => mcpPane.openCustom());
   view.querySelector("[data-mcp-form]")?.addEventListener("submit", (event) => {
     event.preventDefault();

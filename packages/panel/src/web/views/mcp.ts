@@ -1,4 +1,5 @@
 import { esc } from "../format.js";
+import { activeCategory, categoryChips } from "./category-chips.js";
 import { MCP_CATALOG, askedFields, type CatalogEntry, type CatalogEnvField } from "../mcp-catalog.js";
 import { format as fmt, type Strings } from "../i18n.js";
 import { refusalText, testFailureText } from "../mcp-controller.js";
@@ -254,7 +255,10 @@ function entryAddress(url: string): string {
 /** The catalog: one card per entry, then Custom. An entry already installed is marked "Added" and can still be picked again, for a second instance (another host, another key). */
 function catalogMarkup(state: AppState, servers: readonly McpServerView[]): string {
   const t = stringsFor(state).mcp;
-  const cards = MCP_CATALOG.map(
+  const categories = MCP_CATALOG.map((entry) => entry.category);
+  const active = activeCategory(categories, state.mcp.category);
+  // The chips narrow the entries only; Custom below and the installed servers above stay as they are.
+  const cards = MCP_CATALOG.filter((entry) => active === null || entry.category === active).map(
     (entry) =>
       `<article class="mcard mentry" data-mcp-entry="${esc(entry.id)}"><div class="mhead"><div class="mtitle"><span class="id">${esc(entry.title)}</span> ` +
       `<code class="mpkg">${esc(entry.transport === "http" ? entryAddress(entry.url) : `${entry.package}@${entry.version}`)}</code></div>` +
@@ -265,7 +269,9 @@ function catalogMarkup(state: AppState, servers: readonly McpServerView[]): stri
       `<a class="mlink" href="${esc(entry.source)}" target="_blank" rel="noopener noreferrer">${esc(t.chooserSource)}</a></div></article>`,
   ).join("");
   return (
-    `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>${cards}` +
+    `<section class="mchooser" aria-label="${esc(t.chooserTitle)}"><h2>${esc(t.chooserTitle)}</h2><p class="hint">${esc(t.chooserHint)}</p>` +
+    categoryChips(categories, categories, active, stringsFor(state), "data-mcp-cat-filter") +
+    cards +
     `<article class="mcard mentry" data-mcp-entry-custom><div class="mhead"><div class="mtitle"><span class="id">${esc(t.chooserCustom)}</span></div></div>` +
     `<p class="tdesc">${esc(t.chooserCustomWhy)}</p>` +
     `<div class="macts"><button type="button" class="quiet narrow" data-mcp-custom>${esc(t.chooserCustomOpen)}</button></div></article></section>`
