@@ -436,9 +436,13 @@ function card(state: AppState, server: McpServerView): string {
   const tools = live?.toolCount ?? 0;
   const busy = state.mcp.busy.includes(server.id);
   const needs = live?.needsConsent ?? [];
+  // Only a card with something to fold gets a clickable header; the folded state lives in the pane so it survives a redraw.
+  const hasDetail = editing || test !== undefined;
+  const folded = hasDetail && state.mcp.collapsed.includes(server.id);
+  const toggle = hasDetail ? ` data-mcp-toggle="${id}" role="button" tabindex="0" aria-expanded="${folded ? "false" : "true"}"` : "";
   return (
     `<article class="mcard${server.enabled ? "" : " off"}" data-mcp-card="${id}">` +
-    `<div class="mhead"><div class="mtitle"><span class="id">${id}</span> <code class="mpkg">${esc(origin(server))}</code></div>` +
+    `<div class="mhead"${toggle}><div class="mtitle"><span class="id">${id}</span> <code class="mpkg">${esc(origin(server))}</code></div>` +
     `<span class="state"><span class="lamp ${lamp}" aria-hidden="true"></span>${esc(label)}</span>` +
     `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: server.id }))}">` +
     `<input type="checkbox" data-mcp-enable="${id}"${server.enabled ? " checked" : ""}${busy ? " disabled" : ""}><span class="track"></span><span class="knob"></span></label></div>` +
@@ -448,12 +452,12 @@ function card(state: AppState, server: McpServerView): string {
     (needs.length === 0
       ? ""
       : `<p class="note" role="status">${esc(fmt(t.needsConsent, { a: needs.join(", ") }))}</p>`) +
-    (editing && form !== null
+    (editing && !folded && form !== null
       ? formMarkup(state, form)
       : `<div class="macts"><button type="button" class="quiet narrow" data-mcp-edit="${id}">${esc(t.edit)}</button>` +
         `<button type="button" class="quiet narrow" data-mcp-test="${id}"${test?.phase === "running" ? " disabled" : ""}>${esc(t.test)}</button>` +
         `<button type="button" class="quiet narrow" data-mcp-remove="${id}" aria-label="${esc(fmt(t.removeAria, { a: server.id }))}">${esc(t.remove)}</button></div>`) +
-    (test === undefined ? "" : testMarkup(state, server, test)) +
+    (test === undefined || folded ? "" : testMarkup(state, server, test)) +
     `</article>`
   );
 }

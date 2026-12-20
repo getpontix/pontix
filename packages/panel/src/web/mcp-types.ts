@@ -552,6 +552,8 @@ export interface McpPane {
   query: string;
   /** Servers whose switch is being changed. */
   busy: readonly string[];
+  /** Installed cards whose detail area (edit form, test result, tool picker) is folded away. The state behind it is kept. */
+  collapsed: readonly string[];
 }
 
 /**
@@ -581,5 +583,5 @@ export function catalogInstalled(entry: CatalogEntry, servers: readonly McpServe
 }
 
 export function emptyPane(): McpPane {
-  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, category: null, query: "", busy: [] };
+  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, category: null, query: "", busy: [], collapsed: [] };
 }

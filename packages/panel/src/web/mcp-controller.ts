@@ -130,6 +130,8 @@ export interface McpController {
   /** Chooses where a new server runs: the form shows that kind's fields. */
   setTransport(transport: "stdio" | "http"): void;
   openEdit(id: string): void;
+  /** Folds or unfolds a card's detail area without discarding the form, test or picker behind it. */
+  toggleCard(id: string): void;
   closeForm(): void;
   /** Takes what the inputs hold into the form before it is redrawn. */
   syncForm(fields: FormFields): void;
@@ -199,6 +201,7 @@ export function createMcpController(deps: McpDeps): McpController {
       pane.pickers = {};
       pane.dialog = null;
       pane.busy = [];
+      pane.collapsed = [];
     },
 
     async toggleEnabled(id, on) {
@@ -243,7 +246,15 @@ export function createMcpController(deps: McpDeps): McpController {
     openEdit(id) {
       const server = pane.list?.servers.find((candidate) => candidate.id === id);
       if (server === undefined) return;
-      pane.form = editForm(server);
+      // Edit on a folded card that is already being edited unfolds it; rebuilding the form would drop what was typed.
+      if (pane.form === null || pane.form.mode !== "edit" || pane.form.id !== id) pane.form = editForm(server);
+      // An explicit action on the card shows its result.
+      pane.collapsed = pane.collapsed.filter((collapsed) => collapsed !== id);
+      deps.redraw();
+    },
+
+    toggleCard(id) {
+      pane.collapsed = pane.collapsed.includes(id) ? pane.collapsed.filter((collapsed) => collapsed !== id) : [...pane.collapsed, id];
       deps.redraw();
     },
 
@@ -380,6 +391,7 @@ export function createMcpController(deps: McpDeps): McpController {
       waiting.delete(dialog.id);
       delete pane.tests[dialog.id];
       delete pane.pickers[dialog.id];
+      pane.collapsed = pane.collapsed.filter((collapsed) => collapsed !== dialog.id);
       if (pane.form?.id === dialog.id) pane.form = null;
       deps.toast(t.mcp.removed);
       deps.redraw();
@@ -394,6 +406,7 @@ export function createMcpController(deps: McpDeps): McpController {
       const mine = ++waits;
       waiting.set(id, mine);
       pane.tests[id] = { phase: "running", pinning: false };
+      pane.collapsed = pane.collapsed.filter((collapsed) => collapsed !== id);
       deps.redraw();
       const started = await api.startTest(id, state.token);
       if (waiting.get(id) !== mine) return;
