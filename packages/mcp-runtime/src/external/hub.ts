@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { PontixError, RateLimiter, mcpSecretModule, type Logger, type PontixErrorCode, type McpServerConfig } from "@pontix/core";
+import { MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET, MCP_OAUTH_TOKENS, PontixError, RateLimiter, SecretStore, mcpSecretModule, type Logger, type PontixErrorCode, type McpServerConfig } from "@pontix/core";
 import { openStore } from "../credentials.js";
 import type { ServeOptions } from "../options.js";
 import type { StatusReporter } from "../report.js";
@@ -9,6 +9,7 @@ import { DEFAULT_MAX_RESULT_BYTES, capResult } from "./result-cap.js";
 import { forwardCall, selectProxyTools, type ProxiedTool, type SkippedTool } from "./proxy-tools.js";
 import type { ReadOnlyMemory } from "./state.js";
 import { createHttpSupervisor, type HttpServerDeps } from "./http.js";
+import type { McpOAuthStore } from "./oauth.js";
 import { createStdioSupervisor, type ReadyListener, type StdioServerDeps, type SupervisorStatus } from "./supervisor.js";
 
 /**
@@ -68,6 +69,11 @@ export interface ExternalServerStatus {
   readonly state: SupervisorStatus["state"];
   /** Why it is not serving. Already scrubbed by whoever raised it. */
   readonly problem?: string;
+  /**
+   * What kind of problem, when it is one the panel acts on: `sign_in_required`
+   * (the owner has to sign in again) or `missing_secret`. Absent otherwise.
+   */
+  readonly problemCode?: string;
   /** The proxied names being served now. */
   readonly tools: readonly string[];
   /** Present while the server's tool list is unknown because listing it failed. */
@@ -345,10 +351,12 @@ export class ExternalHub {
     return [...this.entries.values()].map((entry) => {
       const status = entry.supervisor?.status;
       const problem = entry.problem ?? status?.error?.message;
+      const code = entry.problem === undefined ? status?.error?.code : undefined;
       return {
         id: entry.id,
         state: status?.state ?? "unavailable",
         ...(problem === undefined ? {} : { problem }),
+        ...(code === "sign_in_required" || code === "missing_secret" ? { problemCode: code } : {}),
         tools: exposed.filter((tool) => tool.serverId === entry.id).map((tool) => tool.name),
         needsConsent: skipped.filter((skip) => skip.serverId === entry.id && skip.reason === "needs_consent").map((skip) => skip.upstreamName),
         ...(entry.listProblem === undefined ? {} : { listing: entry.listProblem }),
@@ -566,14 +574,18 @@ export function externalSupervisors(
     readonly rootDir: string | undefined;
     /** Told which server is asking, so it can refuse a key that is not that server's. */
     readonly resolveSecret: (serverId: string, key: string) => string | undefined | Promise<string | undefined>;
+    /** Where a remote server's OAuth tokens are read and refreshed; see `mcpOAuthStore`. */
+    readonly oauthStore?: (serverId: string) => McpOAuthStore | undefined;
   },
 ): ExternalHubDeps["createSupervisor"] {
   return (id, config) => {
-    const { rootDir, resolveSecret, ...rest } = deps;
+    const { rootDir, resolveSecret, oauthStore, ...rest } = deps;
     if (config.transport === "http") {
       const { install: _install, installOptions: _installOptions, launchOptions: _launchOptions, ...shared } = rest;
+      const store = config.oauth === undefined ? undefined : oauthStore?.(id);
       return createHttpSupervisor(id, config, {
         ...shared,
+        ...(store === undefined ? {} : { oauthStore: store }),
         resolveSecret: (key) => resolveSecret(id, key),
         supervisor: {
           ...shared.supervisor,
@@ -629,5 +641,43 @@ export function mcpSecretResolver(
       return undefined;
     }
     return openStore(options).source?.get(mcpSecretModule(serverId), match[2]!);
+  };
+}
+
+const OAUTH_READABLE: readonly string[] = [MCP_OAUTH_TOKENS, MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET];
+
+/**
+ * The narrow window a server's OAuth provider gets on the store: it reads the
+ * `oauth_*` secrets of its own server and writes only `oauth_tokens`, which it
+ * does under the store's cross-process lock. Nothing else of the store is
+ * reachable through it, and `mcpSecretResolver` stays read-only. A server whose
+ * id is also a connector's gets nothing, as there. Opened afresh at each use,
+ * so a sign-in saved by the panel is what the next request reads.
+ */
+export function mcpOAuthStore(
+  options: Pick<ServeOptions, "secretsPath" | "secretKey">,
+  isConnector: (id: string) => boolean,
+): (serverId: string) => McpOAuthStore | undefined {
+  return (serverId) => {
+    if (isConnector(serverId)) return undefined;
+    const module = mcpSecretModule(serverId);
+    const writable = (): SecretStore => {
+      const { secretsPath } = options;
+      if (secretsPath === undefined || !SecretStore.exists(secretsPath)) throw new Error("The credential store is not available, so the sign-in cannot be kept.");
+      const store = SecretStore.open(secretsPath, options.secretKey);
+      if (!store.readable()) throw new Error("The credential store does not open with the configured key, so the sign-in cannot be kept.");
+      return store;
+    };
+    return {
+      read: (name) => (OAUTH_READABLE.includes(name) ? openStore(options).source?.get(module, name) : undefined),
+      updateTokens: (decide) => {
+        writable().update(module, undefined, (read) => ({ set: { [MCP_OAUTH_TOKENS]: decide(read(MCP_OAUTH_TOKENS)) }, forget: [] }));
+      },
+      forgetTokens: () => {
+        const { secretsPath } = options;
+        if (secretsPath === undefined || !SecretStore.exists(secretsPath)) return;
+        writable().forget(module, MCP_OAUTH_TOKENS);
+      },
+    };
   };
 }

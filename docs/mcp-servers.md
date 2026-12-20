@@ -85,7 +85,12 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - Pontix sets some headers itself, and refuses them as yours: `Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and `Last-Event-Id`.
 - Pontix scrubs a secret's value from its own errors and logs, both alone and with its prefix.
 
-**OAuth (coming).** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can now carry an `oauth` object to say so; signing in from the panel follows in a later release, and until then a server with `oauth` connects exactly like one without it (no `Authorization` header is sent).
+**OAuth.** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can carry an `oauth` object to say so. Signing in from the panel follows in a later release; this is what `pontix serve` already does once a sign-in is stored:
+
+- It connects with the stored access token and, when the server stops accepting it, refreshes it with the stored refresh token and keeps the new tokens. Only `pontix serve` refreshes (some services revoke the whole sign-in if an old refresh token is used twice), one request at a time per server.
+- With no stored sign-in, or when the service revokes it (`invalid_grant`, or a 401 right after a refresh), the server shows **Sign-in required** (`sign_in_required`) and its tools are unavailable. It is not retried by itself; it starts as soon as a sign-in is saved. A refresh that fails because the service or the network is down is retried like any other failure, and keeps the sign-in.
+- Pontix never opens a browser, registers a client or asks for a sign-in on its own, and the runtime writes only the `oauth_tokens` secret.
+- Your own `headers` go to the server's address only, never to the service's sign-in or token endpoints, and redirects are refused everywhere.
 
 - `scope` (optional): space-separated scope tokens, printable characters with no quotes or backslashes.
 - `clientId` (optional): a client id you registered with the service, for a service that does not register clients by itself.
@@ -192,5 +197,5 @@ Removing a server deletes its config and its secrets. Its install directory is l
 
 ## Not supported yet
 
-- **OAuth to a remote server.** A remote server is reached with header values you provide (a token or key); the OAuth sign-in flow is not supported.
+- **Signing in to a remote server from the panel.** A remote server is reached with header values you provide, or with a stored OAuth sign-in that the runtime refreshes; the panel's sign-in flow that creates one follows.
 - **Resources, prompts and sampling.** Pontix passes through tools only.

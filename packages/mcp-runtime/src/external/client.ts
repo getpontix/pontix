@@ -2,6 +2,7 @@ import { PontixError, type PontixErrorCode } from "@pontix/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { McpLaunchError } from "./launch-error.js";
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
@@ -35,6 +36,12 @@ export interface UpstreamClientOptions {
   readonly onClose?: () => void;
   /** A transport-level problem outside any request, for the supervisor to log. */
   readonly onError?: (error: PontixError) => void;
+  /**
+   * The server stopped accepting the sign-in after the connection was up (a
+   * revoked grant). The supervisor makes the server unavailable until the owner
+   * signs in again; the call that found out still fails with `auth_failed`.
+   */
+  readonly onSignInRequired?: () => void;
 }
 
 export interface UpstreamInfo {
@@ -65,6 +72,8 @@ export class UpstreamClient {
   private readonly listeners = new Set<() => void>();
   private closing = false;
   private connected = false;
+  /** Set when the server stopped accepting the sign-in: what fails after that fails for that reason. */
+  private signInLost: string | undefined;
 
   constructor(
     private readonly makeTransport: () => Transport,
@@ -98,6 +107,8 @@ export class UpstreamClient {
       this.closing = true;
       this.listeners.clear();
       await this.client.close().catch(() => undefined);
+      // A launch error is not retried by the supervisor, and must reach it as it is.
+      if (error instanceof McpLaunchError) throw error;
       throw this.map(error, { mayWrite: false, phase: "connect" });
     }
     this.connected = true;
@@ -184,6 +195,14 @@ export class UpstreamClient {
     const text = error instanceof Error ? error.message : String(error);
     const make = (code: PontixErrorCode, message: string, extra: { upstreamStatus?: number } = {}): PontixError =>
       new PontixError(code, this.clean(message), { adapterId: this.serverId, ...extra });
+    if (error instanceof McpLaunchError && error.kind === "sign_in_required") {
+      this.signInLost = error.message;
+      this.options.onSignInRequired?.();
+      return make("auth_failed", error.message);
+    }
+    // The supervisor closes the connection once the sign-in is lost, which fails
+    // whatever was in flight as a closed connection; the cause is the sign-in.
+    if (this.signInLost !== undefined && phase !== "connect") return make("auth_failed", this.signInLost);
 
     if (error instanceof StreamableHTTPError) {
       const status = error.code;

@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { scrubSecrets } from "./client.js";
 import type { InstalledServer } from "./install.js";
 import { PRIVATE_DIR, serverDir } from "./install.js";
+import { McpLaunchError } from "./launch-error.js";
 
 /**
  * How an external stdio server is started (issue #176, Security model).
@@ -36,18 +37,7 @@ export const MAX_PENDING_STDERR_CHARS = 8_192;
  */
 const SDK_INHERITED = ["LOGNAME", "SHELL", "TERM", "USER"] as const;
 
-export type McpLaunchErrorKind = "missing_secret" | "reserved_env" | "invalid_header";
-
-/** Thrown when the child's environment cannot be built. The message names the key, never a value. */
-export class McpLaunchError extends Error {
-  constructor(
-    readonly kind: McpLaunchErrorKind,
-    message: string,
-  ) {
-    super(message);
-    this.name = "McpLaunchError";
-  }
-}
+export { McpLaunchError, type McpLaunchErrorKind } from "./launch-error.js";
 
 export interface StdioLaunchRequest {
   readonly serverId: string;

@@ -136,9 +136,9 @@ export interface McpHttpServerConfig extends McpServerCommon {
   readonly url: string;
   readonly headers: Readonly<Record<string, McpPlainValue | McpHeaderSecret>>;
   /**
-   * Present when the server signs in with OAuth. Until the runtime implements
-   * the sign-in, a server with `oauth` behaves exactly like one without it: no
-   * `Authorization` header is sent.
+   * Present when the server signs in with OAuth: the runtime connects with the
+   * tokens the panel stored under `mcp.<id>.oauth_tokens` and refreshes them.
+   * Without a stored sign-in the server is `sign_in_required`.
    */
   readonly oauth?: McpOAuthConfig;
 }
