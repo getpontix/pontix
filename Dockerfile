@@ -2,7 +2,7 @@
 # `docker compose up` and nothing else. Debian rather than Alpine: some of the
 # tooling a connector may reach for (a headed Chromium over CDP, native modules)
 # ships glibc builds only.
-FROM node:22-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 WORKDIR /app
 # The pnpm version comes from `packageManager` in package.json, so the image
 # installs with the same one the lockfile was written by.
@@ -35,7 +35,7 @@ RUN pnpm install --frozen-lockfile --prod --filter '!./adapters/**' \
     && find . -xtype l -delete \
     && test -z "$(find . -xtype l)"
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=build /app /app
 COPY docker/entrypoint.mjs /usr/local/bin/pontix-entrypoint.mjs
