@@ -235,6 +235,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "hostinger-dns",
     title: "Hostinger DNS",
+    category: "infrastructure",
     description: {
       en: "Read the DNS records and snapshots of your Hostinger domains from your AI. Write and destructive tools stay off until you confirm them.",
       es: "Consulta desde tu IA los registros DNS y las instantáneas de tus dominios de Hostinger. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
@@ -253,6 +254,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "hostinger-domains",
     title: "Hostinger Domains",
+    category: "infrastructure",
     description: {
       en: "Read your Hostinger domain portfolio, availability, WHOIS contacts and forwarding from your AI. Write and destructive tools stay off until you confirm them.",
       es: "Consulta desde tu IA tu cartera de dominios de Hostinger, su disponibilidad, los contactos WHOIS y los reenvíos. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
@@ -271,6 +273,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "hostinger-vps",
     title: "Hostinger VPS",
+    category: "infrastructure",
     description: {
       en: "Read your Hostinger virtual machines, backups, firewalls and actions from your AI. Write and destructive tools stay off until you confirm them.",
       es: "Consulta desde tu IA tus máquinas virtuales de Hostinger, sus copias de seguridad, cortafuegos y acciones. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
@@ -289,6 +292,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "todoist",
     title: "Todoist",
+    category: "productivity",
     description: {
       en: "Read your Todoist tasks, projects, labels and comments from your AI. Write and destructive tools stay off until you confirm them. Its tool list is large (55 tools).",
       es: "Consulta desde tu IA tus tareas, proyectos, etiquetas y comentarios de Todoist. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes. Su lista de herramientas es grande (55).",
