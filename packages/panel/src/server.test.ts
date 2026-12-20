@@ -5,8 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecretStore } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPanel } from "./server.js";
+import { createPanel as createRealPanel, type PanelOptions } from "./server.js";
 import { UpdateChecker } from "./updates.js";
+
+// The default icon fetcher starts the host's Chrome and goes online for every connector icon.
+// No test here is about icons (icon-route.test.ts is), so none gets it unless it asks.
+function createPanel(options: PanelOptions): ReturnType<typeof createRealPanel> {
+  return createRealPanel({ iconFetcher: null, ...options });
+}
 
 /**
  * The panel is the one component meant to face a network, so what is pinned
