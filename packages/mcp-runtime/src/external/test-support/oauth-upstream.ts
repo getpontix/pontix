@@ -51,6 +51,8 @@ export interface OAuthUpstream {
   readonly expireAccessToken: () => void;
   /** The grant is revoked: every refresh is `invalid_grant` from now on. */
   readonly revokeGrant: () => void;
+  /** From now on the token endpoint answers this status (or works again, with `undefined`). */
+  readonly breakTokenEndpoint: (status: number | undefined) => void;
   readonly close: () => Promise<void>;
 }
 
@@ -59,6 +61,7 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
   let refreshToken = options.refreshToken ?? "rt-0";
   let issued = 0;
   let revoked = false;
+  let tokenStatus = options.tokenStatus;
   const tokenCalls: TokenCall[] = [];
   const authRequests: ReceivedRequest[] = [];
 
@@ -93,7 +96,7 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
           res.end();
           return;
         }
-        if (options.tokenStatus !== undefined) return json(options.tokenStatus, { error: "temporarily_unavailable" });
+        if (tokenStatus !== undefined) return json(tokenStatus, { error: "temporarily_unavailable" });
         if (options.refuse === "invalid_grant") return json(400, { error: "invalid_grant", error_description: "revoked" });
         if (form.get("grant_type") !== "refresh_token") return json(400, { error: "unsupported_grant_type" });
         if (revoked || form.get("refresh_token") !== refreshToken) {
@@ -147,6 +150,9 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
     revoked: () => revoked,
     expireAccessToken: () => {
       accessToken = `expired-${issued}`;
+    },
+    breakTokenEndpoint: (status) => {
+      tokenStatus = status;
     },
     revokeGrant: () => {
       revoked = true;

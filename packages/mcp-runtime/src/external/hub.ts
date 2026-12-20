@@ -673,10 +673,11 @@ export function mcpOAuthStore(
       updateTokens: (decide) => {
         writable().update(module, undefined, (read) => ({ set: { [MCP_OAUTH_TOKENS]: decide(read(MCP_OAUTH_TOKENS)) }, forget: [] }));
       },
-      forgetTokens: () => {
+      forgetTokens: (expected) => {
         const { secretsPath } = options;
         if (secretsPath === undefined || !SecretStore.exists(secretsPath)) return;
-        writable().forget(module, MCP_OAUTH_TOKENS);
+        // Decided under the store's lock, from what is stored at that moment.
+        writable().update(module, undefined, (read) => ({ set: {}, forget: read(MCP_OAUTH_TOKENS) === expected ? [MCP_OAUTH_TOKENS] : [] }));
       },
     };
   };

@@ -5,7 +5,8 @@ import { MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET, MCP_OAUTH_TOKENS, SecretStor
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExternalHub, externalSupervisors, mcpOAuthStore, mcpSecretResolver } from "./hub.js";
 import { createHttpSupervisor } from "./http.js";
-import { parseStoredTokens } from "./oauth.js";
+import { holdsGate, parseStoredTokens } from "./oauth.js";
+import type { McpOAuthStore } from "./oauth.js";
 import type { StdioSupervisor } from "./supervisor.js";
 import { httpConfig } from "./test-support/fake-upstream.js";
 import { startHttpUpstream } from "./test-support/http-upstream.js";
@@ -38,6 +39,8 @@ interface RigOptions {
   readonly client?: false | Record<string, unknown>;
   readonly extraSecrets?: Record<string, string>;
   readonly config?: Partial<McpHttpServerConfig>;
+  /** Wraps the store the runtime is given, to make it fail. */
+  readonly wrapStore?: (store: McpOAuthStore) => McpOAuthStore;
 }
 
 async function rig(rigOptions: RigOptions = {}): Promise<Rig> {
@@ -62,7 +65,7 @@ async function rig(rigOptions: RigOptions = {}): Promise<Rig> {
   const supervisor = createHttpSupervisor(ID, httpConfig({ url: fake.mcp.url, oauth: {}, ...rigOptions.config }), {
     logger: quiet(),
     resolveSecret: (key) => resolve(ID, key),
-    oauthStore: mcpOAuthStore(options, () => false)(ID)!,
+    oauthStore: (rigOptions.wrapStore ?? ((store) => store))(mcpOAuthStore(options, () => false)(ID)!),
     supervisor: { initialBackoffMs: 60_000 },
   });
   cleanups.push(() => supervisor.stop());
@@ -166,6 +169,67 @@ describe("a remote server that signs in with OAuth", () => {
     await vi.waitFor(() => expect(supervisor.status.error?.code).toBe("sign_in_required"));
     expect(supervisor.status.state).toBe("unavailable");
     expect(saved()).toBeUndefined();
+  });
+
+  it("keeps a refreshed token in memory when it cannot be saved, ends the attempt for good and never replays the spent one", async () => {
+    let failing = true;
+    const { fake, supervisor, saved } = await rig({
+      fake: { accessToken: "expired" },
+      wrapStore: (store) => ({
+        ...store,
+        updateTokens: (decide) => {
+          if (failing) throw new Error("lock timeout");
+          store.updateTokens!(decide);
+        },
+      }),
+    });
+    await supervisor.start();
+
+    expect(supervisor.status.error?.code).toBe("store_unwritable");
+    expect(supervisor.status.retryAt).toBeUndefined();
+    expect(fake.tokenCalls).toHaveLength(1);
+    // The store still holds the spent refresh token; the service has moved on.
+    expect(saved()).toMatchObject({ refresh_token: "rt-0" });
+
+    // The secrets file changes (or the owner restarts it): it resumes from memory, with no second refresh.
+    failing = false;
+    fake.expireAccessToken();
+    await supervisor.start();
+    expect(supervisor.status.state).toBe("ready");
+    expect(fake.revoked()).toBe(false);
+    expect(fake.tokenCalls.map((call) => call.form.get("refresh_token"))).toEqual(["rt-0", "rt-1"]);
+    expect(saved()).toMatchObject({ refresh_token: "rt-2" });
+  });
+
+  it("does not erase a sign-in the panel saved while this connection hit a terminal 401", async () => {
+    const { fake, store, supervisor, saved } = await rig();
+    await supervisor.start();
+    expect(supervisor.status.state).toBe("ready");
+    const connected = supervisor.client!;
+
+    // The panel signs in again; this connection still has the old grant in mind.
+    store.set(
+      mcpSecretModule(ID),
+      MCP_OAUTH_TOKENS,
+      JSON.stringify({ access_token: "panel-new", token_type: "Bearer", refresh_token: "panel-rt", issuer: fake.authOrigin }),
+    );
+    fake.expireAccessToken();
+    fake.revokeGrant();
+    await connected.callTool("read", {}, { mayWrite: false }).catch(() => undefined);
+
+    expect(saved()).toMatchObject({ access_token: "panel-new", refresh_token: "panel-rt" });
+  });
+
+  it("keeps the sign-in and fails retryably when the token endpoint goes down while connected", async () => {
+    const { fake, supervisor, saved } = await rig();
+    await supervisor.start();
+    const connected = supervisor.client!;
+    fake.expireAccessToken();
+    fake.breakTokenEndpoint(503);
+
+    await expect(connected.callTool("read", {}, { mayWrite: false })).rejects.toMatchObject({ code: "upstream_unavailable" });
+    expect(saved()).toMatchObject({ refresh_token: "rt-0" });
+    expect(supervisor.status.error?.code).not.toBe("sign_in_required");
   });
 
   it("makes no request at all when nobody has signed in, then connects once the tokens are saved", async () => {
@@ -308,7 +372,9 @@ describe("mcpOAuthStore", () => {
     });
     expect(store.get(mcpSecretModule(ID), MCP_OAUTH_TOKENS)).toBe("t1");
     expect(store.get(mcpSecretModule(ID), "TOKEN")).toBe("a-header-secret");
-    view.forgetTokens!();
+    view.forgetTokens!("stale");
+    expect(store.get(mcpSecretModule(ID), MCP_OAUTH_TOKENS)).toBe("t1");
+    view.forgetTokens!("t1");
     expect(store.get(mcpSecretModule(ID), MCP_OAUTH_TOKENS)).toBeUndefined();
     expect(store.get(mcpSecretModule(ID), MCP_OAUTH_CLIENT)).toBe("{}");
   });
@@ -352,5 +418,17 @@ describe("parseStoredTokens", () => {
     for (const bad of [undefined, "", "nope", "[]", "{}", JSON.stringify({ access_token: "", token_type: "Bearer" }), JSON.stringify({ access_token: "a" })]) {
       expect(parseStoredTokens(bad)).toBeUndefined();
     }
+  });
+});
+
+describe("holdsGate", () => {
+  it("counts only a gate that is held now, here or in the request this one was started from", () => {
+    const release = () => undefined;
+    expect(holdsGate(undefined)).toBe(false);
+    expect(holdsGate({ done: false, release })).toBe(true);
+    expect(holdsGate({ done: false, parent: { done: false, release } })).toBe(true);
+    // A stream that outlives the send that held the gate must take the gate itself.
+    expect(holdsGate({ done: false, parent: { done: true, release } })).toBe(false);
+    expect(holdsGate({ done: false, parent: { done: false } })).toBe(false);
   });
 });

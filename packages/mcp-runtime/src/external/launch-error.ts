@@ -1,4 +1,4 @@
-export type McpLaunchErrorKind = "missing_secret" | "reserved_env" | "invalid_header" | "sign_in_required";
+export type McpLaunchErrorKind = "missing_secret" | "reserved_env" | "invalid_header" | "sign_in_required" | "store_unwritable";
 
 /**
  * Thrown when a server cannot be launched or connected for a reason retrying

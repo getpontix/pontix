@@ -41,7 +41,8 @@ export interface McpOAuthStore {
   read(name: string): string | undefined | Promise<string | undefined>;
   /** Replaces `oauth_tokens` with what `decide` returns, deciding from what is stored at that moment. */
   updateTokens?(decide: (current: string | undefined) => string): void;
-  forgetTokens?(): void;
+  /** Forgets `oauth_tokens` only while it still holds `expected`: a sign-in saved meanwhile is not erased. */
+  forgetTokens?(expected: string | undefined): void;
 }
 
 /**
@@ -58,6 +59,9 @@ function signInRequired(): McpLaunchError {
 }
 
 type StoredTokens = OAuthTokens & { obtained_at?: number };
+
+/** Refreshed tokens that could not be written, per store, with the stored value they replace. See `saveTokens`. */
+const unsaved = new WeakMap<McpOAuthStore, { basedOn: string | undefined; tokens: StoredTokens }>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -118,8 +122,9 @@ interface SendContext {
   parent?: SendContext;
 }
 
-function holdsGate(context: SendContext | undefined): boolean {
-  for (let c = context; c !== undefined; c = c.parent) if (c.release !== undefined) return true;
+/** Whether this request, or the one it was started from, holds the gate now. One that has finished released it. */
+export function holdsGate(context: SendContext | undefined): boolean {
+  for (let c = context; c !== undefined; c = c.parent) if (c.release !== undefined && !c.done) return true;
   return false;
 }
 
@@ -147,8 +152,10 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   private readonly gate = new Gate();
   private readonly sends = new AsyncLocalStorage<SendContext>();
   /** Why a refresh did not happen when the reason was the network or the authorization server, not a refusal. */
-  private refreshFailure: PontixError | undefined;
+  private refreshFailure: Error | undefined;
   private readonly now: () => number;
+  /** The raw `oauth_tokens` this connection last read at the start or wrote itself: what its terminal failures may forget. */
+  private knownRaw: string | undefined;
 
   constructor(private readonly input: OAuthConnectionInput) {
     this.now = input.now ?? Date.now;
@@ -181,7 +188,15 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
-    const stored = parseStoredTokens(await this.input.store.read(MCP_OAUTH_TOKENS));
+    const raw = await this.input.store.read(MCP_OAUTH_TOKENS);
+    let stored = parseStoredTokens(raw);
+    const pending = unsaved.get(this.input.store);
+    if (pending !== undefined) {
+      // A refresh whose result could not be written: the stored refresh token is spent, so
+      // the newest tokens in memory are the ones to use, until something else is stored.
+      if (raw === pending.basedOn) stored = pending.tokens;
+      else unsaved.delete(this.input.store);
+    }
     if (stored === undefined) return undefined;
     this.remember(stored.access_token, stored.refresh_token);
     // Without a way to save what a refresh returns, a refresh would spend the
@@ -197,17 +212,41 @@ export class StoredOAuthProvider implements OAuthClientProvider {
     const { updateTokens } = this.input.store;
     if (updateTokens === undefined) throw new Error("The credential store cannot be written, so the refreshed sign-in cannot be kept.");
     this.remember(tokens.access_token, tokens.refresh_token);
-    updateTokens.call(this.input.store, (current) => {
-      const previous = parseStoredTokens(current);
-      // A refresh response may leave the refresh token out, meaning "keep using yours".
-      const refresh = tokens.refresh_token ?? previous?.refresh_token;
-      return JSON.stringify({ ...tokens, ...(refresh === undefined ? {} : { refresh_token: refresh }), obtained_at: this.now() });
-    });
+    let before: string | undefined;
+    let written: StoredTokens | undefined;
+    let json = "";
+    try {
+      updateTokens.call(this.input.store, (current) => {
+        before = current;
+        const previous = parseStoredTokens(current);
+        // A refresh response may leave the refresh token out, meaning "keep using yours".
+        const refresh = tokens.refresh_token ?? previous?.refresh_token;
+        const next = { ...tokens, ...(refresh === undefined ? {} : { refresh_token: refresh }), obtained_at: this.now() };
+        written = parseStoredTokens(JSON.stringify(next));
+        json = JSON.stringify(next);
+        return json;
+      });
+    } catch {
+      // The service has already rotated the refresh token, so the one in the store is
+      // spent and replaying it would revoke the grant. Keep the newest tokens in memory
+      // (for this process, across attempts) and end this attempt for good: a backoff
+      // retry would be a replay hazard if memory were lost, and it would not fix a store
+      // that cannot be written. The next attempt, once the secrets file changes, resumes
+      // from the memory copy and tries to save it again.
+      const kept = written ?? parseStoredTokens(JSON.stringify({ ...tokens, obtained_at: this.now() }));
+      if (kept !== undefined) unsaved.set(this.input.store, { basedOn: before ?? this.knownRaw, tokens: kept });
+      const failure = new McpLaunchError("store_unwritable", "The refreshed sign-in could not be saved to the credential store. Pontix keeps it in memory; fix the store and it is saved again.");
+      // The SDK calls this inside the refresh it swallows errors from; the next hook it reaches says why.
+      this.refreshFailure = failure;
+      throw failure;
+    }
+    unsaved.delete(this.input.store);
+    this.knownRaw = json;
   }
 
   /** Never the client: what the owner registered or typed in stays, so Reconnect needs no new registration. */
   invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
-    if (scope === "all" || scope === "tokens") this.input.store.forgetTokens?.();
+    if (scope === "all" || scope === "tokens") this.forgetTokens();
   }
 
   /**
@@ -238,12 +277,15 @@ export class StoredOAuthProvider implements OAuthClientProvider {
     throw signInRequired();
   }
 
+  /** Only the tokens this connection used: a sign-in the panel saved since is somebody else's. */
   forgetTokens(): void {
-    this.input.store.forgetTokens?.();
+    unsaved.delete(this.input.store);
+    this.input.store.forgetTokens?.(this.knownRaw);
   }
 
   /** Checked before connecting: with nothing to present, no request is made at all. */
   async preflight(): Promise<void> {
+    this.knownRaw = await this.input.store.read(MCP_OAUTH_TOKENS);
     if ((await this.tokens()) === undefined || (await this.clientInformation()) === undefined) throw signInRequired();
   }
 
