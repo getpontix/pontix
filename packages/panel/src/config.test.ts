@@ -224,6 +224,23 @@ describe("MCP servers in the panel config", () => {
     });
   });
 
+  it("round-trips an http server's oauth block", () => {
+    const path = join(dir, "panel.json");
+    const remote = {
+      transport: "http",
+      url: "https://mcp.example.com/mcp",
+      headers: {},
+      oauth: { scope: "read write", clientId: "abc", clientSecret: { secret: "mcp.remote.oauth_client_secret" } },
+      enabled: false,
+      tools: {},
+    } as const;
+
+    writeConfig(path, { enabled: [], mcpServers: { remote } });
+
+    expect(JSON.parse(readFileSync(path, "utf8")).mcpServers.remote.oauth).toEqual(remote.oauth);
+    expect(readConfig(path).mcpServers).toEqual({ remote });
+  });
+
   it("keeps the other keys while it rewrites this one", () => {
     const path = join(dir, "panel.json");
     writeFileSync(path, JSON.stringify({ enabled: [], futureKey: { a: 1 }, mcpServers: { dokploy: SERVER } }));

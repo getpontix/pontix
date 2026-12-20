@@ -85,6 +85,14 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - Pontix sets some headers itself, and refuses them as yours: `Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and `Last-Event-Id`.
 - Pontix scrubs a secret's value from its own errors and logs, both alone and with its prefix.
 
+**OAuth (coming).** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can now carry an `oauth` object to say so; signing in from the panel follows in a later release, and until then a server with `oauth` connects exactly like one without it (no `Authorization` header is sent).
+
+- `scope` (optional): space-separated scope tokens, printable characters with no quotes or backslashes.
+- `clientId` (optional): a client id you registered with the service, for a service that does not register clients by itself.
+- `clientSecret` (optional): `{ "secret": "mcp.<server>.oauth_client_secret" }`, the secret of that client.
+- Unknown keys inside `oauth` are refused, and so is an `Authorization` header on the same server: the token comes from the sign-in.
+- The names `oauth_tokens`, `oauth_client` and `oauth_client_secret` are reserved for the sign-in and cannot be a header secret. Removing the server forgets them with the rest of its secrets.
+
 **What leaves your machine.** Pontix sends the service your AI's calls to its tools, with their arguments, along with your headers, and passes the service's tool descriptions and results back to your AI. Everything your AI puts into a call reaches that vendor. No code from the service runs on your machine, so the integrity pin does not apply: a remote server has nothing to pin, and the test shows no integrity row. The acknowledgement in the form is about this data, and it is asked again when you change the address. Tool descriptions are still an injection surface, so write tools stay off until you confirm them.
 
 Add only services you would trust with the data your AI works with. Changing the address clears the last test, so test again before choosing tools.
