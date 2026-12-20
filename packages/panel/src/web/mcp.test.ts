@@ -1157,3 +1157,62 @@ describe("source badges and i18n", () => {
     }
   });
 });
+
+describe("folding a card's detail area", () => {
+  function folding() {
+    const state = stateWith();
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    state.mcp.pickers["docs"] = newPicker(TOOLS);
+    const redraw = vi.fn();
+    const ctl = createMcpController({ state, api: fakeApi(), t: () => stringsFor(state), toast: vi.fn(), redraw, sleep: () => Promise.resolve(), pollMs: 0 });
+    return { state, ctl, redraw };
+  }
+
+  it("toggles the card without touching the test or the picker", () => {
+    const { state, ctl, redraw } = folding();
+    const test = state.mcp.tests["docs"];
+    const picker = state.mcp.pickers["docs"];
+    ctl.toggleCard("docs");
+    expect(state.mcp.collapsed).toEqual(["docs"]);
+    ctl.toggleCard("docs");
+    expect(state.mcp.collapsed).toEqual([]);
+    expect(redraw).toHaveBeenCalledTimes(2);
+    expect(state.mcp.tests["docs"]).toBe(test);
+    expect(state.mcp.pickers["docs"]).toBe(picker);
+  });
+  it("unfolds on an explicit Edit or Test", () => {
+    const { state, ctl } = folding();
+    ctl.toggleCard("docs");
+    ctl.openEdit("docs");
+    expect(state.mcp.collapsed).toEqual([]);
+    ctl.toggleCard("docs");
+    void ctl.startTest("docs");
+    expect(state.mcp.collapsed).toEqual([]);
+  });
+  it("keeps what was typed when Edit unfolds a form already open", () => {
+    const { state, ctl } = folding();
+    ctl.openEdit("docs");
+    state.mcp.form!.version = "9.9.9";
+    ctl.toggleCard("docs");
+    ctl.openEdit("docs");
+    expect(state.mcp.collapsed).toEqual([]);
+    expect(state.mcp.form?.version).toBe("9.9.9");
+  });
+  it("renders the test open, then folded with the action buttons instead", () => {
+    const { state, ctl } = folding();
+    const open = mcpView(state);
+    expect(open).toContain('data-mcp-toggle="docs"');
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain("Pin this integrity");
+    ctl.toggleCard("docs");
+    const folded = mcpView(state);
+    expect(folded).toContain('aria-expanded="false"');
+    expect(folded).not.toContain("Pin this integrity");
+    expect(folded).toContain('data-mcp-edit="docs"');
+    expect(folded).toContain('data-mcp-test="docs"');
+    expect(folded).toContain('data-mcp-remove="docs"');
+  });
+  it("keeps the header inert when there is nothing to fold", () => {
+    expect(mcpView(stateWith())).not.toContain("data-mcp-toggle");
+  });
+});

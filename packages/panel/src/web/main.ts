@@ -463,6 +463,18 @@ function wireMcp(view: HTMLElement): void {
   for (const box of view.querySelectorAll<HTMLInputElement>("[data-mcp-enable]")) {
     box.addEventListener("change", () => void mcpPane.toggleEnabled(attr(box, "data-mcp-enable"), box.checked));
   }
+  for (const head of view.querySelectorAll<HTMLElement>("[data-mcp-toggle]")) {
+    const id = attr(head, "data-mcp-toggle");
+    head.addEventListener("click", (event) => {
+      if ((event.target as Element).closest(".switch, button, a, input") !== null) return;
+      mcpPane.toggleCard(id);
+    });
+    head.addEventListener("keydown", (event) => {
+      if (event.target !== head || (event.key !== "Enter" && event.key !== " ")) return;
+      if (event.key === " ") event.preventDefault();
+      mcpPane.toggleCard(id);
+    });
+  }
   for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-edit]")) {
     button.addEventListener("click", () => mcpPane.openEdit(attr(button, "data-mcp-edit")));
   }

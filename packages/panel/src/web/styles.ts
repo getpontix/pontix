@@ -282,6 +282,8 @@ export const STYLES = `
   .mcard.off .id,.mcard.off .mpkg{opacity:.6}
   .mcard.bad{border-color:var(--bad)}
   .mhead{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.9rem}
+  .mhead[data-mcp-toggle]{cursor:pointer}
+  .mhead[data-mcp-toggle]:focus-visible{outline:2px solid var(--accent-bright);outline-offset:2px}
   .mtitle{min-width:0;overflow-wrap:anywhere}
   .mmeta{margin:.4rem 0 0;font-family:var(--mono);font-size:.74rem;color:var(--ink-soft)}
   .macts{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.8rem 0 0}
