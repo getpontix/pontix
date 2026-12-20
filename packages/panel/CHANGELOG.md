@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.31.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.30.0...@pontix/panel@0.31.0) (2026-12-20)
+
+
+### Features
+
+* **core:** describe OAuth sign-in for remote MCP servers ([#240](https://github.com/getpontix/pontix/issues/240)) ([4ab10df](https://github.com/getpontix/pontix/commit/4ab10dfde5b54068d08dbe30ac7cfbefc8d83a54))
+* **panel:** add Hostinger and Todoist to the MCP catalog ([#236](https://github.com/getpontix/pontix/issues/236)) ([2c824e6](https://github.com/getpontix/pontix/commit/2c824e6ce876897708d25790a49672a488f6e52d))
+* **panel:** categories and search for the MCP catalog ([#234](https://github.com/getpontix/pontix/issues/234)) ([811ce66](https://github.com/getpontix/pontix/commit/811ce66543afb24f8a31b3c65d2ad092ef3a2f4a))
+* **panel:** fold an MCP server card from its header ([#235](https://github.com/getpontix/pontix/issues/235)) ([8761c2d](https://github.com/getpontix/pontix/commit/8761c2dd76f32cb2f2c607400435500ea9996cab))
+* **panel:** sign in to OAuth MCP servers from the panel, and add Notion ([#243](https://github.com/getpontix/pontix/issues/243)) ([98b389d](https://github.com/getpontix/pontix/commit/98b389dee051bf76dd74942a10f6d2d6ad729dc4))
+* **panel:** sign in to OAuth remote MCP servers ([#242](https://github.com/getpontix/pontix/issues/242)) ([504b7bb](https://github.com/getpontix/pontix/commit/504b7bb44276e5f6bf13507c8d1dacedbb0d8ba9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.0
+    * @pontix/mcp-runtime bumped to 0.20.0
+  * devDependencies
+    * @pontix/cli bumped to 0.31.0
+
 ## [0.30.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.29.0...@pontix/panel@0.30.0) (2026-12-19)
 
 

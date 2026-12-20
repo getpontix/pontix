@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.8](https://github.com/getpontix/pontix/compare/@pontix/adapter-lupa@0.3.7...@pontix/adapter-lupa@0.3.8) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.0
+  * peerDependencies
+    * @pontix/core bumped to 0.15.0
+
 ## [0.3.7](https://github.com/getpontix/pontix/compare/@pontix/adapter-lupa@0.3.6...@pontix/adapter-lupa@0.3.7) (2026-12-18)
 
 
