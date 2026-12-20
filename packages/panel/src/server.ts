@@ -1852,12 +1852,13 @@ async function finishSignIn(
   // A state that began at an MCP server's sign-in is finished by its own code: the callback
   // is the same, the exchange is not.
   if (isMcpPending(redeemed.context)) {
-    let server: McpServerConfig | undefined;
-    try {
-      server = readConfig(options.configPath).mcpServers?.[redeemed.moduleId];
-    } catch {
-      server = undefined;
-    }
+    const server = (): McpServerConfig | undefined => {
+      try {
+        return readConfig(options.configPath).mcpServers?.[redeemed.moduleId];
+      } catch {
+        return undefined;
+      }
+    };
     const page = await finishMcpSignIn(redeemed.moduleId, redeemed.context, url.searchParams, { secrets: options.secrets, server });
     sendPage(response, page.status, page.title, page.message);
     return;

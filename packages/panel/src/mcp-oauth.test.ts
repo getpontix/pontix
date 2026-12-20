@@ -1,8 +1,9 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SecretStore, mcpSecretModule } from "@pontix/core";
+import { PendingAuthorizations, SecretStore, mcpSecretModule } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { McpServersApi } from "./mcp-servers-api.js";
 import { createPanel } from "./server.js";
 import { startUpstream, type Upstream } from "./test-support/http-upstream.js";
 import { ISSUED, startOAuthUpstream, type OAuthUpstream, type OAuthUpstreamOptions } from "./test-support/oauth-upstream.js";
@@ -36,13 +37,14 @@ interface Client {
   readonly callback: (query: Record<string, string>) => Promise<{ status: number; text: string }>;
 }
 
-async function start(statusFile = join(dir, "status.json")): Promise<Client> {
+async function start(statusFile = join(dir, "status.json"), withStore = true): Promise<Client> {
   const { server, listen } = createPanel({
     passphrase: PASSPHRASE,
     configPath: join(dir, "panel.json"),
     catalogPath: join(dir, "catalog.json"),
     sources: { cli: join(dir, "fake-pontix"), envFile: join(dir, "pontix.env"), statusFile, iconDir: join(dir, "icons") },
-    secrets: store,
+    ...(withStore ? { secrets: store } : {}),
+    mcpLogger: { warn: () => undefined },
     updates: null,
     iconFetcher: null,
     port: 0,
@@ -251,6 +253,88 @@ describe("MCP OAuth sign-in: start and callback", () => {
     expect(secretsOf("notes").tokens).toBeUndefined();
   });
 
+  it("refuses an answer with no issuer when the server says its answers carry one", async () => {
+    const upstream = await oauthUpstream({ issRequired: true });
+    const client = await start();
+    const { started, url } = await begin(client, upstream);
+    const state = url?.searchParams.get("state") as string;
+
+    const page = await client.callback({ code: upstream.authorize(started.body.authorizationUrl), state });
+
+    expect(page.status).toBe(400);
+    expect(upstream.tokenCalls).toHaveLength(0);
+    expect(secretsOf("notes").tokens).toBeUndefined();
+  });
+
+  it("does not leave tokens behind for a server removed or edited while the code is being traded", async () => {
+    const upstream = await oauthUpstream({ tokenDelayMs: 300 });
+    const client = await start();
+    for (const change of ["remove", "edit"] as const) {
+      const id = change;
+      const { started, url } = await begin(client, upstream, {}, id);
+      const pending = client.callback({ code: upstream.authorize(started.body.authorizationUrl), state: url?.searchParams.get("state") as string });
+      const calls = upstream.tokenCalls.length + 1;
+      while (upstream.tokenCalls.length < calls) await new Promise((resolve) => setTimeout(resolve, 5));
+
+      if (change === "remove") await client.send("DELETE", `/api/mcp-servers/${id}`);
+      else await client.send("PUT", `/api/mcp-servers/${id}`, { oauth: { clientId: "another-client" } });
+      const page = await pending;
+
+      expect(page.status).toBe(409);
+      expect(secretsOf(id)).toEqual({ tokens: undefined, client: undefined });
+    }
+  });
+
+  it("answers 500 when the credential store cannot be written, saving nothing", async () => {
+    const upstream = await oauthUpstream();
+    const client = await start();
+    const { started, url } = await begin(client, upstream);
+    vi.spyOn(store, "update").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+
+    const page = await client.callback({ code: upstream.authorize(started.body.authorizationUrl), state: url?.searchParams.get("state") as string });
+    vi.restoreAllMocks();
+
+    expect(page.status).toBe(500);
+    expect(page.text).not.toContain("disk full");
+    expect(page.text).not.toContain(ISSUED.accessToken);
+    expect(secretsOf("notes").tokens).toBeUndefined();
+  });
+
+  it("answers 501 with no credential store, and 503 before the panel knows its address", async () => {
+    const upstream = await oauthUpstream();
+    const noStore = await start(join(dir, "status.json"), false);
+    await noStore.send("POST", "/api/mcp-servers", { id: "notes", transport: "http", url: upstream.mcpUrl, oauth: {} });
+    expect(await noStore.send("POST", "/api/mcp-servers/notes/oauth/start")).toMatchObject({ status: 501, body: { error: "no_credential_store" } });
+
+    // The route as the server calls it before it is listening: no redirect address yet.
+    const api = new McpServersApi({ configPath: join(dir, "panel.json"), secrets: store, statusFile: join(dir, "status.json"), connectorIds: async () => new Set() });
+    const answered: { status?: number; body?: string } = {};
+    const response = {
+      headersSent: false,
+      writeHead(status: number) {
+        answered.status = status;
+        return this;
+      },
+      end(body: string) {
+        answered.body = body;
+      },
+    };
+    await api.handle(
+      { action: "oauthStart", id: "notes" },
+      {
+        request: { method: "POST", headers: { host: "x", "content-type": "application/json" } } as never,
+        response: response as never,
+        csrfPassed: true,
+        readBody: async () => ({}),
+        signIn: { pending: new PendingAuthorizations(), redirectUri: undefined },
+      },
+    );
+    expect(answered.status).toBe(503);
+    expect(JSON.parse(answered.body as string).error).toBe("address_unknown");
+  });
+
   it("says a denied authorization was not completed, saves nothing and spends the state", async () => {
     const upstream = await oauthUpstream();
     const client = await start();
@@ -290,6 +374,36 @@ describe("MCP OAuth sign-in: start and callback", () => {
     expect(page.status).toBe(409);
     expect(upstream.tokenCalls).toHaveLength(0);
     expect(secretsOf("notes").tokens).toBeUndefined();
+  });
+
+  it("asks for the resource the metadata declares as it states it, when the server's url falls under it", async () => {
+    // Notion declares its origin and serves the endpoint at /mcp.
+    const parent = await oauthUpstream({ resourcePath: "" });
+    const equal = await oauthUpstream({ resourcePath: "/mcp" });
+    const client = await start();
+
+    const fromParent = await begin(client, parent, {}, "parent");
+    const fromEqual = await begin(client, equal, {}, "equal");
+
+    expect(fromParent.started.status).toBe(200);
+    expect(new URL(fromParent.url?.searchParams.get("resource") as string).href).toBe(new URL(parent.origin).href);
+    const page = await client.callback({ code: parent.authorize(fromParent.started.body.authorizationUrl), state: fromParent.url?.searchParams.get("state") as string });
+    expect(page.status).toBe(200);
+    expect(new URL(parent.tokenCalls[0]?.get("resource") as string).href).toBe(new URL(parent.origin).href);
+    expect(fromEqual.started.status).toBe(200);
+    expect(fromEqual.url?.searchParams.get("resource")).toBe(equal.mcpUrl);
+  });
+
+  it("refuses a declared resource that does not contain the server's url", async () => {
+    const client = await start();
+    for (const [id, resourcePath] of [["sibling", "/other"], ["deeper", "/mcp/deeper"]] as const) {
+      const upstream = await oauthUpstream({ resourcePath });
+      const { started } = await begin(client, upstream, {}, id);
+
+      expect(started.status).toBe(502);
+      expect(started.body.error).toBe("oauth_discovery_failed");
+      expect(upstream.registrations).toHaveLength(0);
+    }
   });
 
   it("refuses a server without oauth, an unknown id and a connector's id, and a request without a session or the CSRF header", async () => {

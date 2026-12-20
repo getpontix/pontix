@@ -164,9 +164,10 @@ export async function startMcpSignIn(
   checkEndpoint(metadata.token_endpoint);
   checkEndpoint(metadata.registration_endpoint);
 
-  // RFC 8707: the token is asked for this resource. The metadata's own `resource` when it names this server, else the url.
+  // RFC 8707: the token is asked for the resource the metadata declares, as it states it, when the server's url falls under it
+  // (same origin, path prefix: Notion declares its origin and serves /mcp). With no metadata, the url itself.
   const declared = info.resourceMetadata?.resource;
-  if (declared !== undefined && !checkResourceAllowed({ requestedResource: declared, configuredResource: config.url })) throw discoveryFailed();
+  if (declared !== undefined && !checkResourceAllowed({ requestedResource: config.url, configuredResource: declared })) throw discoveryFailed();
   const resource = declared ?? config.url;
 
   let client: OAuthClientInformationMixed;
@@ -233,8 +234,8 @@ export async function startMcpSignIn(
 
 export interface FinishDeps {
   readonly secrets: SecretStore | undefined;
-  /** The server as `panel.json` holds it now. */
-  readonly server: McpServerConfig | undefined;
+  /** The server as `panel.json` holds it now; asked again after the exchange, which can take a while. */
+  readonly server: () => McpServerConfig | undefined;
   readonly fetch?: typeof fetch;
   readonly now?: () => number;
 }
@@ -272,16 +273,12 @@ export async function finishMcpSignIn(
   if (deps.secrets === undefined) return page(501, "Sign-in cannot be saved", "This panel has no credential store to save it in.");
   const secrets = deps.secrets;
 
-  const server = deps.server;
-  if (
-    server === undefined ||
-    server.transport !== "http" ||
-    server.oauth === undefined ||
-    server.url !== pending.url ||
-    server.oauth.clientId !== pending.configuredClientId
-  ) {
-    return page(409, "Sign-in cannot be saved", "The server was changed or removed while you were signing in. Nothing was saved. Start again from the panel.");
-  }
+  const changed = page(409, "Sign-in cannot be saved", "The server was changed or removed while you were signing in. Nothing was saved. Start again from the panel.");
+  const unchanged = (): boolean => {
+    const server = deps.server();
+    return server?.transport === "http" && server.oauth !== undefined && server.url === pending.url && server.oauth.clientId === pending.configuredClientId;
+  };
+  if (!unchanged()) return changed;
 
   let tokens: OAuthTokens;
   try {
@@ -309,6 +306,9 @@ export async function finishMcpSignIn(
     obtained_at: (deps.now ?? Date.now)(),
   };
   const client = pending.client as { client_id: string; client_secret?: string };
+  // The exchange awaited: the server may have been removed or edited meanwhile, and these tokens
+  // must not outlive it. Nothing awaits between this check and the write.
+  if (!unchanged()) return changed;
   try {
     // One write, so the runtime never sees tokens without the client they belong to.
     secrets.update(mcpSecretModule(serverId), undefined, () => ({

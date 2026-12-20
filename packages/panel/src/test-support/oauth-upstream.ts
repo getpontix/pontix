@@ -16,6 +16,12 @@ export interface OAuthUpstreamOptions {
   readonly noRegistration?: boolean;
   /** The registration endpoint refuses. */
   readonly registrationFails?: boolean;
+  /** The path of the `resource` the protected resource metadata declares ("" is the origin itself), when it is not `/mcp`. */
+  readonly resourcePath?: string;
+  /** Each token call is held this long. */
+  readonly tokenDelayMs?: number;
+  /** The metadata says authorization responses carry `iss`. */
+  readonly issRequired?: boolean;
   /** The issuer the metadata claims, when it is not this origin. */
   readonly issuer?: string;
 }
@@ -59,7 +65,7 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
       };
       const url = req.url ?? "";
       if (url.startsWith("/.well-known/oauth-protected-resource")) {
-        return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+        return json(200, { resource: `${origin}${options.resourcePath ?? "/mcp"}`, authorization_servers: [origin] });
       }
       if (url.startsWith("/.well-known/oauth-authorization-server")) {
         return json(200, {
@@ -67,6 +73,7 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
           authorization_endpoint: `${origin}/authorize`,
           token_endpoint: `${origin}/token`,
           ...(options.noRegistration === true ? {} : { registration_endpoint: `${origin}/register` }),
+          ...(options.issRequired === true ? { authorization_response_iss_parameter_supported: true } : {}),
           response_types_supported: ["code"],
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
@@ -93,14 +100,19 @@ export async function startOAuthUpstream(options: OAuthUpstreamOptions = {}): Pr
           form.get("client_id") === code.clientId &&
           form.get("redirect_uri") === code.redirectUri &&
           form.get("resource") === code.resource;
-        if (!ok) return json(400, { error: "invalid_grant" });
-        return json(200, {
-          access_token: ISSUED.accessToken,
-          token_type: "Bearer",
-          refresh_token: ISSUED.refreshToken,
-          expires_in: 3600,
-          scope: "read",
-        });
+        const answer = (): void => {
+          if (!ok) return json(400, { error: "invalid_grant" });
+          json(200, {
+            access_token: ISSUED.accessToken,
+            token_type: "Bearer",
+            refresh_token: ISSUED.refreshToken,
+            expires_in: 3600,
+            scope: "read",
+          });
+        };
+        if (options.tokenDelayMs === undefined) answer();
+        else setTimeout(answer, options.tokenDelayMs);
+        return;
       }
       if (url === "/mcp") {
         res
