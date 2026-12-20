@@ -182,7 +182,10 @@ export function newForm(): McpForm {
 /** The short form for a catalog entry: the name and the defaults are filled in, nothing else is. */
 export function catalogForm(entry: CatalogEntry): McpForm {
   const values = Object.fromEntries(askedFields(entry).map((field) => [field.name, field.default ?? ""]));
-  if (entry.transport === "http") return { ...newForm(), transport: "http", id: entry.id, url: entry.url, catalog: entry, values };
+  if (entry.transport === "http") {
+    const oauth = entry.oauth === undefined ? {} : { auth: "oauth" as const, oauthScope: entry.oauth.scope ?? "" };
+    return { ...newForm(), transport: "http", id: entry.id, url: entry.url, catalog: entry, values, ...oauth };
+  }
   return { ...newForm(), id: entry.id, package: entry.package, version: entry.version, catalog: entry, values };
 }
 
@@ -415,7 +418,14 @@ export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, 
       const typed = withoutPrefix((form.values[header.name] ?? "").trim(), header.prefix);
       if (typed !== "") headers[header.name] = { secretValue: typed, ...(header.prefix === undefined || header.prefix === "" ? {} : { prefix: header.prefix }) };
     }
-    return { id: form.id.trim(), transport: "http", url: entry.url, ...(Object.keys(headers).length === 0 ? {} : { headers }) };
+    return {
+      id: form.id.trim(),
+      transport: "http",
+      url: entry.url,
+      ...(Object.keys(headers).length === 0 ? {} : { headers }),
+      // A sign-in entry asks for nothing secret: the owner signs in from the server's card afterwards.
+      ...(entry.oauth === undefined ? {} : { oauth: entry.oauth.scope === undefined ? {} : { scope: entry.oauth.scope } }),
+    };
   }
   const env: EnvBody = {};
   for (const field of entry.env) {

@@ -559,6 +559,7 @@ export interface Strings {
     readonly fOauthClientId: string;
     readonly fOauthClientIdHint: string;
     readonly fOauthSecret: string;
+    readonly catOauthHint: string;
     readonly fOauthSecretHint: string;
     readonly errHeaderOauth: string;
     readonly errAckRemote: string;
@@ -1471,6 +1472,7 @@ export const STRINGS: Record<Locale, Strings> = {
       fOauthClientId: "Client ID",
       fOauthClientIdHint: "Leave the client ID empty to register Pontix with the service automatically.",
       fOauthSecret: "Client secret",
+      catOauthHint: "After you add it, choose Sign in on its card to sign in to {a}. Pontix registers itself with the service; you type no key.",
       fOauthSecretHint: "Only if the service gave you one with the client ID. Stored encrypted; never shown again.",
       errHeaderOauth: "With OAuth, Pontix sends the Authorization header itself. Remove this one.",
       errAckRemote: "Confirm that you trust this service.",
@@ -2370,6 +2372,7 @@ export const STRINGS: Record<Locale, Strings> = {
       fOauthClientId: "ID de cliente",
       fOauthClientIdHint: "Deja el ID de cliente vacío para que Pontix se registre solo en el servicio.",
       fOauthSecret: "Secreto de cliente",
+      catOauthHint: "Tras añadirlo, elige Iniciar sesión en su tarjeta para entrar en {a}. Pontix se registra solo en el servicio; no escribes ninguna clave.",
       fOauthSecretHint: "Solo si el servicio te dio uno con el ID de cliente. Se guarda cifrado y no se vuelve a mostrar.",
       errHeaderOauth: "Con OAuth, Pontix envía él mismo la cabecera Authorization. Quita esta.",
       errAckRemote: "Confirma que confías en este servicio.",

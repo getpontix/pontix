@@ -284,6 +284,7 @@ function catalogFormMarkup(state: AppState, form: McpForm, entry: CatalogEntry):
     (form.refusal === null ? "" : `<p class="note" role="alert">${esc(form.refusal.message)}</p>`) +
     textField(t, form, "id", t.fId, form.id, ' maxlength="40"', t.fIdHint) +
     askedFields(entry).map((field) => catalogField(state, form, field)).join("") +
+    (entry.transport === "http" && entry.oauth !== undefined ? `<p class="hint">${esc(fmt(t.catOauthHint, { a: entry.title }))}</p>` : "") +
     ackMarkup(t, form) +
     formButtons(t, form) +
     `</form>`

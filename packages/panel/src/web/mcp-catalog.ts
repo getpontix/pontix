@@ -70,6 +70,11 @@ export interface HttpCatalogEntry extends CatalogBase {
   readonly transport: "http";
   readonly url: string;
   readonly headers: readonly CatalogHeader[];
+  /**
+   * The service signs in with OAuth: the form asks nothing secret, and the server is added with
+   * an empty `oauth` (plus this scope), so Pontix registers itself and the owner signs in from the card.
+   */
+  readonly oauth?: { readonly scope?: string };
 }
 
 export interface StdioCatalogEntry extends CatalogBase {
@@ -288,6 +293,20 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
     env: [
       HOSTINGER_TOKEN,
     ],
+  },
+  {
+    id: "notion",
+    title: "Notion",
+    category: "productivity",
+    transport: "http",
+    description: {
+      en: "Read and edit your Notion pages and databases from your AI. You sign in through Notion; nothing is typed here.",
+      es: "Lee y edita tus páginas y bases de datos de Notion desde tu IA. Inicias sesión a través de Notion; aquí no se escribe nada.",
+    },
+    source: "https://developers.notion.com/docs/mcp",
+    url: "https://mcp.notion.com/mcp",
+    headers: [],
+    oauth: {},
   },
   {
     id: "todoist",

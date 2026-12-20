@@ -1497,3 +1497,68 @@ describe("OAuth: the Sign in action", () => {
     expect(testFailureText(es, { code: "sign_in_required", message: "" })).toBe("Inicia sesión en este servicio primero.");
   });
 });
+
+describe("catalog: Notion (hosted, signs in with OAuth)", () => {
+  const notion = () => MCP_CATALOG.find((entry) => entry.id === "notion")!;
+  it("is a remote entry that fixes the address, asks for no header, and signs in with OAuth", () => {
+    expect(notion()).toMatchObject({ id: "notion", title: "Notion", transport: "http", url: "https://mcp.notion.com/mcp", headers: [], oauth: {}, source: "https://developers.notion.com/docs/mcp" });
+    expect(notion().description.en).toMatch(/pages and databases/);
+    expect(notion().description.es).toMatch(/páginas y bases de datos/);
+  });
+  it("its card shows the host and path, the source, and Choose", () => {
+    const html = mcpView(stateWith());
+    expect(html).toContain('data-mcp-entry="notion"');
+    expect(html).toContain("mcp.notion.com/mcp");
+    expect(html).toContain("https://developers.notion.com/docs/mcp");
+    expect(html).toContain('data-mcp-pick="notion"');
+  });
+  it("its form asks for no secret, says to sign in afterwards, and uses the data acknowledgement", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openCatalog("notion");
+    const html = mcpView(state);
+    expect(html).toContain('data-mcp-catalog="notion"');
+    expect(html).not.toContain("data-mcp-cat=");
+    expect(html).not.toContain('type="password"');
+    expect(html).toContain("choose Sign in on its card to sign in to Notion");
+    expect(html).toContain(stringsFor(state).mcp.remoteWarnTitle);
+  });
+  it("sends oauth: {} and no headers, once the acknowledgement is ticked", () => {
+    const form = catalogForm(notion());
+    expect(validateForm(form)).toEqual({ ack: "errAckRemote" });
+    form.ack = true;
+    expect(validateForm(form)).toEqual({});
+    expect(addBody(form)).toEqual({ id: "notion", transport: "http", url: "https://mcp.notion.com/mcp", oauth: {} });
+  });
+  it("sends the entry's scope when it has one", () => {
+    const entry = { ...notion(), oauth: { scope: "read" } } as typeof MCP_CATALOG[number];
+    const form = catalogForm(entry);
+    expect(form.oauthScope).toBe("read");
+    expect(catalogBody(form, entry)).toMatchObject({ oauth: { scope: "read" } });
+  });
+  it("is marked Added once a server with that address exists, and the new card asks to sign in", () => {
+    const added: McpServerView = { id: "notion", enabled: false, transport: "http", tools: {}, url: "https://mcp.notion.com/mcp/", oauth: { clientSecret: { kind: "secret", set: false }, signedIn: false } };
+    expect(catalogInstalled(notion(), [added])).toBe(true);
+    expect(catalogInstalled(notion(), [{ ...added, url: "https://mcp.notion.com/other" }])).toBe(false);
+    const html = mcpView(oauthState(added));
+    expect(html).toContain('data-mcp-added="notion"');
+    expect(html).toContain("Sign-in required");
+    expect(html).toMatch(/class="primary narrow" data-mcp-signin="notion"/);
+  });
+  it("saving posts that body through the add call", async () => {
+    const add = vi.fn(() => Promise.resolve({ ok: true as const, value: { server: { id: "notion", enabled: false, transport: "http" as const, tools: {}, url: "https://mcp.notion.com/mcp", oauth: { clientSecret: { kind: "secret" as const, set: false }, signedIn: false } } } }));
+    const { ctl, state } = controller(fakeApi({ add }));
+    ctl.openCatalog("notion");
+    ctl.syncForm({ package: "", version: "", bin: "", ack: true, rows: [] });
+    await ctl.submitForm();
+    expect(add).toHaveBeenCalledWith({ id: "notion", transport: "http", url: "https://mcp.notion.com/mcp", oauth: {} }, null);
+    expect(state.mcp.form).toBeNull();
+    expect(mcpView(state)).toContain("Sign-in required");
+  });
+  it("reads in Spanish with tú", () => {
+    const state = stateWith(LIST, "es");
+    state.mcp.form = catalogForm(notion());
+    const html = mcpView(state);
+    expect(html).toContain("elige Iniciar sesión en su tarjeta para entrar en Notion");
+    expect(html).not.toMatch(/\busted\b/i);
+  });
+});
