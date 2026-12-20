@@ -179,6 +179,14 @@ describe("pending authorizations", () => {
     expect(pending.redeem(state)).toBeUndefined();
   });
 
+  it("hands back the context a state was minted with, once", () => {
+    const pending = new PendingAuthorizations();
+    const { state, verifier } = pending.begin("notes", undefined, { kind: "mcp" });
+
+    expect(pending.redeem(state)).toEqual({ moduleId: "notes", verifier, context: { kind: "mcp" } });
+    expect(pending.redeem(state)).toBeUndefined();
+  });
+
   it("does not redeem a state it never minted", () => {
     expect(new PendingAuthorizations().redeem("never-minted")).toBeUndefined();
   });

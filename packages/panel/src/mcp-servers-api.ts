@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   MCP_HEADER_SECRET_NAME,
+  MCP_OAUTH_CLIENT,
+  MCP_OAUTH_CLIENT_SECRET,
+  MCP_OAUTH_SECRET_NAMES,
   McpServerConfigError,
   collidesWithConnector,
   MCP_OAUTH_TOKENS,
@@ -13,6 +16,7 @@ import {
   validateMcpServer,
   type Logger,
   type McpServerConfig,
+  type PendingAuthorizations,
   type SecretStore,
 } from "@pontix/core";
 import { ConfigUnreadableError, inspectConfig, readConfig, writeConfig } from "./config.js";
@@ -26,6 +30,7 @@ import {
   type McpTestLimits,
   type McpTestOutcome,
 } from "./mcp-server-test.js";
+import { McpSignInError, startMcpSignIn } from "./mcp-oauth.js";
 import { readActivity } from "./status.js";
 
 /**
@@ -43,10 +48,10 @@ export type McpServersRoute =
   | { readonly action: "list" }
   | { readonly action: "add" }
   | { readonly action: "edit" | "remove"; readonly id: string }
-  | { readonly action: "enabled" | "test" | "tools" | "result"; readonly id: string };
+  | { readonly action: "enabled" | "test" | "tools" | "result" | "oauthStart"; readonly id: string };
 
 const COLLECTION = "/api/mcp-servers";
-const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test|tools))?$/;
+const MEMBER = /^\/api\/mcp-servers\/([^/]+)(?:\/(enabled|test|tools|oauth\/start))?$/;
 /** Longer than any id that could be valid, so a bad entry's id can still be named for removal. */
 const MAX_ID_CHARS = 80;
 /** More than a panel form ever sends; the default 4 KB body limit is too small for a tool selection. */
@@ -69,6 +74,7 @@ export function parseMcpServersRoute(method: string | undefined, pathname: strin
   if (id === "" || id.length > MAX_ID_CHARS) return undefined;
   if (match[2] === "enabled") return method === "PUT" ? { action: "enabled", id } : undefined;
   if (match[2] === "tools") return method === "PUT" ? { action: "tools", id } : undefined;
+  if (match[2] === "oauth/start") return method === "POST" ? { action: "oauthStart", id } : undefined;
   if (match[2] === "test") {
     if (method === "POST") return { action: "test", id };
     return method === "GET" ? { action: "result", id } : undefined;
@@ -115,6 +121,12 @@ export interface McpServersApiContext {
    * `expectedHosts`); undefined skips that one check. Lowercase, with the port.
    */
   readonly allowedHosts?: ReadonlySet<string> | undefined;
+  /**
+   * What a sign-in needs from the panel's server: the pending sign-ins shared with
+   * the connectors' callback, and the redirect URI. Undefined `redirectUri` is a
+   * panel that has not bound its port yet.
+   */
+  readonly signIn?: { readonly pending: PendingAuthorizations; readonly redirectUri: string | undefined } | undefined;
 }
 
 /**
@@ -205,6 +217,8 @@ export class McpApiError extends Error {
 type Ref = { readonly value: string } | { readonly secret: string; readonly prefix?: string };
 
 /** What a request wants done to the secret store, collected before anything is written. */
+type McpServerConfigOAuth = NonNullable<Extract<McpServerConfig, { transport: "http" }>["oauth"]>;
+
 interface SecretPlan {
   readonly set: Map<string, string>;
   readonly forget: Set<string>;
@@ -237,7 +251,7 @@ interface Run {
 }
 
 const STDIO_FIELDS = ["package", "version", "integrity", "bin", "env"];
-const HTTP_FIELDS = ["url", "headers"];
+const HTTP_FIELDS = ["url", "headers", "oauth"];
 
 /** Refuses a field that belongs to the other transport: it would be dropped without a word otherwise. */
 function rejectOtherTransport(body: Record<string, unknown>, transport: unknown): void {
@@ -296,6 +310,7 @@ export class McpServersApi {
         const run = this.#startTest(route.id);
         return send(response, 202, { runId: run.runId, state: run.outcome === undefined ? "running" : "done" });
       }
+      if (route.action === "oauthStart") return send(response, 200, await this.#startSignIn(route.id, context));
       if (route.action === "remove") {
         this.#remove(route.id);
         return send(response, 200, { removed: route.id });
@@ -307,7 +322,7 @@ export class McpServersApi {
       if (route.action === "edit") return send(response, 200, { server: this.#edit(route.id, body) });
       if (route.action === "enabled") return send(response, 200, { server: this.#enable(route.id, body) });
     } catch (error) {
-      if (error instanceof McpApiError) {
+      if (error instanceof McpApiError || error instanceof McpSignInError) {
         send(response, error.status, { error: error.code, message: error.message });
         return;
       }
@@ -394,7 +409,7 @@ export class McpServersApi {
   async #add(body: Record<string, unknown>): Promise<unknown> {
     const id = body["id"];
     if (typeof id !== "string") throw new McpApiError(400, "bad_id", "An id is required.");
-    rejectUnknown(body, ["id", "transport", "package", "version", "integrity", "bin", "url", "env", "headers", "limits"]);
+    rejectUnknown(body, ["id", "transport", "package", "version", "integrity", "bin", "url", "env", "headers", "oauth", "limits"]);
     rejectOtherTransport(body, body["transport"]);
     const connectors = await this.#options.connectorIds();
     if (connectors === null) {
@@ -418,6 +433,8 @@ export class McpServersApi {
     const field = raw["transport"] === "http" ? "headers" : "env";
     const entries = this.#references(id, body[field], field, new Map(), plan, false);
     if (entries.size > 0) raw[field] = Object.fromEntries(entries);
+    const oauth = this.#oauth(id, body["oauth"], undefined, plan);
+    if (oauth !== undefined) raw["oauth"] = oauth;
     const config = validate(id, raw);
 
     this.#commit(id, plan, () => {
@@ -432,7 +449,7 @@ export class McpServersApi {
     const current = read.config.mcpServers?.[id];
     if (current === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
     // Tools, consent and the switch have their own routes, which carry the checks they need.
-    rejectUnknown(body, ["transport", "package", "version", "integrity", "bin", "url", "env", "headers", "limits"]);
+    rejectUnknown(body, ["transport", "package", "version", "integrity", "bin", "url", "env", "headers", "oauth", "limits"]);
     if (body["transport"] !== undefined && body["transport"] !== current.transport) {
       throw new McpApiError(400, "transport_fixed", "A server's transport cannot change; remove it and add it again.");
     }
@@ -459,6 +476,19 @@ export class McpServersApi {
       const merged = this.#references(id, body[field], field, existing, plan, true);
       raw[field] = Object.fromEntries(merged);
     }
+    if ("oauth" in body && current.transport === "http") {
+      const oauth = this.#oauth(id, body["oauth"], current.oauth, plan);
+      if (oauth === undefined) delete raw["oauth"];
+      else raw["oauth"] = oauth;
+    }
+    // Tokens and a registered client belong to one server address and one client: another one needs a new sign-in.
+    if (current.transport === "http" && current.oauth !== undefined) {
+      const next = raw["oauth"] as { clientId?: string } | undefined;
+      if (raw["url"] !== current.url || (next !== undefined && next.clientId !== current.oauth.clientId)) {
+        plan.forget.add(MCP_OAUTH_TOKENS);
+        plan.forget.add(MCP_OAUTH_CLIENT);
+      }
+    }
     const config = validate(id, raw);
 
     this.#commit(id, plan, () => {
@@ -466,6 +496,66 @@ export class McpServersApi {
       writeConfig(this.#options.configPath, { ...read.config, mcpServers: servers });
     });
     return this.#viewOf(id);
+  }
+
+  /**
+   * The `oauth` object the file should hold, from the request's. `undefined`: none (a new server
+   * without one, or `null` on an edit, which also forgets every `oauth_*` secret). On an edit a
+   * field the request leaves out is kept, `null` clears it, and a new `clientSecret.secretValue`
+   * replaces the stored one.
+   */
+  #oauth(id: string, requested: unknown, current: McpServerConfigOAuth | undefined, plan: SecretPlan): Record<string, unknown> | undefined {
+    if (requested === undefined) return current === undefined ? undefined : { ...current };
+    if (requested === null) {
+      if (current === undefined) return undefined;
+      for (const name of MCP_OAUTH_SECRET_NAMES) plan.forget.add(name);
+      return undefined;
+    }
+    if (!isRecord(requested)) throw new McpApiError(400, "bad_oauth", "oauth must be an object, or null to remove it.");
+    for (const key of Object.keys(requested)) {
+      if (!["scope", "clientId", "clientSecret"].includes(key)) throw new McpApiError(400, "bad_oauth", `oauth.${key} is not a known field.`);
+    }
+    const result: Record<string, unknown> = { ...current };
+    for (const key of ["scope", "clientId"] as const) {
+      if (!(key in requested)) continue;
+      if (requested[key] === null) delete result[key];
+      else result[key] = requested[key];
+    }
+    if ("clientSecret" in requested) {
+      const secret = requested["clientSecret"];
+      if (secret === null) {
+        delete result["clientSecret"];
+        plan.forget.add(MCP_OAUTH_CLIENT_SECRET);
+      } else {
+        if (!isRecord(secret) || Object.keys(secret).some((key) => key !== "secretValue")) {
+          throw new McpApiError(400, "bad_oauth", "oauth.clientSecret must be { secretValue }, or null to remove it.");
+        }
+        const value = secret["secretValue"];
+        if (typeof value !== "string" || value === "") {
+          throw new McpApiError(400, "bad_oauth", "oauth.clientSecret.secretValue must be a non-empty string; use null to remove it.");
+        }
+        if (this.#options.secrets === undefined) {
+          throw new McpApiError(501, "no_credential_store", "This panel has nowhere to keep a secret; set PONTIX_SECRET_KEY.");
+        }
+        plan.set.set(MCP_OAUTH_CLIENT_SECRET, value);
+        result["clientSecret"] = { secret: mcpSecretKey(id, MCP_OAUTH_CLIENT_SECRET) };
+      }
+    }
+    return result;
+  }
+
+  /** Starts the sign-in: the address to open at the server's authorization page. */
+  async #startSignIn(id: string, context: McpServersApiContext): Promise<{ authorizationUrl: string }> {
+    const config = readConfig(this.#options.configPath).mcpServers?.[id];
+    if (config === undefined) throw new McpApiError(404, "unknown_server", `There is no MCP server "${id}".`);
+    if (config.transport !== "http" || config.oauth === undefined) {
+      throw new McpApiError(400, "not_oauth", `"${id}" does not sign in with OAuth.`);
+    }
+    const signIn = context.signIn;
+    if (signIn === undefined || signIn.redirectUri === undefined) {
+      throw new McpApiError(503, "address_unknown", "The panel is still starting; try again in a moment.");
+    }
+    return startMcpSignIn(config, id, { pending: signIn.pending, redirectUri: signIn.redirectUri, secrets: this.#options.secrets });
   }
 
   #enable(id: string, body: Record<string, unknown>): unknown {
@@ -819,6 +909,8 @@ function readEntry(field: "env" | "headers", name: string, raw: unknown): { read
 export interface LiveStatus {
   readonly state: string;
   readonly problem?: string;
+  /** What kind of problem, when the panel acts on it: `sign_in_required` or `missing_secret`. */
+  readonly problemCode?: string;
   readonly listing?: string;
   readonly tools: readonly string[];
   readonly toolCount: number;
@@ -845,6 +937,7 @@ function readStatus(path: string): ReadStatus {
         servers.set(item["id"], {
           state: item["state"],
           ...(typeof item["problem"] === "string" ? { problem: item["problem"] } : {}),
+          ...(typeof item["problemCode"] === "string" ? { problemCode: item["problemCode"] } : {}),
           ...(typeof item["listing"] === "string" ? { listing: item["listing"] } : {}),
           tools,
           toolCount: tools.length,
