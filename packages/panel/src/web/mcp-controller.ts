@@ -41,6 +41,8 @@ export interface McpDeps {
   readonly toast: (message: string) => void;
   /** Redraws the pane (and the sidebar's count) from the state. */
   readonly redraw: () => void;
+  /** Sends this tab to an address: the service's sign-in page. A test hands in a stub. */
+  readonly navigate?: (url: string) => void;
   /** Waits between two reads of a running test. A test hands in one that returns at once. */
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollMs?: number;
@@ -53,6 +55,10 @@ export interface FormFields {
   readonly id?: string;
   /** What a remote server's address input holds. */
   readonly url?: string;
+  /** OAuth settings of a remote server's form; absent on the other forms. */
+  readonly oauthScope?: string;
+  readonly oauthClientId?: string;
+  readonly oauthSecret?: string;
   readonly package: string;
   readonly version: string;
   readonly bin: string;
@@ -108,6 +114,8 @@ export function testFailureText(t: Strings, error: { readonly code: string; read
     invalid_header: m.testInvalidHeader,
     upstream_changed: m.testRedirected,
     auth_failed: m.testAuthFailed,
+    sign_in_required: m.testSignInRequired,
+    store_unwritable: m.testStoreUnwritable,
     timeout: m.testTimeout,
     upstream_unavailable: m.testUnavailable,
     test_failed: m.testCouldNot,
@@ -115,6 +123,24 @@ export function testFailureText(t: Strings, error: { readonly code: string; read
   const known = words[error.code];
   if (known === undefined) return fmt(m.testFailed, { a: error.code, b: error.message });
   return error.message === "" ? known : fmt(m.testFailedDetail, { a: known, b: error.message });
+}
+
+/**
+ * How a refused sign-in start reads. The codes the panel gives for it get words that say what to
+ * do; anything else reads as any other refusal.
+ */
+export function signInFailureText(t: Strings, code: string, message: string): string {
+  const m = t.mcp;
+  switch (code) {
+    case "oauth_client_needed":
+      return m.signInClientNeeded;
+    case "oauth_discovery_failed":
+      return m.signInDiscoveryFailed;
+    case "address_unknown":
+      return m.signInAddressUnknown;
+    default:
+      return refusalText(t, code, message);
+  }
 }
 
 export interface McpController {
@@ -127,6 +153,12 @@ export interface McpController {
   setCategory(category: string | null): void;
   /** Opens the full custom form (the catalog's "Custom (advanced)"). */
   openCustom(): void;
+  /** Chooses how a remote server authenticates: its headers, or an OAuth sign-in. */
+  setAuth(auth: "headers" | "oauth"): void;
+  /** Leave, replace or remove a saved OAuth client secret. */
+  setOauthSecret(action: "keep" | "replace" | "clear"): void;
+  /** Starts a server's OAuth sign-in and takes this tab to the service's page. */
+  signIn(id: string): Promise<void>;
   /** Chooses where a new server runs: the form shows that kind's fields. */
   setTransport(transport: "stdio" | "http"): void;
   openEdit(id: string): void;
@@ -160,6 +192,7 @@ export interface McpController {
 export function createMcpController(deps: McpDeps): McpController {
   const { state, api } = deps;
   const pane = state.mcp;
+  const navigate = deps.navigate ?? ((url: string): void => void (window.location.href = url));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   // Each test wait takes a number; stopping or restarting takes a newer one, and a wait whose number is out of date ends.
   let waits = 0;
@@ -243,6 +276,47 @@ export function createMcpController(deps: McpDeps): McpController {
       deps.redraw();
     },
 
+    setAuth(auth) {
+      const form = pane.form;
+      if (form === null || form.transport !== "http" || form.auth === auth) return;
+      form.auth = auth;
+      form.errors = {};
+      form.refusal = null;
+      deps.redraw();
+    },
+
+    setOauthSecret(action) {
+      const form = pane.form;
+      if (form === null) return;
+      form.oauthSecretAction = action;
+      // Changing one's mind about a replacement drops what was typed for it.
+      if (action !== "replace") form.oauthSecret = "";
+      deps.redraw();
+    },
+
+    async signIn(id) {
+      if (pane.busy.includes(id)) return;
+      pane.busy = [...pane.busy, id];
+      deps.redraw();
+      const result = await api.startOAuth(id, state.token);
+      pane.busy = pane.busy.filter((busy) => busy !== id);
+      const t = deps.t();
+      if (!result.ok) {
+        deps.toast(signInFailureText(t, result.error, result.message));
+        deps.redraw();
+        return;
+      }
+      const url = result.value.authorizationUrl;
+      // The address becomes where this tab goes, and a `javascript:` one would run script: only web addresses are followed.
+      if (typeof url !== "string" || !/^https?:\/\//i.test(url)) {
+        deps.toast(t.mcp.signInFailed);
+        deps.redraw();
+        return;
+      }
+      deps.redraw();
+      navigate(url);
+    },
+
     openEdit(id) {
       const server = pane.list?.servers.find((candidate) => candidate.id === id);
       if (server === undefined) return;
@@ -268,6 +342,9 @@ export function createMcpController(deps: McpDeps): McpController {
       if (form === null) return;
       if (fields.id !== undefined) form.id = fields.id;
       if (fields.url !== undefined) form.url = fields.url;
+      if (fields.oauthScope !== undefined) form.oauthScope = fields.oauthScope;
+      if (fields.oauthClientId !== undefined) form.oauthClientId = fields.oauthClientId;
+      if (fields.oauthSecret !== undefined) form.oauthSecret = fields.oauthSecret;
       form.package = fields.package;
       form.version = fields.version;
       form.bin = fields.bin;
@@ -343,7 +420,7 @@ export function createMcpController(deps: McpDeps): McpController {
       }
       put(result.value.server);
       // A test of other bytes says nothing about these.
-      if (form.mode === "edit" && ("package" in body || "version" in body || "url" in body)) {
+      if (form.mode === "edit" && ("package" in body || "version" in body || "url" in body || "oauth" in body)) {
         delete pane.tests[form.id];
         delete pane.pickers[form.id];
       }

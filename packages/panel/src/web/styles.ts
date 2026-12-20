@@ -41,6 +41,7 @@ export const STYLES = `
   .lamp.live{background:var(--live);box-shadow:0 0 0 3px var(--live-soft),0 0 10px var(--live)}
   .lamp.dark{background:var(--dark);box-shadow:0 0 0 3px var(--dark-soft)}
   .lamp.bad{background:var(--bad);box-shadow:0 0 0 3px var(--bad-soft)}
+  .lamp.warn{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
 
   /* ── Sign-in ─────────────────────────────────────────────────────────── */
   .gate{max-width:24rem;margin:4.5rem auto;padding:0 1.5rem}

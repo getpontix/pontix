@@ -24,6 +24,16 @@ export interface McpLive {
   readonly tools: readonly string[];
   readonly toolCount: number;
   readonly needsConsent: readonly string[];
+  /** Why the server is unavailable, as a code: `sign_in_required` when an OAuth server has no usable sign-in. */
+  readonly problemCode?: string;
+}
+
+/** How a remote server signs in with OAuth, as the list reports it. The client secret is only whether one is stored. */
+export interface McpOAuthView {
+  readonly scope?: string;
+  readonly clientId?: string;
+  readonly clientSecret: { readonly kind: "secret"; readonly set: boolean };
+  readonly signedIn: boolean;
 }
 
 export interface McpServerView {
@@ -40,6 +50,7 @@ export interface McpServerView {
   readonly env?: Readonly<Record<string, McpRef>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, McpRef>>;
+  readonly oauth?: McpOAuthView;
 }
 
 export interface McpListAnswer {
@@ -80,6 +91,9 @@ const RESERVED_HEADERS: ReadonlySet<string> = new Set([
   "mcp-protocol-version",
   "last-event-id",
 ]);
+
+/** The header OAuth sends itself, so a typed one would fight it. */
+const OAUTH_HEADER = "authorization";
 
 /** The name a header's secret is stored under: the header's name with `-` read as `_` (`X-Api-Key` is `X_Api_Key`). */
 export function headerSecretName(header: string): string {
@@ -132,6 +146,16 @@ export interface McpForm {
   url: string;
   /** What a remote server is sent with every request. Rows share their keys with `env`. */
   headers: McpEnvRow[];
+  /** How a remote server authenticates: the headers above, or an OAuth sign-in (the headers stay available). */
+  auth: "headers" | "oauth";
+  /** OAuth: the scopes to ask for, empty for the service's default. */
+  oauthScope: string;
+  /** OAuth: a client ID the service gave, empty to register Pontix automatically. */
+  oauthClientId: string;
+  /** OAuth: what was typed for the client secret. Never filled from the server. */
+  oauthSecret: string;
+  /** OAuth: for a saved secret, leave it, type a new one, or remove it. Without a saved one, `replace` is the empty box. */
+  oauthSecretAction: "keep" | "replace" | "clear";
   package: string;
   version: string;
   bin: string;
@@ -152,7 +176,7 @@ export interface McpForm {
 }
 
 export function newForm(): McpForm {
-  return { mode: "add", transport: "stdio", id: "", url: "", headers: [], package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1, catalog: null, values: {} };
+  return { mode: "add", transport: "stdio", id: "", url: "", headers: [], auth: "headers", oauthScope: "", oauthClientId: "", oauthSecret: "", oauthSecretAction: "replace", package: "", version: "", bin: "", env: [], ack: false, errors: {}, refusal: null, saving: false, original: null, nextKey: 1, catalog: null, values: {} };
 }
 
 /** The short form for a catalog entry: the name and the defaults are filled in, nothing else is. */
@@ -184,6 +208,11 @@ export function editForm(server: McpServerView): McpForm {
     id: server.id,
     url: server.url ?? "",
     headers,
+    auth: server.oauth === undefined ? "headers" : "oauth",
+    oauthScope: server.oauth?.scope ?? "",
+    oauthClientId: server.oauth?.clientId ?? "",
+    oauthSecret: "",
+    oauthSecretAction: server.oauth?.clientSecret.set === true ? "keep" : "replace",
     package: server.package ?? "",
     version: server.version ?? "",
     bin: server.bin ?? "",
@@ -269,6 +298,13 @@ export function validateForm(form: McpForm): Record<string, string> {
     if (problem !== undefined) errors["url"] = problem;
     if (needsAck(form) && !form.ack) errors["ack"] = "errAckRemote";
     headerErrors(form, errors);
+    if (form.auth === "oauth") {
+      for (const row of activeRows(form.headers)) {
+        // Core refuses it too: with OAuth, Pontix sends the Authorization header itself.
+        if (row.action !== "clear" && row.name.trim().toLowerCase() === OAUTH_HEADER) errors[`env:${row.key}`] = "errHeaderOauth";
+      }
+      if (form.oauthSecretAction === "replace" && form.oauthSecret.trim() === "" && form.original?.oauth?.clientSecret.set === true) errors["oauthSecret"] = "errEnvSecret";
+    }
     return errors;
   }
   if (!PACKAGE_NAME.test(form.package.trim())) errors["package"] = "errPackage";
@@ -304,7 +340,7 @@ export function addBody(form: McpForm): Record<string, unknown> {
     for (const row of activeRows(form.headers)) {
       if (row.action !== "clear") headers[row.name.trim()] = entryOf(row, true);
     }
-    return { id: form.id.trim(), transport: "http", url: form.url.trim(), ...(Object.keys(headers).length === 0 ? {} : { headers }) };
+    return { id: form.id.trim(), transport: "http", url: form.url.trim(), ...(Object.keys(headers).length === 0 ? {} : { headers }), ...(form.auth === "oauth" ? { oauth: oauthAddBody(form) } : {}) };
   }
   const env: EnvBody = {};
   for (const row of activeRows(form.env)) {
@@ -319,6 +355,37 @@ export function addBody(form: McpForm): Record<string, unknown> {
     ...(form.bin.trim() === "" ? {} : { bin: form.bin.trim() }),
     ...(Object.keys(env).length === 0 ? {} : { env }),
   };
+}
+
+/** The `oauth` object of a new server: only what was typed, so an empty one asks Pontix to register itself. */
+function oauthAddBody(form: McpForm): Record<string, unknown> {
+  const scope = form.oauthScope.trim();
+  const clientId = form.oauthClientId.trim();
+  const secret = form.oauthSecret.trim();
+  return {
+    ...(scope === "" ? {} : { scope }),
+    ...(clientId === "" ? {} : { clientId }),
+    ...(secret === "" || form.oauthSecretAction !== "replace" ? {} : { clientSecret: { secretValue: secret } }),
+  };
+}
+
+/**
+ * What differs in an edit's OAuth settings. Switching it off sends `null`; a field the edit leaves
+ * out is kept by the server, `null` clears it, and a new secret replaces the stored one.
+ */
+function oauthEditBody(form: McpForm, saved: McpOAuthView | undefined): Record<string, unknown> | null | undefined {
+  if (form.auth === "headers") return saved === undefined ? undefined : null;
+  if (saved === undefined) return oauthAddBody(form);
+  const change: Record<string, unknown> = {};
+  for (const [key, typed, before] of [
+    ["scope", form.oauthScope.trim(), saved.scope ?? ""],
+    ["clientId", form.oauthClientId.trim(), saved.clientId ?? ""],
+  ] as const) {
+    if (typed !== before) change[key] = typed === "" ? null : typed;
+  }
+  if (form.oauthSecretAction === "clear") change["clientSecret"] = null;
+  else if (form.oauthSecretAction === "replace" && form.oauthSecret.trim() !== "") change["clientSecret"] = { secretValue: form.oauthSecret.trim() };
+  return Object.keys(change).length === 0 ? undefined : change;
 }
 
 /**
@@ -379,6 +446,8 @@ export function editBody(form: McpForm): Record<string, unknown> {
     if (form.url.trim() !== original?.url) body["url"] = form.url.trim();
     const headers = changedRows(form.headers, original?.headers, true);
     if (Object.keys(headers).length > 0) body["headers"] = headers;
+    const oauth = oauthEditBody(form, original?.oauth);
+    if (oauth !== undefined) body["oauth"] = oauth;
     return body;
   }
   if (form.package.trim() !== original?.package) body["package"] = form.package.trim();

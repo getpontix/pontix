@@ -525,7 +525,7 @@ describe("catalog and form", () => {
 
 function fakeApi(over: Partial<McpApi> = {}): McpApi {
   const no = (): Promise<McpResult<never>> => Promise.resolve({ ok: false, status: 500, error: "x", message: "" });
-  return { list: no, add: no, edit: no, remove: no, enable: no, startTest: no, testResult: no, saveTools: no, ...over } as McpApi;
+  return { list: no, add: no, edit: no, remove: no, enable: no, startTest: no, testResult: no, saveTools: no, startOAuth: no, ...over } as McpApi;
 }
 
 function controller(api: McpApi, state = stateWith()) {
@@ -1227,5 +1227,273 @@ describe("folding a card's detail area", () => {
   });
   it("keeps the header inert when there is nothing to fold", () => {
     expect(mcpView(stateWith())).not.toContain("data-mcp-toggle");
+  });
+});
+
+// -- OAuth sign-in ---------------------------------------------------------------------
+
+const OAUTH_SERVER: McpServerView = {
+  id: "notes",
+  enabled: true,
+  transport: "http",
+  tools: {},
+  url: "https://mcp.example.com/mcp",
+  oauth: { scope: "read", clientId: "cid", clientSecret: { kind: "secret", set: true }, signedIn: true },
+  status: { state: "ready", tools: ["a"], toolCount: 2, needsConsent: [] },
+};
+
+/** A server as the list reports it once it has no OAuth at all. */
+function withoutOauth(server: McpServerView): McpServerView {
+  const { oauth: _oauth, ...rest } = server;
+  return rest;
+}
+
+function oauthState(server: McpServerView, locale: "en" | "es" = "en"): AppState {
+  return stateWith({ canStore: true, runtime: { reported: true, running: true }, servers: [server], invalid: [] }, locale);
+}
+
+describe("OAuth: the form's authentication choice", () => {
+  it("offers Headers and Sign in with OAuth on a remote form, and OAuth's fields only when chosen", () => {
+    const state = stateWith();
+    state.mcp.form = remoteForm();
+    const headers = mcpView(state);
+    expect(headers).toContain("Authentication");
+    expect(headers).toContain('data-mcp-auth="headers" value="headers" checked');
+    expect(headers).toContain('data-mcp-auth="oauth"');
+    expect(headers).not.toContain('data-mcp-f="oauthClientId"');
+    state.mcp.form.auth = "oauth";
+    const oauth = mcpView(state);
+    expect(oauth).toContain('data-mcp-auth="oauth" value="oauth" checked');
+    expect(oauth).toContain('data-mcp-f="oauthScope"');
+    expect(oauth).toContain('data-mcp-f="oauthClientId"');
+    expect(oauth).toMatch(/data-mcp-f="oauthSecret" type="password" autocomplete="new-password"/);
+    expect(oauth).toContain("Leave the client ID empty to register Pontix with the service automatically.");
+    // Headers stay available with OAuth.
+    expect(oauth).toContain("data-env-add");
+    // The package form has no such choice.
+    state.mcp.form = newForm();
+    expect(mcpView(state)).not.toContain("data-mcp-auth");
+  });
+  it("setAuth switches the choice, only on a remote form", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openCustom();
+    ctl.setAuth("oauth");
+    expect(state.mcp.form?.auth).toBe("headers");
+    ctl.setTransport("http");
+    ctl.setAuth("oauth");
+    expect(state.mcp.form?.auth).toBe("oauth");
+  });
+  it("sends oauth with only what was typed, and an empty object to register automatically", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "notes", url: "https://mcp.example.com/mcp", auth: "oauth", ack: true });
+    expect(validateForm(form)).toEqual({});
+    expect(addBody(form)).toEqual({ id: "notes", transport: "http", url: "https://mcp.example.com/mcp", oauth: {} });
+    Object.assign(form, { oauthScope: " read write ", oauthClientId: " cid ", oauthSecret: " shh " });
+    expect(addBody(form)).toEqual({
+      id: "notes",
+      transport: "http",
+      url: "https://mcp.example.com/mcp",
+      oauth: { scope: "read write", clientId: "cid", clientSecret: { secretValue: "shh" } },
+    });
+  });
+  it("sends no oauth with the headers choice, whatever was typed before switching", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "notes", url: "https://mcp.example.com/mcp", oauthClientId: "cid" });
+    expect(addBody(form)).not.toHaveProperty("oauth");
+  });
+  it("refuses an Authorization header when OAuth is chosen, and only then", () => {
+    const form = remoteForm();
+    Object.assign(form, { id: "notes", url: "https://mcp.example.com/mcp", ack: true });
+    const row = headerRow(form, { name: "authorization", kind: "secret", value: "t", action: "replace" });
+    expect(validateForm(form)).toEqual({});
+    form.auth = "oauth";
+    expect(validateForm(form)).toEqual({ [`env:${row.key}`]: "errHeaderOauth" });
+    headerRow(form, { name: "X-Api-Key", value: "k" });
+    row.action = "clear";
+    expect(validateForm(form)).toEqual({});
+    const state = stateWith();
+    row.action = "replace";
+    state.mcp.form = form;
+    form.errors = validateForm(form);
+    expect(mcpView(state)).toContain("Pontix sends the Authorization header itself");
+  });
+  it("edits: switching OAuth off sends null, a saved secret is left alone, and nothing changed sends nothing", () => {
+    const form = editForm(OAUTH_SERVER);
+    expect(form.auth).toBe("oauth");
+    expect(form.oauthSecretAction).toBe("keep");
+    expect(editBody(form)).toEqual({});
+    form.auth = "headers";
+    expect(editBody(form)).toEqual({ oauth: null });
+    // A server without OAuth that stays so sends no oauth at all.
+    expect(editBody(editForm(withoutOauth(OAUTH_SERVER)))).toEqual({});
+  });
+  it("edits: sends only the changed OAuth fields, null to clear, and a new secret as secretValue", () => {
+    const form = editForm(OAUTH_SERVER);
+    form.oauthScope = "read write";
+    form.oauthClientId = "";
+    expect(editBody(form)).toEqual({ oauth: { scope: "read write", clientId: null } });
+    form.oauthSecretAction = "replace";
+    form.oauthSecret = "new";
+    expect(editBody(form)).toEqual({ oauth: { scope: "read write", clientId: null, clientSecret: { secretValue: "new" } } });
+    form.oauthSecretAction = "clear";
+    expect(editBody(form)).toEqual({ oauth: { scope: "read write", clientId: null, clientSecret: null } });
+    // Replacing with nothing typed is refused.
+    form.oauthSecretAction = "replace";
+    form.oauthSecret = "";
+    expect(validateForm(form)).toEqual({ oauthSecret: "errEnvSecret" });
+  });
+  it("edits: turning OAuth on for a server that had none sends the whole object", () => {
+    const form = editForm(withoutOauth(OAUTH_SERVER));
+    form.auth = "oauth";
+    form.oauthClientId = "cid";
+    expect(editBody(form)).toEqual({ oauth: { clientId: "cid" } });
+  });
+  it("shows a saved client secret as set with Replace and Remove, never its value", () => {
+    const state = oauthState(OAUTH_SERVER);
+    const ctl = controller(fakeApi(), state).ctl;
+    ctl.openEdit("notes");
+    const html = mcpView(state);
+    expect(html).toContain("Client secret");
+    expect(html).toContain('data-oauth-secret="replace"');
+    expect(html).toContain('data-oauth-secret="clear"');
+    expect(html).not.toContain('data-mcp-f="oauthSecret"');
+    ctl.setOauthSecret("replace");
+    expect(mcpView(state)).toContain('data-mcp-f="oauthSecret"');
+    ctl.setOauthSecret("clear");
+    expect(mcpView(state)).toContain("will be removed when you save");
+    expect(state.mcp.form?.oauthSecret).toBe("");
+  });
+  it("syncs the typed OAuth fields into the form", () => {
+    const { ctl, state } = controller(fakeApi());
+    ctl.openCustom();
+    ctl.setTransport("http");
+    ctl.syncForm({ package: "", version: "", bin: "", ack: false, rows: [], oauthScope: "s", oauthClientId: "c", oauthSecret: "x" });
+    expect(state.mcp.form).toMatchObject({ oauthScope: "s", oauthClientId: "c", oauthSecret: "x" });
+  });
+  it("saving an edit that switches OAuth off posts oauth: null and drops the old test", async () => {
+    const edit = vi.fn(() => Promise.resolve({ ok: true as const, value: { server: withoutOauth(OAUTH_SERVER) } }));
+    const state = oauthState(OAUTH_SERVER);
+    state.mcp.tests["notes"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    const { ctl } = controller(fakeApi({ edit }), state);
+    ctl.openEdit("notes");
+    ctl.setAuth("headers");
+    await ctl.submitForm();
+    expect(edit).toHaveBeenCalledWith("notes", { oauth: null }, null);
+    expect(state.mcp.tests["notes"]).toBeUndefined();
+  });
+  it("speaks Spanish with tú, and every new string is there", () => {
+    const state = stateWith(LIST, "es");
+    state.mcp.form = remoteForm();
+    state.mcp.form.auth = "oauth";
+    const html = mcpView(state);
+    expect(html).toContain("Autenticación");
+    expect(html).toContain("Deja el ID de cliente vacío");
+    expect(html).not.toMatch(/\busted\b|\bvos\b/i);
+  });
+});
+
+describe("OAuth: the card", () => {
+  it("not signed in: Sign-in required with a warn lamp and a primary Sign in", () => {
+    const html = mcpView(oauthState({ ...OAUTH_SERVER, oauth: { ...OAUTH_SERVER.oauth!, signedIn: false } }));
+    expect(html).toContain('<span class="lamp warn" aria-hidden="true"></span>Sign-in required');
+    expect(html).toMatch(/class="primary narrow" data-mcp-signin="notes"[^>]*>Sign in</);
+    expect(html).not.toContain("Sign in again");
+    expect(html).not.toContain("Signed in");
+  });
+  it("sign_in_required from the runtime reads the same, even when a sign-in is stored", () => {
+    const html = mcpView(oauthState({ ...OAUTH_SERVER, status: { state: "failed", problem: "Sign-in required", problemCode: "sign_in_required", tools: [], toolCount: 0, needsConsent: [] } }));
+    expect(html).toContain("lamp warn");
+    expect(html).toMatch(/class="primary narrow" data-mcp-signin="notes"/);
+  });
+  it("signed in: shows Signed in and a quiet Sign in again, with the usual state", () => {
+    const html = mcpView(oauthState(OAUTH_SERVER));
+    expect(html).toContain("Signed in");
+    expect(html).toMatch(/class="quiet narrow" data-mcp-signin="notes"[^>]*>Sign in again</);
+    expect(html).toContain("lamp live");
+    expect(html).not.toContain("Sign-in required");
+  });
+  it("a server without OAuth has no sign-in action", () => {
+    expect(mcpView(stateWith())).not.toContain("data-mcp-signin");
+  });
+  it("reads in Spanish", () => {
+    const html = mcpView(oauthState({ ...OAUTH_SERVER, oauth: { ...OAUTH_SERVER.oauth!, signedIn: false } }, "es"));
+    expect(html).toContain("Inicio de sesión necesario");
+    expect(html).toContain(">Iniciar sesión<");
+  });
+});
+
+describe("OAuth: the Sign in action", () => {
+  it("calls the start route and sends this tab to the service's page", async () => {
+    const startOAuth = vi.fn(() => Promise.resolve({ ok: true as const, value: { authorizationUrl: "https://auth.example.com/authorize?x=1" } }));
+    const navigate = vi.fn();
+    const state = oauthState(OAUTH_SERVER);
+    state.token = "tok";
+    const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast: vi.fn(), redraw: () => undefined, navigate });
+    await ctl.signIn("notes");
+    expect(startOAuth).toHaveBeenCalledWith("notes", "tok");
+    expect(navigate).toHaveBeenCalledWith("https://auth.example.com/authorize?x=1");
+    expect(state.mcp.busy).toEqual([]);
+  });
+  it("assigns window.location.href by default", async () => {
+    const location = { href: "" };
+    vi.stubGlobal("window", { location });
+    try {
+      const startOAuth = () => Promise.resolve({ ok: true as const, value: { authorizationUrl: "https://auth.example.com/a" } });
+      const state = oauthState(OAUTH_SERVER);
+      const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast: vi.fn(), redraw: () => undefined });
+      await ctl.signIn("notes");
+      expect(location.href).toBe("https://auth.example.com/a");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("does not follow an address that is not a web address", async () => {
+    const navigate = vi.fn();
+    const state = oauthState(OAUTH_SERVER);
+    const toast = vi.fn();
+    const startOAuth = () => Promise.resolve({ ok: true as const, value: { authorizationUrl: "javascript:alert(1)" } });
+    const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast, redraw: () => undefined, navigate });
+    await ctl.signIn("notes");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(stringsFor(state).mcp.signInFailed);
+  });
+  it("says what to do for each refusal, and stays on the page", async () => {
+    const t = stringsFor(emptyState("en"));
+    const cases: Record<string, string> = {
+      oauth_client_needed: "This service does not let Pontix register itself. Add a client ID from the service in Edit.",
+      oauth_discovery_failed: "Pontix could not find how to sign in to this service.",
+      address_unknown: t.mcp.signInAddressUnknown,
+      no_credential_store: t.mcp.errNoStore,
+    };
+    for (const [code, words] of Object.entries(cases)) {
+      const navigate = vi.fn();
+      const toast = vi.fn();
+      const state = oauthState(OAUTH_SERVER);
+      const startOAuth = () => Promise.resolve({ ok: false as const, status: 409, error: code, message: "m" });
+      const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast, redraw: () => undefined, navigate });
+      await ctl.signIn("notes");
+      expect(toast, code).toHaveBeenCalledWith(words);
+      expect(navigate, code).not.toHaveBeenCalled();
+      expect(state.mcp.busy, code).toEqual([]);
+    }
+  });
+  it("disables the button while the start is in flight, and ignores a second press", async () => {
+    let release: (value: McpResult<{ authorizationUrl: string }>) => void = () => undefined;
+    const startOAuth = vi.fn(() => new Promise<McpResult<{ authorizationUrl: string }>>((resolve) => (release = resolve)));
+    const state = oauthState({ ...OAUTH_SERVER, oauth: { ...OAUTH_SERVER.oauth!, signedIn: false } });
+    const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast: vi.fn(), redraw: () => undefined, navigate: vi.fn() });
+    const first = ctl.signIn("notes");
+    void ctl.signIn("notes");
+    expect(startOAuth).toHaveBeenCalledTimes(1);
+    expect(mcpView(state)).toMatch(/data-mcp-signin="notes" disabled/);
+    release({ ok: true, value: { authorizationUrl: "https://a.example/x" } });
+    await first;
+  });
+  it("words the two codes a test of an OAuth server answers with", () => {
+    const t = stringsFor(emptyState("en"));
+    expect(testFailureText(t, { code: "sign_in_required", message: "" })).toBe("Sign in to this service first.");
+    expect(testFailureText(t, { code: "store_unwritable", message: "" })).toBe("Pontix could not save the new sign-in. Check the data folder is writable.");
+    const es = stringsFor(emptyState("es"));
+    expect(testFailureText(es, { code: "sign_in_required", message: "" })).toBe("Inicia sesión en este servicio primero.");
   });
 });
