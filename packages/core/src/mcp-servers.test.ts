@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  MCP_OAUTH_CLIENT,
+  MCP_OAUTH_CLIENT_SECRET,
+  MCP_OAUTH_TOKENS,
   McpServerConfigError,
   collidesWithConnector,
+  mcpOAuthSecretKeys,
   mcpSecretKey,
   mcpSecretName,
+  mcpServerSecretKeys,
   parseMcpServers,
   toolFingerprint,
   validateMcpServer,
@@ -318,5 +323,86 @@ describe("write consent fingerprints", () => {
 
   it("refuses a fingerprint that is not a string", () => {
     expect(reason("dokploy", { ...stdio, writeConsent: { t: { confirmedAt: "2026-12-14T10:00:00Z", annotations: {}, fingerprint: 5 } } })).toMatch(/fingerprint/);
+  });
+});
+
+describe("OAuth sign-in", () => {
+  const oauthServer = (oauth: unknown, extra: Record<string, unknown> = {}) => ({ ...http, headers: {}, oauth, ...extra });
+
+  it("accepts an empty oauth object, a scope, a client id and the exact client secret", () => {
+    expect(validateMcpServer("remote", oauthServer({}))).toMatchObject({ oauth: {} });
+    const full = { scope: "read write:pages", clientId: "abc-123", clientSecret: { secret: "mcp.remote.oauth_client_secret" } };
+    expect(validateMcpServer("remote", oauthServer(full))).toMatchObject({ oauth: full });
+  });
+
+  it("has no oauth by default", () => {
+    expect(validateMcpServer("remote", http)).not.toHaveProperty("oauth");
+  });
+
+  it.each(["", " read", "read ", "read  write", 'say "hi"', "back\\slash", "tab\tbed", "ñandú", "a".repeat(1025), 5])(
+    "refuses the scope %j",
+    (scope) => {
+      expect(reason("remote", oauthServer({ scope }))).toMatch(/oauth\.scope/);
+    },
+  );
+
+  it.each(["mcp.other.oauth_client_secret", "mcp.remote.other", "oauth_client_secret", 5])("refuses the client secret %j", (secret) => {
+    expect(reason("remote", oauthServer({ clientSecret: { secret } }))).toMatch(/oauth\.clientSecret must be/);
+  });
+
+  it("refuses a client secret that carries more than the reference", () => {
+    const clientSecret = { secret: "mcp.remote.oauth_client_secret", value: "x" };
+    expect(reason("remote", oauthServer({ clientSecret }))).toMatch(/oauth\.clientSecret must be/);
+  });
+
+  it.each(["", "has space", "x".repeat(513), 7])("refuses the client id %j", (clientId) => {
+    expect(reason("remote", oauthServer({ clientId }))).toMatch(/oauth\.clientId/);
+  });
+
+  it("refuses unknown keys inside oauth, and an oauth that is not an object", () => {
+    expect(reason("remote", oauthServer({ scoped: "read" }))).toMatch(/oauth\.scoped is not a known field/);
+    expect(reason("remote", oauthServer("yes"))).toMatch(/oauth must be an object/);
+    expect(reason("remote", oauthServer([]))).toMatch(/oauth must be an object/);
+  });
+
+  it.each(["Authorization", "authorization", "AUTHORIZATION"])("refuses a %s header together with oauth", (name) => {
+    expect(reason("remote", oauthServer({}, { headers: { [name]: { value: "Bearer x" } } }))).toMatch(/Authorization cannot be declared/);
+  });
+
+  it("still allows an Authorization header without oauth, and other headers with it", () => {
+    expect(() => validateMcpServer("remote", http)).not.toThrow();
+    expect(() => validateMcpServer("remote", oauthServer({}, { headers: { "X-Team": { value: "a" } } }))).not.toThrow();
+  });
+
+  it.each([MCP_OAUTH_TOKENS, MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET])("refuses a header secret named %s", (name) => {
+    const headers = { "X-Key": { secret: mcpSecretKey("remote", name) } };
+    expect(reason("remote", { ...http, headers })).toMatch(/reserved for OAuth/);
+    expect(reason("remote", oauthServer({}, { headers }))).toMatch(/reserved for OAuth/);
+  });
+
+  it("does not reserve the names for a stdio env secret", () => {
+    const env = { TOKEN: { secret: mcpSecretKey("dokploy", MCP_OAUTH_TOKENS) } };
+    expect(() => validateMcpServer("dokploy", { ...stdio, env })).not.toThrow();
+  });
+
+  it("lists the store keys a server owns for OAuth", () => {
+    expect(mcpOAuthSecretKeys("remote")).toEqual(["mcp.remote.oauth_tokens", "mcp.remote.oauth_client", "mcp.remote.oauth_client_secret"]);
+  });
+
+  it("owns the OAuth keys even though its config does not write them, and its header secrets too", () => {
+    const signedIn = validateMcpServer("remote", oauthServer({}, { headers: { "X-Key": { secret: "mcp.remote.key" } } }));
+    expect(mcpServerSecretKeys("remote", signedIn).sort()).toEqual(
+      ["mcp.remote.key", "mcp.remote.oauth_client", "mcp.remote.oauth_client_secret", "mcp.remote.oauth_tokens"].sort(),
+    );
+    expect(mcpServerSecretKeys("remote", validateMcpServer("remote", http))).toEqual(["mcp.remote.auth"]);
+    expect(mcpServerSecretKeys("dokploy", validateMcpServer("dokploy", stdio))).toEqual(["mcp.dokploy.DOKPLOY_API_KEY"]);
+  });
+
+  it("keeps oauth through parse, and drops only the entry that is wrong", () => {
+    const oauth = { scope: "read", clientId: "id" };
+    const parsed = parseMcpServers({ good: oauthServer(oauth), bad: oauthServer({ nope: 1 }) });
+    expect(parsed.servers["good"]).toMatchObject({ oauth });
+    expect(parsed.errors).toEqual([{ id: "bad", reason: "oauth.nope is not a known field" }]);
+    expect(parseMcpServers(JSON.parse(JSON.stringify(parsed.servers))).servers).toEqual(parsed.servers);
   });
 });

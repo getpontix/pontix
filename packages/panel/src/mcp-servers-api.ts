@@ -5,6 +5,7 @@ import {
   MCP_HEADER_SECRET_NAME,
   McpServerConfigError,
   collidesWithConnector,
+  MCP_OAUTH_TOKENS,
   mcpSecretKey,
   mcpSecretModule,
   mcpSecretName,
@@ -362,7 +363,23 @@ export class McpServersApi {
           ...(config.bin === undefined ? {} : { bin: config.bin }),
           env: references(config.env),
         }
-      : { ...common, transport: "http", url: config.url, headers: references(config.headers) };
+      : {
+          ...common,
+          transport: "http",
+          url: config.url,
+          headers: references(config.headers),
+          ...(config.oauth === undefined
+            ? {}
+            : {
+                oauth: {
+                  ...(config.oauth.scope === undefined ? {} : { scope: config.oauth.scope }),
+                  ...(config.oauth.clientId === undefined ? {} : { clientId: config.oauth.clientId }),
+                  ...(config.oauth.clientSecret === undefined ? {} : { clientSecret: reference(config.oauth.clientSecret) }),
+                  // Whether a sign-in has stored tokens: never the tokens.
+                  signedIn: isSet(mcpSecretKey(id, MCP_OAUTH_TOKENS)),
+                },
+              }),
+        };
   }
 
   /** The view of one server as the file holds it now; the answer to every write. */

@@ -297,6 +297,29 @@ describe("MCP servers API: list", () => {
     expect(listed.body.servers[0].env.KEY).toEqual({ kind: "secret", set: false });
   });
 
+  it("shows an OAuth server's sign-in as set or not, and never its tokens", async () => {
+    const oauthServer = {
+      transport: "http",
+      url: "https://mcp.example.test/mcp",
+      headers: {},
+      oauth: { scope: "read", clientId: "client-1", clientSecret: { secret: "mcp.notes.oauth_client_secret" } },
+    };
+    writeFileSync(join(dir, "panel.json"), JSON.stringify({ enabled: [], mcpServers: { notes: oauthServer } }));
+    const client = await start();
+
+    const before = await client.get("/api/mcp-servers");
+    expect(before.body.servers[0].oauth).toEqual({ scope: "read", clientId: "client-1", clientSecret: { kind: "secret", set: false }, signedIn: false });
+
+    store.set(mcpSecretModule("notes"), "oauth_tokens", JSON.stringify({ access_token: "access-abc", refresh_token: SECRET_VALUE }));
+    store.set(mcpSecretModule("notes"), "oauth_client_secret", "shh-client");
+    const after = await client.get("/api/mcp-servers");
+    expect(after.body.servers[0].oauth).toEqual({ scope: "read", clientId: "client-1", clientSecret: { kind: "secret", set: true }, signedIn: true });
+    const text = JSON.stringify(after.body);
+    expect(text).not.toContain("access-abc");
+    expect(text).not.toContain(SECRET_VALUE);
+    expect(text).not.toContain("shh-client");
+  });
+
   it("merges what the runtime reported, and lists entries that failed to parse with their reason", async () => {
     const statusFile = join(dir, "status.json");
     writeFileSync(

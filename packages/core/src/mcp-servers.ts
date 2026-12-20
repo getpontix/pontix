@@ -114,10 +114,33 @@ export interface McpStdioServerConfig extends McpServerCommon {
   readonly env: Readonly<Record<string, McpPlainValue | McpEnvSecret>>;
 }
 
+/**
+ * Marks an http server as one that signs in with OAuth. Everything here is
+ * non-secret except `clientSecret`, which is a reference like any other.
+ *
+ * The tokens and the registered client are never in the config: they live in the
+ * store under the reserved names below, written by the panel (sign-in) and the
+ * runtime (refresh).
+ */
+export interface McpOAuthConfig {
+  /** Space-separated scope tokens to request. Absent: the server's own default. */
+  readonly scope?: string;
+  /** A pre-registered public client id, for a server that offers no dynamic registration. */
+  readonly clientId?: string;
+  /** The secret of that pre-registered client, when it has one. */
+  readonly clientSecret?: McpEnvSecret;
+}
+
 export interface McpHttpServerConfig extends McpServerCommon {
   readonly transport: "http";
   readonly url: string;
   readonly headers: Readonly<Record<string, McpPlainValue | McpHeaderSecret>>;
+  /**
+   * Present when the server signs in with OAuth. Until the runtime implements
+   * the sign-in, a server with `oauth` behaves exactly like one without it: no
+   * `Authorization` header is sent.
+   */
+  readonly oauth?: McpOAuthConfig;
 }
 
 export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig;
@@ -172,6 +195,23 @@ const RESERVED_HEADERS: ReadonlySet<string> = new Set([
   "last-event-id",
 ]);
 
+// Secret names a server reserves for its OAuth sign-in. A header secret may not
+// use them: they hold what the sign-in produced, not something the owner typed.
+
+/** The tokens, as JSON. Written by the panel at sign-in and by the runtime on refresh. */
+export const MCP_OAUTH_TOKENS = "oauth_tokens";
+/** The client registered through dynamic registration, as JSON. */
+export const MCP_OAUTH_CLIENT = "oauth_client";
+/** The secret of a pre-registered client, when the owner supplied one. */
+export const MCP_OAUTH_CLIENT_SECRET = "oauth_client_secret";
+export const MCP_OAUTH_SECRET_NAMES: readonly string[] = [MCP_OAUTH_TOKENS, MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET];
+
+/** One OAuth scope token (RFC 6749 section 3.3): printable ASCII without space, quote or backslash. */
+const SCOPE_TOKEN = "[\\x21\\x23-\\x5B\\x5D-\\x7E]+";
+const OAUTH_SCOPE = new RegExp(`^${SCOPE_TOKEN}(?: ${SCOPE_TOKEN})*$`);
+const OAUTH_CLIENT_ID = /^[\x21-\x7E]{1,512}$/;
+const OAUTH_KEYS: ReadonlySet<string> = new Set(["scope", "clientId", "clientSecret"]);
+
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 /** An RFC 9110 header field name: a token. */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -195,6 +235,27 @@ const LIMIT_BOUNDS = {
 /** The `SecretStore` key for a server's secret. The only place the namespace is spelled. */
 export function mcpSecretKey(serverId: string, name: string): string {
   return `mcp.${serverId}.${name}`;
+}
+
+/** The store keys a server owns for OAuth, whether or not its config writes them down. */
+export function mcpOAuthSecretKeys(serverId: string): string[] {
+  return MCP_OAUTH_SECRET_NAMES.map((name) => mcpSecretKey(serverId, name));
+}
+
+/**
+ * Every store key this server owns: the secrets its env or headers reference,
+ * plus the OAuth ones when it signs in with OAuth. Removing the server forgets
+ * all of them (the panel forgets the whole `mcpSecretModule`).
+ */
+export function mcpServerSecretKeys(serverId: string, config: McpServerConfig): string[] {
+  const keys = new Set<string>();
+  for (const entry of Object.values(config.transport === "http" ? config.headers : config.env)) {
+    if ("secret" in entry) keys.add(entry.secret);
+  }
+  if (config.transport === "http" && config.oauth !== undefined) {
+    for (const key of mcpOAuthSecretKeys(serverId)) keys.add(key);
+  }
+  return [...keys];
 }
 
 /**
@@ -294,10 +355,16 @@ export function validateMcpServer(id: string, raw: unknown): McpServerConfig {
     if (typeof url !== "string") return fail("url must be a string");
     const problem = urlProblem(url);
     if (problem !== undefined) fail(problem);
+    const headers = readReferences(id, raw["headers"], "headers", HEADER_NAME, true, fail) as McpHttpServerConfig["headers"];
+    const oauth = readOAuth(id, raw["oauth"], fail);
+    if (oauth !== undefined && Object.keys(headers).some((name) => name.toLowerCase() === "authorization")) {
+      fail("headers.Authorization cannot be declared when oauth is set: the token comes from the sign-in");
+    }
     return {
       transport: "http",
       url,
-      headers: readReferences(id, raw["headers"], "headers", HEADER_NAME, true, fail) as McpHttpServerConfig["headers"],
+      headers,
+      ...(oauth === undefined ? {} : { oauth }),
       ...common,
     };
   }
@@ -327,6 +394,32 @@ function urlProblem(value: string): string | undefined {
 
 function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+function readOAuth(serverId: string, value: unknown, fail: Fail): McpOAuthConfig | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return fail("oauth must be an object");
+  for (const key of Object.keys(value)) if (!OAUTH_KEYS.has(key)) fail(`oauth.${key} is not a known field`);
+  const { scope, clientId, clientSecret } = value;
+  if (scope !== undefined && (typeof scope !== "string" || scope.length > 1024 || !OAUTH_SCOPE.test(scope))) {
+    fail("oauth.scope must be space-separated scope tokens: printable characters, no quotes or backslashes");
+  }
+  if (clientId !== undefined && (typeof clientId !== "string" || !OAUTH_CLIENT_ID.test(clientId))) {
+    fail("oauth.clientId must be 1 to 512 printable characters without spaces");
+  }
+  let secret: McpEnvSecret | undefined;
+  if (clientSecret !== undefined) {
+    const wanted = mcpSecretKey(serverId, MCP_OAUTH_CLIENT_SECRET);
+    if (!isRecord(clientSecret) || Object.keys(clientSecret).some((key) => key !== "secret") || clientSecret["secret"] !== wanted) {
+      fail(`oauth.clientSecret must be { "secret": "${wanted}" }`);
+    }
+    secret = { secret: wanted };
+  }
+  return {
+    ...(scope === undefined ? {} : { scope: scope as string }),
+    ...(clientId === undefined ? {} : { clientId: clientId as string }),
+    ...(secret === undefined ? {} : { clientSecret: secret }),
+  };
 }
 
 function readTools(value: unknown, fail: Fail): Record<string, boolean> {
@@ -412,6 +505,9 @@ function readReferences(
       fail(`${field}.${name}.secret must be ${mcpSecretKey(serverId, "<name>")}`);
     }
     // Headers only: stdio env secrets keep the wider rule they were stored under.
+    if (field === "headers" && MCP_OAUTH_SECRET_NAMES.includes(mcpSecretName(serverId, secret as string) ?? "")) {
+      fail(`${field}.${name}.secret name is reserved for OAuth sign-in`);
+    }
     if (field === "headers" && !MCP_HEADER_SECRET_NAME.test(mcpSecretName(serverId, secret as string) ?? "")) {
       fail(`${field}.${name}.secret name must start with a letter and use only letters, digits and underscores`);
     }
