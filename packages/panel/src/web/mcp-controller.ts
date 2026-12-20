@@ -298,9 +298,18 @@ export function createMcpController(deps: McpDeps): McpController {
       if (pane.busy.includes(id)) return;
       pane.busy = [...pane.busy, id];
       deps.redraw();
-      const result = await api.startOAuth(id, state.token);
-      pane.busy = pane.busy.filter((busy) => busy !== id);
       const t = deps.t();
+      let result: Awaited<ReturnType<typeof api.startOAuth>>;
+      try {
+        result = await api.startOAuth(id, state.token);
+      } catch {
+        // A failure the call helper did not turn into an answer: free the card and say so.
+        pane.busy = pane.busy.filter((busy) => busy !== id);
+        deps.toast(t.mcp.signInFailed);
+        deps.redraw();
+        return;
+      }
+      pane.busy = pane.busy.filter((busy) => busy !== id);
       if (!result.ok) {
         deps.toast(signInFailureText(t, result.error, result.message));
         deps.redraw();

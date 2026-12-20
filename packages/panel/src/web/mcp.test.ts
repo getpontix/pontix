@@ -1434,6 +1434,17 @@ describe("OAuth: the Sign in action", () => {
     expect(navigate).toHaveBeenCalledWith("https://auth.example.com/authorize?x=1");
     expect(state.mcp.busy).toEqual([]);
   });
+  it("frees the card and says so when the start call fails outright", async () => {
+    const startOAuth = vi.fn(() => Promise.reject(new Error("network down")));
+    const navigate = vi.fn();
+    const toast = vi.fn();
+    const state = oauthState(OAUTH_SERVER);
+    const ctl = createMcpController({ state, api: fakeApi({ startOAuth }), t: () => stringsFor(state), toast, redraw: () => undefined, navigate });
+    await ctl.signIn("notes");
+    expect(state.mcp.busy).toEqual([]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(stringsFor(state).mcp.signInFailed);
+  });
   it("assigns window.location.href by default", async () => {
     const location = { href: "" };
     vi.stubGlobal("window", { location });
