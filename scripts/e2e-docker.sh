@@ -152,8 +152,16 @@ viewer="http://127.0.0.1:$viewer_port/"
 check "sign-in browser returns 401 without credentials" 401 "$(code "$viewer")"
 check "sign-in browser returns 401 with a wrong password" 401 \
   "$(printf 'user = "pontix:wrong-%s"\n' "$$" | code -K - "$viewer")"
-check "sign-in browser returns 200 with the generated password" 200 \
-  "$(printf 'user = "pontix:%s"\n' "$password" | code -K - "$viewer")"
+# The browser image applies the password from the file while it starts, and
+# can report healthy a moment before it does: try again for up to 30 seconds
+# before calling a 401 a failure.
+viewer_code=""
+for _ in $(seq 1 15); do
+  viewer_code="$(printf 'user = "pontix:%s"\n' "$password" | code -K - "$viewer")"
+  [ "$viewer_code" = 200 ] && break
+  sleep 2
+done
+check "sign-in browser returns 200 with the generated password" 200 "$viewer_code"
 
 # ---- A passphrase never reaches the MCP server --------------------------------
 
