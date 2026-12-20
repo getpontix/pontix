@@ -152,8 +152,19 @@ viewer="http://127.0.0.1:$viewer_port/"
 check "sign-in browser returns 401 without credentials" 401 "$(code "$viewer")"
 check "sign-in browser returns 401 with a wrong password" 401 \
   "$(printf 'user = "pontix:wrong-%s"\n' "$$" | code -K - "$viewer")"
-check "sign-in browser returns 200 with the generated password" 200 \
-  "$(printf 'user = "pontix:%s"\n' "$password" | code -K - "$viewer")"
+# The browser image applies the password from the file while it starts, and
+# can report healthy a moment before it does: try again on any answer but 200
+# (or none) for about 30 seconds before calling it a failure. `|| true` keeps a
+# refused connection from ending the script under `set -e`.
+viewer_attempts=15
+viewer_interval=2
+viewer_code=""
+for attempt in $(seq 1 "$viewer_attempts"); do
+  viewer_code="$(printf 'user = "pontix:%s"\n' "$password" | code -K - "$viewer" || true)"
+  [ "$viewer_code" = 200 ] && break
+  [ "$attempt" -lt "$viewer_attempts" ] && sleep "$viewer_interval"
+done
+check "sign-in browser returns 200 with the generated password" 200 "$viewer_code"
 
 # ---- A passphrase never reaches the MCP server --------------------------------
 
