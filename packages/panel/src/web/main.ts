@@ -325,6 +325,9 @@ function syncMcpForm(): void {
   const fields: FormFields = {
     ...(input("id") === null ? {} : { id: input("id")?.value ?? "" }),
     ...(input("url") === null ? {} : { url: input("url")?.value ?? "" }),
+    ...(input("oauthScope") === null ? {} : { oauthScope: input("oauthScope")?.value ?? "" }),
+    ...(input("oauthClientId") === null ? {} : { oauthClientId: input("oauthClientId")?.value ?? "" }),
+    ...(input("oauthSecret") === null ? {} : { oauthSecret: input("oauthSecret")?.value ?? "" }),
     package: input("package")?.value ?? form.package,
     version: input("version")?.value ?? form.version,
     bin: input("bin")?.value ?? form.bin,
@@ -459,6 +462,18 @@ function wireMcp(view: HTMLElement): void {
   }
   for (const radio of view.querySelectorAll<HTMLInputElement>("[data-mcp-transport]")) {
     radio.addEventListener("change", () => mcpPane.setTransport(radio.value === "http" ? "http" : "stdio"));
+  }
+  for (const radio of view.querySelectorAll<HTMLInputElement>("[data-mcp-auth]")) {
+    radio.addEventListener("change", () => mcpPane.setAuth(radio.value === "oauth" ? "oauth" : "headers"));
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-oauth-secret]")) {
+    button.addEventListener("click", () => {
+      const action = attr(button, "data-oauth-secret");
+      mcpPane.setOauthSecret(action === "replace" || action === "clear" ? action : "keep");
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLElement>("[data-mcp-signin]")) {
+    button.addEventListener("click", () => void mcpPane.signIn(attr(button, "data-mcp-signin")));
   }
   for (const box of view.querySelectorAll<HTMLInputElement>("[data-mcp-enable]")) {
     box.addEventListener("change", () => void mcpPane.toggleEnabled(attr(box, "data-mcp-enable"), box.checked));

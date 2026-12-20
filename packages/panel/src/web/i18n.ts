@@ -538,6 +538,30 @@ export interface Strings {
     readonly remoteWarnTitle: string;
     readonly remoteWarn: string;
     readonly remoteAckLabel: string;
+    readonly stateSignInRequired: string;
+    readonly signedIn: string;
+    readonly signIn: string;
+    readonly signInAgain: string;
+    readonly signInAria: string;
+    readonly signInAgainAria: string;
+    readonly signInFailed: string;
+    readonly signInClientNeeded: string;
+    readonly signInDiscoveryFailed: string;
+    readonly signInAddressUnknown: string;
+    readonly testSignInRequired: string;
+    readonly testStoreUnwritable: string;
+    readonly fAuth: string;
+    readonly authHeaders: string;
+    readonly authOauth: string;
+    readonly authOauthHint: string;
+    readonly fOauthScope: string;
+    readonly fOauthScopeHint: string;
+    readonly fOauthClientId: string;
+    readonly fOauthClientIdHint: string;
+    readonly fOauthSecret: string;
+    readonly catOauthHint: string;
+    readonly fOauthSecretHint: string;
+    readonly errHeaderOauth: string;
     readonly errAckRemote: string;
     readonly errUrl: string;
     readonly errUrlSecret: string;
@@ -1427,6 +1451,30 @@ export const STRINGS: Record<Locale, Strings> = {
       remoteWarnTitle: "Your data goes to this service.",
       remoteWarn: "Pontix sends your AI's tool calls, with their arguments, to this service, and passes its tool descriptions and results back to your AI. No code from the service runs on this machine. Add only services you trust with that data.",
       remoteAckLabel: "I understand, and I trust this service",
+      stateSignInRequired: "Sign-in required",
+      signedIn: "Signed in",
+      signIn: "Sign in",
+      signInAgain: "Sign in again",
+      signInAria: "Sign in to {a}",
+      signInAgainAria: "Sign in to {a} again",
+      signInFailed: "Pontix could not start the sign-in. Try again.",
+      signInClientNeeded: "This service does not let Pontix register itself. Add a client ID from the service in Edit.",
+      signInDiscoveryFailed: "Pontix could not find how to sign in to this service.",
+      signInAddressUnknown: "Pontix does not know the address it is reached at, so the service cannot send you back. Open the panel at its own address and try again.",
+      testSignInRequired: "Sign in to this service first.",
+      testStoreUnwritable: "Pontix could not save the new sign-in. Check the data folder is writable.",
+      fAuth: "Authentication",
+      authHeaders: "Headers",
+      authOauth: "Sign in with OAuth",
+      authOauthHint: "After you save, choose Sign in on the server's card to sign in at the service. Headers still work alongside it, except Authorization, which OAuth sets itself.",
+      fOauthScope: "Scope",
+      fOauthScopeHint: "Optional. Leave it empty to use what the service offers by default.",
+      fOauthClientId: "Client ID",
+      fOauthClientIdHint: "Leave the client ID empty to register Pontix with the service automatically.",
+      fOauthSecret: "Client secret",
+      catOauthHint: "After you add it, choose Sign in on its card to sign in to {a}. Pontix registers itself with the service; you type no key.",
+      fOauthSecretHint: "Only if the service gave you one with the client ID. Stored encrypted; never shown again.",
+      errHeaderOauth: "With OAuth, Pontix sends the Authorization header itself. Remove this one.",
       errAckRemote: "Confirm that you trust this service.",
       errUrl: "Enter a full address, such as https://mcp.example.com/mcp.",
       errUrlSecret: "Do not put a user name or password in the address: use a header.",
@@ -2303,6 +2351,30 @@ export const STRINGS: Record<Locale, Strings> = {
       remoteWarnTitle: "Tus datos van a este servicio.",
       remoteWarn: "Pontix envía a este servicio las llamadas de tu IA a sus herramientas, con sus argumentos, y devuelve a tu IA las descripciones de herramientas y los resultados que el servicio responde. Ningún código del servicio se ejecuta en esta máquina. Añade solo servicios en los que confíes con esos datos.",
       remoteAckLabel: "Lo entiendo y confío en este servicio",
+      stateSignInRequired: "Inicio de sesión necesario",
+      signedIn: "Sesión iniciada",
+      signIn: "Iniciar sesión",
+      signInAgain: "Iniciar sesión de nuevo",
+      signInAria: "Iniciar sesión en {a}",
+      signInAgainAria: "Iniciar sesión de nuevo en {a}",
+      signInFailed: "Pontix no pudo iniciar el inicio de sesión. Inténtalo de nuevo.",
+      signInClientNeeded: "Este servicio no deja que Pontix se registre solo. Añade en Editar un ID de cliente que te dé el servicio.",
+      signInDiscoveryFailed: "Pontix no pudo averiguar cómo iniciar sesión en este servicio.",
+      signInAddressUnknown: "Pontix no sabe en qué dirección se accede a él, así que el servicio no puede devolverte. Abre el panel en su propia dirección e inténtalo de nuevo.",
+      testSignInRequired: "Inicia sesión en este servicio primero.",
+      testStoreUnwritable: "Pontix no pudo guardar el nuevo inicio de sesión. Comprueba que la carpeta de datos permita escribir.",
+      fAuth: "Autenticación",
+      authHeaders: "Cabeceras",
+      authOauth: "Iniciar sesión con OAuth",
+      authOauthHint: "Tras guardar, elige Iniciar sesión en la tarjeta del servidor para entrar en el servicio. Las cabeceras siguen funcionando a su lado, salvo Authorization, que pone OAuth.",
+      fOauthScope: "Ámbito (scope)",
+      fOauthScopeHint: "Opcional. Déjalo vacío para usar lo que el servicio ofrece por defecto.",
+      fOauthClientId: "ID de cliente",
+      fOauthClientIdHint: "Deja el ID de cliente vacío para que Pontix se registre solo en el servicio.",
+      fOauthSecret: "Secreto de cliente",
+      catOauthHint: "Tras añadirlo, elige Iniciar sesión en su tarjeta para entrar en {a}. Pontix se registra solo en el servicio; no escribes ninguna clave.",
+      fOauthSecretHint: "Solo si el servicio te dio uno con el ID de cliente. Se guarda cifrado y no se vuelve a mostrar.",
+      errHeaderOauth: "Con OAuth, Pontix envía él mismo la cabecera Authorization. Quita esta.",
       errAckRemote: "Confirma que confías en este servicio.",
       errUrl: "Escribe una dirección completa, como https://mcp.example.com/mcp.",
       errUrlSecret: "No pongas usuario ni contraseña en la dirección: usa una cabecera.",

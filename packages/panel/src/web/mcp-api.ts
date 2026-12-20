@@ -47,6 +47,8 @@ export interface McpApi {
   startTest(id: string, token: string | null): Promise<McpResult<{ runId: string; state: string }>>;
   testResult(id: string, token: string | null): Promise<McpResult<McpTestAnswer>>;
   saveTools(id: string, body: Record<string, unknown>, token: string | null): Promise<McpResult<{ server: McpServerView }>>;
+  /** Asks for the address of the service's sign-in page, for a server that signs in with OAuth. */
+  startOAuth(id: string, token: string | null): Promise<McpResult<{ authorizationUrl: string }>>;
 }
 
 export const mcpApi: McpApi = {
@@ -58,4 +60,5 @@ export const mcpApi: McpApi = {
   startTest: (id, token) => call("POST", `${member(id)}/test`, token, {}),
   testResult: (id, token) => call("GET", `${member(id)}/test`, token),
   saveTools: (id, body, token) => call("PUT", `${member(id)}/tools`, token, body),
+  startOAuth: (id, token) => call("POST", `${member(id)}/oauth/start`, token, {}),
 };

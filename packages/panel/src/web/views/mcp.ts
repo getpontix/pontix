@@ -40,8 +40,15 @@ import { stringsFor, type AppState } from "../state.js";
 
 const LAMPS: Readonly<Record<string, "live" | "bad" | "dark">> = { ready: "live", unavailable: "bad", starting: "dark", stopped: "dark" };
 
+/** Whether an OAuth server has no sign-in to use: none yet, or the runtime says it was refused or has expired. */
+function needsSignIn(server: McpServerView): boolean {
+  return server.oauth !== undefined && (!server.oauth.signedIn || server.status?.problemCode === "sign_in_required");
+}
+
 /** How a server's state reads: from what `pontix serve` reported, else from whether it is switched on. */
-function stateOf(t: Strings["mcp"], server: McpServerView): { label: string; lamp: "live" | "bad" | "dark" } {
+function stateOf(t: Strings["mcp"], server: McpServerView): { label: string; lamp: "live" | "bad" | "dark" | "warn" } {
+  // Nothing else matters until the owner signs in: the server cannot work without it.
+  if (needsSignIn(server)) return { label: t.stateSignInRequired, lamp: "warn" };
   const live = server.status;
   if (live === undefined) return { label: server.enabled ? t.stateNotReported : t.stateOff, lamp: "dark" };
   const labels: Readonly<Record<string, string>> = { ready: t.stateReady, starting: t.stateStarting, unavailable: t.stateUnavailable, stopped: t.stateStopped };
@@ -156,6 +163,41 @@ function formButtons(t: Strings["mcp"], form: McpForm): string {
   );
 }
 
+/** The client secret of an OAuth sign-in: whether one is saved, with Replace and Remove, or an empty password box. */
+function oauthSecretMarkup(t: Strings["mcp"], form: McpForm): string {
+  const saved = form.original?.oauth?.clientSecret.set === true;
+  const label = `<span class="k" id="mcp-oauth-secret-label">${esc(t.fOauthSecret)}</span>`;
+  const button = (action: string, text: string) => `<button type="button" class="quiet narrow" data-oauth-secret="${action}">${esc(text)}</button>`;
+  if (saved && form.oauthSecretAction === "keep") {
+    return `<div class="kv">${label}<div class="envrow"><span class="set">${esc(t.envIsSet)}</span>${button("replace", t.envReplace)}${button("clear", t.envClear)}</div></div>`;
+  }
+  if (saved && form.oauthSecretAction === "clear") {
+    return `<div class="kv">${label}<div class="envrow"><span class="faint">${esc(t.envWillRemove)}</span>${button("keep", t.envUndo)}</div></div>`;
+  }
+  const invalid = form.errors["oauthSecret"] === undefined ? "" : ' aria-invalid="true" aria-describedby="mcp-err-oauthSecret"';
+  return (
+    `<div class="kv"><label class="k" for="mcp-f-oauthSecret">${esc(t.fOauthSecret)} <span class="faint">${esc(t.catOptional)}</span></label>` +
+    `<input id="mcp-f-oauthSecret" data-mcp-f="oauthSecret" type="password" autocomplete="new-password" spellcheck="false" value="${esc(form.oauthSecret)}"${invalid}>` +
+    `${saved ? button("keep", t.cancel) : ""}${fieldError(t, form, "oauthSecret")}<span class="hint inline">${esc(t.fOauthSecretHint)}</span></div>`
+  );
+}
+
+/** How a remote server authenticates: its headers, or a sign-in with OAuth (the headers stay available either way). */
+function authMarkup(t: Strings["mcp"], form: McpForm): string {
+  const radio = (value: "headers" | "oauth", label: string) =>
+    `<label class="check"><input type="radio" name="mcp-auth" data-mcp-auth="${value}" value="${value}"${form.auth === value ? " checked" : ""}> ${esc(label)}</label>`;
+  return (
+    `<div class="kv"><span class="k" id="mcp-auth-label">${esc(t.fAuth)}</span>` +
+    `<div role="radiogroup" aria-labelledby="mcp-auth-label" class="transports">${radio("headers", t.authHeaders)}${radio("oauth", t.authOauth)}</div></div>` +
+    (form.auth === "oauth"
+      ? `<p class="hint">${esc(t.authOauthHint)}</p>` +
+        textField(t, form, "oauthScope", t.fOauthScope, form.oauthScope, "", t.fOauthScopeHint) +
+        textField(t, form, "oauthClientId", t.fOauthClientId, form.oauthClientId, "", t.fOauthClientIdHint) +
+        oauthSecretMarkup(t, form)
+      : "")
+  );
+}
+
 function formMarkup(state: AppState, form: McpForm): string {
   if (form.catalog !== null) return catalogFormMarkup(state, form, form.catalog);
   const t = stringsFor(state).mcp;
@@ -169,6 +211,7 @@ function formMarkup(state: AppState, form: McpForm): string {
     `<label class="check"><input type="radio" name="mcp-transport" data-mcp-transport="${value}" value="${value}"${form.transport === value ? " checked" : ""}${add ? "" : " disabled"}> ${esc(label)}</label>`;
   const settings = remote
     ? field("url", t.fUrl, form.url, ' placeholder="https://mcp.example.com/mcp"', t.fUrlHint) +
+      authMarkup(t, form) +
       `<fieldset class="envset"><legend>${esc(t.fHeaders)}</legend><p class="hint inline">${esc(t.fHeadersHint)}</p>${rows === "" ? `<p class="hint inline">${esc(t.hNone)}</p>` : rows}` +
       `<datalist id="mcp-prefix-options"><option value="Bearer "></option></datalist>` +
       `<button type="button" class="quiet narrow" data-env-add>${esc(t.hAdd)}</button></fieldset>` +
@@ -241,6 +284,7 @@ function catalogFormMarkup(state: AppState, form: McpForm, entry: CatalogEntry):
     (form.refusal === null ? "" : `<p class="note" role="alert">${esc(form.refusal.message)}</p>`) +
     textField(t, form, "id", t.fId, form.id, ' maxlength="40"', t.fIdHint) +
     askedFields(entry).map((field) => catalogField(state, form, field)).join("") +
+    (entry.transport === "http" && entry.oauth !== undefined ? `<p class="hint">${esc(fmt(t.catOauthHint, { a: entry.title }))}</p>` : "") +
     ackMarkup(t, form) +
     formButtons(t, form) +
     `</form>`
@@ -428,6 +472,13 @@ function testMarkup(state: AppState, server: McpServerView, test: McpTestState):
 
 // -- List -------------------------------------------------------------------------
 
+/** Sign in (a primary action while there is no sign-in) or Sign in again (quiet, once there is one). */
+function signInButton(t: Strings["mcp"], server: McpServerView, signedOut: boolean, busy: boolean): string {
+  const id = esc(server.id);
+  const label = signedOut ? t.signIn : t.signInAgain;
+  return `<button type="button" class="${signedOut ? "primary" : "quiet"} narrow" data-mcp-signin="${id}"${busy ? " disabled" : ""} aria-label="${esc(fmt(signedOut ? t.signInAria : t.signInAgainAria, { a: server.id }))}">${esc(label)}</button>`;
+}
+
 function card(state: AppState, server: McpServerView): string {
   const t = stringsFor(state).mcp;
   const form = state.mcp.form;
@@ -439,6 +490,8 @@ function card(state: AppState, server: McpServerView): string {
   const tools = live?.toolCount ?? 0;
   const busy = state.mcp.busy.includes(server.id);
   const needs = live?.needsConsent ?? [];
+  const oauth = server.oauth;
+  const signedOut = needsSignIn(server);
   // Only a card with something to fold gets a clickable header; the folded state lives in the pane so it survives a redraw.
   const hasDetail = editing || test !== undefined;
   const folded = hasDetail && state.mcp.collapsed.includes(server.id);
@@ -450,6 +503,7 @@ function card(state: AppState, server: McpServerView): string {
     `<label class="switch" aria-label="${esc(fmt(t.enableAria, { a: server.id }))}">` +
     `<input type="checkbox" data-mcp-enable="${id}"${server.enabled ? " checked" : ""}${busy ? " disabled" : ""}><span class="track"></span><span class="knob"></span></label></div>` +
     (live === undefined ? "" : `<p class="mmeta">${esc(fmt(tools === 1 ? t.toolsOne : t.toolsMany, { n: tools }))}</p>`) +
+    (oauth === undefined || signedOut ? "" : `<p class="mmeta"><span class="set">${esc(t.signedIn)}</span></p>`) +
     (live?.problem === undefined ? "" : `<p class="note">${esc(live.problem)}</p>`) +
     (live?.listing === undefined ? "" : `<p class="note">${esc(fmt(t.listingProblem, { a: live.listing }))}</p>`) +
     (needs.length === 0
@@ -457,7 +511,7 @@ function card(state: AppState, server: McpServerView): string {
       : `<p class="note" role="status">${esc(fmt(t.needsConsent, { a: needs.join(", ") }))}</p>`) +
     (editing && !folded && form !== null
       ? formMarkup(state, form)
-      : `<div class="macts"><button type="button" class="quiet narrow" data-mcp-edit="${id}">${esc(t.edit)}</button>` +
+      : `<div class="macts">${oauth === undefined ? "" : signInButton(t, server, signedOut, busy)}<button type="button" class="quiet narrow" data-mcp-edit="${id}">${esc(t.edit)}</button>` +
         `<button type="button" class="quiet narrow" data-mcp-test="${id}"${test?.phase === "running" ? " disabled" : ""}>${esc(t.test)}</button>` +
         `<button type="button" class="quiet narrow" data-mcp-remove="${id}" aria-label="${esc(fmt(t.removeAria, { a: server.id }))}">${esc(t.remove)}</button></div>`) +
     (test === undefined || folded ? "" : testMarkup(state, server, test)) +

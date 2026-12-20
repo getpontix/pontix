@@ -47,6 +47,14 @@ The panel keeps a short catalog of servers it knows. Picking an entry means you 
 
 **GitHub** is a remote entry: GitHub hosts the server at `https://api.githubcopilot.com/mcp/`, so nothing is installed here and you tick the acknowledgement that your AI's calls are sent to GitHub. You only give a personal access token (a classic one with the `repo`, `read:org` and `read:user` scopes, or a fine-grained one with read access to the repositories you choose; an organization may need to approve it). The entry limits the server to the `repos`, `issues`, `pull_requests` and `users` toolsets to keep the tool list short; you can change that afterwards with **Edit**, in the `X-MCP-Toolsets` header.
 
+**Notion** is a remote entry that signs in with OAuth instead of a token: Notion hosts the server at `https://mcp.notion.com/mcp` ([source](https://developers.notion.com/docs/mcp)), nothing is installed here, and the form asks for nothing secret. To add it:
+
+1. Choose **Notion** in the catalog, tick the acknowledgement that your AI's calls are sent to Notion, and save. The server starts switched off and its card reads **Sign-in required**.
+2. Choose **Sign in** on the card. This tab goes to Notion's own page: approve there, and Notion sends you back to the panel, which saves the sign-in. The card then reads **Signed in**.
+3. Choose **Test connection**, pick the tools as for any server, and switch it on.
+
+Pontix registers itself with Notion the first time, so there is no client ID to create.
+
 **Hostinger** has three entries, **Hostinger DNS**, **Hostinger Domains** and **Hostinger VPS**, so your AI only sees the part of your account you pick. All three run `@hostinger/mcp` ([source](https://github.com/hostinger/mcp)); the catalog names which of the package's executables to run (the entry's `bin`). **Todoist** runs `@todoist/mcp` ([source](https://github.com/todoist/todoist-mcp)). Each is a stdio server, installed and pinned like Dokploy; see [Walkthrough: Hostinger and Todoist](#walkthrough-hostinger-and-todoist).
 
 ### Custom server (advanced)
@@ -85,7 +93,7 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - Pontix sets some headers itself, and refuses them as yours: `Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and `Last-Event-Id`.
 - Pontix scrubs a secret's value from its own errors and logs, both alone and with its prefix.
 
-**OAuth.** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can carry an `oauth` object to say so. The panel signs in (below; its button follows in a later release) and `pontix serve` keeps the sign-in alive:
+**OAuth.** Some hosted servers take a sign-in instead of a token in a header. In the custom form, set **Authentication** to *Sign in with OAuth*; an `http` server in `panel.json` then carries an `oauth` object. The form has three optional fields: **Scope**, **Client ID** (leave it empty to let Pontix register itself with the service) and **Client secret** (stored encrypted; an existing one shows `set`, with Replace and Remove). Headers stay available next to OAuth, except `Authorization`, which the form refuses. Editing a server and switching back to *Headers* removes its sign-in. The panel signs in (below) and `pontix serve` keeps the sign-in alive:
 
 - It connects with the stored access token and, when the server stops accepting it, refreshes it with the stored refresh token and keeps the new tokens. Only `pontix serve` refreshes (some services revoke the whole sign-in if an old refresh token is used twice), one request at a time per server.
 - With no stored sign-in, or when the service revokes it (`invalid_grant`, or a 401 right after a refresh), the server shows **Sign-in required** (`sign_in_required`) and its tools are unavailable. It is not retried by itself; it starts as soon as a sign-in is saved. A refresh that fails because the service or the network is down is retried like any other failure, and keeps the sign-in.
@@ -98,7 +106,7 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - Unknown keys inside `oauth` are refused, and so is an `Authorization` header on the same server: the token comes from the sign-in.
 - The names `oauth_tokens`, `oauth_client` and `oauth_client_secret` are reserved for the sign-in and cannot be a header secret. Removing the server forgets them with the rest of its secrets.
 
-**Signing in from the panel.** `POST /api/mcp-servers/<id>/oauth/start` (signed in to the panel, with the CSRF header) answers `{ "authorizationUrl": "..." }`; you open it, approve on the service's own page, and the service sends your browser back to the panel, which saves the sign-in. The runtime picks it up within a couple of seconds.
+**Signing in from the panel.** A server that signs in with OAuth shows **Sign-in required** (with an amber light) and a **Sign in** button until it has a sign-in, and again when the service revokes it or it expires and cannot be refreshed. To reconnect, choose **Sign in** (or, from **Signed in**, the quiet **Sign in again**): this tab goes to the service, you approve, and you come back to the panel. The button can answer with a short message instead of leaving the page: *This service does not let Pontix register itself* (`oauth_client_needed`: add a client ID in **Edit**), *Pontix could not find how to sign in to this service* (`oauth_discovery_failed`: check the address), or that Pontix does not know the address it is reached at (`address_unknown`: see below). **Test connection** on a server without a sign-in says *Sign in to this service first*. Behind it, `POST /api/mcp-servers/<id>/oauth/start` (signed in to the panel, with the CSRF header) answers `{ "authorizationUrl": "..." }`; you open it, approve on the service's own page, and the service sends your browser back to the panel, which saves the sign-in. The runtime picks it up within a couple of seconds.
 
 - **Where the service sends you back.** To the panel's `/oauth/callback`: `PONTIX_PANEL_PUBLIC_URL` plus that path when it is set, else the panel's own loopback address. When the panel sits behind a proxy or on another machine, set `PONTIX_PANEL_PUBLIC_URL` to the address your browser uses for it, or the service will send you somewhere the panel cannot answer. The browser does the redirect, so a private address works.
 - **How Pontix finds the service.** It reads the server's protected resource metadata (RFC 9728) and then the authorization server's metadata, and asks for a token for that resource (RFC 8707) with PKCE (S256). If the answer names its issuer (RFC 9207), it must be the one the sign-in started with.
@@ -206,5 +214,4 @@ Removing a server deletes its config and its secrets. Its install directory is l
 
 ## Not supported yet
 
-- **A sign-in button in the panel.** The sign-in itself works (see above); the buttons and the form for it follow.
 - **Resources, prompts and sampling.** Pontix passes through tools only.
