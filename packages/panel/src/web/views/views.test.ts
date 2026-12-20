@@ -669,6 +669,16 @@ describe("connector names in the panel's language", () => {
     expect(view("fuel")).toContain('data-id="fuel"');
     expect(view("zzz")).not.toContain('data-id="fuel"');
   });
+
+  it("finds a tile whatever the accents and case of the search", () => {
+    // The shared matcher folds accents, so the connector catalogue does too, not only the MCP one.
+    const entry: CatalogItem = { id: "masmovil", name: "Línea Móvil", category: "telecom", status: "installable", package: "@pontix/adapter-masmovil", installed: false };
+    const view = (q: string): string => catalogView(state({ modules: [], catalog: [entry], catalogQuery: q }));
+
+    expect(view("linea movil")).toContain('data-id="masmovil"');
+    expect(view("LÍNEA")).toContain('data-id="masmovil"');
+    expect(view("lineas")).not.toContain('data-id="masmovil"');
+  });
 });
 
 describe("the catalogue as tiles to search and narrow", () => {

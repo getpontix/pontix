@@ -664,6 +664,9 @@ export interface Strings {
     readonly removeInvalidBody: string;
     readonly chooserTitle: string;
     readonly chooserHint: string;
+    readonly catalogSearch: string;
+    readonly catalogSearchPlaceholder: string;
+    readonly catalogNoMatch: string;
     readonly chooserPick: string;
     readonly chooserPickAria: string;
     readonly chooserSource: string;
@@ -760,6 +763,9 @@ export interface Strings {
     readonly messaging: string;
     readonly jobs: string;
     readonly developer: string;
+    readonly infrastructure: string;
+    readonly search: string;
+    readonly productivity: string;
     readonly other: string;
   };
   readonly sourceKinds: {
@@ -1545,6 +1551,9 @@ export const STRINGS: Record<Locale, Strings> = {
       removeBody: "This deletes its configuration and the secrets stored for it. The installed files stay on disk.",
       removeInvalidBody: "This deletes the unreadable entry from panel.json.",
       chooserTitle: "Choose a server to add",
+      catalogSearch: "Search the catalog",
+      catalogSearchPlaceholder: "name, description, id or package",
+      catalogNoMatch: "No catalog entry matches. Try another word or pick All; you can still add a server by hand below.",
       chooserHint: "Pick a service from the list and fill in only what is yours, such as a URL and a key. Pontix already knows the program and its exact version, or the service's address.",
       chooserPick: "Choose",
       chooserPickAria: "Add {a}",
@@ -1632,7 +1641,8 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermarket", marketplace: "marketplace", sport: "sport",
       telco: "telco", delivery: "delivery", utility: "utility",
-      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", developer: "developer", other: "other",
+      transport: "transport", calendar: "calendar", messaging: "messaging", jobs: "jobs", developer: "developer", infrastructure: "infrastructure",
+      search: "search", productivity: "productivity", other: "other",
     },
     statusPlanned: "requests captured, adapter not built",
     statusInstallable: "built, not installed — add it with:",
@@ -2416,6 +2426,9 @@ export const STRINGS: Record<Locale, Strings> = {
       removeBody: "Esto borra su configuración y los secretos guardados para él. Los archivos instalados se quedan en disco.",
       removeInvalidBody: "Esto borra la entrada ilegible de panel.json.",
       chooserTitle: "Elige un servidor para añadir",
+      catalogSearch: "Buscar en el catálogo",
+      catalogSearchPlaceholder: "nombre, descripción, id o paquete",
+      catalogNoMatch: "Ninguna entrada del catálogo coincide. Prueba con otra palabra o elige Todos; abajo puedes añadir un servidor a mano.",
       chooserHint: "Elige un servicio de la lista y rellena solo lo tuyo, como una URL y una clave. Pontix ya conoce el programa y su versión exacta, o la dirección del servicio.",
       chooserPick: "Elegir",
       chooserPickAria: "Añadir {a}",
@@ -2504,7 +2517,8 @@ export const STRINGS: Record<Locale, Strings> = {
     categories: {
       supermarket: "supermercado", marketplace: "compraventa", sport: "deporte",
       telco: "telecomunicaciones", delivery: "reparto", utility: "suministros",
-      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", developer: "desarrollo", other: "otros",
+      transport: "transporte", calendar: "calendario", messaging: "mensajería", jobs: "empleo", developer: "desarrollo", infrastructure: "infraestructura",
+      search: "búsqueda", productivity: "productividad", other: "otros",
     },
     statusPlanned: "peticiones capturadas, adaptador sin construir",
     statusInstallable: "construido, sin instalar — añádelo con:",

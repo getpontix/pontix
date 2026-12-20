@@ -7,8 +7,13 @@
  * either; picking an entry and filling in what is theirs (a URL, a key) saves the
  * same server the custom form would, with the integrity already pinned.
  *
+
  * Types and data only: nothing here reaches the server's modules.
  */
+
+// A type, so nothing of core is bundled into the page. It is the connectors' own category
+// type: one vocabulary, so a chip and its label mean the same on both catalogs.
+import type { AdapterCategory } from "@pontix/core";
 
 export interface CatalogText {
   readonly en: string;
@@ -54,6 +59,8 @@ interface CatalogBase {
   readonly id: string;
   readonly title: string;
   readonly description: CatalogText;
+  /** Which group of the catalog it is listed under; the same set the connectors use. */
+  readonly category: AdapterCategory;
   /** Where the program's or the service's source and documentation live. */
   readonly source: string;
 }
@@ -89,6 +96,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "dokploy",
     title: "Dokploy",
+    category: "infrastructure",
     description: {
       en: "Manage your Dokploy projects, applications, compose stacks, domains and deployments from your AI.",
       es: "Gestiona desde tu IA los proyectos, aplicaciones, stacks de compose, dominios y despliegues de tu Dokploy.",
@@ -172,6 +180,7 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
     id: "github",
     title: "GitHub",
+    category: "developer",
     transport: "http",
     description: {
       en: "Lets your AI read and work with your GitHub repositories, issues and pull requests. It is limited to the repos, issues, pull_requests and users toolsets to keep the tool list short.",

@@ -546,6 +546,10 @@ export interface McpPane {
   tests: Record<string, McpTestState>;
   pickers: Record<string, McpPicker>;
   dialog: McpDialog | null;
+  /** The catalog chip that is pressed; null is "All". Narrows the catalog only, never the installed servers. */
+  category: string | null;
+  /** What the catalog's search box holds. Narrows the catalog only, like the chips. */
+  query: string;
   /** Servers whose switch is being changed. */
   busy: readonly string[];
 }
@@ -577,5 +581,5 @@ export function catalogInstalled(entry: CatalogEntry, servers: readonly McpServe
 }
 
 export function emptyPane(): McpPane {
-  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, busy: [] };
+  return { list: null, failed: false, form: null, tests: {}, pickers: {}, dialog: null, category: null, query: "", busy: [] };
 }

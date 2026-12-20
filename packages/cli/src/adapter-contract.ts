@@ -254,6 +254,9 @@ const CATEGORIES: Readonly<Record<AdapterCategory, true>> = {
   messaging: true,
   jobs: true,
   developer: true,
+  infrastructure: true,
+  search: true,
+  productivity: true,
   other: true,
 };
 

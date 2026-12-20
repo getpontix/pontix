@@ -1,3 +1,4 @@
+import { ADAPTER_CATEGORIES } from "@pontix/cli/dist/adapter-contract.js";
 import { describe, expect, it } from "vitest";
 import { format, LOCALES, STRINGS, type Strings } from "./i18n.js";
 
@@ -48,6 +49,19 @@ describe("the string tables", () => {
         expect(read(STRINGS[locale], path).trim(), `${locale}.${path}`).not.toBe("");
       }
     }
+  });
+
+  it("labels every category a connector may declare, in every language", () => {
+    // `Strings.categories` is typed by hand, so a category added to core compiles here
+    // without a label and the chip would show its raw slug. The contract's list is the
+    // one core's type is checked against, which makes it the right thing to compare with.
+    for (const locale of LOCALES) {
+      expect(Object.keys(STRINGS[locale].categories).sort(), locale).toEqual([...ADAPTER_CATEGORIES].sort());
+    }
+    expect(STRINGS.en.categories.infrastructure).toBe("infrastructure");
+    expect(STRINGS.es.categories.infrastructure).toBe("infraestructura");
+    expect(STRINGS.es.categories.search).toBe("búsqueda");
+    expect(STRINGS.es.categories.productivity).toBe("productividad");
   });
 
   it("uses the same placeholders in every language", () => {

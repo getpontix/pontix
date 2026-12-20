@@ -1,3 +1,4 @@
+import { ADAPTER_CATEGORIES } from "@pontix/cli/dist/adapter-contract.js";
 import { describe, expect, it } from "vitest";
 import { MCP_CATALOG, askedFields, catalogEntry } from "./mcp-catalog.js";
 import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID, headerSecretName, urlProblem } from "./mcp-types.js";
@@ -10,6 +11,17 @@ describe("the MCP catalog", () => {
   it("is not empty and has unique ids", () => {
     expect(MCP_CATALOG.length).toBeGreaterThan(0);
     expect(new Set(MCP_CATALOG.map((entry) => entry.id)).size).toBe(MCP_CATALOG.length);
+  });
+
+  it("gives every entry a category the connectors know", () => {
+    // The field is typed from core, but the page bundles only the type; this is what ties
+    // the entries to the list the CLI contract enforces, so a chip always has a label.
+    for (const entry of MCP_CATALOG) expect(ADAPTER_CATEGORIES, entry.id).toContain(entry.category);
+  });
+
+  it("files Dokploy under infrastructure and GitHub under developer", () => {
+    expect(catalogEntry("dokploy")?.category).toBe("infrastructure");
+    expect(catalogEntry("github")?.category).toBe("developer");
   });
 
   it("includes Dokploy, pinned", () => {
