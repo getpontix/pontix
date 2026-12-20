@@ -1,7 +1,8 @@
-import { PontixError, type Logger, type McpHttpServerConfig } from "@pontix/core";
+import { PontixError, mcpSecretKey, type Logger, type McpHttpServerConfig } from "@pontix/core";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpLaunchError } from "./stdio.js";
+import { StoredOAuthProvider, type McpOAuthStore } from "./oauth.js";
 import { StdioSupervisor, type PreparedLaunch, type StdioSupervisorOptions } from "./supervisor.js";
 
 /**
@@ -61,12 +62,18 @@ export function noRedirectFetch(fetchImpl: typeof fetch = fetch): typeof fetch {
 export interface HttpConnectionOptions {
   /** Injected so tests can watch what is sent. Defaults to the global `fetch`. */
   readonly fetch?: typeof fetch;
+  /**
+   * Where a server that signs in with OAuth keeps its tokens, and the only
+   * thing the runtime may write there. Without one the stored tokens are read
+   * and never refreshed, which is what a one-off check from the panel wants.
+   */
+  readonly oauthStore?: McpOAuthStore;
 }
 
 /** Resolves the headers and returns how to connect. Throws `McpLaunchError`, which is not retried, when a header cannot be built. */
 export async function prepareHttpConnection(
   serverId: string,
-  config: Pick<McpHttpServerConfig, "url" | "headers">,
+  config: Pick<McpHttpServerConfig, "url" | "headers" | "oauth">,
   resolveSecret: ResolveSecret,
   options: HttpConnectionOptions = {},
 ): Promise<HttpConnection> {
@@ -96,6 +103,17 @@ export async function prepareHttpConnection(
   }
   const url = new URL(config.url);
   const fetchImpl = noRedirectFetch(options.fetch);
+  if (config.oauth !== undefined) {
+    const store = options.oauthStore ?? {
+      read: (name: string) => resolveSecret(mcpSecretKey(serverId, name)),
+    };
+    // Live: a refresh adds the new tokens, so what a server echoes back is still scrubbed.
+    const live = [...secrets];
+    const provider = new StoredOAuthProvider({ serverId, url, config: config.oauth, headers, store, baseFetch: fetchImpl, secrets: live });
+    // Nothing to present means no request: the owner has to sign in first.
+    await provider.preflight();
+    return { makeTransport: () => provider.makeTransport(), secrets: live };
+  }
   return {
     // The SDK's class declares `sessionId: string | undefined` where `Transport` has an optional one.
     makeTransport: () => new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: fetchImpl }) as Transport,
@@ -107,6 +125,8 @@ export interface HttpServerDeps {
   readonly logger: Pick<Logger, "info" | "warn">;
   readonly resolveSecret: ResolveSecret;
   readonly connection?: HttpConnectionOptions;
+  /** The one place this server's OAuth tokens may be written (see `McpOAuthStore`). */
+  readonly oauthStore?: McpOAuthStore;
   readonly supervisor?: Partial<Pick<StdioSupervisorOptions, "client" | "timers" | "now" | "createClient" | "initialBackoffMs" | "maxBackoffMs">>;
 }
 
@@ -116,6 +136,9 @@ export function createHttpSupervisor(serverId: string, config: McpHttpServerConf
     serverId,
     logger: deps.logger,
     ...deps.supervisor,
-    prepare: (): Promise<PreparedLaunch> => prepareHttpConnection(serverId, config, deps.resolveSecret, deps.connection),
+    prepare: (): Promise<PreparedLaunch> => prepareHttpConnection(serverId, config, deps.resolveSecret, {
+        ...deps.connection,
+        ...(deps.oauthStore === undefined ? {} : { oauthStore: deps.oauthStore }),
+      }),
   });
 }

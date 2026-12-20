@@ -2,6 +2,7 @@ import { PontixError, type Logger, type McpStdioServerConfig } from "@pontix/cor
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { UpstreamClient, type UpstreamClientOptions } from "./client.js";
 import { installStdioServer, nodeMismatchMessage, type InstallOptions, type InstalledServer } from "./install.js";
+import { McpLaunchError } from "./launch-error.js";
 import { prepareStdioLaunch, type StdioLaunchOptions } from "./stdio.js";
 
 /**
@@ -160,6 +161,13 @@ export class StdioSupervisor {
           if (generation !== this.generation || this.current !== client) return;
           this.current = undefined;
           this.fail(generation, token, new PontixError("upstream_unavailable", "The connection to the server dropped.", { adapterId: this.options.serverId }), true);
+        },
+        onSignInRequired: () => {
+          if (generation !== this.generation || this.current !== client) return;
+          const lost = client;
+          this.current = undefined;
+          this.fail(generation, token, new McpLaunchError("sign_in_required", "Sign-in required: sign in to this server from the Pontix panel."), false);
+          void lost?.close();
         },
         onError: (error) => this.options.logger.warn("mcp server transport error", { server: this.options.serverId, code: error.code, message: error.message }),
       };

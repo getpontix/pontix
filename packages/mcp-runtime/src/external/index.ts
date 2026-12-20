@@ -57,6 +57,7 @@ export {
 export {
   ExternalHub,
   mcpSecretResolver,
+  mcpOAuthStore,
   externalSupervisors,
   type ExternalHubDeps,
   type ExternalServerStatus,

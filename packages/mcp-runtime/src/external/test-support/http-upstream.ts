@@ -25,6 +25,8 @@ export interface HttpUpstreamOptions {
   readonly location?: string;
   /** Refuses a request whose Authorization header is not exactly this, with a 401. */
   readonly requireAuthorization?: string;
+  /** Answers a request itself when it returns true, before anything else; for a test that needs its own routes or checks. */
+  readonly intercept?: (req: IncomingMessage, res: ServerResponse, origin: string) => boolean;
 }
 
 export interface HttpUpstream {
@@ -36,8 +38,10 @@ export interface HttpUpstream {
 
 export async function startHttpUpstream(options: HttpUpstreamOptions = {}): Promise<HttpUpstream> {
   const received: ReceivedRequest[] = [];
+  let origin = "";
   const server: Server = createServer((req, res) => {
     received.push({ method: req.method ?? "", url: req.url ?? "", headers: req.headers });
+    if (options.intercept?.(req, res, origin) === true) return;
     if (options.status !== undefined) {
       res.writeHead(options.status, options.location === undefined ? {} : { location: options.location });
       res.end();
@@ -78,7 +82,7 @@ export async function startHttpUpstream(options: HttpUpstreamOptions = {}): Prom
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  const origin = `http://127.0.0.1:${port}`;
+  origin = `http://127.0.0.1:${port}`;
   return {
     url: `${origin}/mcp`,
     origin,
