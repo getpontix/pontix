@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MCP_OAUTH_CLIENT, MCP_OAUTH_CLIENT_SECRET, MCP_OAUTH_TOKENS, SecretStore, mcpSecretModule, type McpHttpServerConfig } from "@pontix/core";
@@ -201,13 +201,32 @@ describe("a remote server that signs in with OAuth", () => {
     expect(saved()).toMatchObject({ refresh_token: "rt-2" });
   });
 
-  it("does not erase a sign-in the panel saved while this connection hit a terminal 401", async () => {
+  it("does not erase a sign-in the panel saved between the failure and the forget", async () => {
+    let panelWrites: (() => void) | undefined;
+    const { fake, store, supervisor, saved } = await rig({
+      wrapStore: (inner) => ({
+        ...inner,
+        forgetTokens: (expected) => {
+          panelWrites?.();
+          inner.forgetTokens!(expected);
+        },
+      }),
+    });
+    await supervisor.start();
+    const connected = supervisor.client!;
+    panelWrites = () =>
+      store.set(mcpSecretModule(ID), MCP_OAUTH_TOKENS, JSON.stringify({ access_token: "panel-new", token_type: "Bearer", refresh_token: "panel-rt", issuer: fake.authOrigin }));
+    fake.expireAccessToken();
+    fake.revokeGrant();
+    await connected.callTool("read", {}, { mayWrite: false }).catch(() => undefined);
+
+    expect(saved()).toMatchObject({ access_token: "panel-new", refresh_token: "panel-rt" });
+  });
+
+  it("forgets tokens it adopted from the store when the service rejects them", async () => {
     const { fake, store, supervisor, saved } = await rig();
     await supervisor.start();
-    expect(supervisor.status.state).toBe("ready");
     const connected = supervisor.client!;
-
-    // The panel signs in again; this connection still has the old grant in mind.
     store.set(
       mcpSecretModule(ID),
       MCP_OAUTH_TOKENS,
@@ -217,7 +236,36 @@ describe("a remote server that signs in with OAuth", () => {
     fake.revokeGrant();
     await connected.callTool("read", {}, { mayWrite: false }).catch(() => undefined);
 
-    expect(saved()).toMatchObject({ access_token: "panel-new", refresh_token: "panel-rt" });
+    expect(saved()).toBeUndefined();
+    await vi.waitFor(() => expect(supervisor.status.error?.code).toBe("sign_in_required"));
+  });
+
+  it("resumes from memory in a rebuilt supervisor with a new store view, without replaying the spent token", async () => {
+    const { fake, options, supervisor } = await rig({
+      fake: { accessToken: "expired" },
+      wrapStore: (store) => ({
+        ...store,
+        updateTokens: () => {
+          throw new Error("lock timeout");
+        },
+      }),
+    });
+    await supervisor.start();
+    expect(supervisor.status.error?.code).toBe("store_unwritable");
+    await supervisor.stop();
+
+    const rebuilt = createHttpSupervisor(ID, httpConfig({ url: fake.mcp.url, oauth: {} }), {
+      logger: quiet(),
+      resolveSecret: () => undefined,
+      oauthStore: mcpOAuthStore(options, () => false)(ID)!,
+    });
+    cleanups.push(() => rebuilt.stop());
+    fake.expireAccessToken();
+    await rebuilt.start();
+
+    expect(rebuilt.status.state).toBe("ready");
+    expect(fake.revoked()).toBe(false);
+    expect(fake.tokenCalls.map((call) => call.form.get("refresh_token"))).toEqual(["rt-0", "rt-1"]);
   });
 
   it("keeps the sign-in and fails retryably when the token endpoint goes down while connected", async () => {
@@ -377,6 +425,19 @@ describe("mcpOAuthStore", () => {
     view.forgetTokens!("t1");
     expect(store.get(mcpSecretModule(ID), MCP_OAUTH_TOKENS)).toBeUndefined();
     expect(store.get(mcpSecretModule(ID), MCP_OAUTH_CLIENT)).toBe("{}");
+  });
+
+  it("does not touch the secrets file when the tokens are not the ones to forget", () => {
+    const { options, store } = opened();
+    store.set(mcpSecretModule(ID), MCP_OAUTH_TOKENS, "current");
+    const view = mcpOAuthStore(options, () => false)(ID)!;
+    const before = [readFileSync(options.secretsPath), statSync(options.secretsPath).mtimeMs] as const;
+
+    view.forgetTokens!("an older value");
+
+    expect(readFileSync(options.secretsPath).equals(before[0])).toBe(true);
+    expect(statSync(options.secretsPath).mtimeMs).toBe(before[1]);
+    expect(store.get(mcpSecretModule(ID), MCP_OAUTH_TOKENS)).toBe("current");
   });
 
   it("gives nothing to a server whose id is a connector's", () => {

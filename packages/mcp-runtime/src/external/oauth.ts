@@ -41,6 +41,8 @@ export interface McpOAuthStore {
   read(name: string): string | undefined | Promise<string | undefined>;
   /** Replaces `oauth_tokens` with what `decide` returns, deciding from what is stored at that moment. */
   updateTokens?(decide: (current: string | undefined) => string): void;
+  /** Names this server's store in this process (its file and module), for state that must outlive one view of it. */
+  readonly pendingKey?: string;
   /** Forgets `oauth_tokens` only while it still holds `expected`: a sign-in saved meanwhile is not erased. */
   forgetTokens?(expected: string | undefined): void;
 }
@@ -60,8 +62,12 @@ function signInRequired(): McpLaunchError {
 
 type StoredTokens = OAuthTokens & { obtained_at?: number };
 
-/** Refreshed tokens that could not be written, per store, with the stored value they replace. See `saveTokens`. */
-const unsaved = new WeakMap<McpOAuthStore, { basedOn: string | undefined; tokens: StoredTokens }>();
+/**
+ * Refreshed tokens that could not be written, with the stored value they replace, for the whole
+ * process and keyed by server (`McpOAuthStore.pendingKey`, else `mcp.<id>`): a supervisor rebuilt
+ * on a config change, or any other view of the same store, must find them too. See `saveTokens`.
+ */
+const unsaved = new Map<string, { basedOn: string | undefined; tokens: StoredTokens }>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -154,11 +160,13 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   /** Why a refresh did not happen when the reason was the network or the authorization server, not a refusal. */
   private refreshFailure: Error | undefined;
   private readonly now: () => number;
+  private readonly pendingKey: string;
   /** The raw `oauth_tokens` this connection last read at the start or wrote itself: what its terminal failures may forget. */
   private knownRaw: string | undefined;
 
   constructor(private readonly input: OAuthConnectionInput) {
     this.now = input.now ?? Date.now;
+    this.pendingKey = input.store.pendingKey ?? `mcp.${input.serverId}`;
   }
 
   get redirectUrl(): string {
@@ -190,12 +198,14 @@ export class StoredOAuthProvider implements OAuthClientProvider {
   async tokens(): Promise<OAuthTokens | undefined> {
     const raw = await this.input.store.read(MCP_OAUTH_TOKENS);
     let stored = parseStoredTokens(raw);
-    const pending = unsaved.get(this.input.store);
+    // Whatever is stored now is what this connection uses from here on, so it is what a terminal failure forgets.
+    this.knownRaw = raw;
+    const pending = unsaved.get(this.pendingKey);
     if (pending !== undefined) {
       // A refresh whose result could not be written: the stored refresh token is spent, so
       // the newest tokens in memory are the ones to use, until something else is stored.
       if (raw === pending.basedOn) stored = pending.tokens;
-      else unsaved.delete(this.input.store);
+      else unsaved.delete(this.pendingKey);
     }
     if (stored === undefined) return undefined;
     this.remember(stored.access_token, stored.refresh_token);
@@ -234,13 +244,13 @@ export class StoredOAuthProvider implements OAuthClientProvider {
       // that cannot be written. The next attempt, once the secrets file changes, resumes
       // from the memory copy and tries to save it again.
       const kept = written ?? parseStoredTokens(JSON.stringify({ ...tokens, obtained_at: this.now() }));
-      if (kept !== undefined) unsaved.set(this.input.store, { basedOn: before ?? this.knownRaw, tokens: kept });
+      if (kept !== undefined) unsaved.set(this.pendingKey, { basedOn: before ?? this.knownRaw, tokens: kept });
       const failure = new McpLaunchError("store_unwritable", "The refreshed sign-in could not be saved to the credential store. Pontix keeps it in memory; fix the store and it is saved again.");
       // The SDK calls this inside the refresh it swallows errors from; the next hook it reaches says why.
       this.refreshFailure = failure;
       throw failure;
     }
-    unsaved.delete(this.input.store);
+    unsaved.delete(this.pendingKey);
     this.knownRaw = json;
   }
 
@@ -279,7 +289,7 @@ export class StoredOAuthProvider implements OAuthClientProvider {
 
   /** Only the tokens this connection used: a sign-in the panel saved since is somebody else's. */
   forgetTokens(): void {
-    unsaved.delete(this.input.store);
+    unsaved.delete(this.pendingKey);
     this.input.store.forgetTokens?.(this.knownRaw);
   }
 

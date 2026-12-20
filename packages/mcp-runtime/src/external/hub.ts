@@ -669,6 +669,7 @@ export function mcpOAuthStore(
       return store;
     };
     return {
+      pendingKey: `${options.secretsPath ?? ""}\0${module}`,
       read: (name) => (OAUTH_READABLE.includes(name) ? openStore(options).source?.get(module, name) : undefined),
       updateTokens: (decide) => {
         writable().update(module, undefined, (read) => ({ set: { [MCP_OAUTH_TOKENS]: decide(read(MCP_OAUTH_TOKENS)) }, forget: [] }));
@@ -676,7 +677,9 @@ export function mcpOAuthStore(
       forgetTokens: (expected) => {
         const { secretsPath } = options;
         if (secretsPath === undefined || !SecretStore.exists(secretsPath)) return;
-        // Decided under the store's lock, from what is stored at that moment.
+        // A write that changes nothing still changes the file, and a changed file restarts the servers waiting on it.
+        if (openStore(options).source?.get(module, MCP_OAUTH_TOKENS) !== expected) return;
+        // Decided again under the store's lock, from what is stored at that moment.
         writable().update(module, undefined, (read) => ({ set: {}, forget: read(MCP_OAUTH_TOKENS) === expected ? [MCP_OAUTH_TOKENS] : [] }));
       },
     };
