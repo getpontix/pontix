@@ -427,6 +427,12 @@ describe("catalog and form", () => {
     form.values["DOKPLOY_TOOL_PRESET"] = "deploy";
     expect((addBody(form)["env"] as Record<string, unknown>)["DOKPLOY_TOOL_PRESET"]).toEqual({ value: "deploy" });
   });
+  it("sends a catalog entry's bin, and leaves it out for an entry without one", () => {
+    const form = catalogForm(dokploy);
+    expect(catalogBody(form, dokploy)).not.toHaveProperty("bin");
+    const several = { ...dokploy, bin: "tool-dns" };
+    expect(catalogBody(form, several)).toMatchObject({ package: "@dokploy/mcp", bin: "tool-dns" });
+  });
   it("saving posts that body through the existing add call and closes the form", async () => {
     const add = vi.fn().mockResolvedValue({ ok: true, value: { server: { ...SERVER, id: "dokploy" } } });
     const { ctl, state } = controller(fakeApi({ add }));
@@ -447,6 +453,13 @@ describe("catalog and form", () => {
     const html = mcpView(state);
     expect(html).not.toContain("Pin this integrity");
     expect(html).not.toContain("data-pin=");
+  });
+  it("shows the Node notice after a test only when the package declared another Node", () => {
+    const state = stateWith();
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: { ...DONE, nodeMismatch: { required: ">=24", running: "22.22.1" } }, pinning: false };
+    expect(mcpView(state)).toContain("declares Node &gt;=24, and Pontix runs Node 22.22.1");
+    state.mcp.tests["docs"] = { phase: "done", runId: "r", outcome: DONE, pinning: false };
+    expect(mcpView(state)).not.toContain("declares Node");
   });
   it("GitHub: the card shows the address, the form asks only for the token and uses the data acknowledgement", () => {
     const { ctl, state } = controller(fakeApi());

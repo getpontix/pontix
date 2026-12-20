@@ -1,7 +1,7 @@
 import { ADAPTER_CATEGORIES } from "@pontix/cli/dist/adapter-contract.js";
 import { describe, expect, it } from "vitest";
 import { MCP_CATALOG, askedFields, catalogEntry } from "./mcp-catalog.js";
-import { ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID, headerSecretName, urlProblem } from "./mcp-types.js";
+import { BIN_NAME, ENV_NAME, EXACT_VERSION, PACKAGE_NAME, SERVER_ID, headerSecretName, urlProblem } from "./mcp-types.js";
 
 const MCP_HEADER_SECRET_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const RESERVED = ["host", "content-length", "content-type", "accept", "connection", "transfer-encoding", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
@@ -37,6 +37,41 @@ describe("the MCP catalog", () => {
     expect(github.url).toBe("https://api.githubcopilot.com/mcp/");
     expect(github.headers.find((header) => header.name === "X-MCP-Toolsets")?.value).toBe("repos,issues,pull_requests,users");
     expect(github.headers.map((header) => header.name.toLowerCase())).not.toContain("x-mcp-readonly");
+  });
+
+  describe("the Hostinger and Todoist entries", () => {
+    const stdio = (id: string) => {
+      const entry = catalogEntry(id);
+      if (entry === undefined || entry.transport === "http") throw new Error(`${id} is not a stdio entry`);
+      return entry;
+    };
+
+    it("run one of Hostinger's executables each, at one pinned release", () => {
+      const bins = { "hostinger-dns": "hostinger-dns-mcp", "hostinger-domains": "hostinger-domains-mcp", "hostinger-vps": "hostinger-vps-mcp" };
+      for (const [id, bin] of Object.entries(bins)) {
+        const entry = stdio(id);
+        expect([entry.package, entry.version, entry.bin]).toEqual(["@hostinger/mcp", "12.4.2", bin]);
+        expect(entry.integrity).toBe("sha512-H1zONnhKjBWT2iLtQnckJ61DsS2Qu2VHOU6XYyLTaaGnTZsHuOavqLimKoJ7c28sd3aYrrnXUPBx0bGON07evA==");
+      }
+    });
+
+    it("ask for the Hostinger token as the only, required, secret setting, never a deprecated name", () => {
+      for (const id of ["hostinger-dns", "hostinger-domains", "hostinger-vps"]) {
+        const { env } = stdio(id);
+        expect(env).toHaveLength(1);
+        expect(env[0]).toMatchObject({ name: "HOSTINGER_API_TOKEN", kind: "secret", required: true });
+        expect(env.map((field) => field.name)).not.toContain("API_TOKEN");
+        expect(env.map((field) => field.name)).not.toContain("APITOKEN");
+      }
+    });
+
+    it("run Todoist's stdio executable with its key as the only setting", () => {
+      const todoist = stdio("todoist");
+      expect([todoist.package, todoist.version, todoist.bin]).toEqual(["@todoist/mcp", "26.1.0", "todoist-mcp"]);
+      expect(todoist.integrity).toBe("sha512-d6DjI/pnyXJcAVuAm16APPRuVC9jV2kYISPHJrOhRcM1XvM3GZHpRRfyXVAOeTCVnN77Fs4YnImp3pvWUhVY9A==");
+      expect(todoist.env).toHaveLength(1);
+      expect(todoist.env[0]).toMatchObject({ name: "TODOIST_API_KEY", kind: "secret", required: true });
+    });
   });
 
   for (const entry of MCP_CATALOG) {
@@ -83,6 +118,9 @@ describe("the MCP catalog", () => {
       it("pins an exact version and a sha512 integrity", () => {
         expect(entry.version).toMatch(EXACT_VERSION);
         expect(entry.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
+      });
+      it("names a bin the server accepts, when it names one", () => {
+        if (entry.bin !== undefined) expect(entry.bin).toMatch(BIN_NAME);
       });
       it("has a title, a source URL and a description in both languages", () => {
         expect(entry.title).not.toBe("");

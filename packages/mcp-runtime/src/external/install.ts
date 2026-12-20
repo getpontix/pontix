@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
+import { nodeRangeAllows } from "./node-range.js";
 
 /**
  * Installs the exact version of an npm package that an external stdio MCP
@@ -113,6 +114,8 @@ export interface InstallOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Test seams: run between the steps of an install, to force an interleaving. */
   readonly hooks?: { readonly beforeRename?: () => Promise<void>; readonly afterPublish?: () => Promise<void> };
+  /** The Node version `engines.node` is checked against. Defaults to the running one; a test seam. */
+  readonly nodeVersion?: string;
 }
 
 export interface InstalledServer {
@@ -127,6 +130,23 @@ export interface InstalledServer {
   readonly integrity: string;
   /** True when a completed install was found and npm did not run. */
   readonly reused: boolean;
+  /**
+   * Set when the package declares `engines.node` and the running Node is outside
+   * it. A notice, never a refusal: a package may declare more than it needs.
+   */
+  readonly nodeMismatch?: NodeMismatch | undefined;
+}
+
+export interface NodeMismatch {
+  /** The range the package declares, as written. */
+  readonly required: string;
+  /** The Node that is running. */
+  readonly running: string;
+}
+
+/** The text of the notice, for the logs and for the owner's test result. */
+export function nodeMismatchMessage(packageName: string, mismatch: NodeMismatch): string {
+  return `${packageName} declares Node ${mismatch.required} but Pontix runs Node ${mismatch.running}. It may still work; if it does not, this is why.`;
 }
 
 interface Marker {
@@ -181,7 +201,7 @@ async function install(request: InstallRequest, options: InstallOptions): Promis
   if (existing !== undefined) {
     // The pin may have been added or changed since this install was made.
     await rejectIfPinned(request, existing.integrity, finalDir);
-    return { ...(await resolveEntry(finalDir, request)), integrity: existing.integrity, reused: true };
+    return { ...(await resolveEntry(finalDir, request, options.nodeVersion)), integrity: existing.integrity, reused: true };
   }
 
   await mkdir(base, { recursive: true, mode: PRIVATE_DIR });
@@ -203,7 +223,7 @@ async function install(request: InstallRequest, options: InstallOptions): Promis
     const integrity = await observedIntegrity(staging, request.package);
     if (request.integrity !== undefined && request.integrity !== integrity) throw mismatch(request, integrity);
     // Resolved before the marker: an install that cannot be run is not complete.
-    await resolveEntry(staging, request);
+    await resolveEntry(staging, request, options.nodeVersion);
     const marker: Marker = { package: request.package, version: request.version, integrity };
     await writeFile(join(staging, MARKER), `${JSON.stringify(marker)}\n`);
 
@@ -218,7 +238,7 @@ async function install(request: InstallRequest, options: InstallOptions): Promis
     throw new McpInstallError("install_incomplete", "The install finished but is not complete: its marker or package could not be read back.");
   }
   if (outcome === "existing") await rejectIfPinned(request, done.integrity, finalDir);
-  return { ...(await resolveEntry(finalDir, request)), integrity: done.integrity, reused: outcome === "existing" };
+  return { ...(await resolveEntry(finalDir, request, options.nodeVersion)), integrity: done.integrity, reused: outcome === "existing" };
 }
 
 function isExistsError(error: unknown): boolean {
@@ -361,11 +381,12 @@ async function observedIntegrity(dir: string, pkg: string): Promise<string> {
 async function resolveEntry(
   dir: string,
   request: InstallRequest,
-): Promise<Pick<InstalledServer, "dir" | "entry" | "command" | "args">> {
+  nodeVersion: string = process.versions.node,
+): Promise<Pick<InstalledServer, "dir" | "entry" | "command" | "args" | "nodeMismatch">> {
   const pkgDir = join(dir, "node_modules", ...request.package.split("/"));
-  let manifest: { bin?: unknown };
+  let manifest: { bin?: unknown; engines?: unknown };
   try {
-    manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { bin?: unknown };
+    manifest = JSON.parse(await readFile(join(pkgDir, "package.json"), "utf8")) as { bin?: unknown; engines?: unknown };
   } catch {
     throw new McpInstallError("bin_missing", `${request.package} has no readable package.json after install.`);
   }
@@ -403,9 +424,18 @@ async function resolveEntry(
   if (!entry.startsWith(root + sep)) {
     throw new McpInstallError("bin_unsafe", `The executable "${chosen}" of ${request.package} points outside its install; refusing to run it.`);
   }
+  const nodeMismatch = engineMismatch(manifest.engines, nodeVersion);
   return (await isNodeScript(entry))
-    ? { dir: root, entry, command: process.execPath, args: [entry] }
-    : { dir: root, entry, command: entry, args: [] };
+    ? { dir: root, entry, command: process.execPath, args: [entry], nodeMismatch }
+    : { dir: root, entry, command: entry, args: [], nodeMismatch };
+}
+
+/** The declared `engines.node` when the running Node is outside it; nothing when it fits or cannot be read. */
+function engineMismatch(engines: unknown, running: string): NodeMismatch | undefined {
+  const range = engines !== null && typeof engines === "object" ? (engines as { node?: unknown }).node : undefined;
+  if (typeof range !== "string") return undefined;
+  // Third-party text that reaches a log line and the owner's screen: bounded.
+  return nodeRangeAllows(range, running) === false ? { required: range.slice(0, 80), running } : undefined;
 }
 
 /** A `.js` file, or one whose shebang names node (npm bins often have no extension). */

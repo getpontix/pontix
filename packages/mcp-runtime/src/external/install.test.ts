@@ -28,10 +28,11 @@ interface FakeOptions {
   readonly files?: Record<string, string>;
   readonly fail?: number;
   readonly pkg?: string;
+  readonly engines?: unknown;
 }
 
 /** Plays npm: writes what a real install would leave, without touching the network. */
-function fakeNpm({ integrity = INTEGRITY, bin = { tool: "bin/tool.js" }, files = { "bin/tool.js": "console.log(1)\n" }, fail, pkg = "some-mcp" }: FakeOptions = {}): FakeNpm {
+function fakeNpm({ integrity = INTEGRITY, bin = { tool: "bin/tool.js" }, files = { "bin/tool.js": "console.log(1)\n" }, fail, pkg = "some-mcp", engines }: FakeOptions = {}): FakeNpm {
   const calls: FakeNpm["calls"] = [];
   const run: CommandRunner = async (command, args, { cwd, env }) => {
     calls.push({ command, args, cwd, env });
@@ -39,7 +40,7 @@ function fakeNpm({ integrity = INTEGRITY, bin = { tool: "bin/tool.js" }, files =
     if (args[0] === "ci" && !existsSync(join(cwd, "package-lock.json"))) return { code: 1, stderr: "npm ci needs a lockfile" };
     const pkgDir = join(cwd, "node_modules", ...pkg.split("/"));
     await mkdir(pkgDir, { recursive: true });
-    await writeFile(join(pkgDir, "package.json"), JSON.stringify({ name: pkg, bin }));
+    await writeFile(join(pkgDir, "package.json"), JSON.stringify({ name: pkg, bin, ...(engines === undefined ? {} : { engines }) }));
     for (const [path, body] of Object.entries(files)) {
       await mkdir(join(pkgDir, path, ".."), { recursive: true });
       await writeFile(join(pkgDir, path), body);
@@ -124,6 +125,35 @@ describe("installStdioServer", () => {
     expect(npm.calls[1]!.args).toContain("--ignore-scripts");
     expect(again.reused).toBe(false);
     expect(await readFile(join(root, "dokploy", "1.0.0", ".pontix-install.json"), "utf8")).toContain(INTEGRITY);
+  });
+
+  describe("engines.node", () => {
+    it("reports a package that declares a newer Node than the one running, and still installs it", async () => {
+      const npm = fakeNpm({ engines: { node: ">=24" } });
+      const result = await installStdioServer(request(), { rootDir: root, run: npm.run, nodeVersion: "22.22.1" });
+      expect(result.nodeMismatch).toEqual({ required: ">=24", running: "22.22.1" });
+      expect(existsSync(result.entry)).toBe(true);
+      // A completed install that is found again says the same: the notice is not only for the first start.
+      const again = await installStdioServer(request(), { rootDir: root, run: npm.run, nodeVersion: "22.22.1" });
+      expect(again.reused).toBe(true);
+      expect(again.nodeMismatch).toEqual({ required: ">=24", running: "22.22.1" });
+    });
+    it("says nothing when the running Node fits, or the package declares none", async () => {
+      const fits = await installStdioServer(request(), { rootDir: root, run: fakeNpm({ engines: { node: ">=20" } }).run, nodeVersion: "22.22.1" });
+      expect(fits.nodeMismatch).toBeUndefined();
+      const none = await installStdioServer(request({ serverId: "other" }), { rootDir: root, run: fakeNpm().run, nodeVersion: "22.22.1" });
+      expect(none.nodeMismatch).toBeUndefined();
+    });
+    it("says nothing about a range it cannot read, or an engines field of the wrong shape", async () => {
+      for (const [i, engines] of [{ node: "18 - 20" }, { node: 24 }, "node", null].entries()) {
+        const result = await installStdioServer(request({ serverId: `odd-${i}` }), { rootDir: root, run: fakeNpm({ engines }).run, nodeVersion: "22.22.1" });
+        expect(result.nodeMismatch).toBeUndefined();
+      }
+    });
+    it("cuts a very long declared range", async () => {
+      const result = await installStdioServer(request(), { rootDir: root, run: fakeNpm({ engines: { node: `>=99${" ".repeat(200)}` } }).run, nodeVersion: "22.22.1" });
+      expect(result.nodeMismatch?.required.length).toBeLessThanOrEqual(80);
+    });
   });
 
   it("does not trust a half-written install: no marker means npm runs", async () => {

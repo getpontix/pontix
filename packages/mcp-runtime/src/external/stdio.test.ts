@@ -210,4 +210,30 @@ describe("createStdioSupervisor", () => {
     await supervisor.stop();
     expect(supervisor.client).toBeUndefined();
   });
+
+  it("logs a notice, and still starts, when the package declares another Node", async () => {
+    const warn = vi.fn();
+    const supervisor = createStdioSupervisor(
+      "fixture",
+      { transport: "stdio", enabled: true, tools: {}, package: "env-fixture", version: "1.0.0", env: {} },
+      {
+        rootDir: root,
+        logger: { info: () => undefined, warn },
+        resolveSecret: () => undefined,
+        install: async () => ({
+          dir: root,
+          entry: script,
+          command: process.execPath,
+          args: [script],
+          integrity: "sha512-x",
+          reused: true,
+          nodeMismatch: { required: ">=24", running: "22.22.1" },
+        }),
+      },
+    );
+    await supervisor.start();
+    expect(supervisor.status.state).toBe("ready");
+    expect(warn).toHaveBeenCalledWith("mcp server package declares another Node", expect.objectContaining({ server: "fixture", message: expect.stringContaining(">=24") }));
+    await supervisor.stop();
+  });
 });

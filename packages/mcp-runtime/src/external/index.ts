@@ -12,6 +12,7 @@ export {
   McpInstallError,
   installStdioServer,
   mcpServersDir,
+  nodeMismatchMessage,
   runCommand,
   serverDir,
   type CommandResult,
@@ -20,6 +21,7 @@ export {
   type InstallRequest,
   type InstalledServer,
   type McpInstallErrorKind,
+  type NodeMismatch,
 } from "./install.js";
 export {
   createHttpSupervisor,

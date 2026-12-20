@@ -79,6 +79,12 @@ export interface StdioCatalogEntry extends CatalogBase {
   readonly version: string;
   /** `npm view <package>@<version> dist.integrity`. */
   readonly integrity: string;
+  /**
+   * Which executable to run, for a package that ships several (`@hostinger/mcp`
+   * has one per service). Without it the installer refuses to guess. Saved as the
+   * server's `bin`, so it is checked there as the custom form's is.
+   */
+  readonly bin?: string;
   readonly env: readonly CatalogEnvField[];
 }
 
@@ -91,6 +97,22 @@ export function askedFields(entry: CatalogEntry): readonly CatalogEnvField[] {
     .filter((header) => header.kind === "secret")
     .map((header) => ({ name: header.name, kind: "secret" as const, required: header.required, label: header.label, hint: header.hint }));
 }
+
+/**
+ * The one setting every Hostinger entry asks for. Required on purpose: without a
+ * token the package opens an OAuth flow in a browser, which has no place in a
+ * server process. The deprecated API_TOKEN and APITOKEN names are not offered.
+ */
+const HOSTINGER_TOKEN: CatalogEnvField = {
+  name: "HOSTINGER_API_TOKEN",
+  kind: "secret",
+  required: true,
+  label: { en: "Hostinger API token", es: "Token de API de Hostinger" },
+  hint: {
+    en: "In hPanel, open your profile's API section and create a token. A Hostinger token has no scopes: it can do everything your account can, so only the tools you switch on limit what your AI does. Stored encrypted; never shown again.",
+    es: "En hPanel, abre la sección de API de tu perfil y crea un token. Un token de Hostinger no tiene permisos acotados: puede hacer todo lo que puede tu cuenta, así que solo las herramientas que actives limitan lo que hace tu IA. Se guarda cifrado y no se vuelve a mostrar.",
+  },
+};
 
 export const MCP_CATALOG: readonly CatalogEntry[] = [
   {
@@ -207,6 +229,90 @@ export const MCP_CATALOG: readonly CatalogEntry[] = [
         required: true,
         label: { en: "Toolsets", es: "Conjuntos de herramientas" },
         hint: { en: "Fixed by this entry; edit the server afterwards to change it.", es: "Lo fija esta entrada; edita el servidor después para cambiarlo." },
+      },
+    ],
+  },
+  {
+    id: "hostinger-dns",
+    title: "Hostinger DNS",
+    category: "infrastructure",
+    description: {
+      en: "Read the DNS records and snapshots of your Hostinger domains from your AI. Write and destructive tools stay off until you confirm them.",
+      es: "Consulta desde tu IA los registros DNS y las instantáneas de tus dominios de Hostinger. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
+    },
+    source: "https://github.com/hostinger/mcp",
+    package: "@hostinger/mcp",
+    version: "12.4.2",
+    integrity: "sha512-H1zONnhKjBWT2iLtQnckJ61DsS2Qu2VHOU6XYyLTaaGnTZsHuOavqLimKoJ7c28sd3aYrrnXUPBx0bGON07evA==",
+    // The package ships 18 executables, one per Hostinger service; each exposes the same seven tools
+    // over only that service's operations. Without a name the installer refuses to pick one.
+    bin: "hostinger-dns-mcp",
+    env: [
+      HOSTINGER_TOKEN,
+    ],
+  },
+  {
+    id: "hostinger-domains",
+    title: "Hostinger Domains",
+    category: "infrastructure",
+    description: {
+      en: "Read your Hostinger domain portfolio, availability, WHOIS contacts and forwarding from your AI. Write and destructive tools stay off until you confirm them.",
+      es: "Consulta desde tu IA tu cartera de dominios de Hostinger, su disponibilidad, los contactos WHOIS y los reenvíos. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
+    },
+    source: "https://github.com/hostinger/mcp",
+    package: "@hostinger/mcp",
+    version: "12.4.2",
+    integrity: "sha512-H1zONnhKjBWT2iLtQnckJ61DsS2Qu2VHOU6XYyLTaaGnTZsHuOavqLimKoJ7c28sd3aYrrnXUPBx0bGON07evA==",
+    // The package ships 18 executables, one per Hostinger service; each exposes the same seven tools
+    // over only that service's operations. Without a name the installer refuses to pick one.
+    bin: "hostinger-domains-mcp",
+    env: [
+      HOSTINGER_TOKEN,
+    ],
+  },
+  {
+    id: "hostinger-vps",
+    title: "Hostinger VPS",
+    category: "infrastructure",
+    description: {
+      en: "Read your Hostinger virtual machines, backups, firewalls and actions from your AI. Write and destructive tools stay off until you confirm them.",
+      es: "Consulta desde tu IA tus máquinas virtuales de Hostinger, sus copias de seguridad, cortafuegos y acciones. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes.",
+    },
+    source: "https://github.com/hostinger/mcp",
+    package: "@hostinger/mcp",
+    version: "12.4.2",
+    integrity: "sha512-H1zONnhKjBWT2iLtQnckJ61DsS2Qu2VHOU6XYyLTaaGnTZsHuOavqLimKoJ7c28sd3aYrrnXUPBx0bGON07evA==",
+    // The package ships 18 executables, one per Hostinger service; each exposes the same seven tools
+    // over only that service's operations. Without a name the installer refuses to pick one.
+    bin: "hostinger-vps-mcp",
+    env: [
+      HOSTINGER_TOKEN,
+    ],
+  },
+  {
+    id: "todoist",
+    title: "Todoist",
+    category: "productivity",
+    description: {
+      en: "Read your Todoist tasks, projects, labels and comments from your AI. Write and destructive tools stay off until you confirm them. Its tool list is large (55 tools).",
+      es: "Consulta desde tu IA tus tareas, proyectos, etiquetas y comentarios de Todoist. Las herramientas que escriben o borran siguen desactivadas hasta que las confirmes. Su lista de herramientas es grande (55).",
+    },
+    source: "https://github.com/todoist/todoist-mcp",
+    package: "@todoist/mcp",
+    version: "26.1.0",
+    integrity: "sha512-d6DjI/pnyXJcAVuAm16APPRuVC9jV2kYISPHJrOhRcM1XvM3GZHpRRfyXVAOeTCVnN77Fs4YnImp3pvWUhVY9A==",
+    // The package also ships an HTTP server bin; this runs the stdio one.
+    bin: "todoist-mcp",
+    env: [
+      {
+        name: "TODOIST_API_KEY",
+        kind: "secret",
+        required: true,
+        label: { en: "Todoist API token", es: "Token de API de Todoist" },
+        hint: {
+          en: "In Todoist: Settings, Integrations, Developer, copy your API token. It acts as you, with access to everything in your account. Stored encrypted; never shown again.",
+          es: "En Todoist: Ajustes, Integraciones, Desarrollador, copia tu token de API. Actúa como tú, con acceso a todo lo de tu cuenta. Se guarda cifrado y no se vuelve a mostrar.",
+        },
       },
     ],
   },

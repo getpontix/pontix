@@ -629,6 +629,7 @@ export interface Strings {
     readonly integrity: string;
     readonly integrityPinned: string;
     readonly integrityObserved: string;
+    readonly testNodeMismatch: string;
     readonly pin: string;
     readonly pinned: string;
     readonly pickerTitle: string;
@@ -1517,6 +1518,7 @@ export const STRINGS: Record<Locale, Strings> = {
       integrity: "Integrity",
       integrityPinned: "pinned",
       integrityObserved: "not pinned. Observed {a}",
+      testNodeMismatch: "This package declares Node {a}, and Pontix runs Node {b}. It connected and answered, so it works here; if it misbehaves later, this is the first thing to know.",
       pin: "Pin this integrity",
       pinned: "Integrity pinned.",
       pickerTitle: "Tools to expose",
@@ -2392,6 +2394,7 @@ export const STRINGS: Record<Locale, Strings> = {
       integrity: "Integridad",
       integrityPinned: "fijada",
       integrityObserved: "sin fijar. Observada {a}",
+      testNodeMismatch: "Este paquete declara Node {a} y Pontix ejecuta Node {b}. Se conectó y respondió, así que aquí funciona; si más adelante falla, esto es lo primero que debes saber.",
       pin: "Fijar esta integridad",
       pinned: "Integridad fijada.",
       pickerTitle: "Herramientas a exponer",

@@ -63,7 +63,7 @@ export const EXACT_VERSION =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 export const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
 export const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
-const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** An RFC 9110 header field name, as the server's rule reads it. */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** What the secret store can hold as a name, once a header's hyphens are read as underscores. */
@@ -362,6 +362,7 @@ export function catalogBody(form: McpForm, entry: CatalogEntry): Record<string, 
     package: entry.package,
     version: entry.version,
     integrity: entry.integrity,
+    ...(entry.bin === undefined ? {} : { bin: entry.bin }),
     ...(Object.keys(env).length === 0 ? {} : { env }),
   };
 }
