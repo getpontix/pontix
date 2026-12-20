@@ -190,6 +190,9 @@ importers:
 
   packages/panel:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.0
+        version: 1.32.0(zod@4.6.7)
       '@pontix/core':
         specifier: workspace:^
         version: link:../core

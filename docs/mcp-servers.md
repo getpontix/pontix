@@ -85,11 +85,11 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - Pontix sets some headers itself, and refuses them as yours: `Host`, `Content-Length`, `Content-Type`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and `Last-Event-Id`.
 - Pontix scrubs a secret's value from its own errors and logs, both alone and with its prefix.
 
-**OAuth.** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can carry an `oauth` object to say so. Signing in from the panel follows in a later release; this is what `pontix serve` already does once a sign-in is stored:
+**OAuth.** Some hosted servers take a sign-in instead of a token in a header. An `http` server in `panel.json` can carry an `oauth` object to say so. The panel signs in (below; its button follows in a later release) and `pontix serve` keeps the sign-in alive:
 
 - It connects with the stored access token and, when the server stops accepting it, refreshes it with the stored refresh token and keeps the new tokens. Only `pontix serve` refreshes (some services revoke the whole sign-in if an old refresh token is used twice), one request at a time per server.
 - With no stored sign-in, or when the service revokes it (`invalid_grant`, or a 401 right after a refresh), the server shows **Sign-in required** (`sign_in_required`) and its tools are unavailable. It is not retried by itself; it starts as soon as a sign-in is saved. A refresh that fails because the service or the network is down is retried like any other failure, and keeps the sign-in.
-- Pontix never opens a browser, registers a client or asks for a sign-in on its own, and the runtime writes only the `oauth_tokens` secret.
+- `pontix serve` never opens a browser, registers a client or asks for a sign-in on its own, and writes only the `oauth_tokens` secret. Signing in is the panel's job.
 - Your own `headers` go to the server's address only, never to the service's sign-in or token endpoints, and redirects are refused everywhere.
 
 - `scope` (optional): space-separated scope tokens, printable characters with no quotes or backslashes.
@@ -97,6 +97,15 @@ Some vendors host their own MCP server and no longer publish one to npm. For tho
 - `clientSecret` (optional): `{ "secret": "mcp.<server>.oauth_client_secret" }`, the secret of that client.
 - Unknown keys inside `oauth` are refused, and so is an `Authorization` header on the same server: the token comes from the sign-in.
 - The names `oauth_tokens`, `oauth_client` and `oauth_client_secret` are reserved for the sign-in and cannot be a header secret. Removing the server forgets them with the rest of its secrets.
+
+**Signing in from the panel.** `POST /api/mcp-servers/<id>/oauth/start` (signed in to the panel, with the CSRF header) answers `{ "authorizationUrl": "..." }`; you open it, approve on the service's own page, and the service sends your browser back to the panel, which saves the sign-in. The runtime picks it up within a couple of seconds.
+
+- **Where the service sends you back.** To the panel's `/oauth/callback`: `PONTIX_PANEL_PUBLIC_URL` plus that path when it is set, else the panel's own loopback address. When the panel sits behind a proxy or on another machine, set `PONTIX_PANEL_PUBLIC_URL` to the address your browser uses for it, or the service will send you somewhere the panel cannot answer. The browser does the redirect, so a private address works.
+- **How Pontix finds the service.** It reads the server's protected resource metadata (RFC 9728) and then the authorization server's metadata, and asks for a token for that resource (RFC 8707) with PKCE (S256). If the answer names its issuer (RFC 9207), it must be the one the sign-in started with.
+- **Which client it uses.** With a `clientId` in `oauth`, that one (and its secret). Otherwise Pontix registers itself with the service (dynamic client registration, RFC 7591, as the public client "Pontix") the first time and reuses that client for the same service and redirect address. A service with no registration, or that refuses it, answers `oauth_client_needed`: register a client with the service for your redirect address and give Pontix its id (and secret) in `oauth`.
+- **What is stored**, all in the encrypted store under `mcp.<server>`: `oauth_tokens` (the access token, the refresh token, when it was obtained and from which issuer), `oauth_client` (the registered client and its issuer; only when Pontix registered it) and, if you gave one, `oauth_client_secret`. They are written once, when the sign-in completes, in one step. Changing the server's address or its `clientId` forgets `oauth_tokens` and `oauth_client` (they belong to another service or client); setting `oauth` to `null` forgets all three.
+- **What a failed sign-in does.** A denied or expired sign-in, a wrong or reused `state`, an answer from another issuer, or a code the service refuses leaves the store untouched and shows a short page; nothing the service sent is shown or logged. A pending sign-in lasts ten minutes and is used once.
+- **Test connection** reads the stored sign-in but never refreshes it (only `pontix serve` does): an expired one reports `sign_in_required`.
 
 **What leaves your machine.** Pontix sends the service your AI's calls to its tools, with their arguments, along with your headers, and passes the service's tool descriptions and results back to your AI. Everything your AI puts into a call reaches that vendor. No code from the service runs on your machine, so the integrity pin does not apply: a remote server has nothing to pin, and the test shows no integrity row. The acknowledgement in the form is about this data, and it is asked again when you change the address. Tool descriptions are still an injection surface, so write tools stay off until you confirm them.
 
@@ -197,5 +206,5 @@ Removing a server deletes its config and its secrets. Its install directory is l
 
 ## Not supported yet
 
-- **Signing in to a remote server from the panel.** A remote server is reached with header values you provide, or with a stored OAuth sign-in that the runtime refreshes; the panel's sign-in flow that creates one follows.
+- **A sign-in button in the panel.** The sign-in itself works (see above); the buttons and the form for it follow.
 - **Resources, prompts and sampling.** Pontix passes through tools only.

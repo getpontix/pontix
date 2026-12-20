@@ -1,6 +1,6 @@
 import { NO_VERSION_MESSAGE, type VersionChoice } from "./compatible-version.js";
 import { createReadStream } from "node:fs";
-import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, ServerUrlError, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, planCredentialWrite, reservedAccountName, setPrimaryAccount, type Logger, type SecretStore } from "@pontix/core";
+import { DEFAULT_PANEL_PORT, PRIMARY_RULE_ACCOUNT, ServerUrlError, type ApiTokenStore, accountEnvName, canonicalAccount, isAccountName, planCredentialWrite, reservedAccountName, setPrimaryAccount, type Logger, type McpServerConfig, type SecretStore } from "@pontix/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readConnect, type McpConnection } from "./connect-info.js";
 import { ApiTokensApi, apiBaseUrl, panelTokenStore, parseApiTokensRoute, tokenFormModules } from "./api-tokens-api.js";
@@ -42,6 +42,7 @@ import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
 import { handleFilesApi, parseFilesRoute } from "./files-api.js";
+import { finishMcpSignIn, isMcpPending } from "./mcp-oauth.js";
 import { McpServersApi, crossSiteRefusal, expectedHosts, parseMcpServersRoute } from "./mcp-servers-api.js";
 import type { McpTestDeps, McpTestLimits } from "./mcp-server-test.js";
 import { FILES_PATH, downloadHash, isNavigation, parseFilePath, serveStoredFile, type PanelFiles } from "./files-route.js";
@@ -708,6 +709,10 @@ async function handle(
       csrfPassed: auth === undefined || csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined),
       readBody: (limit) => readJson(request, limit),
       allowedHosts: expectedHosts(options.publicUrl, flow.bound),
+      signIn: {
+        pending: flow.pending,
+        redirectUri: flow.bound === undefined ? undefined : redirectUriFor(flow.bound, options.publicUrl),
+      },
     });
     return;
   }
@@ -1841,6 +1846,20 @@ async function finishSignIn(
       "This sign-in link cannot be used",
       "It was already used or has expired. Start the sign-in again from the panel.",
     );
+    return;
+  }
+
+  // A state that began at an MCP server's sign-in is finished by its own code: the callback
+  // is the same, the exchange is not.
+  if (isMcpPending(redeemed.context)) {
+    let server: McpServerConfig | undefined;
+    try {
+      server = readConfig(options.configPath).mcpServers?.[redeemed.moduleId];
+    } catch {
+      server = undefined;
+    }
+    const page = await finishMcpSignIn(redeemed.moduleId, redeemed.context, url.searchParams, { secrets: options.secrets, server });
+    sendPage(response, page.status, page.title, page.message);
     return;
   }
 
