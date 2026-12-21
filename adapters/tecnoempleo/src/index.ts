@@ -1,17 +1,22 @@
-import { type AdapterSession, defineAdapter } from "@pontix/core/adapter";
+import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID, SITE } from "./ids.js";
+import { createSession, type TecnoempleoSession } from "./session.js";
+import { getOfferTool } from "./tools/get-offer.js";
+import { searchOffersTool } from "./tools/search-offers.js";
 
 /**
- * Tecnoempleo connector, in progress.
+ * Tecnoempleo connector.
  *
  * Reads, anonymously and read-only, what a visitor to tecnoempleo.com sees: IT job offers in Spain, and one offer's
- * page. This slice only ships the building blocks, exported below: the search URLs and the parsers for a results
- * page and an offer page. The manifest has no tools yet, and the package is `private`, so nothing is published.
+ * page. The site answers plain HTTP, so there is no browser. A results page is read from its offer cards and an offer
+ * from the `JobPosting` data the page embeds; when either changes shape the tools say `upstream_changed` instead of
+ * answering with less than the page holds. A bot-check page is reported as an error and never worked around.
+ *
+ * Deliberately not here: signing in, applying to an offer, saved offers and company pages.
+ *
+ * This file is the manifest and nothing else. Each tool is a file in `tools/`.
  */
-/** Nothing to hold yet: no tool reads the site in this slice. */
-const session: AdapterSession = { healthcheck: async () => {}, close: async () => {} };
-
-export default defineAdapter<AdapterSession>({
+export default defineAdapter<TecnoempleoSession>({
   id: ADAPTER_ID,
   displayName: "Tecnoempleo",
   homepage: SITE,
@@ -19,9 +24,10 @@ export default defineAdapter<AdapterSession>({
   sourceKind: "private_api",
   category: "jobs",
   country: "ES",
+  verifiedAt: "2026-12-21",
   credentials: { fields: [] },
-  tools: [],
-  createSession: async () => session,
+  tools: [searchOffersTool, getOfferTool],
+  createSession,
 });
 
 export { ADAPTER_ID, ATTRIBUTION, PAGE_SIZE, SITE } from "./ids.js";

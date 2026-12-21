@@ -118,7 +118,7 @@ export function parseOfferUrl(input: string): { id: string; url: string } | unde
 /** The offer URL a tool was given, validated: throws `invalid_input` for anything that is not an offer on tecnoempleo.com. */
 export function offerUrl(input: string): string {
   const parsed = parseOfferUrl(input);
-  if (parsed === undefined) throw invalid(`"${input}" is not a Tecnoempleo offer URL. It looks like ${SITE}/<title>/<skills>/rf-<id>.`);
+  if (parsed === undefined) throw invalid(`"${input}" is not a Tecnoempleo offer URL. It looks like ${SITE}/<title>/<skills>/rf-<id>; the site has no page for an id alone, so pass the offer URL from tecnoempleo_search_offers.`);
   return parsed.url;
 }
 

@@ -372,6 +372,29 @@ forbid automated access; read them, and keep it personal and low-volume ([legal.
 Not offered: sign-in, favourites, contacting an advertiser, photos and place search. See
 [../adapters/fotocasa/README.md](../adapters/fotocasa/README.md).
 
+### `tecnoempleo` — Tecnoempleo IT job offers in Spain (public site, plain HTTP)
+
+| | |
+| --- | --- |
+| Source | `private_api` — tecnoempleo.com's own pages, fetched over plain HTTP. A results page is read from its offer cards and an offer from the schema.org `JobPosting` data the page embeds. No browser |
+| Category | `jobs` |
+| Country | `ES` |
+| **Field names confirmed** | **2026-12-21, from live pages: a keyword search with province, remote and experience filters, and an offer, all without an account** |
+| Base | `https://www.tecnoempleo.com`, `/ofertas-trabajo/?te=<keyword>&pr=,<province>,&en_remoto=,<mode>,&ex=,<level>,&pagina=<n>` and `/<title>/<skills>/rf-<id>` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_offers` | one page of 30 offers: id, url, title, company, workplace and remote mode when the card says it plainly, publication date, skills, role and a short snippet; filters: keyword, province, remote mode, minimum experience | `ad text written by advertisers` |
+| `get_offer` | one offer: title, company, dates, employment type, remote, location, the whole description, salary when published, experience, contract, workday, role and skills | `ad text written by advertisers` |
+
+No credential, no sign-in and no browser. The province is validated against the site's own list
+before any request. `get_offer` takes the offer's full URL from a search result (only `https://www.tecnoempleo.com` is
+followed); the site has no page for a bare id, so one is refused. Phone numbers and emails in descriptions are replaced by `[redacted]`. If
+the site answers a bot check instead of a page, the tool reports an error and does not try to get
+past it. One page is read per call. The site's terms may forbid automated access; read them, and
+keep it personal and low-volume ([legal.md](legal.md)). Not offered: sign-in, applying to an offer,
+saved offers and company pages. See [../adapters/tecnoempleo/README.md](../adapters/tecnoempleo/README.md).
+
 ### `masmovil` — MásMóvil account (your own, read-only)
 
 | | |
