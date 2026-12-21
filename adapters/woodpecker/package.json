@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-woodpecker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pontix connector for Woodpecker CI: lists your repos and pipelines, reads one pipeline in full and explains why one failed, read-only, on a server you host.",
   "keywords": [
     "pontix",

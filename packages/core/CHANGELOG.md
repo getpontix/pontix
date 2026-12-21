@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.14.0...@pontix/core@0.15.0) (2026-12-20)
+
+
+### Features
+
+* **core:** describe OAuth sign-in for remote MCP servers ([#240](https://github.com/getpontix/pontix/issues/240)) ([4ab10df](https://github.com/getpontix/pontix/commit/4ab10dfde5b54068d08dbe30ac7cfbefc8d83a54))
+* **mcp-runtime:** connect to OAuth remote MCP servers with stored tokens ([#241](https://github.com/getpontix/pontix/issues/241)) ([407b2ff](https://github.com/getpontix/pontix/commit/407b2ff42d15a206a21b1da733fe6f6eeefe1cd1))
+* **panel:** categories and search for the MCP catalog ([#234](https://github.com/getpontix/pontix/issues/234)) ([811ce66](https://github.com/getpontix/pontix/commit/811ce66543afb24f8a31b3c65d2ad092ef3a2f4a))
+* **panel:** sign in to OAuth remote MCP servers ([#242](https://github.com/getpontix/pontix/issues/242)) ([504b7bb](https://github.com/getpontix/pontix/commit/504b7bb44276e5f6bf13507c8d1dacedbb0d8ba9))
+
 ## [0.14.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.13.0...@pontix/core@0.14.0) (2026-12-18)
 
 

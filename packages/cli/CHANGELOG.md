@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.31.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.30.1...@pontix/cli@0.31.0) (2026-12-20)
+
+
+### Features
+
+* **panel:** categories and search for the MCP catalog ([#234](https://github.com/getpontix/pontix/issues/234)) ([811ce66](https://github.com/getpontix/pontix/commit/811ce66543afb24f8a31b3c65d2ad092ef3a2f4a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.0
+    * @pontix/mcp-runtime bumped to 0.20.0
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.8
+
 ## [0.30.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.30.0...@pontix/cli@0.30.1) (2026-12-18)
 
 

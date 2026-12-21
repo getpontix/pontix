@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.8](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.6.7...@pontix/adapter-duin@0.6.8) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.0
+  * peerDependencies
+    * @pontix/core bumped to 0.15.0
+
 ## [0.6.7](https://github.com/getpontix/pontix/compare/@pontix/adapter-duin@0.6.6...@pontix/adapter-duin@0.6.7) (2026-12-18)
 
 

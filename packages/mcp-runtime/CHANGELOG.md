@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.20.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.19.0...@pontix/mcp-runtime@0.20.0) (2026-12-20)
+
+
+### Features
+
+* **mcp-runtime:** connect to OAuth remote MCP servers with stored tokens ([#241](https://github.com/getpontix/pontix/issues/241)) ([407b2ff](https://github.com/getpontix/pontix/commit/407b2ff42d15a206a21b1da733fe6f6eeefe1cd1))
+* **panel:** add Hostinger and Todoist to the MCP catalog ([#236](https://github.com/getpontix/pontix/issues/236)) ([2c824e6](https://github.com/getpontix/pontix/commit/2c824e6ce876897708d25790a49672a488f6e52d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.0
+
 ## [0.19.0](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.18.0...@pontix/mcp-runtime@0.19.0) (2026-12-18)
 
 
