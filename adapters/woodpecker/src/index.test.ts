@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 import adapter from "./index.js";
 
 describe("the Woodpecker manifest", () => {
-  it("is the official API, in the developer category, with no country and no verification date until a live run", () => {
+  it("is the official API, in the developer category, with no country, confirmed by a live run", () => {
     expect(adapter.id).toBe("woodpecker");
     expect(adapter.sourceKind).toBe("official_api");
     expect(adapter.category).toBe("developer");
     expect(adapter.country).toBeUndefined();
-    expect(adapter.verifiedAt).toBeUndefined();
+    expect(adapter.verifiedAt).toBe("2026-12-19");
   });
 
   it("declares the server address, typed by the person, and a token only the sign-in sets", () => {

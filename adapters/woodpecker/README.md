@@ -10,10 +10,12 @@ if you allow writes, restarts a pipeline.
 - Access: four read-only tools (every request a `GET` to a fixed set of paths) and
   one write tool, `woodpecker_restart_pipeline`, which stays off until you allow
   writes (see below).
-- **Field names are not confirmed live.** They come from the Woodpecker v3.21.0
-  source (see below) and the tests use invented fixtures shaped from it, not
-  responses from a real account. Nobody has run the connector against a running
-  server yet, so the manifest has no `verifiedAt`.
+- **Field names confirmed live on 2026-12-19**, against a Woodpecker 3.16.0
+  server: the browser sign-in and all four read tools returned real repositories,
+  pipelines, workflows, steps and a failing step's log. The names were first read
+  from the v3.21.0 source (see below), and the tests still use invented fixtures
+  shaped from it, not responses from a real account. The write tool,
+  `woodpecker_restart_pipeline`, has not been run against a live server.
 - Not offered: starting a pipeline from nothing, cancelling, approving or deleting
   a pipeline or its logs, secrets, registries, cron jobs, agents and users.
 
