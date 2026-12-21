@@ -124,6 +124,17 @@ describe("the session", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("reads a normal page that carries Cloudflare's JavaScript detection script", async () => {
+    const withDetection = SEARCH_PAGE_HTML.replace(
+      "</body>",
+      "<script>(function(){var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6d6754648def44';})();</script></body>",
+    );
+    expect(withDetection).toContain("challenge-platform/scripts/jsd");
+    vi.stubGlobal("fetch", site({ [SEARCH]: () => html(withDetection) }));
+    const result = await (await adapter.createSession(context())).search({});
+    expect(result.offers.length).toBeGreaterThan(0);
+  });
+
   it("answers a non-page as upstream_unavailable, and a page whose markup changed as upstream_changed", async () => {
     vi.stubGlobal("fetch", site({ [SEARCH]: () => new Response('{"error":1}', { status: 200, headers: { "content-type": "application/json" } }) }));
     await expect((await adapter.createSession(context())).search({})).rejects.toMatchObject({ code: "upstream_unavailable" });

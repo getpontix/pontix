@@ -20,8 +20,12 @@ const HEADERS: Readonly<Record<string, string>> = {
   "user-agent": "pontix-tecnoempleo (personal read-only client; +https://pontix.dev)",
 };
 
-/** What a bot challenge page carries: Cloudflare's interstitial and its script, or a page titled as a check. */
-const CHALLENGE = /<title>\s*(?:just a moment|attention required|access denied|un momento|verificando)|cf-chl-|challenge-platform|cf-browser-verification/i;
+/**
+ * What a bot challenge page carries: a page titled as a check, or Cloudflare's interstitial markers.
+ * Not the bare `challenge-platform` path: Cloudflare's JavaScript detection injects
+ * `/cdn-cgi/challenge-platform/scripts/jsd/main.js` into ordinary pages that Tecnoempleo serves in full.
+ */
+const CHALLENGE = /<title>\s*(?:just a moment|attention required|access denied|un momento|verificando)|challenge-platform\/h\/[^"']*\/orchestrate\/|id="challenge-form"|cf-browser-verification/i;
 
 /** The site refusing is `upstream_unavailable`; a missing offer or page is `invalid_input`. Never a credential to fix. */
 function explain(error: unknown, what: string): unknown {
