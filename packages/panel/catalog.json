@@ -79,6 +79,13 @@
       "package": "@pontix/adapter-fotocasa"
     },
     {
+      "id": "tecnoempleo",
+      "name": "Tecnoempleo",
+      "category": "jobs",
+      "status": "installable",
+      "package": "@pontix/adapter-tecnoempleo"
+    },
+    {
       "id": "masmovil",
       "name": "MásMóvil",
       "category": "telco",

@@ -76,6 +76,9 @@
     "adapters/fotocasa": {
       "component": "@pontix/adapter-fotocasa"
     },
+    "adapters/tecnoempleo": {
+      "component": "@pontix/adapter-tecnoempleo"
+    },
     "adapters/masmovil": {
       "component": "@pontix/adapter-masmovil"
     },
