@@ -31,7 +31,7 @@ None. The connector declares no credential field.
 | Tool | Read-only | What it does |
 | --- | --- | --- |
 | `tecnoempleo_search_offers` | yes | Optional `keyword`, `province` (a Spanish province name), `remote` (`remote`, `hybrid` or `onsite`), `minExperience` (`none`, `1y`, `2y`, `3y`, `3-5y`, `5y+` or `10y+`) and `page` (1 to 60, default 1, 30 offers each). Returns the `page`, `hasNextPage`, `count` and, per offer: `id`, `url`, `title`, `company`, `workplace`, `remoteMode` when the card says it plainly, `postedAt`, `updated`, `skills`, `role` and a short `snippet`. Cached 5 minutes |
-| `tecnoempleo_get_offer` | yes | `offer`: an offer URL on `https://www.tecnoempleo.com`, or the bare id (the hex digits after `rf-`, with or without the prefix). Returns the title, company, `datePosted`, `validThrough`, `employmentType`, `remote`, `location`, the whole `description`, `baseSalary` when published, `experience`, `contractType`, `workday`, `role` and `skills`. Cached 5 minutes |
+| `tecnoempleo_get_offer` | yes | `offer`: the full offer URL on `https://www.tecnoempleo.com`, as `tecnoempleo_search_offers` returns it. A bare id is refused with `invalid_input`: the site has no page for an id alone (confirmed live, 404). Returns the title, company, `datePosted`, `validThrough`, `employmentType`, `remote`, `location`, the whole `description`, `baseSalary` when published, `experience`, `contractType`, `workday`, `role` and `skills`. Cached 5 minutes |
 
 Both tools return text written by advertisers, so each declares `thirdPartyData` and is left
 unregistered until you allow it. Phone numbers and emails in descriptions and snippets are replaced
@@ -53,8 +53,7 @@ request. Every other filter the site offers is left out on purpose.
 ## How a call runs
 
 One `GET` per call, of the search URL above or of the offer URL. Only `https://www.tecnoempleo.com`
-is ever requested, so a link to another host in a tool input is refused. A bare offer id is asked for
-at `/oferta/rf-<id>`.
+is ever requested, so a link to another host in a tool input is refused.
 
 ## Errors
 
@@ -63,12 +62,10 @@ at `/oferta/rf-<id>`.
 | HTTP 429 (after the shared client's own retries) | `rate_limited` |
 | The page lost the cards, counts or `JobPosting` data the connector reads | `upstream_changed` |
 | HTTP 5xx, a non-HTML answer, a bot-check page, or a 401 or 403 (the site refusing) | `upstream_unavailable` |
-| HTTP 404 or 410, an unknown province, or an input that is not an offer URL or id | `invalid_input` |
+| HTTP 404 or 410, an unknown province, or an input that is not an offer URL (a bare id included) | `invalid_input` |
 
 ## What is not confirmed
 
-- Whether the site resolves a bare id at `/oferta/rf-<id>` without the title and skills segments of
-  its own URLs. When it does not, the offer URL from a search result always works.
 - Whether the site would one day block a client that identifies itself.
 
 Not offered: sign-in, applying to an offer, saved offers and company pages.

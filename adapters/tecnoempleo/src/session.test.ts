@@ -67,12 +67,14 @@ describe("the session", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("reads an offer from its bare id, asking for the id's own path", async () => {
-    const fetchMock = site({ [`/oferta/rf-${OFFER_ID}`]: () => html(OFFER_PAGE_HTML) });
+  it("refuses a bare id, with the way out, before any request", async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const session = await adapter.createSession(context());
-    expect((await session.offer(OFFER_ID.toUpperCase())).title).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    for (const bare of [OFFER_ID, `rf-${OFFER_ID}`]) {
+      await expect(session.offer(bare), bare).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("pass the offer URL from tecnoempleo_search_offers") });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("refuses a URL on another host before any request", async () => {

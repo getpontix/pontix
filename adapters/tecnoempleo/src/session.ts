@@ -2,11 +2,11 @@ import { HttpClient, PontixError, type AdapterContext, type AdapterSession } fro
 import { ADAPTER_ID, SITE } from "./ids.js";
 import { parseOfferPage, parseSearchPage } from "./parse.js";
 import type { OfferDetail, SearchPage, SearchQuery } from "./shapes.js";
-import { isOfferId, offerId, offerUrl, searchUrl } from "./urls.js";
+import { offerUrl, searchUrl } from "./urls.js";
 
 export interface TecnoempleoSession extends AdapterSession {
   search(query: SearchQuery): Promise<SearchPage>;
-  /** One offer, from its URL on tecnoempleo.com or from its bare hex id. */
+  /** One offer, from its URL on tecnoempleo.com (the site has no page for a bare id). */
   offer(offer: string): Promise<OfferDetail>;
 }
 
@@ -19,9 +19,6 @@ const HEADERS: Readonly<Record<string, string>> = {
   "accept-language": "es-ES,es;q=0.9",
   "user-agent": "pontix-tecnoempleo (personal read-only client; +https://pontix.dev)",
 };
-
-/** Where a bare offer id is asked for: the site resolves an offer by the `rf-<id>` its URLs end with, whatever comes before. */
-const BARE_ID_PATH = "/oferta/rf-";
 
 /** What a bot challenge page carries: Cloudflare's interstitial and its script, or a page titled as a check. */
 const CHALLENGE = /<title>\s*(?:just a moment|attention required|access denied|un momento|verificando)|cf-chl-|challenge-platform|cf-browser-verification/i;
@@ -83,8 +80,7 @@ export async function createSession(context: AdapterContext): Promise<Tecnoemple
       return parseSearchPage(html, query.page ?? 1);
     },
     async offer(offer) {
-      const url = isOfferId(offer.trim().toLowerCase()) ? `${SITE}${BARE_ID_PATH}${offerId(offer)}` : offerUrl(offer);
-      return parseOfferPage(await page(url, "reading an offer"));
+      return parseOfferPage(await page(offerUrl(offer), "reading an offer"));
     },
     async healthcheck(): Promise<void> {
       // Nothing to prove: no account, and a request at start would load the site for nothing.

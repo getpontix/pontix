@@ -388,8 +388,8 @@ Not offered: sign-in, favourites, contacting an advertiser, photos and place sea
 | `get_offer` | one offer: title, company, dates, employment type, remote, location, the whole description, salary when published, experience, contract, workday, role and skills | `ad text written by advertisers` |
 
 No credential, no sign-in and no browser. The province is validated against the site's own list
-before any request. `get_offer` takes the offer's URL (only `https://www.tecnoempleo.com` is
-followed) or its bare id. Phone numbers and emails in descriptions are replaced by `[redacted]`. If
+before any request. `get_offer` takes the offer's full URL from a search result (only `https://www.tecnoempleo.com` is
+followed); the site has no page for a bare id, so one is refused. Phone numbers and emails in descriptions are replaced by `[redacted]`. If
 the site answers a bot check instead of a page, the tool reports an error and does not try to get
 past it. One page is read per call. The site's terms may forbid automated access; read them, and
 keep it personal and low-volume ([legal.md](legal.md)). Not offered: sign-in, applying to an offer,
