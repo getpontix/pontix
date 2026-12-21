@@ -113,6 +113,23 @@ describe("parseSearchPage", () => {
     expect(parseSearchPage('<h1>Sin resultados</h1><p>No se han encontrado ofertas</p>')).toEqual({ offers: [], hasNextPage: false });
   });
 
+  it("reads a page past the last one as empty, and not a page within range", () => {
+    const html = searchPageHtml([], "", 56);
+    expect(parseSearchPage(html, 3)).toEqual({ offers: [], hasNextPage: false });
+    expect(() => parseSearchPage(html, 2)).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+    expect(() => parseSearchPage(html)).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+  });
+
+  it("does not take a heading without a number for an empty result", () => {
+    expect(() => parseSearchPage('<h1>Ofertas de trabajo de react</h1><div></div>')).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
+  });
+
+  it("redacts emails and phone numbers in a card's snippet", () => {
+    const card = CARD_SELTIME.replace("SELTIME compañía española", "Escribe a rrhh@example.com o llama al 612 345 678. SELTIME compañía española");
+    const snippet = parseSearchPage(searchPageHtml([card])).offers[0]?.snippet;
+    expect(snippet).toMatch(/^Escribe a \[redacted\] o llama al \[redacted\]\. SELTIME/);
+  });
+
   it("says upstream_changed for a page that is not a results page", () => {
     for (const html of ["", "<html><body>Please enable JavaScript</body></html>", "<h1>Verifying you are human</h1>"]) {
       expect(() => parseSearchPage(html), html).toThrowError(expect.objectContaining({ code: "upstream_changed" }));
@@ -199,6 +216,11 @@ describe("parseOfferPage", () => {
 });
 
 describe("readJobPosting", () => {
+  it("accepts a @type given as an array that includes JobPosting", () => {
+    const posting = { "@type": ["Thing", "JobPosting"], title: "A" };
+    expect(readJobPosting(`<script type="application/ld+json">${JSON.stringify(posting)}</script>`)).toEqual(posting);
+  });
+
   it("finds the JobPosting among several scripts, in an array or in a @graph", () => {
     const posting = { "@type": "JobPosting", title: "A" };
     const other = { "@type": "BreadcrumbList" };

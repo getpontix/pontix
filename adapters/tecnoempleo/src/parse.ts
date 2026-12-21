@@ -1,5 +1,5 @@
 import { PontixError } from "@pontix/core/adapter";
-import { ADAPTER_ID } from "./ids.js";
+import { ADAPTER_ID, PAGE_SIZE } from "./ids.js";
 import type { OfferDetail, OfferLocation, OfferSummary, RemoteMode, Salary, SearchPage } from "./shapes.js";
 import { collapseWhitespace, decodeEntities, htmlToText, redactContacts } from "./text.js";
 import { parseOfferUrl } from "./urls.js";
@@ -81,7 +81,7 @@ function parseCard(chunk: string): OfferSummary | undefined {
 
   const description = /<span\b[^>]*\bhidden-md-down[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(chunk)?.[1] ?? "";
   const firstBadge = description.search(/<span\b[^>]*\bbadge\b/);
-  const snippet = nonEmpty(htmlToText(firstBadge === -1 ? description : description.slice(0, firstBadge)));
+  const snippet = nonEmpty(redactContacts(htmlToText(firstBadge === -1 ? description : description.slice(0, firstBadge))));
   const skills = [...description.matchAll(/<span\b[^>]*\bbadge\b[^>]*>([\s\S]*?)<\/span>/g)].map((match) => htmlToText(match[1] ?? "")).filter((skill) => skill !== "");
 
   return {
@@ -99,14 +99,14 @@ function parseCard(chunk: string): OfferSummary | undefined {
   };
 }
 
-/** The number a results heading starts with (`56 Ofertas Trabajo de react ...`), or undefined when there is no such heading. */
+/** The number a results heading starts with (`56 Ofertas Trabajo de react ...`), or undefined when there is no such heading or it carries no number. */
 function headingCount(html: string): number | undefined {
   const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1];
   if (heading === undefined) return undefined;
   const text = htmlToText(heading);
   if (!/ofertas?\s+(?:de\s+)?(?:trabajo|empleo)/i.test(text)) return undefined;
   const count = /^(\d[\d.]*)/.exec(text)?.[1];
-  return count === undefined ? 0 : Number(count.replace(/\./g, ""));
+  return count === undefined ? undefined : Number(count.replace(/\./g, ""));
 }
 
 /** The active page of the pagination, and whether a link to the next one exists. */
@@ -120,20 +120,21 @@ function hasNextPage(html: string): boolean {
 }
 
 /**
- * The offers of one results page and whether another page follows.
+ * The offers of one results page and whether another page follows. `page` is the page that was requested.
  *
- * A page with no cards is an honest empty result only when it is recognisably a results page that says so (its
- * heading counts zero offers, or the site's "no results" sentence is there); a heading that counts offers but
- * no card is `upstream_changed`, and so is a page that is not a results page at all.
+ * A page with no cards is an honest empty result only in two cases: the page says so explicitly (its heading counts
+ * zero offers, or the site's "no results" sentence is there), or it counts offers but the requested page is past
+ * the last one (`PAGE_SIZE` per page). Anything else, a heading without a number included, is `upstream_changed`.
  */
-export function parseSearchPage(html: string): SearchPage {
+export function parseSearchPage(html: string, page = 1): SearchPage {
   const chunks = cardChunks(html);
   if (chunks.length === 0) {
     const count = headingCount(html);
     const saysEmpty = /no se han encontrado|no hemos encontrado|sin resultados/i.test(html);
-    if (count !== undefined && count > 0) throw changed("the offer cards its heading counts");
-    if (count === undefined && !saysEmpty) throw changed("a results list (no offer cards and no results heading)");
-    return { offers: [], hasNextPage: false };
+    if (count === 0 || saysEmpty) return { offers: [], hasNextPage: false };
+    if (count !== undefined && page > Math.ceil(count / PAGE_SIZE)) return { offers: [], hasNextPage: false };
+    if (count !== undefined) throw changed("the offer cards its heading counts");
+    throw changed("a results list (no offer cards and no explicit zero count)");
   }
   const offers = chunks.map(parseCard).filter((offer): offer is OfferSummary => offer !== undefined);
   if (offers.length === 0) throw changed("an id and link on its offer cards");
@@ -175,7 +176,9 @@ export function readJobPosting(html: string): Json {
     }
     const candidates = Array.isArray(data) ? data : isObject(data) && Array.isArray(data["@graph"]) ? data["@graph"] : [data];
     for (const candidate of candidates) {
-      if (isObject(candidate) && candidate["@type"] === "JobPosting") return candidate;
+      if (!isObject(candidate)) continue;
+      const type = candidate["@type"];
+      if (type === "JobPosting" || (Array.isArray(type) && type.includes("JobPosting"))) return candidate;
     }
   }
   throw changed("its JobPosting data (the application/ld+json script)");
