@@ -168,6 +168,35 @@ describe("pontix inspect", () => {
     expect(wallapop?.country).toBe("ES");
   });
 
+  it("reports only the sign-in origin of a browserAuth connector", async () => {
+    const fixture = plantInstalledFixture(
+      "inspect-browser-auth",
+      `export default {
+  id: "browser-auth-probe",
+  displayName: "Browser auth probe",
+  homepage: "https://www.example.test",
+  sourceKind: "private_api",
+  category: "other",
+  browserOrigins: ["https://www.example.test", "https://api.example.test"],
+  browserAuth: { origin: "https://www.example.test", storage: "localStorage", key: "store", jsonPath: "token", hosts: ["https://api.example.test"] },
+  credentials: { fields: [] },
+  tools: [],
+  createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }),
+};
+`,
+    );
+    try {
+      const { stdout } = await run(process.execPath, ["dist/index.js", "inspect"], { timeout: 30_000 });
+      const modules = (JSON.parse(stdout) as { modules: { id: string; browserAuth?: unknown }[] }).modules;
+      const byId = new Map(modules.map((m) => [m.id, m]));
+
+      expect(byId.get("browser-auth-probe")?.browserAuth).toEqual({ origin: "https://www.example.test" });
+      expect(byId.get("mercadona")).not.toHaveProperty("browserAuth");
+    } finally {
+      fixture.remove();
+    }
+  });
+
   it("reports a declared human check, and nothing for a connector without one", async () => {
     const fixture = plantInstalledFixture(
       "inspect-human-check",

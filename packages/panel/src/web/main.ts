@@ -2,6 +2,7 @@ import {
   SIGNED_OUT,
   addAccount,
   checkModule,
+  openBrowserSignIn,
   deleteFile,
   installConnector,
   loadAll,
@@ -71,6 +72,7 @@ import { navMarkup } from "./views/nav.js";
 import type { Section } from "./contract.js";
 import { closeLoginView, isLoginViewOpen, openLoginView, routeThroughLoginView, setLoginViewUrl } from "./login-view.js";
 import { createHumanCheck } from "./human-check.js";
+import { createSessionSignIn, needsBrowserSession } from "./session-sign-in.js";
 import { createSignIn, type ButtonView, type NoteView, type Ui } from "./signin.js";
 
 /**
@@ -1100,12 +1102,31 @@ async function check(id: string, account: string, button: HTMLButtonElement): Pr
   }
 
   try {
-    const result = await checkModule(id, state.token, wireAccount(id, account));
+    let result = await checkModule(id, state.token, wireAccount(id, account));
     const show = (target: HTMLElement | null): void => {
       if (target === null) return;
       target.className = `verdict ${result.ok ? "ok" : "bad"}`;
       target.textContent = result.ok ? t.checkOk : `${t.checkFailed} — ${checkVerdict(result, t)}`;
     };
+    const verdictSelector = `[data-verdict="${id}"][data-account="${account}"]`;
+    const module = state.modules.find((candidate) => candidate.id === id);
+    if (module !== undefined && needsBrowserSession(result, module) && verdict !== null) {
+      // No session in the Pontix browser: open it on the site and test again
+      // until the owner has signed in. Typed credentials never come here.
+      await sessionSignInFlow.run({
+        key: `${id}/${account}`,
+        displayName: module.displayName,
+        t,
+        ui: signInUi(verdict, button, verdictSelector, `[data-check="${id}"][data-account="${account}"]`),
+        open: () => openBrowserSignIn(id, state.token),
+        retest: () => checkModule(id, state.token, wireAccount(id, account)),
+        show: (answer) => {
+          result = answer;
+          show(document.querySelector<HTMLElement>(verdictSelector));
+        },
+      });
+      return;
+    }
     show(verdict);
     // A passing check may have confirmed the connector's field names against
     // this account. Redrawing replaces the verdict, so it is written again.
@@ -1289,6 +1310,17 @@ const humanCheckFlow = createHumanCheck({
     isOpen: isLoginViewOpen,
   },
   reload: reloadKeepingOpen,
+  sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+});
+
+/** The sign-in wait of a connection test with no session, wired to this page's viewer and clock. */
+const sessionSignInFlow = createSessionSignIn({
+  viewer: {
+    url: () => state.loginViewUrl,
+    open: openLoginView,
+    close: closeLoginView,
+    isOpen: isLoginViewOpen,
+  },
   sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
 });
 

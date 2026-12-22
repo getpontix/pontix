@@ -156,6 +156,12 @@ export interface PanelModule {
    * what it holds in memory, never by `listModules`.
    */
   readonly humanCheckNeeded?: true;
+  /**
+   * The https origin of the site whose sign-in this connector reads from the
+   * Pontix browser (its `browserAuth`), when `inspect` says and it is one of the
+   * connector's declared `browserOrigins`. Only a page to open, never a credential.
+   */
+  readonly browserSignIn?: string;
   /** True when `pontix login <id> --io=json` can sign in to this connector. */
   readonly interactiveLogin?: true;
   /** True when that sign-in runs in a browser, so the panel opens the sign-in browser for it. */
@@ -204,6 +210,31 @@ export interface PanelModule {
   readonly permissions?: PanelPermissions;
 }
 
+/**
+ * The origin a browserAuth connector is signed in on, or undefined when what
+ * `inspect` printed is not safe to open: not a bare https origin, not one of the
+ * connector's declared `browserOrigins`, or on a connector that also has an
+ * account (which `browserAuth` forbids).
+ */
+function readBrowserSignIn(
+  value: unknown,
+  browserOrigins: readonly string[] | undefined,
+  credentialCount: number,
+  browserLogin: unknown,
+): string | undefined {
+  if (typeof value !== "object" || value === null || browserOrigins === undefined) return undefined;
+  if (credentialCount > 0 || browserLogin === true) return undefined;
+  const { origin } = value as { origin?: unknown };
+  if (typeof origin !== "string") return undefined;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" || url.origin !== origin) return undefined;
+    return browserOrigins.some((entry) => new URL(entry).origin === origin) ? origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 interface InspectOutput {
   readonly cli?: unknown;
   readonly modules: readonly {
@@ -216,6 +247,7 @@ interface InspectOutput {
     icon?: unknown;
     browserOrigins?: unknown;
     humanCheck?: unknown;
+    browserAuth?: unknown;
     description?: unknown;
     descriptions?: unknown;
     version?: unknown;
@@ -462,6 +494,7 @@ function moduleList(
         credentials: { fields: module.credentials },
         ...(module.browserLogin === true ? { browserLogin: true } : {}),
       });
+      const browserSignIn = readBrowserSignIn(module.browserAuth, browserOrigins, module.credentials.length, module.browserLogin);
       return {
         id: module.id,
         displayName: module.displayName,
@@ -480,6 +513,7 @@ function moduleList(
         ...(isFetchableIconUrl(module.icon) ? { icon: module.icon } : {}),
         ...(browserOrigins === undefined ? {} : { browserOrigins }),
         ...(humanCheck === undefined ? {} : { humanCheck }),
+        ...(browserSignIn === undefined ? {} : { browserSignIn }),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),

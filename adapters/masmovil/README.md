@@ -22,7 +22,12 @@ The web app keeps a short-lived token (about 5 minutes) in `localStorage` under
 `ecare-credentials-store` and renews it by itself from its own cookie. The manifest declares
 that location (`browserAuth`), and the runtime signs this connector's calls with the token:
 the connector's code never sees it. Signed out, the call fails with `auth_required`; sign in again
-and ask again. See
+and ask again.
+
+In the panel, **Test the connection** does the first step for you: with no session it opens
+<https://yosoymas.masmovil.es> in the Pontix browser, opens the viewer, and runs the test again every
+few seconds (for up to 5 minutes) until you have signed in. It only opens the page; the sign-in and the
+reCAPTCHA are yours. Without the browser service the panel says the connector needs it. See
 [Signing requests with the site's own token](../../docs/connectors.md#signing-requests-with-the-sites-own-token).
 
 ## Tools

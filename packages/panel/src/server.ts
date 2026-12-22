@@ -38,6 +38,7 @@ import { findIcon, listIcons } from "./icons.js";
 import { auditPathFor, mergeHistory, readAuditTail } from "./history.js";
 import { drift, humanCheckNeeded, readActivity, type CallEvent } from "./status.js";
 import { HumanChecks, type CheckRunner } from "./human-check.js";
+import { openSignInPage, type SignInPageOpener } from "./sign-in-page.js";
 import { APP_DIR, page } from "./page.js";
 import { FAVICON, FAVICON_PATH } from "./brand.js";
 import { defaultWebDir, resolveAsset } from "./assets.js";
@@ -210,6 +211,8 @@ export interface PanelOptions {
   readonly cdpUrl?: string;
   /** Runs one human check. A test hands in a fake; absent, the real browser over `cdpUrl`. */
   readonly humanCheckRunner?: CheckRunner;
+  /** Opens a connector's sign-in site in the Pontix browser. A test hands in a fake; absent, the real browser over `cdpUrl`. */
+  readonly signInPageOpener?: SignInPageOpener;
   /**
    * Where external MCP servers are installed, the directory `pontix serve` uses
    * too. Absent: "test connection" for an MCP server is unavailable.
@@ -1488,6 +1491,42 @@ async function handle(
       return;
     }
     send(response, 200, started);
+    return;
+  }
+
+  // A failed connection test of a connector that reads the owner's session from
+  // the Pontix browser lands here: this only opens the site's own page there.
+  // Signing in is the owner's, so nothing is typed, clicked or solved.
+  const browserSignIn = /^\/api\/modules\/([a-z][a-z0-9-]{0,39})\/browser-sign-in$/.exec(url.pathname);
+  if (request.method === "POST" && browserSignIn !== null) {
+    if (auth !== undefined && !csrfOk(cookie, request.headers["x-pontix-token"] as string | undefined)) {
+      send(response, 403, { error: "csrf_check_failed" });
+      return;
+    }
+    const id = browserSignIn[1] as string;
+    const module = (await listModules(readConfig(options.configPath), options.sources, options.secrets)).find(
+      (candidate) => candidate.id === id,
+    );
+    if (module === undefined) {
+      send(response, 404, { error: "unknown_module" });
+      return;
+    }
+    if (module.browserSignIn === undefined) {
+      send(response, 400, { error: "no_browser_sign_in" });
+      return;
+    }
+    const cdpUrl = options.cdpUrl?.trim();
+    if (cdpUrl === undefined || cdpUrl === "") {
+      send(response, 501, { error: "not_supported" });
+      return;
+    }
+    try {
+      await (options.signInPageOpener ?? openSignInPage())(module.browserSignIn, cdpUrl);
+    } catch {
+      send(response, 502, { error: "browser_unreachable" });
+      return;
+    }
+    send(response, 200, { ok: true });
     return;
   }
 
