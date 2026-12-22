@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CARD_HYBRID, CARD_SELTIME, CARD_UST, EMPTY_PAGE_HTML, JOB_POSTING, LAST_PAGE_NAV, OFFER_PAGE_HTML, offerPageHtml, SEARCH_PAGE_HTML, searchPageHtml,
+  CARD_HYBRID, CARD_SELTIME, CARD_UST, EMPTY_PAGE_HTML, FACTS_LIST_HTML, JOB_POSTING, LAST_PAGE_NAV, OFFER_PAGE_HTML, offerPageHtml, SEARCH_PAGE_HTML, searchPageHtml,
 } from "./__fixtures__/tecnoempleo.js";
 import { isoDate, parseOfferPage, parseSearchPage, readJobPosting, remoteModeOf } from "./parse.js";
 
@@ -160,18 +160,32 @@ describe("parseOfferPage", () => {
     expect(offer.baseSalary).toBeUndefined();
   });
 
-  it("gives the description as one line of plain text", () => {
-    expect(offer.description).toMatch(/^Seguimos buscando talento/);
-    expect(offer.description).not.toMatch(/[\n\t]|\s{2}|<|&\w+;/);
+  it("gives the description the page shows, with its punctuation, as one line of plain text", () => {
+    expect(offer.description).toBe("Seguimos buscando talento, y nos encantaría que te unieras a nuestro equipo. ¿Qué buscamos? - Java & React.");
+  });
+
+  it("falls back to the JobPosting description when the page has no description block", () => {
+    const description = parseOfferPage(offerPageHtml(JOB_POSTING, FACTS_LIST_HTML, "")).description;
+    expect(description).toMatch(/^Seguimos buscando talentoy/);
+    expect(description).not.toMatch(/[\n\t]|\s{2}|<|&\w+;/);
+  });
+
+  it("redacts contact details in the page's description block", () => {
+    const block = `<div itemprop="description" class="mt-4"><h2>Descripción</h2><div class="fs--16">Escribe a rrhh@example.com.</div></div>`;
+    expect(parseOfferPage(offerPageHtml(JOB_POSTING, FACTS_LIST_HTML, block)).description).toBe("Escribe a [redacted].");
   });
 
   it("reads the facts list: experience, contract, workday, function and skills", () => {
-    expect(offer).toMatchObject({ experience: "Más de 5 años", contractType: "Indefinido", workday: "Jornada completa", role: "Programador", skills: ["Java", "Spring Boot", "React", "AWS"] });
+    expect(offer).toMatchObject({ experience: "Más de 5 años", contractType: "Indefinido", workday: "Jornada completa", role: "Programador", skills: ["Java", "Spring Boot", "React", "AWS", "Node.js"] });
+  });
+
+  it("reads the facts list, not the header menu that comes before it", () => {
+    expect(offer.skills).not.toContain("Acceso");
   });
 
   it("strips tags and entities from a description, and redacts contact details", () => {
     const posting = { ...clone(JOB_POSTING), description: "<p>Escribe a&nbsp;rrhh@example.com o llama al 612 345 678.</p><ul><li>5 años &amp; más</li></ul>" };
-    expect(parseOfferPage(offerPageHtml(posting)).description).toBe("Escribe a [redacted] o llama al [redacted]. 5 años & más");
+    expect(parseOfferPage(offerPageHtml(posting, FACTS_LIST_HTML, "")).description).toBe("Escribe a [redacted] o llama al [redacted]. 5 años & más");
   });
 
   it("reads remote as false when the job is not marked as telecommuting", () => {
@@ -201,7 +215,7 @@ describe("parseOfferPage", () => {
   });
 
   it("leaves missing fields undefined and still answers with what is there", () => {
-    const minimal = parseOfferPage(offerPageHtml({ "@type": "JobPosting", title: "Dev" }, ""));
+    const minimal = parseOfferPage(offerPageHtml({ "@type": "JobPosting", title: "Dev" }, "", ""));
     expect(minimal).toMatchObject({ title: "Dev", remote: false, applicantLocationRequirements: [], skills: [] });
     expect(minimal.company).toBeUndefined();
     expect(minimal.location).toBeUndefined();
