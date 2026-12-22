@@ -193,6 +193,17 @@ describe("refusals and failures", () => {
     expect(await failure(async () => (await createSession(contextWith(odd))).offer(LISTING_A))).toMatchObject({ code: "upstream_unavailable", upstreamStatus: 418 });
   });
 
+  it("maps a missing search page or city lookup to upstream_changed: the route moved, the caller's input is not wrong", async () => {
+    for (const status of [404, 410]) {
+      const search = fakeBrowser({ "SRCH_": html(BLANK_PAGE, status) });
+      const searchError = await failure(async () => (await createSession(contextWith(search))).search({ keyword: "cocinero" }));
+      expect(searchError, `search ${status}`).toMatchObject({ code: "upstream_changed", upstreamStatus: status });
+      expect(searchError.message).not.toContain("no longer online");
+      const lookup = fakeBrowser({ "/autocomplete/location": { status, contentType: "application/json", text: "{}" }, "SRCH_": html(searchPage()) });
+      expect(await failure(async () => (await createSession(contextWith(lookup))).search(query)), `lookup ${status}`).toMatchObject({ code: "upstream_changed", upstreamStatus: status });
+    }
+  });
+
   it("maps a page of another shape to upstream_changed and a non-HTML answer to upstream_unavailable", async () => {
     const other = fakeBrowser({ "SRCH_": html(BLANK_PAGE) });
     expect((await failure(async () => (await createSession(contextWith(other))).search({ keyword: "x" }))).code).toBe("upstream_changed");
