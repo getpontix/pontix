@@ -395,6 +395,28 @@ past it. One page is read per call. The site's terms may forbid automated access
 keep it personal and low-volume ([legal.md](legal.md)). Not offered: sign-in, applying to an offer,
 saved offers and company pages. See [../adapters/tecnoempleo/README.md](../adapters/tecnoempleo/README.md).
 
+### `eures` — EURES job vacancies across the EU/EEA (public JSON API, plain HTTP)
+
+| | |
+| --- | --- |
+| Source | `private_api` — the EURES portal's own JSON API, the one its web app calls, over plain HTTP. No browser |
+| Category | `jobs` |
+| Country | none: every EU/EEA country |
+| **Field names confirmed** | **2026-12-22, from live answers: a search with country, region, schedule, experience and recency filters, and one vacancy, all without an account** |
+| Base | `https://europa.eu/eures/api/jv-searchengine/public`, `POST /jv-search/search` (JSON body) and `GET /jv/id/<id>?lang=<lang>` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_offers` | one page of 25 vacancies, newest first: id, title, employer, locations, publication and last update dates, schedule, offering, a short snippet, languages and the portal page; filters: keyword, country, NUTS region, schedule, experience, how recently posted or updated | `vacancy text written by employers` |
+| `get_offer` | one vacancy by id, in the language asked for: title, reference, employer, locations, schedule, positions, employment period, experience, languages, the whole description and the application instructions | `vacancy text written by employers` |
+
+No credential, no sign-in and no browser. Recruiter contact details (the answer's `personContacts`) are never
+read, and emails and phone numbers in the vacancy text are replaced by `[redacted]`. The id is validated before any request. If the portal
+answers a web page instead of data, or refuses, the tool reports an error and does not try to get past
+it. One page is read per call. The portal's terms may restrict automated access; read them, and keep it
+personal and low-volume ([legal.md](legal.md)). Not offered: sign-in, applying to a vacancy, CVs and
+alerts. See [../adapters/eures/README.md](../adapters/eures/README.md).
+
 ### `masmovil` — MásMóvil account (your own, read-only)
 
 | | |

@@ -35,8 +35,10 @@ export interface OfferSummary {
   employer: string | undefined;
   /** Human readable: `Linares, ES61, ES`, or `ES61, ES` when the vacancy gives no city. */
   locations: string[];
-  /** `yyyy-mm-dd`. */
+  /** `yyyy-mm-dd`, when the vacancy was created. */
   postedAt: string | undefined;
+  /** `yyyy-mm-dd`, when the vacancy was last changed: the date the `postedWithin` filter matches. */
+  updatedAt: string | undefined;
   schedule: string[];
   offering: string | undefined;
   /** The start of the description, contacts redacted. */

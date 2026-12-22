@@ -46,7 +46,12 @@ function snippet(text: string | undefined): string | undefined {
 }
 
 /** `Linares, ES61, ES`: the parts a place has, smallest first. */
-const place = (...parts: (string | undefined)[]): string | undefined => parts.filter((part): part is string => part !== undefined).join(", ") || undefined;
+/** Joins the parts of a place, skipping a part that repeats the one before it (a city given as its region code). */
+const place = (...parts: (string | undefined)[]): string | undefined =>
+  parts
+    .filter((part): part is string => part !== undefined)
+    .filter((part, index, kept) => index === 0 || part.toUpperCase() !== kept[index - 1]?.toUpperCase())
+    .join(", ") || undefined;
 
 const unique = (items: (string | undefined)[]): string[] => [...new Set(items.filter((item): item is string => item !== undefined))];
 
@@ -84,6 +89,7 @@ export function parseSearch(json: unknown, page: number, options: { lang?: strin
         employer: str(employer.name),
         locations: mapLocations(jv.locationMap),
         postedAt: date(jv.creationDate),
+        updatedAt: date(jv.lastModificationDate),
         schedule: strings(jv.positionScheduleCodes),
         offering: str(jv.positionOfferingCode),
         snippet: snippet(clean(text.description) ?? clean(jv.description)),

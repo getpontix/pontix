@@ -23,6 +23,7 @@ describe("parseSearch", () => {
       employer: "Beispiel Maschinenbau GmbH",
       locations: ["ES61, ES"],
       postedAt: "2026-12-04",
+      updatedAt: "2026-12-21",
       schedule: ["fulltime"],
       offering: "directhire",
       snippet: "Beispiel Maschinenbau GmbH baut Anlagen in Linares. Ihre Aufgaben- Wartung der Anlagen- Schulung der Produktion. Fragen an [redacted] oder unter [redacted].",
@@ -34,6 +35,11 @@ describe("parseSearch", () => {
   it("writes several regions and a country without a region as readable places", () => {
     expect(page.offers[1]?.locations).toEqual(["ES30, ES", "ES51, ES", "PT"]);
     expect(page.offers[1]?.schedule).toEqual(["flextime", "fulltime"]);
+  });
+
+  it("reads when a vacancy was last updated, the date the posted-within filter matches", () => {
+    expect(page.offers[1]?.postedAt).toBe("2026-11-30");
+    expect(page.offers[1]?.updatedAt).toBe("2026-12-01");
   });
 
   it("turns markup into plain text in the snippet and redacts contacts", () => {
@@ -61,6 +67,7 @@ describe("parseSearch", () => {
       employer: undefined,
       locations: [],
       postedAt: undefined,
+      updatedAt: undefined,
       schedule: [],
       offering: undefined,
       snippet: undefined,
@@ -172,6 +179,11 @@ describe("parseOffer", () => {
     expect(result?.locations).toEqual([]);
     expect(result?.skills).toEqual(["uri"]);
     expect(result?.createdAt).toBeUndefined();
+  });
+
+  it("writes a place once when the city repeats the region code", () => {
+    const answer = { ...OFFER_ANSWER, jvProfiles: { de: { locations: [{ countryCode: "es", region: "es511", cityName: "ES511" }] } } };
+    expect(parseOffer(answer)?.locations).toEqual(["ES511, ES"]);
   });
 
   it("decodes and redacts a title, and decodes text once", () => {
