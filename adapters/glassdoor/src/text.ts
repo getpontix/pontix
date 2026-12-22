@@ -77,7 +77,11 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
  * A number may follow a period, comma or slash with no space (`Tel.612345678`), but not a digit and one of those: that is a
  * figure with separators (`1.600.000.000`).
  */
-/** Spanish: nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix. */
+/**
+ * Spanish: nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix.
+ * A dotted figure such as `600.000.000` is redacted too: it cannot be told from a phone written the same way, and a
+ * leaked phone costs more than a hidden amount.
+ */
 const PHONE_ES = /(?<!\w)(?<!\d[.,])(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
 /** International: `+` or `00`, a country code, an optional `(0)`, then 7 to 12 more digits with separators. */
 const PHONE_INTL = /(?<!\w)(?<!\d[.,])(?:\+|00)\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,11}(?!\d)/g;

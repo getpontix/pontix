@@ -100,6 +100,17 @@ describe("parseSearch", () => {
     ]);
   });
 
+  it("keeps a listing whose numeric listingId is too large to be exact, taking the id from the link the header holds", () => {
+    const unsafe = "10100000000000001234";
+    const row = (header: string): string =>
+      `0:{"jobListings":[{"jobview":{"header":{${header},"jobTitleText":"Id grande"},"job":{"listingId":${unsafe}}}}]}\n`;
+    const byJobLink = parseSearch(page(row(`"jobLink":"/partner/jobListing.htm?pos=1&jobListingId=${unsafe}&jrtk=x"`)));
+    expect(byJobLink.offers.map((offer) => [offer.id, offer.title])).toEqual([[unsafe, "Id grande"]]);
+    const bySeoLink = parseSearch(page(row(`"seoJobLink":"https://www.glassdoor.es/job-listing/x-JV.htm?jl=${unsafe}"`)));
+    expect(bySeoLink.offers.map((offer) => offer.id)).toEqual([unsafe]);
+    expect(parseSearch(page(row('"jobLink":"/partner/jobListing.htm?pos=1"'))).offers).toEqual([]);
+  });
+
   it("shows no pay when the listing gives a period with no figures, or figures with no period", () => {
     const zeros = { id: LISTING_A, payPeriod: "ANNUAL", pay: { p10: 0, p50: 0, p90: 0 } };
     const noPeriod = { id: LISTING_B, payPeriod: null, pay: { p10: 1, p50: 2, p90: 3 } };

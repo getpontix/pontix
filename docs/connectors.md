@@ -448,6 +448,38 @@ nothing is forged, copied or hidden ([legal.md](legal.md)). Not offered: sign-in
 the first, applying to an offer and company pages. See
 [../adapters/indeed/README.md](../adapters/indeed/README.md).
 
+### `glassdoor` — Glassdoor Spain job offers (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — www.glassdoor.es's own pages, fetched from inside a page of a real browser (`browserOrigins`); each page is a Next.js app whose data travels as `self.__next_f.push` strings, and that data is what is read. The site is behind Cloudflare, which may show that browser a human check |
+| Category | `jobs` |
+| Country | `ES` |
+| **Page shapes confirmed** | **2026-12-22, from a real browser: the city autocomplete, a search with keyword, city and recency filters, and one offer opened through its listing id, all without an account** |
+| Base | `https://www.glassdoor.es` (page), `/autocomplete/location?locationTypeFilters=CITY&caller=jobs&term=<city>` and `/Empleo/<city>-<keyword>-empleos-SRCH_IL…_IC<cityId>_KO….htm?fromAge=<days>&jl=<listingId>` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_offers` | the first page of a search (up to 30 offers) and the total the site reports, with the city the name was resolved to: id, title, company, place, days since posted, easy-apply, sponsored, salary when stated, a short snippet and the Glassdoor page; filters: keyword, city, how recently posted (a keyword or a city is required) | `job text written by advertisers` |
+| `get_offer` | one offer by listing id or by a Glassdoor link holding `jl=` or `jobListingId=`: title, company, place, salary when stated, skills, the employer's rating and the whole description | `job text written by advertisers` |
+
+No credential and no sign-in, but it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`), because the check is passed in the browser's default window;
+without it the tools answer `not_supported`. A call that meets Cloudflare's check fails with
+`human_check_required` and the panel asks you to pass it yourself (the check is recognised by the
+`cf_clearance` cookie): see [Sites that show a human check](#sites-that-show-a-human-check).
+Only the first page of results exists for a visitor (the next one repeats it), so a search is
+refined with other words, another city or `postedWithin`. The place is the name of a Spanish
+city, looked up in Glassdoor's own city list (the first Spanish match is used and the answer says
+which); regions and countries are not supported. The site's own listing page refuses a visitor
+with a security check, so an offer is read from the search page that carries it. Phone numbers and
+emails in the text are replaced by `[redacted]`. One browser page is used per call. **Risk,
+accepted by the owner:** Glassdoor's `robots.txt` and terms of service do not welcome automated
+reading. It is kept to personal, low-volume, read-only use, challenges are handed to the human and
+never solved, and nothing is forged, copied or hidden ([legal.md](legal.md)). Not offered:
+sign-in, the pages after the first, regions, reviews and applying to an offer. See
+[../adapters/glassdoor/README.md](../adapters/glassdoor/README.md).
+
 ### `masmovil` — MásMóvil account (your own, read-only)
 
 | | |

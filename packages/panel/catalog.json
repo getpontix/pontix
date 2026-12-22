@@ -100,6 +100,13 @@
       "package": "@pontix/adapter-indeed"
     },
     {
+      "id": "glassdoor",
+      "name": "Glassdoor",
+      "category": "jobs",
+      "status": "installable",
+      "package": "@pontix/adapter-glassdoor"
+    },
+    {
       "id": "masmovil",
       "name": "MásMóvil",
       "category": "telco",

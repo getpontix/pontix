@@ -85,6 +85,9 @@
     "adapters/indeed": {
       "component": "@pontix/adapter-indeed"
     },
+    "adapters/glassdoor": {
+      "component": "@pontix/adapter-glassdoor"
+    },
     "adapters/masmovil": {
       "component": "@pontix/adapter-masmovil"
     },

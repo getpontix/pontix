@@ -92,6 +92,15 @@ describe("redactContacts when a number is glued to punctuation", () => {
   });
 });
 
+describe("redactContacts and dotted figures", () => {
+  it("redacts any nine dotted digits starting 6-9, a round figure included: a leaked phone costs more than a hidden amount", () => {
+    expect(redactContacts("Tel. 699.000.000")).toBe("Tel. [redacted]");
+    expect(redactContacts("facturación de 600.000.000 euros")).toBe("facturación de [redacted] euros");
+    expect(redactContacts("Llama al 612.345.678 hoy")).toBe("Llama al [redacted] hoy");
+    expect(redactContacts("Llama al 600 000 000")).toBe("Llama al [redacted]");
+  });
+});
+
 describe("htmlToText after linksToText", () => {
   it("decodes anchor text once: an escaped tag stays literal text", () => {
     expect(htmlToText(linksToText('<a href="https://example.org/x?a=1&amp;b=2">&lt;b&gt;bold&lt;/b&gt;</a>'))).toBe("<b>bold</b> (https://example.org/x?a=1&b=2)");
