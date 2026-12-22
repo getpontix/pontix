@@ -76,3 +76,24 @@ describe("linksToText", () => {
     expect(linksToText('<a href="https://example.org/x">https://example.org/x</a> <a name="n">ancla</a>')).toBe("https://example.org/x <a name=\"n\">ancla</a>");
   });
 });
+
+describe("redactContacts when a number is glued to punctuation", () => {
+  it("catches a number written right after a period, a comma or a slash", () => {
+    expect(redactContacts("Tel.612345678")).toBe("Tel.[redacted]");
+    expect(redactContacts("contacto,612345678")).toBe("contacto,[redacted]");
+    expect(redactContacts("Tlf.+49 30 1234567")).toBe("Tlf.[redacted]");
+    expect(redactContacts("612 345 678 / 698 765 432")).toBe("[redacted] / [redacted]");
+    expect(redactContacts("llame/612345678")).toBe("llame/[redacted]");
+  });
+
+  it("leaves salaries, decimals, dates and long thousands-separated figures alone", () => {
+    const text = "30.000 €, 1,5 años, 2026-12-22, 1.600.000.000 euros, 45.000,50";
+    expect(redactContacts(text)).toBe(text);
+  });
+});
+
+describe("htmlToText after linksToText", () => {
+  it("decodes anchor text once: an escaped tag stays literal text", () => {
+    expect(htmlToText(linksToText('<a href="https://example.org/x?a=1&amp;b=2">&lt;b&gt;bold&lt;/b&gt;</a>'))).toBe("<b>bold</b> (https://example.org/x?a=1&b=2)");
+  });
+});

@@ -39,22 +39,29 @@ export function htmlToText(html: string): string {
   return collapseWhitespace(decodeEntities(withoutTags));
 }
 
-/** Turns each `<a href="x">text</a>` into `text (x)` so the address survives `htmlToText`; an address the text already shows is not repeated. */
+/**
+ * Turns each `<a href="x">text</a>` into `text (x)` so the address survives `htmlToText`; an address the text already
+ * shows is not repeated. The result is still markup: text and address keep their entities, so run `htmlToText` on it
+ * once and nothing is decoded twice.
+ */
 export function linksToText(html: string): string {
-  return html.replace(/<a\b[^>]*?\bhref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a\s*>/gi, (_whole, href: string, inner: string) => {
-    const shown = htmlToText(inner);
-    return shown === decodeEntities(href) ? shown : `${shown} (${decodeEntities(href)})`;
-  });
+  return html.replace(/<a\b[^>]*?\bhref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a\s*>/gi, (_whole, href: string, inner: string) =>
+    htmlToText(inner) === decodeEntities(href) ? inner : `${inner} (${href})`,
+  );
 }
 
 const REDACTED = "[redacted]";
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+/*
+ * A number may follow a period, comma or slash with no space (`Tel.612345678`), but not a digit and one of those: that is a
+ * figure with separators (`1.600.000.000`).
+ */
 /** Spanish: nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix. */
-const PHONE_ES = /(?<![\w.,])(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
+const PHONE_ES = /(?<!\w)(?<!\d[.,])(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
 /** International: `+` or `00`, a country code, an optional `(0)`, then 7 to 12 more digits with separators. */
-const PHONE_INTL = /(?<![\w.,])(?:\+|00)\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,11}(?!\d)/g;
+const PHONE_INTL = /(?<!\w)(?<!\d[.,])(?:\+|00)\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,11}(?!\d)/g;
 /** National: a trunk `0`, then 8 to 11 more digits with spaces, dots, dashes or slashes between them. */
-const PHONE_NATIONAL = /(?<![\w.,])0\d(?:[\s./-]?\d){8,11}(?!\d)/g;
+const PHONE_NATIONAL = /(?<!\w)(?<!\d[.,])0\d(?:[\s./-]?\d){8,11}(?!\d)/g;
 
 /** Replaces emails and phone numbers (Spanish, international and national forms) in text an advertiser wrote with `[redacted]`, so contact details never reach the model. */
 export function redactContacts(text: string): string {

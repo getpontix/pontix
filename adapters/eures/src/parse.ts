@@ -1,4 +1,4 @@
-import { DEFAULT_LANG, PAGE_SIZE } from "./ids.js";
+import { DEFAULT_LANG, MAX_PAGE, PAGE_SIZE } from "./ids.js";
 import type { OfferDetail, OfferExperience, OfferLanguageSkill, OfferSummary, SearchPage } from "./shapes.js";
 import { htmlToText, linksToText, redactContacts } from "./text.js";
 import { webUrl } from "./urls.js";
@@ -34,7 +34,7 @@ function date(value: unknown): string | undefined {
 const clean = (value: unknown): string | undefined => {
   const text = str(value);
   if (text === undefined) return undefined;
-  return redactContacts(htmlToText(linksToText(text))) || undefined;
+  return redactContacts(htmlToText(linksToText(text))) || undefined; // one decoding pass: linksToText keeps entities
 };
 
 /** The first `SNIPPET_LENGTH` characters, cut at a word, with `…` when something was left out. */
@@ -80,7 +80,7 @@ export function parseSearch(json: unknown, page: number, options: { lang?: strin
     return [
       {
         id,
-        title: str(text.title) ?? str(jv.title),
+        title: clean(text.title) ?? clean(jv.title),
         employer: str(employer.name),
         locations: mapLocations(jv.locationMap),
         postedAt: date(jv.creationDate),
@@ -93,7 +93,7 @@ export function parseSearch(json: unknown, page: number, options: { lang?: strin
     ];
   });
   const count = num(root.numberRecords);
-  return { count, page, hasNextPage: count !== undefined ? page * pageSize < count : offers.length >= pageSize, offers };
+  return { count, page, hasNextPage: page < MAX_PAGE && (count !== undefined ? page * pageSize < count : offers.length >= pageSize), offers };
 }
 
 function experience(value: unknown): OfferExperience[] {
@@ -130,7 +130,7 @@ export function parseOffer(json: unknown, lang?: string): OfferDetail | undefine
     reference: str(json.reference),
     language,
     availableLanguages: available,
-    title: str(profile.title),
+    title: clean(profile.title),
     description: clean(profile.description),
     employer: { name: str(employer.name), website: str(employer.website), sectors: strings(employer.sectorCodes), size: str(employer.organisationSizeCode) },
     locations: profileLocations(profile.locations),

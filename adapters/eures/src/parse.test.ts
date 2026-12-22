@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FORBIDDEN, OFFER_ANSWER, SEARCH_ANSWER } from "./__fixtures__/eures.js";
-import { PAGE_SIZE } from "./ids.js";
+import { MAX_PAGE, PAGE_SIZE } from "./ids.js";
 import { parseOffer, parseSearch } from "./parse.js";
 
 const everyForbidden = [...FORBIDDEN.personContacts, ...FORBIDDEN.freeText];
@@ -84,7 +84,22 @@ describe("parseSearch", () => {
     expect(parseSearch({ jvs: jvs.slice(1) }, 1).hasNextPage).toBe(false);
   });
 
+  it("stops at the deepest page the connector asks for, whatever the count says", () => {
+    expect(parseSearch({ numberRecords: 5000, jvs: [] }, MAX_PAGE - 1).hasNextPage).toBe(true);
+    expect(parseSearch({ numberRecords: 5000, jvs: [] }, MAX_PAGE).hasNextPage).toBe(false);
+    expect(parseSearch({ numberRecords: 5000, jvs: [] }, MAX_PAGE + 1).hasNextPage).toBe(false);
+  });
+
+  it("decodes and redacts a title like any other advertiser text", () => {
+    const answer = { numberRecords: 1, jvs: [{ id: "MTAwMDEtdGl0bGU", title: "<b>Dev</b> &amp; Ops &eacute; jobs@example.org 030 7654321" }] };
+    expect(parseSearch(answer, 1).offers[0]?.title).toBe("Dev & Ops é [redacted] [redacted]");
+    const translated = { jvs: [{ id: "MTAwMDEtdGl0bGU", title: "x", availableLanguages: ["en"], translations: { en: { title: "<i>Dev</i> bewerbung@example.org" } } }] };
+    expect(parseSearch(translated, 1, { lang: "en" }).offers[0]?.title).toBe("Dev [redacted]");
+  });
+
   it("never lets a contact detail through", () => {
+    const leaky = { jvs: [{ id: "MTAwMDEtbGVhaw", title: "Job jobs@example.org 030 7654321" }] };
+    expect(JSON.stringify(parseSearch(leaky, 1))).not.toMatch(/jobs@example|7654321/);
     const text = JSON.stringify(parseSearch(SEARCH_ANSWER, 1, { lang: "en" })) + JSON.stringify(page);
     for (const secret of everyForbidden) expect(text, secret).not.toContain(secret);
   });
@@ -157,6 +172,14 @@ describe("parseOffer", () => {
     expect(result?.locations).toEqual([]);
     expect(result?.skills).toEqual(["uri"]);
     expect(result?.createdAt).toBeUndefined();
+  });
+
+  it("decodes and redacts a title, and decodes text once", () => {
+    const answer = { id: "MTAwMDEtdGl0bGU", jvProfiles: { en: { title: "<b>Dev</b> &amp; Ops jobs@example.org +49 30 1234567", description: '<a href="https://example.org/x">&lt;b&gt;bold&lt;/b&gt;</a>' } } };
+    const result = parseOffer(answer);
+    expect(result?.title).toBe("Dev & Ops [redacted] [redacted]");
+    expect(result?.description).toBe("<b>bold</b> (https://example.org/x)");
+    expect(JSON.stringify(result)).not.toMatch(/jobs@example|1234567/);
   });
 
   it("never lets a person's contact details or an advertiser's free-text contacts through, in any language", () => {
