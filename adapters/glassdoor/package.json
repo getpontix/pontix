@@ -1,0 +1,60 @@
+{
+  "name": "@pontix/adapter-glassdoor",
+  "version": "0.1.0",
+  "description": "Pontix connector for Glassdoor Spain: search job offers by keyword and city and read one offer. Anonymous and read-only; it runs inside a real browser, which must be configured, and shows only the first page of results a visitor without an account sees.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "glassdoor",
+    "jobs",
+    "spain"
+  ],
+  "pontix": {
+    "displayName": "Glassdoor",
+    "category": "jobs",
+    "icon": "https://www.glassdoor.com/favicon.ico",
+    "browserOrigins": [
+      "https://www.glassdoor.es"
+    ],
+    "descriptions": {
+      "en": "Searches job offers on Glassdoor Spain by keyword and city, and reads one offer, as a visitor sees them.",
+      "es": "Busca ofertas de empleo en Glassdoor España por palabra clave y ciudad, y lee una oferta, como la ve un visitante."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/glassdoor"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "private": true
+}
