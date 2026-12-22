@@ -6,7 +6,7 @@ import { offerId, offerUrl, parseLang, parsePage, searchRequest } from "./urls.j
 
 export interface EuresSession extends AdapterSession {
   search(query: SearchQuery): Promise<SearchPage>;
-  /** One vacancy by the id a search returns, in the language asked for (default English). */
+  /** One vacancy by the id a search returns, in the language asked for. Without one it reads English; the get_offer tool always asks for its own default, Spanish. */
   offer(id: string, lang?: string): Promise<OfferDetail>;
 }
 
