@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-tecnoempleo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for Tecnoempleo: search IT job offers in Spain by keyword, province, remote mode and experience, and read one offer. Anonymous and read-only; plain HTTP, no browser.",
   "keywords": [
     "pontix",
