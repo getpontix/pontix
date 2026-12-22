@@ -1,0 +1,58 @@
+{
+  "name": "@pontix/adapter-eures",
+  "version": "0.1.0",
+  "description": "Pontix connector for EURES, the European job mobility portal: search vacancies across the EU/EEA by keyword, country, region, schedule, experience and age, and read one vacancy. Anonymous and read-only; the portal's public JSON API.",
+  "keywords": [
+    "pontix",
+    "mcp",
+    "pontix-adapter",
+    "eures",
+    "jobs",
+    "europe",
+    "eu"
+  ],
+  "pontix": {
+    "displayName": "EURES",
+    "category": "jobs",
+    "icon": "https://europa.eu/eures/portal/favicon.ico",
+    "descriptions": {
+      "en": "Searches job vacancies across the EU/EEA on EURES, with filters, and reads one vacancy.",
+      "es": "Busca ofertas de empleo de la UE y el EEE en EURES, con filtros, y lee una oferta."
+    }
+  },
+  "homepage": "https://pontix.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getpontix/pontix.git",
+    "directory": "adapters/eures"
+  },
+  "bugs": {
+    "url": "https://github.com/getpontix/pontix/issues"
+  },
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "files": [
+    "dist",
+    "pontix-deps.json"
+  ],
+  "peerDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@pontix/core": "workspace:^"
+  },
+  "private": true
+}
