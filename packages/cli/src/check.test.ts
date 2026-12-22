@@ -268,3 +268,47 @@ describe("a credential the login rotates", () => {
     expect(report.problem).toMatch(/undeclared/);
   });
 });
+
+describe("a connector that proves its sign-in with verify", () => {
+  const withVerify = (verify: () => Promise<void>, seen?: { browser?: unknown }): Adapter<AdapterSession> =>
+    defineAdapter<AdapterSession>({
+      id: "probe",
+      displayName: "Probe",
+      homepage: "https://example.test",
+      sourceKind: "private_api",
+      category: "other",
+      credentials: { fields: [] },
+      browserOrigins: ["https://example.test"],
+      tools: [],
+      async createSession(context) {
+        if (seen !== undefined) seen.browser = context.browser;
+        return { healthcheck: async () => undefined, verify, close: async () => undefined };
+      },
+    });
+
+  it("reports the code verify fails with", async () => {
+    const adapter = withVerify(async () => {
+      throw new PontixError("auth_required", "sign in to the site in the Pontix browser");
+    });
+
+    const report = await checkModule(adapter, {}, undefined, "error");
+
+    expect(report).toMatchObject({ module: "probe", ok: false, code: "auth_required", stage: "login" });
+  });
+
+  it("passes when verify resolves, and gives the session a browser when one is configured", async () => {
+    const seen: { browser?: unknown } = {};
+    const verify = vi.fn(async () => undefined);
+
+    // Never opened: only the host is built, so nothing launches.
+    const report = await checkModule(withVerify(verify, seen), { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:1" }, undefined, "error");
+
+    expect(report).toEqual({ module: "probe", ok: true });
+    expect(verify).toHaveBeenCalledOnce();
+    expect(seen.browser).toBeDefined();
+  });
+
+  it("leaves other connectors alone: no verify, no problem", async () => {
+    expect(await checkModule(probe({}), {}, undefined, "error")).toEqual({ module: "probe", ok: true });
+  });
+});

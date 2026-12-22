@@ -578,6 +578,18 @@ export interface BrowserPage {
 export interface AdapterSession {
   /** Cheap call that proves the credentials still work. */
   healthcheck(): Promise<void>;
+  /**
+   * Optional. A real, cheap, read-only call that proves the connector can reach
+   * the account *now*, for a connector whose `healthcheck` has to stay empty
+   * because the session is not the connector's own to open at start (a
+   * `browserAuth` connector reads the owner's sign-in in the Pontix browser).
+   *
+   * Only `pontix check` (the panel's "Test connection") calls it, after
+   * `healthcheck`; the server never does, so it costs nothing at start. It
+   * throws the same `PontixError` the tools would (`auth_required`,
+   * `not_supported`, `upstream_unavailable`).
+   */
+  verify?(): Promise<void>;
   close(): Promise<void>;
 }
 

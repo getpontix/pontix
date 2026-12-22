@@ -24,6 +24,10 @@ that location (`browserAuth`), and the runtime signs this connector's calls with
 the connector's code never sees it. Signed out, the call fails with `auth_required`; sign in again
 and ask again.
 
+**Test the connection** makes the same cheap call as `masmovil_list_lines` (the session's optional
+`verify`, run only by `pontix check`; the server start opens no page), so with no session it fails with
+`auth_required` instead of passing.
+
 In the panel, **Test the connection** does the first step for you: with no session it opens
 <https://yosoymas.masmovil.es> in the Pontix browser, opens the viewer, and runs the test again every
 few seconds (for up to 5 minutes) until you have signed in. It only opens the page; the sign-in and the
