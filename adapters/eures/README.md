@@ -4,11 +4,20 @@ Pontix connector for [EURES](https://europa.eu/eures), the European job mobility
 public employment services of every EU/EEA country. Anonymous and read-only: it reads what a visitor to the
 portal sees, from the JSON API the portal's own web app calls.
 
-**Status: in progress.** The package is `private` until the tools land. This version only ships the building
-blocks (request builders and the parsers for a search answer and a vacancy answer). The connector's tools are
-not registered yet, so it does nothing when installed.
+## Tools
 
-## What is here
+| Tool | What it does |
+| --- | --- |
+| `eures_search_offers` | One page of 25 vacancies, newest first. Filters: `keyword`, `country` (ISO code, default `es`), `region` (NUTS code), `schedule` (`fulltime`, `parttime`, `flextime`), `experience` (`none`, `up-to-1y`, `1-2y`, `2-5y`, `5y+`), `postedWithin` (`day`, `3days`, `week`, `month`) and `page` (1 to 40). |
+| `eures_get_offer` | One vacancy by the `id` a search returns, in `lang` (default `es`) when it has that translation. |
+
+Both are read-only, need no account, carry the third-party-data flag `vacancy text written by employers` and
+cache their answer for five minutes. The connector says who it is (`pontix-eures`) and goes through the shared
+HTTP client, so the rate limit and bounded retries apply. Errors use the existing kinds: a vacancy that is gone
+is `invalid_input`, a refusal, a web page instead of data or a 5xx is `upstream_unavailable`, a 429 is
+`rate_limited`, and an answer that no longer has the expected shape is `upstream_changed`.
+
+## Building blocks
 
 - `src/urls.ts`: `searchRequest` builds the `POST` (URL and JSON body) for one page of a search: keyword,
   country (default `es`), a NUTS region inside it, schedule, experience, how recently it was posted and the page.

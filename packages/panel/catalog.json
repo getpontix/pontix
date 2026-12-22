@@ -86,6 +86,13 @@
       "package": "@pontix/adapter-tecnoempleo"
     },
     {
+      "id": "eures",
+      "name": "EURES",
+      "category": "jobs",
+      "status": "installable",
+      "package": "@pontix/adapter-eures"
+    },
+    {
       "id": "masmovil",
       "name": "MásMóvil",
       "category": "telco",

@@ -79,6 +79,9 @@
     "adapters/tecnoempleo": {
       "component": "@pontix/adapter-tecnoempleo"
     },
+    "adapters/eures": {
+      "component": "@pontix/adapter-eures"
+    },
     "adapters/masmovil": {
       "component": "@pontix/adapter-masmovil"
     },
