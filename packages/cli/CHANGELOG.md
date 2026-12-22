@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.31.0...@pontix/cli@0.32.0) (2026-12-22)
+
+
+### Features
+
+* **tecnoempleo:** search Tecnoempleo offers and read an offer ([#247](https://github.com/getpontix/pontix/issues/247)) ([4f70dad](https://github.com/getpontix/pontix/commit/4f70dad6f70f729117c4daa7a385dbc0bbcaf1d7))
+
 ## [0.31.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.30.1...@pontix/cli@0.31.0) (2026-12-20)
 
 

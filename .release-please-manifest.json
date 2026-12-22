@@ -1,9 +1,9 @@
 {
-  ".": "0.37.0",
+  ".": "0.38.0",
   "packages/core": "0.15.0",
   "packages/mcp-runtime": "0.20.0",
-  "packages/cli": "0.31.0",
-  "packages/panel": "0.31.0",
+  "packages/cli": "0.32.0",
+  "packages/panel": "0.32.0",
   "adapters/gcal": "0.9.8",
   "adapters/duin": "0.6.8",
   "adapters/wallapop": "0.8.8",
@@ -19,7 +19,7 @@
   "adapters/trainline": "0.2.6",
   "adapters/idealista": "0.2.7",
   "adapters/fotocasa": "0.2.7",
-  "adapters/tecnoempleo": "0.1.0",
+  "adapters/tecnoempleo": "0.2.0",
   "adapters/masmovil": "0.2.5",
   "adapters/woodpecker": "0.2.2"
 }

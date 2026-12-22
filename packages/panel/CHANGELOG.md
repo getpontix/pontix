@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.32.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.31.0...@pontix/panel@0.32.0) (2026-12-22)
+
+
+### Features
+
+* **panel:** add Sentry and Brave Search to the MCP server catalog ([#209](https://github.com/getpontix/pontix/issues/209)) ([b949cef](https://github.com/getpontix/pontix/commit/b949cef04df31d2e17aa7247420183b628fbcc94)), closes [#200](https://github.com/getpontix/pontix/issues/200)
+* **tecnoempleo:** search Tecnoempleo offers and read an offer ([#247](https://github.com/getpontix/pontix/issues/247)) ([4f70dad](https://github.com/getpontix/pontix/commit/4f70dad6f70f729117c4daa7a385dbc0bbcaf1d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/cli bumped to 0.32.0
+
 ## [0.31.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.30.0...@pontix/panel@0.31.0) (2026-12-20)
 
 
