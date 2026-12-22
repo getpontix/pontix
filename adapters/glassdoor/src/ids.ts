@@ -12,6 +12,9 @@ export const ORIGIN = "https://www.glassdoor.es";
 /** The line every result carries: where the data comes from and how it was read. */
 export const ATTRIBUTION = "Data: Glassdoor (www.glassdoor.es), as shown to a visitor without an account";
 
+/** How many offers the first page of a search holds. */
+export const PAGE_SIZE = 30;
+
 const invalid = (message: string): PontixError => new PontixError("invalid_input", message, { adapterId: ADAPTER_ID });
 
 /** A listing id is a long number (13 digits at the time of writing); the range keeps the check loose but safe to put in a URL. */

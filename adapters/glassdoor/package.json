@@ -55,6 +55,5 @@
   },
   "devDependencies": {
     "@pontix/core": "workspace:^"
-  },
-  "private": true
+  }
 }

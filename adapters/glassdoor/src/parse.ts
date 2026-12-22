@@ -74,7 +74,8 @@ export function parseSearch(html: string): SearchPage {
     const header = child(view, "header");
     const job = child(view, "job");
     const raw = job.listingId;
-    const id = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : undefined;
+    // A number past 2^53 loses digits in JSON.parse, so it is not an id: the header's own links hold the exact digits.
+    const id = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : idInLinks(header.jobLink, header.seoJobLink);
     if (id === undefined || !isListingId(id)) return [];
     return [
       {
@@ -106,18 +107,23 @@ function selectedJob(json: string): Json | undefined {
   return undefined;
 }
 
-const LINK_ID = /[?&]jobListingId=(\d+)/;
+const LINK_ID = /[?&](?:jobListingId|jl)=(\d+)/;
+
+/** The listing id a link of the page carries (`jobListingId=` in the tracking link, `jl=` in the public one), first link first. */
+function idInLinks(...links: unknown[]): string | undefined {
+  for (const link of links) {
+    const found = typeof link === "string" ? LINK_ID.exec(link) : null;
+    if (found?.[1] !== undefined && isListingId(found[1])) return found[1];
+  }
+  return undefined;
+}
 
 /** The listing id of the selected job: its own `listingId`, else the `jobListingId` its link carries. */
 function listingIdOf(job: Json, details: Json): string | undefined {
   const own = job.listingId;
   if (typeof own === "number" && Number.isSafeInteger(own)) return String(own);
   if (typeof own === "string" && isListingId(own)) return own;
-  for (const link of [str(job.jobLink), str(details.jobLink)]) {
-    const found = link === undefined ? null : LINK_ID.exec(link);
-    if (found?.[1] !== undefined) return found[1];
-  }
-  return undefined;
+  return idInLinks(job.jobLink, details.jobLink);
 }
 
 /** The description's HTML: a text row when the data refers to one (`$<id>`), otherwise the string itself. */

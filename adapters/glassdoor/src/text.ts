@@ -77,8 +77,12 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
  * A number may follow a period, comma or slash with no space (`Tel.612345678`), but not a digit and one of those: that is a
  * figure with separators (`1.600.000.000`).
  */
-/** Spanish: nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix. */
-const PHONE_ES = /(?<!\w)(?<!\d[.,])(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
+/**
+ * Spanish: nine digits starting 6-9, with spaces, dots or dashes between them, and an optional +34 / 0034 prefix.
+ * A figure of round millions written with dots (`600.000.000`) is an amount, never a number somebody dials, so it is
+ * left alone; a phone written with dots (`612.345.678`) is still redacted.
+ */
+const PHONE_ES = /(?<!\w)(?<!\d[.,])(?![6-9]\d\d\.000\.000(?!\d))(?:(?:\+|00)34[\s.-]?)?[6-9](?:[\s.-]?\d){8}(?!\d)/g;
 /** International: `+` or `00`, a country code, an optional `(0)`, then 7 to 12 more digits with separators. */
 const PHONE_INTL = /(?<!\w)(?<!\d[.,])(?:\+|00)\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d){6,11}(?!\d)/g;
 /** National: a trunk `0`, then 8 to 11 more digits with spaces, dots, dashes or slashes between them. */
