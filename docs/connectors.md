@@ -439,7 +439,9 @@ No credential is stored. You sign in once, by hand, at `https://yosoymas.masmovi
 browser (the sign-in has a reCAPTCHA, which nothing automates); the web app keeps its short-lived token
 in `localStorage` and the runtime signs the connector's calls with it (see
 [Signing requests with the site's own token](#signing-requests-with-the-sites-own-token)). The
-connector never sees the token. Signed out, a call fails with `auth_required`. It needs the compose
+connector never sees the token. Signed out, a call fails with `auth_required`, and the panel's
+**Test the connection** then opens the site in the Pontix browser and the viewer for you, and tests again
+until you have signed in. It needs the compose
 `browser` service (`PONTIX_LOGIN_CDP_URL`); without it the tools answer `not_supported`. The customer
 record (name, address, email, ID number) is never requested. Not offered: any change to the account,
 and MásMóvil Energía. See [../adapters/masmovil/README.md](../adapters/masmovil/README.md).
@@ -582,6 +584,13 @@ the owner sees in the viewer and signs in to, not in a context of its own,
 which would hold no storage. So it needs the compose `browser` service
 (`PONTIX_LOGIN_CDP_URL`); with a locally started Chrome it answers
 `not_supported`.
+
+When the owner presses **Test the connection** and there is no session
+(`auth_required`), the panel opens the `browserAuth` origin in that browser,
+shows the viewer, and runs the test again every few seconds, for up to 5 minutes,
+until it passes. It only navigates: the sign-in, CAPTCHA included, is the
+owner's. This applies only to connectors that declare `browserAuth`; for any
+other, `auth_required` keeps its meaning.
 
 ```ts
 browserOrigins: ["https://app.example.test", "https://api.example.test"],

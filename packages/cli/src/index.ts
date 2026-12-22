@@ -577,6 +577,10 @@ async function describeModule(id: string) {
     // declared. The panel offers the "confirm you are human" action from it and
     // never solves the check itself.
     ...(adapter.humanCheck === undefined ? {} : { humanCheck: adapter.humanCheck }),
+    // Only the site the owner's own session lives on, so the panel can open the
+    // Pontix browser there when a test finds no session. Storage keys and hosts
+    // stay out: the panel never needs them.
+    ...(adapter.browserAuth === undefined ? {} : { browserAuth: { origin: adapter.browserAuth.origin } }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

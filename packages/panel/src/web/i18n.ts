@@ -346,6 +346,14 @@ export interface Strings {
   readonly humanCheckBusy: string;
   readonly humanCheckUnsupported: string;
   readonly humanCheckLost: string;
+  /** A connection test found no session on a connector that reads the owner's own. `{a}` is its name. */
+  readonly sessionSignInWaiting: string;
+  /** `{a}` is the connector's name. */
+  readonly sessionSignInUnsupported: string;
+  readonly sessionSignInFailed: string;
+  /** 5 minutes: `SESSION_SIGN_IN_TIMEOUT_MS` in session-sign-in.ts. */
+  readonly sessionSignInTimeout: string;
+  readonly sessionSignInClosed: string;
   readonly loginViewOpen: string;
   readonly setByConnect: string;
   readonly setBySignIn: string;
@@ -1229,6 +1237,12 @@ export const STRINGS: Record<Locale, Strings> = {
     humanCheckBusy: "A check for this connector is already running.",
     humanCheckUnsupported: "This needs the Pontix browser service, which is not set up here.",
     humanCheckLost: "The check is no longer running. Reload the page.",
+    // 5 minutes = SESSION_SIGN_IN_TIMEOUT_MS in ./session-sign-in.ts; keep the two in step.
+    sessionSignInWaiting: "Sign in to {a} in the Pontix browser that just opened. The test runs again once you're signed in.",
+    sessionSignInUnsupported: "{a} reads your own session from the Pontix browser, which is not set up here. Set up the browser service first, then test again.",
+    sessionSignInFailed: "The Pontix browser could not be opened. Check that its service is running, then press “Test the connection” again.",
+    sessionSignInTimeout: "No sign-in within 5 minutes, so the test stopped waiting. Press “Test the connection” to try again.",
+    sessionSignInClosed: "The Pontix browser window was closed before you signed in. Press “Test the connection” to try again.",
     loginViewOpen: "Open the sign-in browser",
     setByConnect: "Set by Connect",
     setBySignIn: "Set by signing in with {a}",
@@ -2128,6 +2142,12 @@ export const STRINGS: Record<Locale, Strings> = {
     humanCheckBusy: "Ya hay una comprobación en curso para este conector.",
     humanCheckUnsupported: "Esto necesita el servicio de navegador de Pontix, que no está configurado acá.",
     humanCheckLost: "La comprobación ya no está en curso. Recargá la página.",
+    // 5 minutos = SESSION_SIGN_IN_TIMEOUT_MS en ./session-sign-in.ts; mantén los dos juntos.
+    sessionSignInWaiting: "Inicia sesión en {a} en el navegador de Pontix que se acaba de abrir. La prueba se repetirá sola cuando hayas iniciado sesión.",
+    sessionSignInUnsupported: "{a} usa tu propia sesión del navegador de Pontix, que no está configurado aquí. Configura primero el servicio de navegador y vuelve a probar.",
+    sessionSignInFailed: "No se pudo abrir el navegador de Pontix. Comprueba que su servicio esté en marcha y vuelve a pulsar «Probar la conexión».",
+    sessionSignInTimeout: "No iniciaste sesión en 5 minutos, así que la prueba dejó de esperar. Pulsa «Probar la conexión» para intentarlo de nuevo.",
+    sessionSignInClosed: "Se cerró la ventana del navegador de Pontix antes de iniciar sesión. Pulsa «Probar la conexión» para intentarlo de nuevo.",
     loginViewOpen: "Abrir el navegador de inicio de sesión",
     setByConnect: "Se establece con Conectar",
     setBySignIn: "Se establece al iniciar sesión con {a}",

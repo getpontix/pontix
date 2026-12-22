@@ -890,3 +890,19 @@ export async function revokeToken(id: string, token: string | null): Promise<Rev
     return { ok: false, error: "unreachable" };
   }
 }
+
+/**
+ * Asks the panel to open a connector's sign-in site in the Pontix browser, after
+ * a connection test found no session. It only opens the page. The error names
+ * why not (`not_supported`, `no_browser_sign_in`, `browser_unreachable`, ...).
+ */
+export async function openBrowserSignIn(id: string, token: string | null): Promise<void> {
+  const response = await fetch(`/api/modules/${encodeURIComponent(id)}/browser-sign-in`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...header(token) },
+    body: "{}",
+  });
+  if (response.ok) return;
+  const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+  throw new SignInError(response.status, typeof body.error === "string" ? body.error : `http_${response.status}`);
+}
