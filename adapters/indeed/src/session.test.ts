@@ -1,4 +1,4 @@
-import type { AdapterContext } from "@pontix/core/adapter";
+import { type AdapterContext, PontixError } from "@pontix/core/adapter";
 import { describe, expect, it } from "vitest";
 import { fakeBrowser, html, json } from "./__fixtures__/fake-browser.js";
 import { BOT_DETECTION_PAGE, CHALLENGE_PAGE, KEY_A, KEY_B, OTHER_PAGE, offerPage, resultsPage, SIGNIN_PAGE } from "./__fixtures__/indeed.js";
@@ -116,6 +116,32 @@ describe("the sign-in wall and the block", () => {
     expect(error.code).toBe("upstream_unavailable");
     expect(error.message).toContain("sign in");
     expect(browser.pages[0]?.closed).toBe(true);
+  });
+
+  it("reports any other browser failure with its own reason, not as a sign-in request", async () => {
+    const browser = fakeBrowser({});
+    const original = browser.host.open.bind(browser.host);
+    browser.host.open = async (url) => {
+      const page = await original(url);
+      return { ...page, url: page.url, fetch: async () => Promise.reject(new Error("Target closed")), close: page.close };
+    };
+    const error = await failure(async () => (await createSession(contextWith(browser))).search(query));
+    expect(error.code).toBe("upstream_unavailable");
+    expect(error.message).toContain("Target closed");
+    expect(error.message).not.toContain("sign in");
+    expect(browser.pages[0]?.closed).toBe(true);
+  });
+
+  it("passes on an error the browser host already classified", async () => {
+    const browser = fakeBrowser({});
+    const original = browser.host.open.bind(browser.host);
+    browser.host.open = async (url) => {
+      const page = await original(url);
+      const moved = new PontixError("upstream_unavailable", "The page moved to https://elsewhere.example, which is not a declared origin.");
+      return { ...page, url: page.url, fetch: async () => Promise.reject(moved), close: page.close };
+    };
+    const error = await failure(async () => (await createSession(contextWith(browser))).search(query));
+    expect(error.message).toBe("The page moved to https://elsewhere.example, which is not a declared origin.");
   });
 });
 

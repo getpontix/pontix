@@ -72,9 +72,13 @@ class IndeedPage {
     let result;
     try {
       result = await this.page.fetch(path, { method: "GET", headers: HTML_HEADERS });
-    } catch {
-      // Beyond the first page, Indeed redirects to secure.indeed.com, which a same-origin fetch cannot follow.
-      throw signInRequired(what);
+    } catch (error) {
+      // Indeed sends a visitor it wants signed in to secure.indeed.com, a redirect a same-origin fetch cannot
+      // follow: the browser reports only "Failed to fetch". Any other failure keeps its own reason.
+      if (error instanceof PontixError) throw error;
+      const reason = (error instanceof Error ? error.message : String(error)).replace(/\.$/, "");
+      if (/failed to fetch/i.test(reason)) throw signInRequired(what);
+      throw unavailable(`The browser could not load Indeed while ${what}: ${reason}.`);
     }
     if (result.status === 429) {
       throw new PontixError("rate_limited", `Indeed is limiting requests (while ${what}). Try again in a few minutes.`, { adapterId: ADAPTER_ID, upstreamStatus: 429 });
@@ -118,7 +122,8 @@ export async function createSession(context: AdapterContext): Promise<IndeedSess
       return await use(page);
     } catch (error) {
       if (error instanceof PontixError) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
+      if (error instanceof PontixError) throw error;
+      const reason = (error instanceof Error ? error.message : String(error)).replace(/\.$/, "");
       throw unavailable(`Indeed could not be reached through the browser: ${reason}`);
     } finally {
       // A failed close must never replace the answer or the original error.
