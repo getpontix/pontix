@@ -70,6 +70,7 @@ adapters/idealista      Homes for rent or for sale in a place, with price, size 
 adapters/fotocasa       Homes for rent or for sale in a place, with price, size and room filters, and one listing (public site read over plain HTTP, no browser, anonymous, read-only) — confirmed 2026-12-13
 adapters/tecnoempleo   IT job offers in Spain, with keyword, province, remote and experience filters, and one offer (public site read over plain HTTP, no browser, anonymous, read-only) — page shapes confirmed 2026-12-21
 adapters/eures        Job vacancies across the EU and EEA from the European job mobility portal, with keyword, country, region, schedule, experience and recency filters, and one vacancy; recruiter contacts are never returned (the portal's public JSON API over plain HTTP, no browser, anonymous, read-only) — shapes confirmed 2026-12-22
+adapters/indeed        Job offers on Indeed Spain, with keyword, place and recency filters (first page of results only), and one offer (public site read inside a real browser you configure, anonymous, read-only; the owner passes Cloudflare's human check by hand when it appears; robots/terms risk accepted by the owner for personal, low-volume use) — shapes confirmed 2026-12-22
 adapters/woodpecker    Your own Woodpecker CI server: repos, pipelines, one pipeline in full, and why a build failed with the failing steps' last log lines, plus one write tool that restarts a pipeline and is off until you allow writes (official API, token from a browser sign-in) — field names confirmed 2026-12-19 against a live 3.16.0 server (read tools)
 adapters/masmovil      Your own MásMóvil account: lines, data, minutes and SMS left, plan and add-ons, invoices and their PDFs (the web app's API read inside a real browser where you are signed in, read-only) — shapes of 6 endpoints confirmed 2026-12-14
 adapters/datadis       Your own electricity data: supply points, contract, hourly consumption and maximum power (Datadis account, read-only) — field names from open-source clients, not yet confirmed live
@@ -272,7 +273,7 @@ Use **npm** for a global install, not `pnpm add -g`: pnpm isolates every global
 package in a directory of its own, so the CLI could not find the connectors
 installed beside it. Add a connector later with `npm install -g
 @pontix/adapter-<service>`. The connectors are `@pontix/adapter-gcal`,
-`-alsa`, `-datadis`, `-duin`, `-eures`, `-fotocasa`, `-fuel`, `-idealista`, `-infojobs`, `-iryo`, `-lupa`, `-masmovil`, `-mercadona`, `-renfe`, `-tecnoempleo`, `-telegram`, `-trainline`, `-wallapop` and `-woodpecker`.
+`-alsa`, `-datadis`, `-duin`, `-eures`, `-fotocasa`, `-fuel`, `-idealista`, `-indeed`, `-infojobs`, `-iryo`, `-lupa`, `-masmovil`, `-mercadona`, `-renfe`, `-tecnoempleo`, `-telegram`, `-trainline`, `-wallapop` and `-woodpecker`.
 
 `npm install -g` as a normal user fails with a permissions error when npm's
 prefix is a system directory. Do not use `sudo`; give npm a prefix of your own:
@@ -322,7 +323,7 @@ wallapop` drive a real browser: install `playwright-core` (`npm install -g
 playwright-core`) and have Google Chrome, or set `PONTIX_LOGIN_BROWSER` to a
 Chromium or Chrome executable. Pontix installs neither, on purpose.
 `pontix login telegram` runs in the terminal and needs no browser. `duin` takes
-an email and a password, `datadis` a NIF and a password, and `alsa`, `iryo`, `trainline`, `idealista` and `masmovil` (which need a real browser instead; `masmovil` reads the account you signed in to in it), `infojobs`, `renfe`, `fotocasa`, `tecnoempleo` and `eures` (plain HTTP, no browser) and `fuel` need no credential at all (`lupa`
+an email and a password, `datadis` a NIF and a password, and `alsa`, `iryo`, `trainline`, `idealista`, `indeed` and `masmovil` (which need a real browser instead; `masmovil` reads the account you signed in to in it), `infojobs`, `renfe`, `fotocasa`, `tecnoempleo` and `eures` (plain HTTP, no browser) and `fuel` need no credential at all (`lupa`
 needs none either, except a sign-in for its ticket and coupon tools: `pontix login lupa`). `woodpecker` asks for the address of your own server and signs in to it in the same browser (`pontix login woodpecker`). `pontix login
 gcal` needs no `playwright-core` either: it prints a Google address, you approve
 it in any browser, and Google sends you back to a one-shot listener on

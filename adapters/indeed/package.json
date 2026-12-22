@@ -13,7 +13,7 @@
   "pontix": {
     "displayName": "Indeed",
     "category": "jobs",
-    "icon": "https://es.indeed.com/images/favicon.ico",
+    "icon": "https://es.indeed.com/favicon.ico",
     "browserOrigins": [
       "https://es.indeed.com"
     ],

@@ -82,6 +82,9 @@
     "adapters/eures": {
       "component": "@pontix/adapter-eures"
     },
+    "adapters/indeed": {
+      "component": "@pontix/adapter-indeed"
+    },
     "adapters/masmovil": {
       "component": "@pontix/adapter-masmovil"
     },
