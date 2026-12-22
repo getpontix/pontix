@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.39.0](https://github.com/getpontix/pontix/compare/pontix@0.38.0...pontix@0.39.0) (2026-12-22)
+
+
+### Features
+
+* **eures:** parse EURES search and vacancy answers ([#251](https://github.com/getpontix/pontix/issues/251)) ([9f9cb76](https://github.com/getpontix/pontix/commit/9f9cb766ebfafe7dd270ae9fc876a6633ad38b00))
+* **eures:** search EURES vacancies and read a vacancy ([#252](https://github.com/getpontix/pontix/issues/252)) ([2c1a85a](https://github.com/getpontix/pontix/commit/2c1a85a39505db3cbe2f02caaab658581873efb0))
+* **panel:** open the Pontix browser when a connection test finds no session ([#257](https://github.com/getpontix/pontix/issues/257)) ([826ec47](https://github.com/getpontix/pontix/commit/826ec47299466825924d1773345f342960e1d11d))
+
 ## [0.38.0](https://github.com/getpontix/pontix/compare/pontix@0.37.0...pontix@0.38.0) (2026-12-22)
 
 
