@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.2.5...@pontix/adapter-masmovil@0.3.0) (2026-12-22)
+
+
+### Features
+
+* **panel:** open the Pontix browser when a connection test finds no session ([#257](https://github.com/getpontix/pontix/issues/257)) ([826ec47](https://github.com/getpontix/pontix/commit/826ec47299466825924d1773345f342960e1d11d))
+
 ## [0.2.5](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.2.4...@pontix/adapter-masmovil@0.2.5) (2026-12-20)
 
 

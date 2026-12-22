@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.33.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.32.0...@pontix/panel@0.33.0) (2026-12-22)
+
+
+### Features
+
+* **eures:** search EURES vacancies and read a vacancy ([#252](https://github.com/getpontix/pontix/issues/252)) ([2c1a85a](https://github.com/getpontix/pontix/commit/2c1a85a39505db3cbe2f02caaab658581873efb0))
+* **panel:** open the Pontix browser when a connection test finds no session ([#257](https://github.com/getpontix/pontix/issues/257)) ([826ec47](https://github.com/getpontix/pontix/commit/826ec47299466825924d1773345f342960e1d11d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/cli bumped to 0.33.0
+
 ## [0.32.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.31.0...@pontix/panel@0.32.0) (2026-12-22)
 
 

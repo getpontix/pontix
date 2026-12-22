@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-eures",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for EURES, the European job mobility portal: search vacancies across the EU/EEA by keyword, country, region, schedule, experience and age, and read one vacancy. Anonymous and read-only; the portal's public JSON API.",
   "keywords": [
     "pontix",
