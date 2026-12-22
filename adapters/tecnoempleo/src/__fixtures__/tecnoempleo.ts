@@ -207,15 +207,32 @@ export const FACTS_LIST_HTML = `<ul class="list-unstyled mb-0 fs--15">
 												<button type="button" class="btn btn-primary btn-soft p-1 fs--14 mx-1">
 													AWS												</button>
 											</a>
+																						<span class="bg-primary-soft p-1 fs--14 mx-1">
+												Node.js.											</span>
 							</span>
 						</li>
 					</ul>`;
 
 export const OFFER_URL = "https://www.tecnoempleo.com/senior-full-stack-engineer-java-react-ust/spring-boot-aws/rf-0bdf12de823403add440";
 
-/** An offer page around a `JobPosting` object and a facts list. */
-export function offerPageHtml(posting: unknown = JOB_POSTING, facts: string = FACTS_LIST_HTML): string {
-  return `<html><body><h1 itemprop="title" class="h3 h5-xs mb-2">Offer</h1>${facts}
+/** The site's header menu: an unlabelled `list-unstyled` list that comes before the facts list on every page. */
+export const HEADER_LIST_HTML = `<ul class="list-inline list-unstyled mb-0 d-flex align-items-end">
+	<li class="list-inline-item"><a href="https://www.tecnoempleo.com/ofertas-trabajo/">Ofertas</a></li>
+	<li class="list-inline-item"><button type="button" class="btn btn-sm">Acceso</button></li>
+</ul>`;
+
+/** The description block an offer page shows, with the punctuation its `JobPosting` description loses. */
+export const DESCRIPTION_HTML = `<div itemprop="description" class="mt-4">
+					<h2 class="h5 h6-xs text-gray-800">
+						Descripción de la oferta de empleo					</h2>
+					<div class="fs--16 text-gray-800">
+						Seguimos buscando talento, y nos encantaría que te unieras a nuestro equipo.<br/><br/>¿Qué buscamos?<br/>- Java &amp; React.
+					</div>
+				</div>`;
+
+/** An offer page around a `JobPosting` object, a facts list and a description block, after the site's header menu. */
+export function offerPageHtml(posting: unknown = JOB_POSTING, facts: string = FACTS_LIST_HTML, description: string = DESCRIPTION_HTML): string {
+  return `<html><body>${HEADER_LIST_HTML}<h1 itemprop="title" class="h3 h5-xs mb-2">Offer</h1>${description}${facts}
 <script type="application/ld+json"> ${JSON.stringify(posting, null, 2)}
 </script></body></html>`;
 }

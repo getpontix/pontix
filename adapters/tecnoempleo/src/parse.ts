@@ -211,36 +211,52 @@ function salary(value: unknown): Salary | undefined {
   return Object.values(result).every((field) => field === undefined) ? undefined : result;
 }
 
-const FACTS_LIST = /<ul\b[^>]*\blist-unstyled\b[^>]*>([\s\S]*?)<\/ul>/;
+const UNSTYLED_LIST = /<ul\b[^>]*\blist-unstyled\b[^>]*>([\s\S]*?)<\/ul>/g;
+const FACT_LABEL = /<span\b[^>]*\bpx-2\b[^>]*>([\s\S]*?)<\/span>/;
+/** A skill: a button linking to the skill's offers, or a plain highlighted span for a skill the site has no page for. */
+const SKILL = /<button\b[^>]*>([\s\S]*?)<\/button>|<span\b[^>]*\bbg-primary-soft\b[^>]*>([\s\S]*?)<\/span>/g;
 
-/** The page's facts list: label to value (`Experiencia` to `Más de 5 años`), and the skill buttons of its unlabelled item. */
+/**
+ * The page's facts list: label to value (`Experiencia` to `Más de 5 años`), and the skills of its unlabelled item.
+ * The facts list is the first `list-unstyled` list with a labelled item: the site's header menu is an unstyled list too, and comes first.
+ */
 function facts(html: string): { byLabel: Map<string, string>; skills: string[] } {
   const byLabel = new Map<string, string>();
   const skills: string[] = [];
-  const list = FACTS_LIST.exec(html)?.[1];
+  const list = [...html.matchAll(UNSTYLED_LIST)].map((match) => match[1] ?? "").find((items) => FACT_LABEL.test(items));
   if (list === undefined) return { byLabel, skills };
   for (const item of list.split(/<li\b/).slice(1)) {
-    const label = /<span\b[^>]*\bpx-2\b[^>]*>([\s\S]*?)<\/span>/.exec(item)?.[1];
-    const buttons = [...item.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => htmlToText(match[1] ?? "")).filter((text) => text !== "");
-    if (buttons.length > 0) {
-      skills.push(...buttons);
+    const label = FACT_LABEL.exec(item)?.[1];
+    if (label === undefined) {
+      // A highlighted span carries the advertiser's own text, sometimes with a trailing period; a button names a skill page and is kept as is.
+      skills.push(...[...item.matchAll(SKILL)].map((match) => (match[1] === undefined ? htmlToText(match[2] ?? "").replace(/\.$/, "") : htmlToText(match[1]))).filter((text) => text !== ""));
       continue;
     }
     const value = /<span\b[^>]*\bfloat-end\b[^>]*>([\s\S]*?)<\/span>/.exec(item)?.[1];
-    const labelText = label === undefined ? "" : htmlToText(label);
+    const labelText = htmlToText(label);
     const valueText = value === undefined ? "" : htmlToText(value);
     if (labelText !== "" && valueText !== "") byLabel.set(labelText.toLowerCase(), valueText);
   }
   return { byLabel, skills };
 }
 
-/** One offer page: the schema.org `JobPosting` it embeds, plus what its facts list says (experience, contract, workday, function, skills). */
+/** The description block the page shows: an optional heading, then one div with the text. Its text keeps the punctuation that the `JobPosting` description drops. */
+const DESCRIPTION_BLOCK = /<div\b[^>]*\bitemprop="description"[^>]*>\s*(?:<h2\b[^>]*>[\s\S]*?<\/h2>\s*)?<div\b[^>]*>([\s\S]*?)<\/div>\s*<\/div>/;
+
+/** The description block's HTML, unless it is missing, empty or nests divs this parser cannot bound: then the `JobPosting` description. */
+function descriptionHtml(html: string, posting: Record<string, unknown>): string | undefined {
+  const block = DESCRIPTION_BLOCK.exec(html)?.[1];
+  const usable = block !== undefined && !/<div\b/i.test(block) && htmlToText(block) !== "";
+  return usable ? block : str(posting["description"]);
+}
+
+/** One offer page: the schema.org `JobPosting` it embeds, its description block, and what its facts list says (experience, contract, workday, function, skills). */
 export function parseOfferPage(html: string): OfferDetail {
   const posting = readJobPosting(html);
   const organization = isObject(posting["hiringOrganization"]) ? posting["hiringOrganization"] : undefined;
   const employment = posting["employmentType"];
   const employmentType = Array.isArray(employment) ? nonEmpty(employment.map(str).filter((entry) => entry !== undefined).join(", ")) : str(employment);
-  const description = str(posting["description"]);
+  const description = descriptionHtml(html, posting);
   const { byLabel, skills } = facts(html);
   const title = str(posting["title"]);
 
