@@ -228,7 +228,8 @@ function facts(html: string): { byLabel: Map<string, string>; skills: string[] }
   for (const item of list.split(/<li\b/).slice(1)) {
     const label = FACT_LABEL.exec(item)?.[1];
     if (label === undefined) {
-      skills.push(...[...item.matchAll(SKILL)].map((match) => htmlToText(match[1] ?? match[2] ?? "").replace(/\.$/, "")).filter((text) => text !== ""));
+      // A highlighted span carries the advertiser's own text, sometimes with a trailing period; a button names a skill page and is kept as is.
+      skills.push(...[...item.matchAll(SKILL)].map((match) => (match[1] === undefined ? htmlToText(match[2] ?? "").replace(/\.$/, "") : htmlToText(match[1]))).filter((text) => text !== ""));
       continue;
     }
     const value = /<span\b[^>]*\bfloat-end\b[^>]*>([\s\S]*?)<\/span>/.exec(item)?.[1];
@@ -239,8 +240,15 @@ function facts(html: string): { byLabel: Map<string, string>; skills: string[] }
   return { byLabel, skills };
 }
 
-/** The description block the page shows. Its text keeps the punctuation that the `JobPosting` description drops. */
-const DESCRIPTION_BLOCK = /<div\b[^>]*\bitemprop="description"[^>]*>[\s\S]*?<\/h2>\s*<div\b[^>]*>([\s\S]*?)<\/div>/;
+/** The description block the page shows: an optional heading, then one div with the text. Its text keeps the punctuation that the `JobPosting` description drops. */
+const DESCRIPTION_BLOCK = /<div\b[^>]*\bitemprop="description"[^>]*>\s*(?:<h2\b[^>]*>[\s\S]*?<\/h2>\s*)?<div\b[^>]*>([\s\S]*?)<\/div>\s*<\/div>/;
+
+/** The description block's HTML, unless it is missing, empty or nests divs this parser cannot bound: then the `JobPosting` description. */
+function descriptionHtml(html: string, posting: Record<string, unknown>): string | undefined {
+  const block = DESCRIPTION_BLOCK.exec(html)?.[1];
+  const usable = block !== undefined && !/<div\b/i.test(block) && htmlToText(block) !== "";
+  return usable ? block : str(posting["description"]);
+}
 
 /** One offer page: the schema.org `JobPosting` it embeds, its description block, and what its facts list says (experience, contract, workday, function, skills). */
 export function parseOfferPage(html: string): OfferDetail {
@@ -248,7 +256,7 @@ export function parseOfferPage(html: string): OfferDetail {
   const organization = isObject(posting["hiringOrganization"]) ? posting["hiringOrganization"] : undefined;
   const employment = posting["employmentType"];
   const employmentType = Array.isArray(employment) ? nonEmpty(employment.map(str).filter((entry) => entry !== undefined).join(", ")) : str(employment);
-  const description = DESCRIPTION_BLOCK.exec(html)?.[1] || str(posting["description"]);
+  const description = descriptionHtml(html, posting);
   const { byLabel, skills } = facts(html);
   const title = str(posting["title"]);
 

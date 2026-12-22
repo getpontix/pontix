@@ -170,6 +170,19 @@ describe("parseOfferPage", () => {
     expect(description).not.toMatch(/[\n\t]|\s{2}|<|&\w+;/);
   });
 
+  it("reads a description block without a heading", () => {
+    const block = `<div itemprop="description" class="mt-4"><div class="fs--16">Sin título, pero con texto.</div></div>`;
+    expect(parseOfferPage(offerPageHtml(JOB_POSTING, FACTS_LIST_HTML, block)).description).toBe("Sin título, pero con texto.");
+  });
+
+  it("falls back to the JobPosting description when the block is blank or nests divs", () => {
+    const blank = `<div itemprop="description" class="mt-4"><h2>Descripción</h2><div class="fs--16"> <br/> </div></div>`;
+    const nested = `<div itemprop="description" class="mt-4"><h2>Descripción</h2><div class="fs--16">Antes <div>dentro</div> después</div></div>`;
+    for (const block of [blank, nested]) {
+      expect(parseOfferPage(offerPageHtml(JOB_POSTING, FACTS_LIST_HTML, block)).description).toMatch(/^Seguimos buscando talentoy/);
+    }
+  });
+
   it("redacts contact details in the page's description block", () => {
     const block = `<div itemprop="description" class="mt-4"><h2>Descripción</h2><div class="fs--16">Escribe a rrhh@example.com.</div></div>`;
     expect(parseOfferPage(offerPageHtml(JOB_POSTING, FACTS_LIST_HTML, block)).description).toBe("Escribe a [redacted].");
