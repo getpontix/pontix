@@ -1,18 +1,28 @@
-import { type AdapterSession, defineAdapter } from "@pontix/core/adapter";
+import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID, ORIGIN } from "./ids.js";
+import { createSession, type IndeedSession } from "./session.js";
+import { getOfferTool } from "./tools/get-offer.js";
+import { searchOffersTool } from "./tools/search-offers.js";
 
 /**
- * Indeed Spain connector, in progress.
+ * Indeed Spain connector.
  *
  * Reads, anonymously and read-only, what a visitor to es.indeed.com sees: job offers from a search (its first page;
- * the next ones need an account) and one offer. This slice only ships the building blocks, exported below: the URL
- * builders, the page classifier and the parsers for a search page and an offer page. The manifest has no tools yet,
- * and the package is `private`, so nothing is published.
+ * the next ones need an account) and one offer. The site sits behind Cloudflare, so every call runs inside a page of
+ * a real browser (`context.browser`), in the default window the owner can see; when the site shows its human check
+ * the tools stop with `human_check_required` and the OWNER passes it by hand from the panel (`humanCheck`). Nothing
+ * here clicks, solves, hides the automation, forges a token or copies a cookie out of the browser. The owner accepted
+ * the robots and terms-of-service risk of reading the site this way, for personal, low-volume use.
+ *
+ * The pages carry their data as inline JSON, which the parsers read. When the markup changes the tools say
+ * `upstream_changed` instead of answering with less than the page holds. When Indeed asks to sign in, the tools say
+ * so (`upstream_unavailable`): the connector never signs in.
+ *
+ * Deliberately not here: signing in, the pages after the first, applying to an offer and company pages.
+ *
+ * This file is the manifest and nothing else. Each tool is a file in `tools/`.
  */
-/** Nothing to hold yet: no tool reads the site in this slice. */
-const session: AdapterSession = { healthcheck: async () => {}, close: async () => {} };
-
-export default defineAdapter<AdapterSession>({
+export default defineAdapter<IndeedSession>({
   id: ADAPTER_ID,
   displayName: "Indeed",
   homepage: ORIGIN,
@@ -20,9 +30,12 @@ export default defineAdapter<AdapterSession>({
   sourceKind: "private_api",
   category: "jobs",
   credentials: { fields: [] },
+  country: "ES",
+  verifiedAt: "2026-12-22",
   browserOrigins: [ORIGIN],
-  tools: [],
-  createSession: async () => session,
+  humanCheck: { url: `${ORIGIN}/`, cookie: "cf_clearance" },
+  tools: [searchOffersTool, getOfferTool],
+  createSession,
 });
 
 export { extractAssignedJson, INITIAL_DATA, JOB_CARDS } from "./blobs.js";

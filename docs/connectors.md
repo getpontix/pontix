@@ -417,6 +417,37 @@ it. One page is read per call. The portal's terms may restrict automated access;
 personal and low-volume ([legal.md](legal.md)). Not offered: sign-in, applying to a vacancy, CVs and
 alerts. See [../adapters/eures/README.md](../adapters/eures/README.md).
 
+### `indeed` — Indeed Spain job offers (public site, in a real browser)
+
+| | |
+| --- | --- |
+| Source | `private_api` — es.indeed.com's own pages, fetched from inside a page of a real browser (`browserOrigins`); each page embeds the JSON it renders from (`window.mosaic.providerData` and `window._initialData`), and that JSON is what is read. The site is behind Cloudflare, which may show that browser a human check |
+| Category | `jobs` |
+| Country | `ES` |
+| **Page shapes confirmed** | **2026-12-22, from a real browser: a search with keyword, place and recency filters, and one offer opened through its job key, all without an account** |
+| Base | `https://es.indeed.com` (page), `/jobs?q=<keyword>&l=<place>&fromage=<days>` and `/jobs?l=España&vjk=<jobkey>` |
+
+| Tool | Returns | Opt-in |
+| --- | --- | --- |
+| `search_offers` | the first page of a search (15 offers) and the total the site reports: id, title, company, place, remote, publication date, job types, salary when stated, a short snippet, sponsored and the Indeed page; filters: keyword, place, how recently posted (a keyword or a place is required) | `job text written by advertisers` |
+| `get_offer` | one offer by job key or by an Indeed link holding `jk=` or `vjk=`: title, company, place, job type, salary when stated, benefits and the whole description | `job text written by advertisers` |
+
+No credential and no sign-in, but it needs the compose `browser` service
+(`PONTIX_LOGIN_CDP_URL`), because the check is passed in the browser's default window;
+without it the tools answer `not_supported`. A call that meets Cloudflare's check fails with
+`human_check_required` and the panel asks you to pass it yourself (the check is recognised by the
+`cf_clearance` cookie): see [Sites that show a human check](#sites-that-show-a-human-check).
+Only the first page of results exists for a visitor: the next ones redirect to a sign-in, so a
+search is refined with other words, another place or `postedWithin` instead. When Indeed asks to
+sign in (its bot detection, the wall after the first page, a refusal) the tool says so as
+`upstream_unavailable`: the connector is anonymous only and never signs in. Phone numbers and
+emails in the text are replaced by `[redacted]`. One page is read per call. **Risk, accepted by the
+owner:** Indeed's `robots.txt` and terms of service do not welcome automated reading. It is kept to
+personal, low-volume, read-only use, challenges are handed to the human and never solved, and
+nothing is forged, copied or hidden ([legal.md](legal.md)). Not offered: sign-in, the pages after
+the first, applying to an offer and company pages. See
+[../adapters/indeed/README.md](../adapters/indeed/README.md).
+
 ### `masmovil` — MásMóvil account (your own, read-only)
 
 | | |

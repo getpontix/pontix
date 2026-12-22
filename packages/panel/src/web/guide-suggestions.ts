@@ -11,8 +11,8 @@
  *   renfe  the same: `credentials: { fields: [] }`, no `browserOrigins`, no
  *          `thirdPartyData`. Renfe's open data and its public sales site.
  *
- * Left out on purpose, and why: alsa, iryo, trainline and idealista run in a
- * real browser the owner may have to watch; fotocasa's, tecnoempleo's and eures's tools return text
+ * Left out on purpose, and why: alsa, iryo, trainline, idealista and indeed run in a
+ * real browser the owner may have to watch; fotocasa's, tecnoempleo's, eures's and indeed's tools return text
  * written by advertisers or employers, so each needs third-party-data consent; the rest need an
  * account or a sign-in. Adding an id here is a claim about its source, so check
  * `credentials`, `browserOrigins` and `thirdPartyData` first.
