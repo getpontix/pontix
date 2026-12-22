@@ -71,6 +71,24 @@ describe("the session", () => {
     }
   });
 
+  it("refuses a region the lookup answers with one of its cities, instead of silently searching that city", async () => {
+    const regionCity = json([{ id: 3001, locationType: "C", label: "Ciudad Ficticia", cityName: "Ciudad Ficticia", stateName: "Andalucía", country2LetterIso: "ES" }]);
+    const browser = fakeBrowser({ "/autocomplete/location": regionCity, "SRCH_": html(searchPage()) });
+    const error = await failure(async () => (await createSession(contextWith(browser))).search({ keyword: "cocinero", location: "Andalucía" }));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("regions are not supported");
+    expect(browser.pages[0]?.requests).toHaveLength(1);
+  });
+
+  it("matches the city name without regard to case or accents, and accepts a longer label that starts with it", async () => {
+    const browser = fakeBrowser({
+      "/autocomplete/location": json([{ id: 4001, locationType: "C", label: "Cádiz Imaginario, Región Falsa", stateName: "Región Falsa", country2LetterIso: "ES" }]),
+      "SRCH_": html(searchPage()),
+    });
+    const result = await (await createSession(contextWith(browser))).search({ location: "cadiz" });
+    expect(result.city?.name).toBe("Cádiz Imaginario, Región Falsa");
+  });
+
   it("is upstream_changed when the city lookup does not answer JSON, or answers JSON that is not a list", async () => {
     for (const reply of [html("<html>hola</html>"), json({ not: "a list" }), { status: 200, contentType: "application/json", text: "nope" }]) {
       const browser = fakeBrowser({ "/autocomplete/location": reply });

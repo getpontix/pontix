@@ -136,6 +136,10 @@ class GlassdoorPage {
   }
 }
 
+/** A name as compared with another: no accents, no case, single spaces. */
+const comparable = (text: string): string =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+
 export async function createSession(context: AdapterContext): Promise<GlassdoorSession> {
   /** Opens a page on the home page, runs `use`, and closes the page whatever happens. */
   async function withPage<T>(use: (page: GlassdoorPage) => Promise<T>): Promise<T> {
@@ -175,8 +179,13 @@ export async function createSession(context: AdapterContext): Promise<GlassdoorS
       return withPage(async (page) => {
         let city;
         if (lookup !== undefined) {
-          // Cities of another country are skipped when the answer says which country they are in.
-          city = parseLocations(await page.list(lookup, "looking up the city")).find((place) => place.country === undefined || place.country === "ES");
+          // Cities of another country are skipped when the answer says which country they are in. The lookup answers a
+          // region's name with one of its cities (Andalucía → Sevilla), so a city is taken only when its name starts
+          // with what was asked: a region is refused instead of silently searching one of its cities.
+          const asked = comparable(location ?? "");
+          city = parseLocations(await page.list(lookup, "looking up the city")).find(
+            (place) => (place.country === undefined || place.country === "ES") && comparable(place.name).startsWith(asked),
+          );
           if (city === undefined) {
             throw new PontixError(
               "invalid_input",
