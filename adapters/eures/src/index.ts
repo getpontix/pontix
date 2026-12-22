@@ -1,27 +1,33 @@
-import { type AdapterSession, defineAdapter } from "@pontix/core/adapter";
+import { defineAdapter } from "@pontix/core/adapter";
 import { ADAPTER_ID, SITE } from "./ids.js";
+import { createSession, type EuresSession } from "./session.js";
+import { getOfferTool } from "./tools/get-offer.js";
+import { searchOffersTool } from "./tools/search-offers.js";
 
 /**
- * EURES connector, in progress.
+ * EURES connector.
  *
  * Reads, anonymously and read-only, what a visitor to the EURES portal sees: job vacancies across the EU/EEA, and one
- * vacancy. This slice only ships the building blocks, exported below: the request builders and the parsers for a
- * search answer and a vacancy answer. The manifest has no tools yet, and the package is `private`, so nothing is
- * published.
+ * vacancy. It calls the JSON API the portal's own web app uses, over plain HTTP, so there is no browser. When an
+ * answer no longer has the expected shape the tools say `upstream_changed` instead of answering with less than the
+ * portal holds. Recruiter contact details (`personContacts`) are never read, and emails and phone numbers in the
+ * vacancy text are replaced by `[redacted]`.
+ *
+ * Deliberately not here: signing in, applying to a vacancy, CVs and alerts.
+ *
+ * This file is the manifest and nothing else. Each tool is a file in `tools/`.
  */
-/** Nothing to hold yet: no tool reads the portal in this slice. */
-const session: AdapterSession = { healthcheck: async () => {}, close: async () => {} };
-
-export default defineAdapter<AdapterSession>({
+export default defineAdapter<EuresSession>({
   id: ADAPTER_ID,
   displayName: "EURES",
   homepage: `${SITE}/eures`,
   // The portal's own JSON API, undocumented
   sourceKind: "private_api",
   category: "jobs",
+  verifiedAt: "2026-12-22",
   credentials: { fields: [] },
-  tools: [],
-  createSession: async () => session,
+  tools: [searchOffersTool, getOfferTool],
+  createSession,
 });
 
 export { ADAPTER_ID, API_BASE, ATTRIBUTION, DEFAULT_LANG, MAX_PAGE, PAGE_SIZE, SITE } from "./ids.js";
