@@ -20,7 +20,7 @@ is `invalid_input`, a refusal, a web page instead of data or a 5xx is `upstream_
 ## Building blocks
 
 - `src/urls.ts`: `searchRequest` builds the `POST` (URL and JSON body) for one page of a search: keyword,
-  country (default `es`), a NUTS region inside it, schedule, experience, how recently it was posted and the page.
+  country (default `es`), a NUTS region inside it, schedule, experience, how recently it was posted or updated and the page.
   `offerUrl` builds the detail `GET`, `webUrl` the vacancy's page on the portal for a person to open, and the
   `parse*` helpers validate inputs before any request.
 - `src/parse.ts`: `parseSearch` reads a search answer into vacancy summaries; `parseOffer` reads one vacancy from

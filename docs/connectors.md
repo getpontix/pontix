@@ -407,7 +407,7 @@ saved offers and company pages. See [../adapters/tecnoempleo/README.md](../adapt
 
 | Tool | Returns | Opt-in |
 | --- | --- | --- |
-| `search_offers` | one page of 25 vacancies, newest first: id, title, employer, locations, publication date, schedule, offering, a short snippet, languages and the portal page; filters: keyword, country, NUTS region, schedule, experience, how recently posted | `vacancy text written by employers` |
+| `search_offers` | one page of 25 vacancies, newest first: id, title, employer, locations, publication and last update dates, schedule, offering, a short snippet, languages and the portal page; filters: keyword, country, NUTS region, schedule, experience, how recently posted or updated | `vacancy text written by employers` |
 | `get_offer` | one vacancy by id, in the language asked for: title, reference, employer, locations, schedule, positions, employment period, experience, languages, the whole description and the application instructions | `vacancy text written by employers` |
 
 No credential, no sign-in and no browser. Recruiter contact details (the answer's `personContacts`) are never
