@@ -22,6 +22,8 @@ describe("parseListingId", () => {
     ["http://www.glassdoor.es/job-listing/x.htm?jl=1000000012345", "not https"],
     ["https://www.example.com/job-listing/x.htm?jl=1000000012345", "another host"],
     ["https://notglassdoor.com/x.htm?jl=1000000012345", "a host that only ends like Glassdoor"],
+    ["https://www.glassdoor.attacker.com/x.htm?jl=1000000012345", "a Glassdoor label under someone else's domain"],
+    ["https://glassdoor.evil.es/x.htm?jl=1000000012345", "a domain that only starts like Glassdoor"],
     ["https://www.glassdoor.es/job-listing/x.htm", "no id in the link"],
     ["https://www.glassdoor.es/job-listing/x.htm?jl=abc", "a non-numeric id in the link"],
   ])("refuses %j (%s) with invalid_input", (value) => {

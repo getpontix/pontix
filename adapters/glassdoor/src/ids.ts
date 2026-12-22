@@ -17,8 +17,12 @@ const invalid = (message: string): PontixError => new PontixError("invalid_input
 /** A listing id is a long number (13 digits at the time of writing); the range keeps the check loose but safe to put in a URL. */
 const LISTING_ID = /^\d{8,20}$/;
 
-/** `*.glassdoor.<tld>`, however many labels the tld has (`.es`, `.com`, `.co.uk`). */
-const GLASSDOOR_HOST = /(?:^|\.)glassdoor\.[a-z.]{2,}$/i;
+/**
+ * `glassdoor.<suffix>` or a subdomain of it, for Glassdoor's own country sites only. The suffixes are listed, not
+ * matched loosely: a loose suffix would also accept `www.glassdoor.attacker.com`, someone else's domain.
+ */
+const GLASSDOOR_HOST =
+  /(?:^|\.)glassdoor\.(?:com|es|co\.uk|de|fr|it|nl|be|at|ch|ie|ca|com\.au|co\.nz|co\.in|com\.mx|com\.ar|com\.br|sg|com\.hk)$/i;
 
 /** True for an https address on a Glassdoor host: the only kind of address from the page's data that is passed on. */
 export function isGlassdoorUrl(value: string): boolean {
