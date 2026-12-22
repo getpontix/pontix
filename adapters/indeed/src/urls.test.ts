@@ -35,17 +35,19 @@ describe("searchPath", () => {
   });
 
   it("carries the invalid_input kind", () => {
-    try {
-      searchPath({});
-    } catch (error) {
-      expect((error as PontixError).code).toBe("invalid_input");
-    }
+    expect(() => searchPath({})).toThrow(expect.objectContaining({ code: "invalid_input" }));
   });
 });
 
 describe("offerPath", () => {
   it("opens the offer through a search with a place, because a bare vjk returns no data", () => {
     expect(offerPath(KEY_A)).toBe(`/jobs?l=Espa%C3%B1a&vjk=${KEY_A}`);
+  });
+
+  it("refuses anything but a job key, so no text can add query parameters", () => {
+    for (const bad of ["abc", `${KEY_A}&start=10`, `${KEY_A}#x`, ""]) {
+      expect(() => offerPath(bad), bad).toThrow(expect.objectContaining({ code: "invalid_input" }));
+    }
   });
 });
 
@@ -82,5 +84,9 @@ describe("parseJobkey", () => {
 describe("webUrl", () => {
   it("is the public offer link, for a person to open", () => {
     expect(webUrl(KEY_A)).toBe(`https://es.indeed.com/viewjob?jk=${KEY_A}`);
+  });
+
+  it("encodes a key it did not validate, so page data cannot add query parameters", () => {
+    expect(webUrl("a&b#c")).toBe("https://es.indeed.com/viewjob?jk=a%26b%23c");
   });
 });

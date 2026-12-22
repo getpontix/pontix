@@ -38,12 +38,14 @@ export function searchPath(query: SearchQuery): string {
   return `/jobs?${parts.join("&")}`;
 }
 
+const JOBKEY = /^[0-9a-f]{16}$/i;
+
 /** The search URL that opens one offer. A bare `/jobs?vjk=` returns no data (verified), and `/viewjob` is refused to anonymous visitors. */
 export function offerPath(jobkey: string): string {
+  if (!JOBKEY.test(jobkey)) throw invalid(`A job key is 16 hexadecimal characters, got "${jobkey}".`);
   return `/jobs?l=${encodeURIComponent(OFFER_LOCATION)}&vjk=${jobkey}`;
 }
 
-const JOBKEY = /^[0-9a-f]{16}$/i;
 const INDEED_HOST = /(?:^|\.)indeed\.com$/i;
 
 /** A job key, from the key itself or from an Indeed link that holds it as `jk` or `vjk`. Lowercase. Refused before any request otherwise. */
@@ -65,5 +67,5 @@ export function parseJobkey(value: string): string {
 
 /** The public page of an offer, for a person to open. The connector never fetches it. */
 export function webUrl(jobkey: string): string {
-  return `${ORIGIN}/viewjob?jk=${jobkey}`;
+  return `${ORIGIN}/viewjob?jk=${encodeURIComponent(jobkey)}`;
 }
