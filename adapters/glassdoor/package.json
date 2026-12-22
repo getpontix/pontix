@@ -13,7 +13,7 @@
   "pontix": {
     "displayName": "Glassdoor",
     "category": "jobs",
-    "icon": "https://www.glassdoor.com/favicon.ico",
+    "icon": "https://www.glassdoor.es/favicon.ico",
     "browserOrigins": [
       "https://www.glassdoor.es"
     ],

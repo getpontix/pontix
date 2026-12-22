@@ -22,6 +22,7 @@
   "adapters/tecnoempleo": "0.2.0",
   "adapters/eures": "0.2.0",
   "adapters/indeed": "0.1.0",
+  "adapters/glassdoor": "0.1.0",
   "adapters/masmovil": "0.3.0",
   "adapters/woodpecker": "0.2.2"
 }

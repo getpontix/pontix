@@ -25,6 +25,7 @@ Pontix publishes thirteen packages to the `@pontix` npm scope:
 | `@pontix/adapter-tecnoempleo` | `adapters/tecnoempleo` |
 | `@pontix/adapter-eures` | `adapters/eures` |
 | `@pontix/adapter-indeed` | `adapters/indeed` |
+| `@pontix/adapter-glassdoor` | `adapters/glassdoor` |
 | `@pontix/adapter-masmovil` | `adapters/masmovil` |
 | `@pontix/adapter-woodpecker` | `adapters/woodpecker` |
 
