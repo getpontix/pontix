@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.3.0...@pontix/adapter-masmovil@0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **masmovil:** make Test connection check the sign-in ([#263](https://github.com/getpontix/pontix/issues/263)) ([7ad5150](https://github.com/getpontix/pontix/commit/7ad515049eaba236fb52253fe874ed3fe33d4436))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.1
+  * peerDependencies
+    * @pontix/core bumped to 0.15.1
+
 ## [0.3.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.2.5...@pontix/adapter-masmovil@0.3.0) (2026-12-22)
 
 

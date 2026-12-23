@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-indeed",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pontix connector for Indeed Spain: search job offers by keyword and place and read one offer. Anonymous and read-only; it runs inside a real browser, which must be configured, and shows only the first page of results a visitor without an account sees.",
   "keywords": [
     "pontix",
