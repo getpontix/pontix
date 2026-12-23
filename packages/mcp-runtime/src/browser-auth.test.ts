@@ -110,7 +110,7 @@ function setup(options: {
     close: vi.fn(async () => undefined),
   };
   const pw = { chromium: { launch: vi.fn(async () => browser), connectOverCDP: vi.fn(async () => browser) } } as unknown as PwModule;
-  return { pool: new BrowserPool({ PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, async () => pw), pw, browser, storage, sessionStore, seen, reload, page, reads, streams };
+  return { context, pool: new BrowserPool({ PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, async () => pw), pw, browser, storage, sessionStore, seen, reload, page, reads, streams };
 }
 
 async function openKeeping(fake: ReturnType<typeof setup>) {
@@ -263,7 +263,7 @@ describe("a declared browser token", () => {
     expect(TOKEN_ABSENT_TIMEOUT_MS).toBeLessThan(TOKEN_RENEW_TIMEOUT_MS);
     const fake = setup({});
     vi.useFakeTimers();
-    const page = await open(fake);
+    const page = await openKeeping(fake);
     let settled = false;
     const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error).finally(() => void (settled = true));
     await vi.advanceTimersByTimeAsync(TOKEN_ABSENT_TIMEOUT_MS + 500);
@@ -271,10 +271,20 @@ describe("a declared browser token", () => {
     await expect(failure).resolves.toMatchObject({ code: "auth_required" });
   });
 
+  it("keeps the full renewal window for a running server's page, which is not a connection test", async () => {
+    const fake = setup({ onReload: (storage) => setTimeout(() => storage.set(KEY, stored(NEW_TOKEN, inFuture())), TOKEN_ABSENT_TIMEOUT_MS + 3000) });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const result = page.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(TOKEN_ABSENT_TIMEOUT_MS + 4000);
+    expect((await result).status).toBe(200);
+    expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
+  });
+
   it("still picks up a token the site writes a moment after loading", async () => {
     const fake = setup({ onReload: (storage) => setTimeout(() => storage.set(KEY, stored(NEW_TOKEN, inFuture())), 1500) });
     vi.useFakeTimers();
-    const page = await open(fake);
+    const page = await openKeeping(fake);
     const result = page.fetch(`${API}/v1/lines`);
     await vi.advanceTimersByTimeAsync(TOKEN_ABSENT_TIMEOUT_MS);
     expect((await result).status).toBe(200);
@@ -295,6 +305,25 @@ describe("a declared browser token", () => {
       const fake = setup({});
       await signedOut(fake);
       expect(fake.page.close).not.toHaveBeenCalled();
+    });
+
+    it("survives the pool closing, which the check does right after: the default window is not the pool's to close", async () => {
+      const fake = setup({});
+      await signedOut(fake);
+      await fake.pool.close();
+      expect(fake.page.close).not.toHaveBeenCalled();
+      // Nothing of the owner's window is closed: the pool only disconnects from the browser.
+      expect(fake.context.close).not.toHaveBeenCalled();
+      expect(fake.browser.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves no page behind when the check passes, pool closed or not", async () => {
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+      const page = await openKeeping(fake);
+      await page.fetch(`${API}/v1/lines`);
+      await page.close();
+      await fake.pool.close();
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
     });
 
     it("closes it as usual when not asked, which is what a running server does", async () => {

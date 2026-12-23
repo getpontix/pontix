@@ -609,14 +609,14 @@ class RealBrowserPage implements BrowserPage {
   /** Until when a sign-in that was found missing is not looked for again (epoch ms). */
   #signedOutUntil = 0;
 
-  /** Set when this page is to stay open if the owner is signed out on it; lists the pages of its window. */
-  readonly #keepSignedOut: (() => PwPage[]) | undefined;
+  /** Lists the pages of the window this page is in. Present only for a page opened by a connection test, which keeps a signed-out page open and waits less for a missing token. */
+  readonly #windowPages: (() => PwPage[]) | undefined;
 
-  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, keepSignedOut?: () => PwPage[]) {
+  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[]) {
     this.#page = page;
     this.#origins = origins;
     this.#auth = auth;
-    this.#keepSignedOut = keepSignedOut;
+    this.#windowPages = windowPages;
   }
 
   /** The page's URL after it loaded, redirects followed. */
@@ -798,7 +798,11 @@ class RealBrowserPage implements BrowserPage {
     const page = this.#page;
     if (page.reload !== undefined) await page.reload({ waitUntil: "load" }).catch(() => undefined);
     else await page.goto(this.url, { waitUntil: "load" }).catch(() => undefined);
-    const deadline = Date.now() + (previous === undefined ? TOKEN_ABSENT_TIMEOUT_MS : TOKEN_RENEW_TIMEOUT_MS);
+    // Only a connection test (a host built with `keepSignedOutPage`) gives up early on a missing token:
+    // a running server keeps the full window, since a site may write its token late and a wrong
+    // "signed out" is remembered for SIGNED_OUT_MEMORY_MS.
+    const checking = this.#windowPages !== undefined;
+    const deadline = Date.now() + (checking && previous === undefined ? TOKEN_ABSENT_TIMEOUT_MS : TOKEN_RENEW_TIMEOUT_MS);
     const authOrigin = new URL(auth.origin).origin;
     let settleUntil: number | undefined;
     for (;;) {
@@ -877,7 +881,7 @@ class RealBrowserPage implements BrowserPage {
    * existing one is what gets focused).
    */
   #keepSignedOutPage(): boolean {
-    const pages = this.#keepSignedOut;
+    const pages = this.#windowPages;
     const auth = this.#auth;
     if (pages === undefined || auth === undefined || Date.now() >= this.#signedOutUntil) return false;
     const origin = new URL(auth.origin).origin;
