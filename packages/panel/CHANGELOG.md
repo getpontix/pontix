@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.34.1](https://github.com/getpontix/pontix/compare/@pontix/panel@0.34.0...@pontix/panel@0.34.1) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/mcp-runtime bumped to 0.20.2
+  * devDependencies
+    * @pontix/cli bumped to 0.34.1
+
 ## [0.34.0](https://github.com/getpontix/pontix/compare/@pontix/panel@0.33.0...@pontix/panel@0.34.0) (2026-12-23)
 
 
