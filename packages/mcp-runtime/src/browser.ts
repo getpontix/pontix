@@ -456,6 +456,17 @@ export class BrowserPool {
       throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
     }
     const context = await this.#context(key, shared);
+    // A connection test works on the sign-in page the owner (or an earlier test) already has open, as it
+    // is: nothing is loaded, reloaded, focused or closed on it, since the owner may be halfway through
+    // the form. Only when there is none is a page opened here.
+    if (keepSignedOut && auth !== undefined && safeOrigin(url) === new URL(auth.origin).origin) {
+      const windowPages = () => context.pages?.() ?? [];
+      const existing = windowPages().find((candidate) => candidate.isClosed?.() !== true && safeOrigin(candidate.url?.() ?? "") === new URL(auth.origin).origin);
+      if (existing !== undefined) {
+        const temporary = () => this.#openReal(adapterId, origins, url, key, shared, auth, false);
+        return new RealBrowserPage(existing, origins, auth, windowPages, temporary);
+      }
+    }
     let page: PwPage;
     try {
       page = await context.newPage();
@@ -612,7 +623,17 @@ class RealBrowserPage implements BrowserPage {
   /** Lists the pages of the window this page is in. Present only for a page opened by a connection test, which keeps a signed-out page open and waits less for a missing token. */
   readonly #windowPages: (() => PwPage[]) | undefined;
 
-  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[]) {
+  /**
+   * Set when the page is the owner's own, lent for a read: never reloaded,
+   * navigated or closed. It opens a temporary page of the host's own, for the one
+   * thing a borrowed page cannot do, renewing an expired token (that takes a reload).
+   */
+  readonly #openTemporary: (() => Promise<RealBrowserPage>) | undefined;
+  /** The one temporary page, held as a promise so fetches that start together share it rather than each opening one. */
+  #temporary: Promise<RealBrowserPage> | undefined;
+
+  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[], openTemporary?: () => Promise<RealBrowserPage>) {
+    this.#openTemporary = openTemporary;
     this.#page = page;
     this.#origins = origins;
     this.#auth = auth;
@@ -711,6 +732,22 @@ class RealBrowserPage implements BrowserPage {
    * into the request header: no result, error message or log carries it.
    */
   async #fetchSigned(auth: BrowserAuthSpec, args: PageFetchArgs): Promise<BrowserFetchResult> {
+    if (this.#openTemporary !== undefined) {
+      const lent = await this.#readToken(auth);
+      // No token: sign-in is in progress on the owner's tab, which is the answer. An expired one is
+      // renewed by a reload, so that happens on a page of the host's own, never on the owner's tab.
+      if (lent === undefined) throw signedOut(auth);
+      if (lent.expiresAtMs !== undefined && lent.expiresAtMs <= Date.now()) {
+        this.#temporary ??= this.#openTemporary();
+        const temporary = await this.#temporary;
+        return await temporary.fetch(args.target, {
+          method: args.method as "GET" | "POST",
+          headers: args.headers,
+          ...(args.body === undefined ? {} : { body: args.body }),
+          responseType: args.responseType,
+        });
+      }
+    }
     // A renewal that is already running is waited for, so this fetch signs with the fresh token.
     if (this.#renewal !== undefined) await this.#renewal;
     let token = await this.#readToken(auth);
@@ -796,6 +833,12 @@ class RealBrowserPage implements BrowserPage {
    */
   async #doRenew(auth: BrowserAuthSpec, previous: BrowserToken | undefined): Promise<BrowserToken> {
     const page = this.#page;
+    if (this.#openTemporary !== undefined) {
+      // Nothing to renew on somebody else's tab: a usable token is read as it is, otherwise the owner is signed out, at once.
+      const token = safeOrigin(page.url?.() ?? "") === new URL(auth.origin).origin ? await this.#readToken(auth) : undefined;
+      if (token !== undefined && (token.expiresAtMs === undefined || token.expiresAtMs > Date.now())) return token;
+      throw signedOut(auth);
+    }
     if (page.reload !== undefined) await page.reload({ waitUntil: "load" }).catch(() => undefined);
     else await page.goto(this.url, { waitUntil: "load" }).catch(() => undefined);
     // Only a connection test (a host built with `keepSignedOutPage`) gives up early on a missing token:
@@ -870,6 +913,11 @@ class RealBrowserPage implements BrowserPage {
   }
 
   async close(): Promise<void> {
+    if (this.#openTemporary !== undefined) {
+      // The owner's tab stays; the temporary page, passed or failed, goes: a tab on the origin already exists.
+      if (this.#temporary !== undefined) await this.#temporary.then((page) => page.close(), () => undefined);
+      return;
+    }
     if (this.#keepSignedOutPage()) return;
     await this.#page.close?.().catch(() => undefined);
   }

@@ -31,7 +31,7 @@ and ask again.
 In the panel, **Test the connection** does the first step for you: with no session it opens
 <https://yosoymas.masmovil.es> in the Pontix browser, opens the viewer, and runs the test again every
 few seconds (for up to 5 minutes) until you have signed in. The test's own page is kept open on the
-site when it finds no session, so the browser shows the site at once instead of loading it again. It only opens the page; the sign-in and the
+site when it finds no session, so the browser shows the site at once instead of loading it again. Each retest reuses that tab as it is (it never reloads or focuses it, so a form you are halfway through is safe; an idle tab whose token expired is renewed on a short-lived page of its own); there is never more than one. It only opens the page; the sign-in and the
 reCAPTCHA are yours. Without the browser service the panel says the connector needs it. See
 [Signing requests with the site's own token](../../docs/connectors.md#signing-requests-with-the-sites-own-token).
 
