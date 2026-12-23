@@ -44,7 +44,7 @@ function setup(options: {
   ) => { status: number; body?: string | Uint8Array; contentType?: string; contentLength?: string; chunks?: Uint8Array[] };
   pageUrl?: string;
   /** Pages the owner already has open in the window, besides the one the host opens. */
-  otherPages?: Array<{ url: () => string; isClosed?: () => boolean }>;
+  otherPages?: Array<{ url: () => string; isClosed?: () => boolean } & Record<string, unknown>>;
 }) {
   const storage = new Map(Object.entries(options.storage ?? {}));
   const sessionStore = new Map<string, string>();
@@ -100,7 +100,8 @@ function setup(options: {
     evaluate: vi.fn(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn(arg)),
     close: vi.fn(async () => undefined),
   };
-  const context = { close: vi.fn(async () => undefined), newPage: vi.fn(async () => page), pages: vi.fn(() => [page, ...(options.otherPages ?? [])]) };
+  const opened = { value: false };
+  const context = { close: vi.fn(async () => undefined), newPage: vi.fn(async () => { opened.value = true; return page; }), pages: vi.fn(() => [...(opened.value ? [page] : []), ...(options.otherPages ?? [])]) };
   const browser = {
     contexts: vi.fn(() => [context]),
     newContext: vi.fn(async () => context),
@@ -291,6 +292,104 @@ describe("a declared browser token", () => {
     expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
   });
 
+  describe("a connection test with the sign-in page already open", () => {
+    /** The owner's own tab on the site's sign-in page, listed in the window but never opened by the host. */
+    function ownerTab(url = `${APP}/login`) {
+      return {
+        url: () => url,
+        isClosed: () => false,
+        goto: vi.fn(async () => undefined),
+        reload: vi.fn(async () => undefined),
+        close: vi.fn(async () => undefined),
+        bringToFront: vi.fn(async () => undefined),
+        waitForLoadState: vi.fn(async () => undefined),
+        evaluate: vi.fn(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn(arg)),
+      };
+    }
+    const untouched = (tab: ReturnType<typeof ownerTab>) => {
+      expect(tab.goto).not.toHaveBeenCalled();
+      expect(tab.reload).not.toHaveBeenCalled();
+      expect(tab.close).not.toHaveBeenCalled();
+      expect(tab.bringToFront).not.toHaveBeenCalled();
+    };
+
+    it("opens no page, and reports a missing token at once without touching the tab", async () => {
+      const tab = ownerTab();
+      const fake = setup({ otherPages: [tab] });
+      const page = await openKeeping(fake);
+      // Real timers: it must answer without waiting out any renewal window.
+      await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+      await page.close();
+      expect(fake.context.newPage).not.toHaveBeenCalled();
+      expect(fake.page.goto).not.toHaveBeenCalled();
+      untouched(tab);
+    });
+
+    it("signs the fetch with a token the tab holds, still without touching it", async () => {
+      const tab = ownerTab();
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, otherPages: [tab] });
+      const page = await openKeeping(fake);
+      expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+      await page.close();
+      expect(authorization(fake.seen[0]!)).toBe(`Bearer ${TOKEN}`);
+      expect(fake.context.newPage).not.toHaveBeenCalled();
+      untouched(tab);
+    });
+
+    it("does not reload the tab for an expired token: the owner is signed out, at once", async () => {
+      const tab = ownerTab();
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inPast()) }, otherPages: [tab] });
+      const page = await openKeeping(fake);
+      await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+      untouched(tab);
+    });
+
+    it("ignores a closed tab and a tab on another site, and opens its own", async () => {
+      const fake = setup({ otherPages: [ownerTab(`${OTHER}/`), { ...ownerTab(), isClosed: () => true }] });
+      await openKeeping(fake);
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves exactly one page on the origin after two signed-out tests in a row", async () => {
+      // One shared window across both tests, as the real browser is: what the first leaves open the second finds.
+      const windowPages: Array<{ url: () => string; isClosed: () => boolean } & Record<string, unknown>> = [];
+      let opened = 0;
+      const run = async () => {
+        const fake = setup({ otherPages: windowPages });
+        fake.context.newPage.mockImplementation(async () => {
+          opened += 1;
+          const created = { ...fake.page, isClosed: () => false };
+          fake.page.close.mockImplementation(async () => void windowPages.splice(windowPages.indexOf(created), 1));
+          windowPages.push(created);
+          return created;
+        });
+        // The window lists only what it holds: the fake's own page is not listed twice.
+        fake.context.pages.mockImplementation(() => [...windowPages]);
+        vi.useFakeTimers();
+        const page = await openKeeping(fake);
+        const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+        await expect(failure).resolves.toMatchObject({ code: "auth_required" });
+        await page.close();
+        await fake.pool.close();
+        vi.useRealTimers();
+      };
+      await run();
+      await run();
+      expect(opened).toBe(1);
+      expect(windowPages).toHaveLength(1);
+    });
+
+    it("still closes the page it opened itself when the check passes", async () => {
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+      const page = await openKeeping(fake);
+      await page.fetch(`${API}/v1/lines`);
+      await page.close();
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("keeping the page of a signed-out test", () => {
     async function signedOut(fake: ReturnType<typeof setup>, keep = true) {
       vi.useFakeTimers();
@@ -340,9 +439,16 @@ describe("a declared browser token", () => {
       expect(fake.page.close).toHaveBeenCalledTimes(1);
     });
 
-    it("closes it when the owner already has the site open, which is the one to focus", async () => {
-      const fake = setup({ otherPages: [{ url: () => `${APP}/login` }] });
-      await signedOut(fake);
+    it("closes it when the owner's page appeared on the origin meanwhile, which is the one to focus", async () => {
+      const others: Array<{ url: () => string }> = [];
+      const fake = setup({ otherPages: others });
+      vi.useFakeTimers();
+      const page = await openKeeping(fake);
+      others.push({ url: () => `${APP}/login` });
+      const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+      await failure;
+      await page.close();
       expect(fake.page.close).toHaveBeenCalledTimes(1);
     });
 

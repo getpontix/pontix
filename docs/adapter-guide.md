@@ -642,11 +642,15 @@ throws the tools' own error (`auth_required`, `not_supported`,
 server never does. The check builds the same `context.browser` the server would,
 and an `auth_required` from `verify` is what makes the panel open the Pontix
 browser on the site. When the owner turns out to be signed out, the check leaves
-that page open on the declared `origin` (unless the owner already has one) so the
-panel focuses it instead of loading the site a second time; a passing check, and
-the server, always close their pages. A site that holds no token at all is given
-4 s to write one (`TOKEN_ABSENT_TIMEOUT_MS`), an expired one 15 s to renew. The
-method is optional and other adapters are unaffected.
+that page open on the declared `origin`, so the panel focuses it instead of
+loading the site a second time. If the Pontix browser already has a page on that
+origin (the owner's, or one an earlier test left), the check reads from that page
+as it is instead of opening another: it never loads, reloads, focuses or closes
+it, and with no usable token there it answers `auth_required` at once. So repeated
+tests leave one tab, not one per test. A passing check closes the page it opened,
+and the server always closes its own. A site that holds no token at all is given
+4 s to write one in a check (`TOKEN_ABSENT_TIMEOUT_MS`); in the server, as for an
+expired token, the wait is 15 s. The method is optional and other adapters are unaffected.
 
 `page.fetch` also takes `responseType: "base64"` for a body that is not text (a
 PDF): the result has `base64` and an empty `text`. Any body over 20 MiB, text or
