@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.2](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.20.1...@pontix/mcp-runtime@0.20.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** reuse the open sign-in tab when retesting a connection ([#264](https://github.com/getpontix/pontix/issues/264)) ([b633647](https://github.com/getpontix/pontix/commit/b633647ee12067b6246ecd5fa5b4fd66200063a2))
+
 ## [0.20.1](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.20.0...@pontix/mcp-runtime@0.20.1) (2026-12-23)
 
 
