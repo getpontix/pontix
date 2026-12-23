@@ -54,6 +54,7 @@ export interface PwPage {
   on(event: "close" | "load", handler: () => void): void;
   goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
   reload?(options?: { waitUntil?: "load" }): Promise<unknown>;
+  isClosed?(): boolean;
   url?(): string;
   evaluate?<A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R>;
   waitForLoadState?(state: "load", options?: { timeout?: number }): Promise<unknown>;
@@ -61,6 +62,8 @@ export interface PwPage {
 }
 export interface PwContext {
   newPage(): Promise<PwPage>;
+  /** The pages already open in the context, when the browser can say (only the default window can). */
+  pages?(): PwPage[];
   close(): Promise<void>;
 }
 export interface PwBrowser {
@@ -264,6 +267,13 @@ const pageReadStorage = (args: { readonly storage: "localStorage" | "sessionStor
 /** How long to wait for a site to renew its token after a reload, and how often to look. */
 export const TOKEN_RENEW_TIMEOUT_MS = 15_000;
 export const TOKEN_RENEW_POLL_MS = 250;
+/**
+ * How long to wait when the site holds no token at all. An expired token is one
+ * the site may still renew; no token at all means nobody signed in, and a page
+ * that has loaded and reloaded writes its storage within moments or never. Waiting
+ * the full renewal time there only made a signed-out test slow.
+ */
+export const TOKEN_ABSENT_TIMEOUT_MS = 4_000;
 /** After a sign-in is found missing, how long later calls on the same page fail at once instead of reloading and waiting again. */
 export const SIGNED_OUT_MEMORY_MS = 60_000;
 /** After a 401 on a token that is still valid and unchanged, how long to give the site to replace it before retrying with the same one. */
@@ -299,6 +309,15 @@ export interface BrowserHostOptions {
    * declared hosts with the token the site keeps in the page's storage.
    */
   readonly auth?: BrowserAuthSpec;
+  /**
+   * Leave a page open when the owner turned out to be signed out on it, instead
+   * of closing it. For the connection test, which is followed by opening the
+   * site's sign-in page for the owner: that page is then focused, not loaded a
+   * second time. Off for a running server, where an open page per failed call
+   * would be a leak. Needs `auth`; a page on a different site than the declared
+   * origins, or one the owner already has open, is closed as usual.
+   */
+  readonly keepSignedOutPage?: boolean;
 }
 
 /**
@@ -396,7 +415,8 @@ export class BrowserPool {
     const key = shared ? DEFAULT_CONTEXT_KEY : contextKey(adapterId, account);
     const auth = options.auth;
     if (auth !== undefined) validateBrowserAuth(auth, origins);
-    return { open: (url) => this.#openReal(adapterId, origins, url, key, shared, auth) };
+    const keep = options.keepSignedOutPage === true && auth !== undefined;
+    return { open: (url) => this.#openReal(adapterId, origins, url, key, shared, auth, keep) };
   }
 
   /**
@@ -430,6 +450,7 @@ export class BrowserPool {
     key: string = adapterId,
     shared = false,
     auth?: BrowserAuthSpec,
+    keepSignedOut = false,
   ): Promise<RealBrowserPage> {
     if (!isAllowedBrowserOrigin(origins, url)) {
       throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
@@ -452,7 +473,7 @@ export class BrowserPool {
       const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
       throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
     }
-    return new RealBrowserPage(page, origins, auth);
+    return new RealBrowserPage(page, origins, auth, keepSignedOut ? () => context.pages?.() ?? [] : undefined);
   }
 
   /** Disconnects, or closes a browser started here. Idempotent; the pool offers nothing afterwards. */
@@ -564,7 +585,7 @@ function defaultContextOf(browser: PwBrowser): PwContext {
     throw new PontixError("not_supported", "The browser has no default context to open the human-check pages in.");
   }
   const open = first.newPage.bind(first);
-  return { newPage: open, close: async () => undefined };
+  return { newPage: open, pages: () => first.pages(), close: async () => undefined };
 }
 
 /** How long to wait for a page that navigated under a fetch to finish loading. */
@@ -588,10 +609,14 @@ class RealBrowserPage implements BrowserPage {
   /** Until when a sign-in that was found missing is not looked for again (epoch ms). */
   #signedOutUntil = 0;
 
-  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec) {
+  /** Lists the pages of the window this page is in. Present only for a page opened by a connection test, which keeps a signed-out page open and waits less for a missing token. */
+  readonly #windowPages: (() => PwPage[]) | undefined;
+
+  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[]) {
     this.#page = page;
     this.#origins = origins;
     this.#auth = auth;
+    this.#windowPages = windowPages;
   }
 
   /** The page's URL after it loaded, redirects followed. */
@@ -773,7 +798,11 @@ class RealBrowserPage implements BrowserPage {
     const page = this.#page;
     if (page.reload !== undefined) await page.reload({ waitUntil: "load" }).catch(() => undefined);
     else await page.goto(this.url, { waitUntil: "load" }).catch(() => undefined);
-    const deadline = Date.now() + TOKEN_RENEW_TIMEOUT_MS;
+    // Only a connection test (a host built with `keepSignedOutPage`) gives up early on a missing token:
+    // a running server keeps the full window, since a site may write its token late and a wrong
+    // "signed out" is remembered for SIGNED_OUT_MEMORY_MS.
+    const checking = this.#windowPages !== undefined;
+    const deadline = Date.now() + (checking && previous === undefined ? TOKEN_ABSENT_TIMEOUT_MS : TOKEN_RENEW_TIMEOUT_MS);
     const authOrigin = new URL(auth.origin).origin;
     let settleUntil: number | undefined;
     for (;;) {
@@ -841,7 +870,24 @@ class RealBrowserPage implements BrowserPage {
   }
 
   async close(): Promise<void> {
+    if (this.#keepSignedOutPage()) return;
     await this.#page.close?.().catch(() => undefined);
+  }
+
+  /**
+   * Whether this page stays open: only when asked to, the owner is signed out
+   * on it, and it still sits on the declared sign-in origin with no other page
+   * of the owner's on that origin (a second one would only pile up tabs; the
+   * existing one is what gets focused).
+   */
+  #keepSignedOutPage(): boolean {
+    const pages = this.#windowPages;
+    const auth = this.#auth;
+    if (pages === undefined || auth === undefined || Date.now() >= this.#signedOutUntil) return false;
+    const origin = new URL(auth.origin).origin;
+    if (safeOrigin(this.url) !== origin) return false;
+    const other = pages().some((page) => page !== this.#page && page.isClosed?.() !== true && safeOrigin(page.url?.() ?? "") === origin);
+    return !other;
   }
 }
 

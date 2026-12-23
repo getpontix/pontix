@@ -199,6 +199,10 @@ export async function createSession(context: AdapterContext): Promise<MasmovilSe
       // Nothing to prove here: the session is the owner's, in the browser, and opening a page at start would hold up every server start.
       // Each tool reports `not_supported`, `auth_required` or `upstream_unavailable` when it cannot reach the account.
     },
+    // The same cheap read as masmovil_list_lines. Only `pontix check` runs it (the panel's Test connection), so a signed-out browser shows up there as `auth_required`.
+    async verify(): Promise<void> {
+      await withPage((page) => page.accounts());
+    },
     async close(): Promise<void> {
       // Pages are closed as each call ends; the browser belongs to the runtime.
     },

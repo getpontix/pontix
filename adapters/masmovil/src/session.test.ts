@@ -219,3 +219,33 @@ describe("errors", () => {
     expect(code(await (await createSession(signedOut)).lines().catch((error: unknown) => error))).toBe("auth_required");
   });
 });
+
+describe("verify (what Test connection runs)", () => {
+  it("reads the accounts once, as masmovil_list_lines does, and closes the page", async () => {
+    const browser = fakeBrowser(ROUTES);
+    await (await createSession(contextWith(browser))).verify?.();
+    expect(targets(browser)).toEqual([expect.stringContaining("/customers-api/accounts")]);
+    expect(browser.pages.every((page) => page.closed)).toBe(true);
+  });
+
+  it("is auth_required when the browser is signed out", async () => {
+    const { PontixError } = await import("@pontix/core/adapter");
+    const signedOut = { browser: { open: async () => Promise.reject(new PontixError("auth_required", "sign in")) } } as unknown as AdapterContext;
+    expect(code(await (await createSession(signedOut)).verify?.().catch((error: unknown) => error))).toBe("auth_required");
+  });
+
+  it("is not_supported without a browser", async () => {
+    expect(code(await (await createSession(contextWith())).verify?.().catch((error: unknown) => error))).toBe("not_supported");
+  });
+
+  it("is upstream_changed when the accounts come back in a different shape", async () => {
+    const browser = fakeBrowser(routesWith({ "/customers-api/accounts": json({ unexpected: true }) }));
+    expect(code(await (await createSession(contextWith(browser))).verify?.().catch((error: unknown) => error))).toBe("upstream_changed");
+  });
+
+  it("is left out of the healthcheck, so a server start opens no page", async () => {
+    const browser = fakeBrowser(ROUTES);
+    await (await createSession(contextWith(browser))).healthcheck();
+    expect(browser.pages).toEqual([]);
+  });
+});

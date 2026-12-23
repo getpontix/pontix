@@ -118,6 +118,13 @@ describe("what the CLI is asked for an account", () => {
     await loginModule("w", cli, "maria");
     expect(readFileSync(seen, "utf8").trim()).toBe("login w --account maria");
   });
+
+  it("keeps the code of a failed check, which is what opens the Pontix browser on a signed-out connector", async () => {
+    // `pontix check` prints its verdict and exits 1 when the connector cannot be used.
+    const cli = sources(`echo '{"module":"w","ok":false,"stage":"login","code":"auth_required","problem":"sign in"}'\nexit 1`);
+
+    expect(await checkModule("w", cli)).toEqual({ module: "w", ok: false, code: "auth_required", problem: "sign in", stage: "login" });
+  });
 });
 
 describe("listModules: what a login produces", () => {

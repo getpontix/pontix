@@ -634,6 +634,20 @@ fail fast. The token never appears in a result,
 an error or a log. `browserAuth` is a manifest field only; unlike `browserOrigins`
 it is not needed in `package.json`.
 
+A connector like this keeps its `healthcheck` empty (a page opened at every
+server start would hold the start up), so "Test connection" would always say ok.
+Give the session an optional `verify()` that makes one cheap, read-only call and
+throws the tools' own error (`auth_required`, `not_supported`,
+`upstream_unavailable`). Only `pontix check` runs it, after `healthcheck`; the
+server never does. The check builds the same `context.browser` the server would,
+and an `auth_required` from `verify` is what makes the panel open the Pontix
+browser on the site. When the owner turns out to be signed out, the check leaves
+that page open on the declared `origin` (unless the owner already has one) so the
+panel focuses it instead of loading the site a second time; a passing check, and
+the server, always close their pages. A site that holds no token at all is given
+4 s to write one (`TOKEN_ABSENT_TIMEOUT_MS`), an expired one 15 s to renew. The
+method is optional and other adapters are unaffected.
+
 `page.fetch` also takes `responseType: "base64"` for a body that is not text (a
 PDF): the result has `base64` and an empty `text`. Any body over 20 MiB, text or
 base64, is refused with `upstream_changed`; the cap is enforced in the page.

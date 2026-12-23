@@ -9,7 +9,7 @@ import {
   type CredentialSource,
   type LogLevel,
 } from "@pontix/core";
-import { persistFor, refusingFileStore, type CredentialWriter } from "@pontix/mcp-runtime";
+import { BrowserPool, persistFor, refusingFileStore, type CredentialWriter } from "@pontix/mcp-runtime";
 
 /**
  * Does this connector's login actually work, right now?
@@ -65,12 +65,29 @@ export async function checkModule(
   const who = account === undefined ? {} : { account };
   const logger = createLogger(logLevel, adapter.id);
   let session: AdapterSession | undefined;
+  let browsers: BrowserPool | undefined;
 
+  let browser: AdapterContext["browser"];
   let stage: "credentials" | "login" = "credentials";
   try {
     const credentials = resolveCredentials(adapter.credentials, env, adapter.id, store, account);
     stage = "login";
+    // The browser a connector with `browserOrigins` runs in, built as the server
+    // builds it, so a `verify` that reads the owner's sign-in has somewhere to
+    // look. Left out when there is none: the connector then reports it itself.
+    const origins = adapter.browserOrigins;
+    if (origins !== undefined) {
+      const pool = new BrowserPool(env);
+      browsers = pool;
+      if (await pool.available()) {
+        browser = pool.host(adapter.id, origins, account, {
+          sharedContext: adapter.humanCheck !== undefined,
+          ...(adapter.browserAuth === undefined ? {} : { auth: adapter.browserAuth, keepSignedOutPage: true }),
+        });
+      }
+    }
     const context: AdapterContext = {
+      ...(browser === undefined ? {} : { browser }),
       credentials,
       logger,
       // Slow on purpose, and it costs nothing here: this makes one call. A
@@ -91,6 +108,8 @@ export async function checkModule(
 
     session = await adapter.createSession(context);
     await session.healthcheck();
+    // A connector whose healthcheck is empty on purpose proves its sign-in here instead.
+    await session.verify?.();
     return { module: adapter.id, ...who, ok: true };
   } catch (error: unknown) {
     // The mapped message, never the upstream payload: a wrong password must not
@@ -104,8 +123,11 @@ export async function checkModule(
       problem: error instanceof Error ? error.message : String(error),
     };
   } finally {
-    // Closed whether or not the healthcheck passed. A session that opened and
+    // Closed whether or not the healthcheck passed. (A browserAuth page the
+    // owner turned out signed out on stays open on purpose: the panel opens
+    // that site's sign-in next and focuses it instead of loading it again.) A session that opened and
     // then failed its check still holds whatever it opened.
     await session?.close().catch(() => undefined);
+    await browsers?.close().catch(() => undefined);
   }
 }
