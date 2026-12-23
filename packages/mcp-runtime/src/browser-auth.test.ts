@@ -336,12 +336,45 @@ describe("a declared browser token", () => {
       untouched(tab);
     });
 
-    it("does not reload the tab for an expired token: the owner is signed out, at once", async () => {
+    it("renews an expired token on a temporary page of its own, never on the owner's tab, and closes it after a pass", async () => {
+      const tab = ownerTab();
+      const fake = setup({
+        storage: { [KEY]: stored(TOKEN, inPast()) },
+        otherPages: [tab],
+        onReload: (storage) => storage.set(KEY, stored(NEW_TOKEN, inFuture())),
+      });
+      const page = await openKeeping(fake);
+      expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+      await page.close();
+      expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(fake.reload).toHaveBeenCalledTimes(1);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+      untouched(tab);
+    });
+
+    it("closes the temporary page too when the site never renews the token, so only the owner's tab remains", async () => {
       const tab = ownerTab();
       const fake = setup({ storage: { [KEY]: stored(TOKEN, inPast()) }, otherPages: [tab] });
+      vi.useFakeTimers();
       const page = await openKeeping(fake);
-      await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+      const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+      await expect(failure).resolves.toMatchObject({ code: "auth_required" });
+      await page.close();
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
       untouched(tab);
+    });
+
+    it("opens no temporary page when the tab's token is usable or missing", async () => {
+      const tab = ownerTab();
+      const usable = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, otherPages: [tab] });
+      await (await openKeeping(usable)).fetch(`${API}/v1/lines`);
+      const missing = setup({ otherPages: [tab] });
+      await expect((await openKeeping(missing)).fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+      expect(usable.context.newPage).not.toHaveBeenCalled();
+      expect(missing.context.newPage).not.toHaveBeenCalled();
     });
 
     it("ignores a closed tab and a tab on another site, and opens its own", async () => {

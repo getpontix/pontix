@@ -646,7 +646,9 @@ that page open on the declared `origin`, so the panel focuses it instead of
 loading the site a second time. If the Pontix browser already has a page on that
 origin (the owner's, or one an earlier test left), the check reads from that page
 as it is instead of opening another: it never loads, reloads, focuses or closes
-it, and with no usable token there it answers `auth_required` at once. So repeated
+it. With no token there it answers `auth_required` at once (a sign-in in
+progress); with an expired one it renews on a temporary page of its own and
+closes that page afterwards, pass or fail. So repeated
 tests leave one tab, not one per test. A passing check closes the page it opened,
 and the server always closes its own. A site that holds no token at all is given
 4 s to write one in a check (`TOKEN_ABSENT_TIMEOUT_MS`); in the server, as for an
