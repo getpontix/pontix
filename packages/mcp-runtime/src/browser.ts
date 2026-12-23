@@ -629,7 +629,8 @@ class RealBrowserPage implements BrowserPage {
    * thing a borrowed page cannot do, renewing an expired token (that takes a reload).
    */
   readonly #openTemporary: (() => Promise<RealBrowserPage>) | undefined;
-  #temporary: RealBrowserPage | undefined;
+  /** The one temporary page, held as a promise so fetches that start together share it rather than each opening one. */
+  #temporary: Promise<RealBrowserPage> | undefined;
 
   constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[], openTemporary?: () => Promise<RealBrowserPage>) {
     this.#openTemporary = openTemporary;
@@ -737,8 +738,9 @@ class RealBrowserPage implements BrowserPage {
       // renewed by a reload, so that happens on a page of the host's own, never on the owner's tab.
       if (lent === undefined) throw signedOut(auth);
       if (lent.expiresAtMs !== undefined && lent.expiresAtMs <= Date.now()) {
-        this.#temporary ??= await this.#openTemporary();
-        return await this.#temporary.fetch(args.target, {
+        this.#temporary ??= this.#openTemporary();
+        const temporary = await this.#temporary;
+        return await temporary.fetch(args.target, {
           method: args.method as "GET" | "POST",
           headers: args.headers,
           ...(args.body === undefined ? {} : { body: args.body }),
@@ -913,7 +915,7 @@ class RealBrowserPage implements BrowserPage {
   async close(): Promise<void> {
     if (this.#openTemporary !== undefined) {
       // The owner's tab stays; the temporary page, passed or failed, goes: a tab on the origin already exists.
-      await this.#temporary?.close();
+      if (this.#temporary !== undefined) await this.#temporary.then((page) => page.close(), () => undefined);
       return;
     }
     if (this.#keepSignedOutPage()) return;

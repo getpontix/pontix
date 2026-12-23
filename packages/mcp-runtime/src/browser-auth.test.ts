@@ -353,6 +353,22 @@ describe("a declared browser token", () => {
       untouched(tab);
     });
 
+    it("shares one temporary page between fetches that start together, and closes it", async () => {
+      const tab = ownerTab();
+      const fake = setup({
+        storage: { [KEY]: stored(TOKEN, inPast()) },
+        otherPages: [tab],
+        onReload: (storage) => storage.set(KEY, stored(NEW_TOKEN, inFuture())),
+      });
+      const page = await openKeeping(fake);
+      const answers = await Promise.all([page.fetch(`${API}/v1/lines`), page.fetch(`${API}/v1/lines`)]);
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+      await page.close();
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+      untouched(tab);
+    });
+
     it("closes the temporary page too when the site never renews the token, so only the owner's tab remains", async () => {
       const tab = ownerTab();
       const fake = setup({ storage: { [KEY]: stored(TOKEN, inPast()) }, otherPages: [tab] });
