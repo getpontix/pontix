@@ -82,7 +82,7 @@ export async function checkModule(
       if (await pool.available()) {
         browser = pool.host(adapter.id, origins, account, {
           sharedContext: adapter.humanCheck !== undefined,
-          ...(adapter.browserAuth === undefined ? {} : { auth: adapter.browserAuth }),
+          ...(adapter.browserAuth === undefined ? {} : { auth: adapter.browserAuth, keepSignedOutPage: true }),
         });
       }
     }
@@ -123,7 +123,9 @@ export async function checkModule(
       problem: error instanceof Error ? error.message : String(error),
     };
   } finally {
-    // Closed whether or not the healthcheck passed. A session that opened and
+    // Closed whether or not the healthcheck passed. (A browserAuth page the
+    // owner turned out signed out on stays open on purpose: the panel opens
+    // that site's sign-in next and focuses it instead of loading it again.) A session that opened and
     // then failed its check still holds whatever it opened.
     await session?.close().catch(() => undefined);
     await browsers?.close().catch(() => undefined);

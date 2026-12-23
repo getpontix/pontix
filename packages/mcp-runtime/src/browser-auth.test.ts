@@ -1,6 +1,6 @@
 import { PontixError, type BrowserAuthSpec } from "@pontix/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BROWSER_FETCH_MAX_BYTES, BrowserPool, SIGNED_OUT_MEMORY_MS, TOKEN_RENEW_TIMEOUT_MS, TOKEN_SETTLE_MS, type PwModule } from "./browser.js";
+import { BROWSER_FETCH_MAX_BYTES, BrowserPool, SIGNED_OUT_MEMORY_MS, TOKEN_ABSENT_TIMEOUT_MS, TOKEN_RENEW_TIMEOUT_MS, TOKEN_SETTLE_MS, type PwModule } from "./browser.js";
 
 const APP = "https://app.example.test";
 const API = "https://api.example.test";
@@ -43,6 +43,8 @@ function setup(options: {
     count: number,
   ) => { status: number; body?: string | Uint8Array; contentType?: string; contentLength?: string; chunks?: Uint8Array[] };
   pageUrl?: string;
+  /** Pages the owner already has open in the window, besides the one the host opens. */
+  otherPages?: Array<{ url: () => string; isClosed?: () => boolean }>;
 }) {
   const storage = new Map(Object.entries(options.storage ?? {}));
   const sessionStore = new Map<string, string>();
@@ -98,7 +100,7 @@ function setup(options: {
     evaluate: vi.fn(async (fn: (arg: unknown) => unknown, arg: unknown) => await fn(arg)),
     close: vi.fn(async () => undefined),
   };
-  const context = { close: vi.fn(async () => undefined), newPage: vi.fn(async () => page) };
+  const context = { close: vi.fn(async () => undefined), newPage: vi.fn(async () => page), pages: vi.fn(() => [page, ...(options.otherPages ?? [])]) };
   const browser = {
     contexts: vi.fn(() => [context]),
     newContext: vi.fn(async () => context),
@@ -109,6 +111,10 @@ function setup(options: {
   };
   const pw = { chromium: { launch: vi.fn(async () => browser), connectOverCDP: vi.fn(async () => browser) } } as unknown as PwModule;
   return { pool: new BrowserPool({ PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:9223" }, async () => pw), pw, browser, storage, sessionStore, seen, reload, page, reads, streams };
+}
+
+async function openKeeping(fake: ReturnType<typeof setup>) {
+  return await fake.pool.host("shop", ORIGINS, undefined, { auth: SPEC, keepSignedOutPage: true }).open(`${APP}/`);
 }
 
 async function open(fake: ReturnType<typeof setup>, spec: BrowserAuthSpec = SPEC) {
@@ -251,6 +257,71 @@ describe("a declared browser token", () => {
     expect((error as Error).message).toContain(APP);
     expect(fake.reload).toHaveBeenCalledTimes(1);
     expect(fake.seen).toHaveLength(0);
+  });
+
+  it("gives up sooner when the site holds no token at all than when it holds an expired one", async () => {
+    expect(TOKEN_ABSENT_TIMEOUT_MS).toBeLessThan(TOKEN_RENEW_TIMEOUT_MS);
+    const fake = setup({});
+    vi.useFakeTimers();
+    const page = await open(fake);
+    let settled = false;
+    const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error).finally(() => void (settled = true));
+    await vi.advanceTimersByTimeAsync(TOKEN_ABSENT_TIMEOUT_MS + 500);
+    expect(settled).toBe(true);
+    await expect(failure).resolves.toMatchObject({ code: "auth_required" });
+  });
+
+  it("still picks up a token the site writes a moment after loading", async () => {
+    const fake = setup({ onReload: (storage) => setTimeout(() => storage.set(KEY, stored(NEW_TOKEN, inFuture())), 1500) });
+    vi.useFakeTimers();
+    const page = await open(fake);
+    const result = page.fetch(`${API}/v1/lines`);
+    await vi.advanceTimersByTimeAsync(TOKEN_ABSENT_TIMEOUT_MS);
+    expect((await result).status).toBe(200);
+    expect(authorization(fake.seen[0]!)).toBe(`Bearer ${NEW_TOKEN}`);
+  });
+
+  describe("keeping the page of a signed-out test", () => {
+    async function signedOut(fake: ReturnType<typeof setup>, keep = true) {
+      vi.useFakeTimers();
+      const page = keep ? await openKeeping(fake) : await open(fake);
+      const failure = page.fetch(`${API}/v1/lines`).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(TOKEN_RENEW_TIMEOUT_MS + 1000);
+      await expect(failure).resolves.toMatchObject({ code: "auth_required" });
+      await page.close();
+    }
+
+    it("leaves the page open when asked and the owner is signed out, so the sign-in focuses it", async () => {
+      const fake = setup({});
+      await signedOut(fake);
+      expect(fake.page.close).not.toHaveBeenCalled();
+    });
+
+    it("closes it as usual when not asked, which is what a running server does", async () => {
+      const fake = setup({});
+      await signedOut(fake, false);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it when the check passed, so a good test leaves no tab behind", async () => {
+      const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) } });
+      const page = await openKeeping(fake);
+      await page.fetch(`${API}/v1/lines`);
+      await page.close();
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes it when the owner already has the site open, which is the one to focus", async () => {
+      const fake = setup({ otherPages: [{ url: () => `${APP}/login` }] });
+      await signedOut(fake);
+      expect(fake.page.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not count a closed page of the owner's", async () => {
+      const fake = setup({ otherPages: [{ url: () => `${APP}/login`, isClosed: () => true }] });
+      await signedOut(fake);
+      expect(fake.page.close).not.toHaveBeenCalled();
+    });
   });
 
   it("asks the owner to sign in when the site never renews an expired token", async () => {

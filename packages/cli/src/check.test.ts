@@ -1,5 +1,6 @@
 import { PontixError, defineAdapter, type Adapter, type AdapterSession } from "@pontix/core";
 import { describe, expect, it, vi } from "vitest";
+import { BrowserPool } from "@pontix/mcp-runtime";
 import { checkModule } from "./check.js";
 
 /**
@@ -310,5 +311,36 @@ describe("a connector that proves its sign-in with verify", () => {
 
   it("leaves other connectors alone: no verify, no problem", async () => {
     expect(await checkModule(probe({}), {}, undefined, "error")).toEqual({ module: "probe", ok: true });
+  });
+
+  it("asks the browser host to keep the page a signed-out check ends on, only for a browserAuth connector", async () => {
+    const options: unknown[] = [];
+    const spy = vi.spyOn(BrowserPool.prototype, "host").mockImplementation((_id: string, _origins: readonly string[], _account?: string, opts?: unknown) => {
+      options.push(opts);
+      return { open: async () => { throw new Error("not opened"); } };
+    });
+    try {
+      const env = { PONTIX_LOGIN_CDP_URL: "http://127.0.0.1:1" };
+      await checkModule(withVerify(async () => undefined), env, undefined, "error");
+      const withAuth = defineAdapter<AdapterSession>({
+        id: "probe",
+        displayName: "Probe",
+        homepage: "https://example.test",
+        sourceKind: "private_api",
+        category: "other",
+        credentials: { fields: [] },
+        browserOrigins: ["https://example.test"],
+        browserAuth: { origin: "https://example.test", storage: "localStorage", key: "k", hosts: ["https://example.test"] },
+        tools: [],
+        async createSession() {
+          return { healthcheck: async () => undefined, close: async () => undefined };
+        },
+      });
+      await checkModule(withAuth, env, undefined, "error");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(options[0]).not.toHaveProperty("keepSignedOutPage");
+    expect(options[1]).toMatchObject({ keepSignedOutPage: true });
   });
 });
