@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.9](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.4.8...@pontix/adapter-renfe@0.4.9) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.1
+  * peerDependencies
+    * @pontix/core bumped to 0.15.1
+
 ## [0.4.8](https://github.com/getpontix/pontix/compare/@pontix/adapter-renfe@0.4.7...@pontix/adapter-renfe@0.4.8) (2026-12-20)
 
 

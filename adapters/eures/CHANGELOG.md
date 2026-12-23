@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-eures@0.2.0...@pontix/adapter-eures@0.2.1) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.1
+  * peerDependencies
+    * @pontix/core bumped to 0.15.1
+
 ## [0.2.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-eures@0.1.0...@pontix/adapter-eures@0.2.0) (2026-12-22)
 
 

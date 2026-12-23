@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.34.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.33.0...@pontix/cli@0.34.0) (2026-12-23)
+
+
+### Features
+
+* **indeed:** search Indeed jobs and read a job through the browser ([#256](https://github.com/getpontix/pontix/issues/256)) ([9d985b6](https://github.com/getpontix/pontix/commit/9d985b6af0058e05a6b70fc81444cf2214186cda))
+
+
+### Bug Fixes
+
+* **masmovil:** make Test connection check the sign-in ([#263](https://github.com/getpontix/pontix/issues/263)) ([7ad5150](https://github.com/getpontix/pontix/commit/7ad515049eaba236fb52253fe874ed3fe33d4436))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.1
+    * @pontix/mcp-runtime bumped to 0.20.1
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.9
+
 ## [0.33.0](https://github.com/getpontix/pontix/compare/@pontix/cli@0.32.0...@pontix/cli@0.33.0) (2026-12-22)
 
 

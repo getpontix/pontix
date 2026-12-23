@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/getpontix/pontix/compare/@pontix/core@0.15.0...@pontix/core@0.15.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **masmovil:** make Test connection check the sign-in ([#263](https://github.com/getpontix/pontix/issues/263)) ([7ad5150](https://github.com/getpontix/pontix/commit/7ad515049eaba236fb52253fe874ed3fe33d4436))
+
 ## [0.15.0](https://github.com/getpontix/pontix/compare/@pontix/core@0.14.0...@pontix/core@0.15.0) (2026-12-20)
 
 

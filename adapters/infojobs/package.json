@@ -1,6 +1,6 @@
 {
   "name": "@pontix/adapter-infojobs",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "description": "Pontix connector for InfoJobs: searches public job offers and reads one in full, anonymously and read-only (private API).",
   "keywords": [
     "pontix",
