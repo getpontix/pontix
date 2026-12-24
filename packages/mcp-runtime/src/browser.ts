@@ -466,6 +466,13 @@ export class BrowserPool {
         const temporary = () => this.#openReal(adapterId, origins, url, key, shared, auth, false);
         return new RealBrowserPage(existing, origins, auth, windowPages, temporary);
       }
+      // The owner's sign-in tab moved to the site's sign-in host (an OAuth page): a sign-in is in
+      // progress there. Answer signed out without opening a page of our own next to it, and without
+      // touching that tab.
+      const signInOrigins = (auth.signInOrigins ?? []).map((entry) => new URL(entry).origin);
+      if (signInOrigins.length > 0 && windowPages().some((candidate) => candidate.isClosed?.() !== true && signInOrigins.includes(safeOrigin(candidate.url?.() ?? "")))) {
+        throw signedOut(auth);
+      }
     }
     let page: PwPage;
     try {

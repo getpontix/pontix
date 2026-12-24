@@ -7,8 +7,8 @@
  * solves anything. The sign-in, CAPTCHA included, is the owner's hand.
  */
 
-/** Opens `origin` in the browser behind `cdpUrl`. Injected by tests; the default drives the real browser over CDP. */
-export type SignInPageOpener = (origin: string, cdpUrl: string) => Promise<void>;
+/** Opens `origin` in the browser behind `cdpUrl`; a page on one of `signInOrigins` counts as that page. Injected by tests; the default drives the real browser over CDP. */
+export type SignInPageOpener = (origin: string, cdpUrl: string, signInOrigins?: readonly string[]) => Promise<void>;
 
 /** What the opener uses of a page, a context and a browser: a fraction of Playwright's. */
 export interface SignInPage {
@@ -46,12 +46,13 @@ const originOf = (url: string): string | undefined => {
 
 /**
  * The real opener. A page already on `origin` is focused as it is: the owner
- * may be halfway through the form, and loading it again would lose that. Only
+ * may be halfway through the form, and loading it again would lose that. The
+ * same goes for a page on one of the connector's `signInOrigins`. Only
  * when there is none is a page opened, in the browser's default context (the
  * window the viewer shows).
  */
 export function openSignInPage(connect: (cdpUrl: string) => Promise<SignInBrowser> = connectOverCdp): SignInPageOpener {
-  return async (origin, cdpUrl) => {
+  return async (origin, cdpUrl, signInOrigins = []) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error("The browser did not answer in time.")), OPEN_TIMEOUT_MS);
@@ -63,7 +64,9 @@ export function openSignInPage(connect: (cdpUrl: string) => Promise<SignInBrowse
       browser = await Promise.race([connecting, deadline]);
       const context = browser.contexts()[0];
       if (context === undefined) throw new Error("The browser has no default window to open the page in.");
-      const existing = context.pages().find((page) => !page.isClosed() && originOf(page.url()) === origin);
+      // A page on the site's sign-in host is the same sign-in, moved in place: focus it, open nothing.
+      const known = [origin, ...signInOrigins];
+      const existing = context.pages().find((page) => !page.isClosed() && known.includes(originOf(page.url()) ?? ""));
       if (existing !== undefined) {
         await Promise.race([existing.bringToFront(), deadline]);
         return;

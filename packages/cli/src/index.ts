@@ -580,7 +580,7 @@ async function describeModule(id: string) {
     // Only the site the owner's own session lives on, so the panel can open the
     // Pontix browser there when a test finds no session. Storage keys and hosts
     // stay out: the panel never needs them.
-    ...(adapter.browserAuth === undefined ? {} : { browserAuth: { origin: adapter.browserAuth.origin } }),
+    ...(adapter.browserAuth === undefined ? {} : { browserAuth: { origin: adapter.browserAuth.origin, ...(adapter.browserAuth.signInOrigins === undefined ? {} : { signInOrigins: adapter.browserAuth.signInOrigins }) } }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the

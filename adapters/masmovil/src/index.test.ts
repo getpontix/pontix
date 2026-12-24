@@ -32,6 +32,7 @@ describe("the manifest", () => {
       expiresPath: "expires_at",
       scheme: "Bearer",
       hosts: ["https://api-masmovil.masmovil.es"],
+      signInOrigins: ["https://auth.masmovil.es"],
     });
     expect(adapter.humanCheck).toBeUndefined();
     expect(adapter.credentials.fields).toEqual([]);

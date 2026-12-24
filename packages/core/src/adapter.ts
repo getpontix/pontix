@@ -316,6 +316,17 @@ export interface BrowserAuthSpec {
    * A fetch to any other origin goes without it.
    */
   readonly hosts: readonly string[];
+  /**
+   * Bare https origins the site's sign-in passes through, 1 to 4 (an OAuth
+   * host such as `https://auth.example.com`), each a real domain name. The
+   * site's page navigates there in place while the owner signs in, so a page on
+   * one of them means a sign-in is in progress: a connection test answers
+   * `auth_required` instead of opening a second page, and the panel's "open
+   * browser" focuses that page. Pontix never reads a token from, fetches on or
+   * navigates one of these pages; it only recognizes the tab. They need not be
+   * in `browserOrigins`, which gates what the connector may open and fetch.
+   */
+  readonly signInOrigins?: readonly string[];
 }
 
 /**

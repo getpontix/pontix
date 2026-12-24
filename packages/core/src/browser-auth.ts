@@ -127,6 +127,20 @@ export function validateBrowserAuth(
     if (seen.has(url.origin)) throw new BrowserAuthDeclarationError(`The browserAuth host ${url.origin} is declared twice.`);
     seen.add(url.origin);
   }
+  if (spec.signInOrigins !== undefined) {
+    if (!Array.isArray(spec.signInOrigins) || spec.signInOrigins.length === 0 || spec.signInOrigins.length > MAX_BROWSER_AUTH_HOSTS) {
+      throw new BrowserAuthDeclarationError(`browserAuth signInOrigins must list 1 to ${MAX_BROWSER_AUTH_HOSTS} https origins.`);
+    }
+    const signIn = new Set<string>();
+    for (const entry of spec.signInOrigins) {
+      const url = checkOrigin("signInOrigin", entry);
+      if (url.origin === origin.origin) {
+        throw new BrowserAuthDeclarationError(`The browserAuth signInOrigin ${url.origin} is the origin itself; list only the other hosts the sign-in passes through.`);
+      }
+      if (signIn.has(url.origin)) throw new BrowserAuthDeclarationError(`The browserAuth signInOrigin ${url.origin} is declared twice.`);
+      signIn.add(url.origin);
+    }
+  }
 }
 
 /** The token a page stored, and when it stops being valid when the declaration says where that is written. */

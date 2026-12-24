@@ -617,6 +617,7 @@ browserAuth: {
   expiresPath: "auth.expiresAt", // unix seconds, milliseconds or an ISO date
   scheme: "Bearer",              // omit to send the raw token
   hosts: ["https://api.example.test"],
+  signInOrigins: ["https://auth.example.test"], // optional, see below
 },
 ```
 
@@ -624,7 +625,12 @@ browserAuth: {
 four https origins on a real domain name, and only a fetch to one of them, from a
 page of `origin`, is signed. Open a page of `origin`, then
 `page.fetch("https://api.example.test/v1/x")`; an `authorization` header you pass
-is replaced. When the token has expired or the API answers 401, the runtime
+is replaced. `signInOrigins` (optional, at most four, same rules as `hosts` but not
+needed in `browserOrigins`) lists hosts the site's sign-in passes through, such as an
+OAuth page the site's own tab navigates to in place. Pontix only recognizes a tab
+there: a connection test finding one (and none on `origin`) answers `auth_required`
+without opening a page, and the panel's "open browser" focuses it. Nothing is ever
+read from, fetched on or navigated on them. When the token has expired or the API answers 401, the runtime
 reloads the page once (one reload shared by parallel fetches) and retries once;
 a new token is used at once, a still-valid unchanged one gets 2 s to be replaced,
 and a missing or expired one is waited for up to 15 s. Storage is read only while the page is exactly on `origin`. With no usable
