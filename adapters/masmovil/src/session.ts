@@ -1,6 +1,6 @@
 import { PontixError, type AdapterContext, type AdapterSession, type BrowserPage } from "@pontix/core/adapter";
 import { ADAPTER_ID, API, ENERGY_HOME, HOME, USAGE_LINE_TYPES } from "./ids.js";
-import { parseAccessToken, parseEnergyConsumption, parseEnergyContracts, parseEnergyInvoice, parseEnergyPriceList, parseMagicLink } from "./parse-energy.js";
+import { parseAuthToken, parseEnergyConsumption, parseEnergyContracts, parseEnergyInvoice, parseEnergyPriceList, parseMagicLink } from "./parse-energy.js";
 import { isPdf, joinPlan, parseAccounts, parseBonuses, parseInvoices, parseProducts, parseUsage } from "./parse.js";
 import type { Account, EnergyConsumption, EnergyContractDetail, EnergySupply, EnergySupplyDetail, InvoiceList, Line, Plan, Usage } from "./shapes.js";
 
@@ -138,7 +138,7 @@ class EnergyPage {
     }
   }
 
-  /** Trades the one-time magic link for the portal's access token (kept here, never returned). */
+  /** Trades the one-time magic link's token for the portal's auth token (kept here, never returned). */
   async signIn(magicLink: string): Promise<void> {
     this.#secrets.push(magicLink);
     const result = await this.#send(EXCHANGE_PATH, "signing in to the energy portal", {
@@ -147,7 +147,7 @@ class EnergyPage {
       body: JSON.stringify({ token: magicLink }),
     });
     checkStatus(result.status, "signing in to the energy portal", "upstream_changed");
-    this.#token = parseAccessToken(parseText(result.text, "signing in to the energy portal", result.status));
+    this.#token = parseAuthToken(parseText(result.text, "signing in to the energy portal", result.status));
     this.#secrets.push(this.#token);
   }
 

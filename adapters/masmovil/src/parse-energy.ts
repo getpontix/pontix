@@ -58,9 +58,12 @@ export function parseEnergyConsumption(raw: unknown): EnergyConsumption {
   return { month: str(raw["month"]), monthLabel: str(raw["monthLabel"]), daysInMonth: num(raw["daysInMonth"]), totalKWh: num(raw["totalConsumption"]), days };
 }
 
-/** `magic-link-exchange`'s answer: only the access token is read, and it is never returned or logged. */
-export function parseAccessToken(raw: unknown): string {
-  const token = isObj(raw) ? str(raw["accessToken"]) : null;
+/**
+ * `magic-link-exchange`'s answer: only `authToken` is read, never returned or logged. It is the token the portal's own app
+ * sends as `Authorization: Bearer` (observed live); the answer's `accessToken` is a different token the app does not use for data.
+ */
+export function parseAuthToken(raw: unknown): string {
+  const token = isObj(raw) ? str(raw["authToken"]) : null;
   if (token === null) throw changed("energy sign-in");
   return token;
 }

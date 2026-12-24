@@ -116,7 +116,7 @@ export const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n%fixture\n");
 /** Energy portal answers, shaped like the live ones of 2026-12-24. Every value is made up. */
 /** The live `value` is a link whose `token` parameter is what the exchange takes. */
 export const MAGIC_LINK_FIXTURE = { value: "https://auth.example.test/v1/abcdefghi?token=magic-link-secret-1" };
-export const EXCHANGE_FIXTURE = { accessToken: "energy-access-secret-2", authToken: "auth-secret-3", payload: {}, newBusinessMagicLink: null };
+export const EXCHANGE_FIXTURE = { accessToken: "other-token-not-used-3", authToken: "energy-access-secret-2", payload: {}, newBusinessMagicLink: null };
 
 export const ENERGY_CONTRACTS_FIXTURE = [
   {

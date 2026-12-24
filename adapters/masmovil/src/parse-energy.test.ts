@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ENERGY_CONSUMPTION_FIXTURE, ENERGY_CONTRACTS_FIXTURE, ENERGY_INVOICE_FIXTURE, ENERGY_PRICE_LIST_FIXTURE, EXCHANGE_FIXTURE, MAGIC_LINK_FIXTURE } from "./__fixtures__/masmovil.js";
-import { parseAccessToken, parseEnergyConsumption, parseEnergyContracts, parseEnergyInvoice, parseEnergyPriceList, parseMagicLink } from "./parse-energy.js";
+import { parseAuthToken, parseEnergyConsumption, parseEnergyContracts, parseEnergyInvoice, parseEnergyPriceList, parseMagicLink } from "./parse-energy.js";
 
 const changed = expect.objectContaining({ code: "upstream_changed" });
 
@@ -63,8 +63,8 @@ describe("the sign-in answers", () => {
 
   it("reads only the magic link and the access token", () => {
     expect(parseMagicLink(MAGIC_LINK_FIXTURE)).toBe("magic-link-secret-1");
-    expect(parseAccessToken(EXCHANGE_FIXTURE)).toBe("energy-access-secret-2");
+    expect(parseAuthToken(EXCHANGE_FIXTURE)).toBe("energy-access-secret-2");
     expect(() => parseMagicLink({})).toThrowError(changed);
-    expect(() => parseAccessToken({ authToken: "x" })).toThrowError(changed);
+    expect(() => parseAuthToken({ accessToken: "x" })).toThrowError(changed);
   });
 });
