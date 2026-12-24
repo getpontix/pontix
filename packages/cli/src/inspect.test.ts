@@ -168,7 +168,7 @@ describe("pontix inspect", () => {
     expect(wallapop?.country).toBe("ES");
   });
 
-  it("reports only the sign-in origin of a browserAuth connector", async () => {
+  it("reports only the sign-in origin and sign-in hosts of a browserAuth connector", async () => {
     const fixture = plantInstalledFixture(
       "inspect-browser-auth",
       `export default {
@@ -178,7 +178,7 @@ describe("pontix inspect", () => {
   sourceKind: "private_api",
   category: "other",
   browserOrigins: ["https://www.example.test", "https://api.example.test"],
-  browserAuth: { origin: "https://www.example.test", storage: "localStorage", key: "store", jsonPath: "token", hosts: ["https://api.example.test"] },
+  browserAuth: { origin: "https://www.example.test", storage: "localStorage", key: "store", jsonPath: "token", hosts: ["https://api.example.test"], signInOrigins: ["https://auth.example.test"] },
   credentials: { fields: [] },
   tools: [],
   createSession: async () => ({ healthcheck: async () => {}, close: async () => {} }),
@@ -190,7 +190,7 @@ describe("pontix inspect", () => {
       const modules = (JSON.parse(stdout) as { modules: { id: string; browserAuth?: unknown }[] }).modules;
       const byId = new Map(modules.map((m) => [m.id, m]));
 
-      expect(byId.get("browser-auth-probe")?.browserAuth).toEqual({ origin: "https://www.example.test" });
+      expect(byId.get("browser-auth-probe")?.browserAuth).toEqual({ origin: "https://www.example.test", signInOrigins: ["https://auth.example.test"] });
       expect(byId.get("mercadona")).not.toHaveProperty("browserAuth");
     } finally {
       fixture.remove();

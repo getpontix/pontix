@@ -43,6 +43,8 @@ export default defineAdapter<MasmovilSession>({
     expiresPath: "expires_at",
     scheme: "Bearer",
     hosts: [API],
+    // The site's sign-in moves this tab to the OAuth host; recognizing it keeps one tab while signing in
+    signInOrigins: ["https://auth.masmovil.es"],
   },
   tools: [listLinesTool, getUsageTool, getPlanTool, listInvoicesTool, getInvoicePdfTool],
   createSession,

@@ -45,6 +45,22 @@ describe("opening a connector's sign-in site in the Pontix browser", () => {
     expect(log).toEqual(["site front", "disconnect"]);
   });
 
+  it("focuses a page on a sign-in origin instead of opening a second one", async () => {
+    const log: string[] = [];
+    const pages = [fakePage("https://auth.shop.test/oauth/authorize?x=1", log, "auth")];
+    await openSignInPage(async () => fakeBrowser(pages, log))(SITE, "http://browser:9223", ["https://auth.shop.test"]);
+
+    expect(log).toEqual(["auth front", "disconnect"]);
+  });
+
+  it("opens the site when the page on that other host is not a declared sign-in origin", async () => {
+    const log: string[] = [];
+    const pages = [fakePage("https://auth.shop.test/oauth/authorize", log, "auth")];
+    await openSignInPage(async () => fakeBrowser(pages, log))(SITE, "http://browser:9223");
+
+    expect(log).toContain("newPage");
+  });
+
   it("ignores a closed page on the site", async () => {
     const log: string[] = [];
     await openSignInPage(async () => fakeBrowser([fakePage(SITE, log, "gone", true)], log))(SITE, "http://browser:9223");

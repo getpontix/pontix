@@ -456,6 +456,7 @@ export class BrowserPool {
       throw new PontixError("invalid_input", `${adapterId} did not declare the origin of ${safeOrigin(url)} in browserOrigins.`);
     }
     const context = await this.#context(key, shared);
+    let discard = false;
     // A connection test works on the sign-in page the owner (or an earlier test) already has open, as it
     // is: nothing is loaded, reloaded, focused or closed on it, since the owner may be halfway through
     // the form. Only when there is none is a page opened here.
@@ -466,6 +467,12 @@ export class BrowserPool {
         const temporary = () => this.#openReal(adapterId, origins, url, key, shared, auth, false);
         return new RealBrowserPage(existing, origins, auth, windowPages, temporary);
       }
+      // The owner's tab is on the site's sign-in host (an OAuth page): a sign-in may be in progress, or
+      // it is a leftover while the owner is signed in. The session is read on a page of our own that is
+      // always closed afterwards, signed out or not, so the owner's tab is never touched and no second
+      // tab stays behind.
+      const signInOrigins = (auth.signInOrigins ?? []).map((entry) => new URL(entry).origin);
+      discard = signInOrigins.length > 0 && windowPages().some((candidate) => candidate.isClosed?.() !== true && signInOrigins.includes(safeOrigin(candidate.url?.() ?? "")));
     }
     let page: PwPage;
     try {
@@ -484,7 +491,7 @@ export class BrowserPool {
       const cause = error instanceof Error ? error.message.split("\n")[0] : String(error);
       throw new PontixError("upstream_unavailable", `The browser could not load ${safeOrigin(url)}. (${cause})`);
     }
-    return new RealBrowserPage(page, origins, auth, keepSignedOut ? () => context.pages?.() ?? [] : undefined);
+    return new RealBrowserPage(page, origins, auth, keepSignedOut ? () => context.pages?.() ?? [] : undefined, undefined, discard);
   }
 
   /** Disconnects, or closes a browser started here. Idempotent; the pool offers nothing afterwards. */
@@ -632,7 +639,18 @@ class RealBrowserPage implements BrowserPage {
   /** The one temporary page, held as a promise so fetches that start together share it rather than each opening one. */
   #temporary: Promise<RealBrowserPage> | undefined;
 
-  constructor(page: PwPage, origins: readonly string[], auth?: BrowserAuthSpec, windowPages?: () => PwPage[], openTemporary?: () => Promise<RealBrowserPage>) {
+  /** Set for a page that only reads the session while the owner's tab is on a sign-in host: it is closed at the end, signed out or not. */
+  readonly #discard: boolean;
+
+  constructor(
+    page: PwPage,
+    origins: readonly string[],
+    auth?: BrowserAuthSpec,
+    windowPages?: () => PwPage[],
+    openTemporary?: () => Promise<RealBrowserPage>,
+    discard = false,
+  ) {
+    this.#discard = discard;
     this.#openTemporary = openTemporary;
     this.#page = page;
     this.#origins = origins;
@@ -931,7 +949,7 @@ class RealBrowserPage implements BrowserPage {
   #keepSignedOutPage(): boolean {
     const pages = this.#windowPages;
     const auth = this.#auth;
-    if (pages === undefined || auth === undefined || Date.now() >= this.#signedOutUntil) return false;
+    if (this.#discard || pages === undefined || auth === undefined || Date.now() >= this.#signedOutUntil) return false;
     const origin = new URL(auth.origin).origin;
     if (safeOrigin(this.url) !== origin) return false;
     const other = pages().some((page) => page !== this.#page && page.isClosed?.() !== true && safeOrigin(page.url?.() ?? "") === origin);

@@ -325,6 +325,57 @@ describe("a declared browser token", () => {
       untouched(tab);
     });
 
+    describe("when the owner's tab has moved to the site's sign-in host", () => {
+      const AUTH_HOST = "https://auth.example.test";
+      const withSignIn: BrowserAuthSpec = { ...SPEC, signInOrigins: [AUTH_HOST] };
+
+      it("reads the session on a page of its own and closes it: signed in, the check passes and leaves only the owner's tab", async () => {
+        const tab = ownerTab(`${AUTH_HOST}/oauth/authorize?state=x`);
+        const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, otherPages: [tab] });
+        const page = await fake.pool.host("shop", ORIGINS, undefined, { auth: withSignIn, keepSignedOutPage: true }).open(`${APP}/`);
+        expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+        await page.close();
+        expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+        expect(fake.page.close).toHaveBeenCalledTimes(1);
+        untouched(tab);
+      });
+
+      it("answers auth_required when signed out, and still closes its page", async () => {
+        const tab = ownerTab(`${AUTH_HOST}/oauth/authorize?state=x`);
+        const fake = setup({ otherPages: [tab] });
+        const page = await fake.pool.host("shop", ORIGINS, undefined, { auth: withSignIn, keepSignedOutPage: true }).open(`${APP}/`);
+        await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+        await page.close();
+        expect(fake.page.close).toHaveBeenCalledTimes(1);
+        untouched(tab);
+      });
+
+      it("leaves a server host (not a connection test) as it was: its own page, closed with it", async () => {
+        const tab = ownerTab(`${AUTH_HOST}/oauth/authorize`);
+        const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, otherPages: [tab] });
+        const page = await fake.pool.host("shop", ORIGINS, undefined, { auth: withSignIn }).open(`${APP}/`);
+        expect((await page.fetch(`${API}/v1/lines`)).status).toBe(200);
+        await page.close();
+        expect(fake.page.close).toHaveBeenCalledTimes(1);
+      });
+
+      it("opens its own page when the sign-in host is not declared", async () => {
+        const tab = ownerTab(`${AUTH_HOST}/oauth/authorize`);
+        const fake = setup({ otherPages: [tab] });
+        await openKeeping(fake);
+        expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      });
+
+      it("prefers the page on the auth origin when there is one", async () => {
+        const signIn = ownerTab(`${AUTH_HOST}/oauth/authorize`);
+        const app = ownerTab(`${APP}/login`);
+        const fake = setup({ otherPages: [signIn, app] });
+        const page = await fake.pool.host("shop", ORIGINS, undefined, { auth: withSignIn, keepSignedOutPage: true }).open(`${APP}/`);
+        await expect(page.fetch(`${API}/v1/lines`)).rejects.toMatchObject({ code: "auth_required" });
+        expect(fake.context.newPage).not.toHaveBeenCalled();
+      });
+    });
+
     it("signs the fetch with a token the tab holds, still without touching it", async () => {
       const tab = ownerTab();
       const fake = setup({ storage: { [KEY]: stored(TOKEN, inFuture()) }, otherPages: [tab] });

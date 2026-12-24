@@ -16,6 +16,7 @@ import {
   readBrowserOrigins,
   readHumanCheck,
   type HumanCheckSpec,
+  MAX_BROWSER_AUTH_HOSTS,
 } from "@pontix/core";
 import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
@@ -162,6 +163,8 @@ export interface PanelModule {
    * connector's declared `browserOrigins`. Only a page to open, never a credential.
    */
   readonly browserSignIn?: string;
+  /** Other https origins that same sign-in passes through (an OAuth host): a page there is the sign-in tab. */
+  readonly browserSignInOrigins?: readonly string[];
   /** True when `pontix login <id> --io=json` can sign in to this connector. */
   readonly interactiveLogin?: true;
   /** True when that sign-in runs in a browser, so the panel opens the sign-in browser for it. */
@@ -233,6 +236,24 @@ function readBrowserSignIn(
   } catch {
     return undefined;
   }
+}
+
+/** The sign-in hosts `inspect` printed for a browserAuth connector: bare https origins only, at most 4. */
+function readSignInOrigins(value: unknown): readonly string[] | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { signInOrigins } = value as { signInOrigins?: unknown };
+  if (!Array.isArray(signInOrigins)) return undefined;
+  const origins: string[] = [];
+  for (const entry of signInOrigins.slice(0, MAX_BROWSER_AUTH_HOSTS)) {
+    try {
+      // A trailing slash is accepted, as core does; anything with a path, query or fragment is not an origin.
+      const url = new URL(entry as string);
+      if (url.protocol === "https:" && url.pathname === "/" && url.search === "" && url.hash === "" && !origins.includes(url.origin)) origins.push(url.origin);
+    } catch {
+      // not a URL: dropped
+    }
+  }
+  return origins.length === 0 ? undefined : origins;
 }
 
 interface InspectOutput {
@@ -495,6 +516,7 @@ function moduleList(
         ...(module.browserLogin === true ? { browserLogin: true } : {}),
       });
       const browserSignIn = readBrowserSignIn(module.browserAuth, browserOrigins, module.credentials.length, module.browserLogin);
+      const browserSignInOrigins = browserSignIn === undefined ? undefined : readSignInOrigins(module.browserAuth);
       return {
         id: module.id,
         displayName: module.displayName,
@@ -514,6 +536,7 @@ function moduleList(
         ...(browserOrigins === undefined ? {} : { browserOrigins }),
         ...(humanCheck === undefined ? {} : { humanCheck }),
         ...(browserSignIn === undefined ? {} : { browserSignIn }),
+        ...(browserSignInOrigins === undefined ? {} : { browserSignInOrigins }),
         ...(typeof module.version === "string" && VERSION.test(module.version)
           ? { version: module.version }
           : {}),

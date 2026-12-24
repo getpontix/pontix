@@ -17,7 +17,7 @@ function fakeCli(): string {
   const base = { homepage: SITE, sourceKind: "private_api", category: "other", credentials: [], tools: [] };
   const inspect = {
     modules: [
-      { ...base, id: "shop", displayName: "Shop", browserOrigins: [SITE, API], browserAuth: { origin: SITE } },
+      { ...base, id: "shop", displayName: "Shop", browserOrigins: [SITE, API], browserAuth: { origin: SITE, signInOrigins: ["https://auth.shop.test", "http://bad.test", "https://auth.shop.test/x", "https://sso.shop.test/"] } },
       // An origin that is not one of the declared browserOrigins is not a page to open.
       { ...base, id: "stray", displayName: "Stray", browserOrigins: [API], browserAuth: { origin: SITE } },
       // browserAuth forbids typed credentials: such a declaration is dropped.
@@ -99,6 +99,14 @@ describe("POST /api/modules/:id/browser-sign-in", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(seen).toEqual([SITE, "http://browser:9223"]);
+  });
+
+  it("hands the connector's valid sign-in origins to the opener so it can recognize the moved tab", async () => {
+    const seen: Array<readonly string[] | undefined> = [];
+    const panel = await boot({ cdpUrl: "http://browser:9223", open: async (_origin, _cdp, signIn) => void seen.push(signIn) });
+    await panel.openPage("shop");
+
+    expect(seen).toEqual([["https://auth.shop.test", "https://sso.shop.test"]]);
   });
 
   it("answers not_supported, and opens nothing, when there is no browser service", async () => {

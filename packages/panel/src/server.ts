@@ -1521,7 +1521,7 @@ async function handle(
       return;
     }
     try {
-      await (options.signInPageOpener ?? openSignInPage())(module.browserSignIn, cdpUrl);
+      await (options.signInPageOpener ?? openSignInPage())(module.browserSignIn, cdpUrl, module.browserSignInOrigins);
     } catch {
       send(response, 502, { error: "browser_unreachable" });
       return;

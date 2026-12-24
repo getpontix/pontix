@@ -62,8 +62,22 @@ describe("validateBrowserAuth", () => {
     ["localhost", { hosts: ["https://localhost"] }, [APP, "https://localhost"]],
     ["a host that is not a browser origin", { hosts: ["https://elsewhere.example.test"] }, ORIGINS],
     ["a host twice", { hosts: [API, `${API}/`] }, ORIGINS],
+    ["an empty signInOrigins", { signInOrigins: [] }, ORIGINS],
+    ["an http signInOrigin", { signInOrigins: ["http://auth.example.test"] }, ORIGINS],
+    ["a signInOrigin with a path", { signInOrigins: ["https://auth.example.test/oauth"] }, ORIGINS],
+    ["an IP signInOrigin", { signInOrigins: ["https://10.0.0.5"] }, ORIGINS],
+    ["a localhost signInOrigin", { signInOrigins: ["https://localhost"] }, ORIGINS],
+    ["a signInOrigin that is the auth origin", { signInOrigins: [APP] }, ORIGINS],
+    ["a signInOrigin twice", { signInOrigins: ["https://auth.example.test", "https://auth.example.test/"] }, ORIGINS],
+    ["too many signInOrigins", { signInOrigins: ["https://a.example.test", "https://b.example.test", "https://c.example.test", "https://d.example.test", "https://e.example.test"] }, ORIGINS],
   ])("refuses %s", (_label, change, origins) => {
     expect(() => validateBrowserAuth({ ...SPEC, ...change } as BrowserAuthSpec, origins)).toThrow(BrowserAuthDeclarationError);
+  });
+});
+
+describe("validateBrowserAuth signInOrigins", () => {
+  it("accepts a sign-in host that is not a browser origin", () => {
+    expect(() => validateBrowserAuth({ ...SPEC, signInOrigins: ["https://auth.example.test"] }, ORIGINS)).not.toThrow();
   });
 });
 
