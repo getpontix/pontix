@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.34.2](https://github.com/getpontix/pontix/compare/@pontix/cli@0.34.1...@pontix/cli@0.34.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **masmovil:** recognize the sign-in tab on auth.masmovil.es ([#266](https://github.com/getpontix/pontix/issues/266)) ([471a706](https://github.com/getpontix/pontix/commit/471a706e0f0e919b6ed134385372b12a0ae248a6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.2
+    * @pontix/mcp-runtime bumped to 0.20.3
+  * devDependencies
+    * @pontix/adapter-mercadona bumped to 0.7.10
+
 ## [0.34.1](https://github.com/getpontix/pontix/compare/@pontix/cli@0.34.0...@pontix/cli@0.34.1) (2026-12-23)
 
 

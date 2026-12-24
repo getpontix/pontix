@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.20.3](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.20.2...@pontix/mcp-runtime@0.20.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **masmovil:** recognize the sign-in tab on auth.masmovil.es ([#266](https://github.com/getpontix/pontix/issues/266)) ([471a706](https://github.com/getpontix/pontix/commit/471a706e0f0e919b6ed134385372b12a0ae248a6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @pontix/core bumped to 0.15.2
+
 ## [0.20.2](https://github.com/getpontix/pontix/compare/@pontix/mcp-runtime@0.20.1...@pontix/mcp-runtime@0.20.2) (2026-12-23)
 
 

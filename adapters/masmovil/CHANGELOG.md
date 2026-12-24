@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.3.2...@pontix/adapter-masmovil@0.3.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **masmovil:** recognize the sign-in tab on auth.masmovil.es ([#266](https://github.com/getpontix/pontix/issues/266)) ([471a706](https://github.com/getpontix/pontix/commit/471a706e0f0e919b6ed134385372b12a0ae248a6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.2
+  * peerDependencies
+    * @pontix/core bumped to 0.15.2
+
 ## [0.3.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.3.1...@pontix/adapter-masmovil@0.3.2) (2026-12-23)
 
 

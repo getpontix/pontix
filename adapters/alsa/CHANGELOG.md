@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.8](https://github.com/getpontix/pontix/compare/@pontix/adapter-alsa@0.3.7...@pontix/adapter-alsa@0.3.8) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.2
+  * peerDependencies
+    * @pontix/core bumped to 0.15.2
+
 ## [0.3.7](https://github.com/getpontix/pontix/compare/@pontix/adapter-alsa@0.3.6...@pontix/adapter-alsa@0.3.7) (2026-12-23)
 
 
