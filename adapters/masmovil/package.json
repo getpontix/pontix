@@ -1,7 +1,7 @@
 {
   "name": "@pontix/adapter-masmovil",
   "version": "0.3.3",
-  "description": "Pontix connector for MásMóvil (Spain): your lines, this period's data, minutes and SMS, your plan and add-ons, and your invoices with their PDFs. Read-only; it reads your own account through a real browser where you are signed in.",
+  "description": "Pontix connector for MásMóvil (Spain): your lines, this period's data, minutes and SMS, your plan and add-ons, your invoices with their PDFs, and your electricity and gas. Read-only; it reads your own account through a real browser where you are signed in.",
   "keywords": [
     "pontix",
     "mcp",
@@ -18,11 +18,12 @@
     "icon": "https://www.masmovil.es/favicon.ico",
     "browserOrigins": [
       "https://yosoymas.masmovil.es",
-      "https://api-masmovil.masmovil.es"
+      "https://api-masmovil.masmovil.es",
+      "https://nuevosservicios.masmovil.es"
     ],
     "descriptions": {
-      "en": "Reads your MásMóvil lines, data, minutes and SMS left, plan, add-ons and invoices (with PDFs), read-only.",
-      "es": "Lee tus líneas de MásMóvil, datos, minutos y SMS restantes, plan, extras y facturas (con PDF), solo lectura."
+      "en": "Reads your MásMóvil lines, usage, plan, add-ons, invoices (with PDFs), electricity and gas, read-only.",
+      "es": "Lee tus líneas de MásMóvil, consumo, plan, extras, facturas (con PDF), luz y gas, solo lectura."
     }
   },
   "homepage": "https://pontix.dev",

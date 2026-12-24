@@ -112,3 +112,30 @@ export const INVOICES_FIXTURE = {
 };
 
 export const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n%fixture\n");
+
+/** Energy portal answers, shaped like the live ones of 2026-12-24. Every value is made up. */
+export const MAGIC_LINK_FIXTURE = { value: "magic-link-secret-1" };
+export const EXCHANGE_FIXTURE = { accessToken: "energy-access-secret-2", authToken: "auth-secret-3", payload: {}, newBusinessMagicLink: null };
+
+export const ENERGY_CONTRACTS_FIXTURE = [
+  {
+    id: "c-900",
+    location: { address: "Calle Falsa 1, 2B", town: "Villaejemplo", postalCode: "00000", stateName: "Ejemplolandia" },
+    electricity: { id: "e-501", code: "ES0000000000000001XX", state: "ACTIVE", productType: "ELECTRICITY_FIXED" },
+    gas: { id: "g-601", code: "ES0000000000000002YY", state: "ACTIVE", productType: "GAS_FIXED" },
+    customersAppUrl: "https://example.invalid/app",
+  },
+];
+
+export const ENERGY_PRICE_LIST_FIXTURE = { code: "PL-1", name: "Tarifa Ejemplo", priceListKind: "FIXED", hasTelcoDiscount: true, telcoDiscountAmount: 5 };
+export const ENERGY_INVOICE_FIXTURE = { totalAmount: 41.5, startDate: "2026-11-01", endDate: "2026-11-30", period: "NOVEMBER", paymentState: "PAID" };
+export const ENERGY_CONSUMPTION_FIXTURE = {
+  month: "2026-12",
+  monthLabel: "December",
+  daysInMonth: 31,
+  totalConsumption: 12.5,
+  days: [
+    { day: 1, dayAbbreviature: "Tue", consumption: 7.25, accuracy: "REAL" },
+    { day: 2, dayAbbreviature: "Wed", consumption: 5.25, accuracy: "ESTIMATED" },
+  ],
+};

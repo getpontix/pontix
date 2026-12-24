@@ -2,7 +2,7 @@
 
 Reads your own [MásMóvil](https://yosoymas.masmovil.es) account, read-only: your lines, this
 period's data, minutes and SMS (consumed, remaining, included), your plan and add-ons, your
-invoices, and each invoice's PDF.
+invoices, each invoice's PDF, and the electricity and gas you contracted through MásMóvil Energía.
 
 - Category: `telco`, country `ES`.
 - Source kind: `private_api`. The data comes from the calls the customer web app makes to
@@ -45,6 +45,8 @@ All are read-only. Account ids are digits; a subscription id is digits, or a UUI
 | `masmovil_get_usage` | optional `subscriptionId` (default: every mobile and landline line) | `lines[]`: `subscriptionId`, `phoneNumber` and `usage {data[], calls[], sms[]}`; each allowance is `{product, kind, unit, consumed, remaining, included, unlimited, expiresAt, shared, sharedConsumed}` with `unit` `MB`, `seconds` or `sms`, `product` the allowance's name ("INTERNET 50GB") and `kind` its type (`DATA`, `CALL`, ...). When `unlimited` is true, `remaining` and `included` are null and `consumed` is still what was used. `sharedConsumed` (MB) is data only. A value the API did not give is null. With every line, a line that fails carries `error` instead of `usage`; if all fail, the call fails. Cached 1 minute |
 | `masmovil_get_plan` | optional `subscriptionId` (default: every mobile and landline line) | `lines[]`: `plan {products[], bonuses[], voiceBonuses[], fixedBonuses[]}`; a product has `id`, `name`, `productType`, `status`, `activationDate`, `expirationDate`, `daysToReset`, `dataMB`, `dataUnlimited`, `voiceSeconds`, `voiceUnlimited`, `sharesData`; a bonus (add-on) has `id`, `description`, `bonusType`, `status`, `unit`, `included`, `consumed`, `remaining`, `unlimited`, `deactivatable` and `price {amountBeforeTax, taxRate, taxAmount, total, currency, formattedTotal}`. Cached 5 minutes |
 | `masmovil_list_invoices` | optional `accountId` (default: every account) | `accounts[]`: `accountId`, `total`, `skipped`, `invoices[]`: `invoiceNumber`, `invoiceDate`, `period {start,end}`, `payDate`, `status`, `currency`, `amountBeforeTax`, `taxRate`, `taxAmount`, `total`, `formattedTotal`. Cached 10 minutes |
+| `masmovil_get_energy` | none | `contracts[]`: `contractId`, the supply address (`address`, `town`, `postalCode`, `province`) and `electricity` and `gas` (null when absent): `id`, `code`, `state`, `productType`, `priceList {code, name, kind, hasTelcoDiscount, telcoDiscountAmount}`, `lastInvoice {totalAmount, period, startDate, endDate, paymentState}`. A supply with no invoice has `lastInvoice` null; a part that failed on its own is null and named in `error`. Cached 5 minutes |
+| `masmovil_get_energy_consumption` | optional `supplyId` (an electricity supply `id` from `get_energy`; default: every electricity supply) | `supplies[]`: `supplyId`, `code` and `consumption {month, monthLabel, daysInMonth, totalKWh, days[]}`, with `days[]` of `{day, weekday, kWh, accuracy}` for this month so far. Electricity only (no gas consumption). Cached 5 minutes |
 | `masmovil_get_invoice_pdf` | `invoiceNumber`, optional `accountId` (default: the account whose list has the invoice) | saves `masmovil-<invoiceNumber>.pdf` in the file store and returns `accountId`, `invoiceNumber`, `name`, `mimeType`, `size`, `expiresAt` and `url`, a link the owner opens in the panel. The model never receives the bytes |
 
 `get_usage` and `get_plan` default to every mobile and landline line rather than guessing which one
@@ -54,6 +56,22 @@ Prime lines answer HTTP 502, so they are never asked, and naming one is `invalid
 **Amount names.** MásMóvil calls the amount before tax `grossAmount` and the total `netAmount`
 (observed: 62.3 + 13.1 tax = 75.4, printed "75,40 €"). To avoid misleading anyone, the connector
 returns `amountBeforeTax`, `taxRate`, `taxAmount` and `total`, for invoices and for add-on prices.
+
+## Electricity and gas (MásMóvil Energía)
+
+The "+ Servicios" energy section is a separate web app (`nuevosservicios.masmovil.es`) that the customer
+area opens with a one-time **magic link**. The connector does what the site does, all inside the real browser:
+it asks the API for the link (a call signed by the runtime with your yosoymas token, as any other),
+opens a page of the energy portal, trades the link there for the portal's own access token
+(`/app/api/auth/magic-link-exchange`), and reads the contracts with it. The calls run on that page,
+same-origin, so no cross-origin permission is needed. The portal origin is in `browserOrigins` but
+deliberately **not** a `browserAuth` host: your yosoymas token never goes to it. The portal's token
+lives in memory for one tool call, is never returned, stored or logged, and is scrubbed from any error text;
+the link is one-time. Signed out of the customer area, the call fails with `auth_required`.
+
+The full invoice history and the PDFs of energy invoices live on a separate portal
+(`clientes.masmovilluzygas.es`, its own sign-in), which this connector does not cover: only the last invoice
+per supply is shown.
 
 ## Policy
 
@@ -79,9 +97,12 @@ returns `amountBeforeTax`, `taxRate`, `taxAmount` and `total`, for invoices and 
 
 ## What is not confirmed
 
+- The energy calls were verified live on 2026-12-24 (shapes only); the connector's tests use synthetic data.
+  The exact `accuracy` values and the `month` format of the consumption answer are passed through as given.
+
 - SMS allowances: assumed to be like the others with the unit key `amountInUnits` (the first
   numeric value is used otherwise); not yet seen on a live account.
 - `voice` and `fixed` add-ons are read like data ones, with seconds as the unit.
 - The `prorated` price of an add-on (the first partial period) is not returned.
 
-Not offered: signing in, changing the account or the plan, the customer record, and MásMóvil Energía.
+Not offered: signing in, changing the account or the plan, the customer record, the energy invoice history and gas consumption.

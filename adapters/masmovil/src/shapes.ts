@@ -114,3 +114,70 @@ export interface InvoiceList {
   /** Entries without an invoice number, left out rather than guessed at. */
   readonly skipped: number;
 }
+
+/** A supply's tariff, as the energy portal words it. `telcoDiscountAmount` is in euros. */
+export interface EnergyPriceList {
+  readonly code: string | null;
+  readonly name: string | null;
+  readonly kind: string | null;
+  readonly hasTelcoDiscount: boolean | null;
+  readonly telcoDiscountAmount: number | null;
+}
+
+/** The last invoice of one supply. Amounts are in euros; dates are the portal's own strings. */
+export interface EnergyInvoice {
+  readonly totalAmount: number | null;
+  readonly period: string | null;
+  readonly startDate: string | null;
+  readonly endDate: string | null;
+  readonly paymentState: string | null;
+}
+
+/** One electricity or gas supply of a contract. */
+export interface EnergySupply {
+  /** The id the energy portal uses in its paths; `get_energy_consumption` takes it back as `supplyId`. */
+  readonly id: string;
+  readonly code: string | null;
+  readonly state: string | null;
+  readonly productType: string | null;
+}
+
+export interface EnergyContract {
+  readonly contractId: string;
+  readonly address: string | null;
+  readonly town: string | null;
+  readonly postalCode: string | null;
+  readonly province: string | null;
+  readonly electricity: EnergySupply | null;
+  readonly gas: EnergySupply | null;
+}
+
+/** A supply with what is read for it. A part that failed on its own is null and named in `error`. */
+export type EnergySupplyDetail = EnergySupply & {
+  readonly priceList: EnergyPriceList | null;
+  readonly lastInvoice: EnergyInvoice | null;
+  readonly error?: string;
+};
+
+export interface EnergyContractDetail extends Omit<EnergyContract, "electricity" | "gas"> {
+  readonly electricity: EnergySupplyDetail | null;
+  readonly gas: EnergySupplyDetail | null;
+}
+
+export interface EnergyDay {
+  readonly day: number | null;
+  readonly weekday: string | null;
+  readonly kWh: number | null;
+  /** The portal's flag for how the day's figure was obtained (measured, estimated...), as given. */
+  readonly accuracy: string | null;
+}
+
+export interface EnergyConsumption {
+  /** The month as the portal words it ("2026-12" or similar), as given. */
+  readonly month: string | null;
+  readonly monthLabel: string | null;
+  readonly daysInMonth: number | null;
+  /** kWh so far this month. */
+  readonly totalKWh: number | null;
+  readonly days: readonly EnergyDay[];
+}

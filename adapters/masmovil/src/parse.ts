@@ -2,27 +2,27 @@ import { PontixError } from "@pontix/core/adapter";
 import { ADAPTER_ID, API_ID } from "./ids.js";
 import type { Account, Bonus, InvoiceList, Line, Meter, Money, Period, Plan, Product, Usage } from "./shapes.js";
 
-function changed(what: string): PontixError {
+export function changed(what: string): PontixError {
   return new PontixError("upstream_changed", `MásMóvil's ${what} no longer has the shape this connector reads.`, { adapterId: ADAPTER_ID });
 }
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-function isObj(value: unknown): value is Obj {
+export function isObj(value: unknown): value is Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : typeof value === "number" ? String(value) : null);
+export const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : typeof value === "number" ? String(value) : null);
 
 /** A finite number, from a number or a numeric string; anything else is null. */
-function num(value: unknown): number | null {
+export function num(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
   return null;
 }
 
 /** An id that is about to become a path segment must be boring; a different shape means the site changed. */
-function apiId(value: unknown, what: string): string {
+export function apiId(value: unknown, what: string): string {
   const id = str(value);
   if (id === null || !API_ID.test(id)) throw changed(what);
   return id;

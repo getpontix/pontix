@@ -4,6 +4,8 @@ import { ACCOUNTS_FIXTURE, TV_ID, INVOICES_FIXTURE, PDF_BYTES, USAGE_FIXTURE } f
 import { parseAccounts, parseInvoices, parseUsage } from "../parse.js";
 import type { MasmovilSession } from "../session.js";
 import { getInvoicePdfInput, getInvoicePdfTool } from "./get-invoice-pdf.js";
+import { getEnergyConsumptionInput, getEnergyConsumptionTool } from "./get-energy-consumption.js";
+import { getEnergyTool } from "./get-energy.js";
 import { getPlanInput } from "./get-plan.js";
 import { getUsageInput, getUsageTool } from "./get-usage.js";
 import { listInvoicesInput, listInvoicesTool } from "./list-invoices.js";
@@ -79,5 +81,31 @@ describe("masmovil get_invoice_pdf", () => {
     }
     expect(() => getInvoicePdfInput.parse({ invoiceNumber: "MC123456789", accountId: "x1" })).toThrow();
     expect(getInvoicePdfInput.parse({ invoiceNumber: "MC123456789", accountId: "1001" })).toEqual({ invoiceNumber: "MC123456789", accountId: "1001" });
+  });
+});
+
+describe("masmovil get_energy", () => {
+  it("returns the contracts with their count and the source line", async () => {
+    const energy = vi.fn(async () => [{ contractId: "c-900" }]);
+    const out = (await getEnergyTool.execute(asSession({ energy } as unknown as Partial<MasmovilSession>), {}, ctx)) as { total: number; attribution: string; contracts: unknown[] };
+    expect(out.total).toBe(1);
+    expect(out.contracts).toHaveLength(1);
+    expect(out.attribution).toContain("MásMóvil Energía");
+  });
+});
+
+describe("masmovil get_energy_consumption", () => {
+  it("passes the supply through, and leaves it out for every supply", async () => {
+    const energyConsumption = vi.fn(async () => []);
+    const session = asSession({ energyConsumption });
+    await getEnergyConsumptionTool.execute(session, getEnergyConsumptionInput.parse({ supplyId: "e-501" }), ctx);
+    await getEnergyConsumptionTool.execute(session, getEnergyConsumptionInput.parse({}), ctx);
+    expect(energyConsumption).toHaveBeenNthCalledWith(1, "e-501");
+    expect(energyConsumption).toHaveBeenNthCalledWith(2, undefined);
+  });
+
+  it("accepts only what could be an id in a path", () => {
+    for (const supplyId of ["", "../1", "a b", "e/501"]) expect(() => getEnergyConsumptionInput.parse({ supplyId }), supplyId).toThrow();
+    expect(getEnergyConsumptionInput.parse({ supplyId: " e-501 " })).toEqual({ supplyId: "e-501" });
   });
 });
