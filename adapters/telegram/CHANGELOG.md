@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.10](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.7.9...@pontix/adapter-telegram@0.7.10) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.2
+  * peerDependencies
+    * @pontix/core bumped to 0.15.2
+
 ## [0.7.9](https://github.com/getpontix/pontix/compare/@pontix/adapter-telegram@0.7.8...@pontix/adapter-telegram@0.7.9) (2026-12-23)
 
 

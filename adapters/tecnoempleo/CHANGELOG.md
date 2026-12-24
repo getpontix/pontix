@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.2](https://github.com/getpontix/pontix/compare/@pontix/adapter-tecnoempleo@0.2.1...@pontix/adapter-tecnoempleo@0.2.2) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @pontix/core bumped to 0.15.2
+  * peerDependencies
+    * @pontix/core bumped to 0.15.2
+
 ## [0.2.1](https://github.com/getpontix/pontix/compare/@pontix/adapter-tecnoempleo@0.2.0...@pontix/adapter-tecnoempleo@0.2.1) (2026-12-23)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.2](https://github.com/getpontix/pontix/compare/pontix@0.40.1...pontix@0.40.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **masmovil:** recognize the sign-in tab on auth.masmovil.es ([#266](https://github.com/getpontix/pontix/issues/266)) ([471a706](https://github.com/getpontix/pontix/commit/471a706e0f0e919b6ed134385372b12a0ae248a6))
+
 ## [0.40.1](https://github.com/getpontix/pontix/compare/pontix@0.40.0...pontix@0.40.1) (2026-12-23)
 
 
