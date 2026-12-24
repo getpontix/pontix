@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.3.3...@pontix/adapter-masmovil@0.4.0) (2026-12-24)
+
+
+### Features
+
+* **masmovil:** read electricity and gas contracted with MásMóvil ([#268](https://github.com/getpontix/pontix/issues/268)) ([5ff8187](https://github.com/getpontix/pontix/commit/5ff81874414ff1035820a39ee7c0543852f1ee0a))
+
 ## [0.3.3](https://github.com/getpontix/pontix/compare/@pontix/adapter-masmovil@0.3.2...@pontix/adapter-masmovil@0.3.3) (2026-12-24)
 
 

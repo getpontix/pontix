@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/getpontix/pontix/compare/pontix@0.40.2...pontix@0.41.0) (2026-12-24)
+
+
+### Features
+
+* **masmovil:** read electricity and gas contracted with MásMóvil ([#268](https://github.com/getpontix/pontix/issues/268)) ([5ff8187](https://github.com/getpontix/pontix/commit/5ff81874414ff1035820a39ee7c0543852f1ee0a))
+
 ## [0.40.2](https://github.com/getpontix/pontix/compare/pontix@0.40.1...pontix@0.40.2) (2026-12-24)
 
 
