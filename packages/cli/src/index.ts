@@ -18,6 +18,7 @@ import {
   defaultKeyFilePath,
   type Adapter,
   type AdapterSession,
+  type BrowserAuthSpec,
   type LogLevel,
 } from "@pontix/core";
 import { readFileSync } from "node:fs";
@@ -577,10 +578,10 @@ async function describeModule(id: string) {
     // declared. The panel offers the "confirm you are human" action from it and
     // never solves the check itself.
     ...(adapter.humanCheck === undefined ? {} : { humanCheck: adapter.humanCheck }),
-    // Only the site the owner's own session lives on, so the panel can open the
-    // Pontix browser there when a test finds no session. Storage keys and hosts
-    // stay out: the panel never needs them.
-    ...(adapter.browserAuth === undefined ? {} : { browserAuth: { origin: adapter.browserAuth.origin, ...(adapter.browserAuth.signInOrigins === undefined ? {} : { signInOrigins: adapter.browserAuth.signInOrigins }) } }),
+    // Only the site the owner's own session lives on and the hosts its sign-in
+    // passes through, so the panel can open or focus the Pontix browser there when
+    // a test finds no session. Storage keys and hosts stay out: the panel never needs them.
+    ...(adapter.browserAuth === undefined ? {} : { browserAuth: panelBrowserAuth(adapter.browserAuth) }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
       // and the variable that can supply it are two different things, and the
@@ -711,3 +712,8 @@ main(process.argv.slice(2)).catch((error: unknown) => {
   // failed. Wait for the flush, then exit.
   process.stderr.write(`${message}\n`, () => process.exit(1));
 });
+
+/** What `inspect` reports of a `browserAuth`: the sign-in site and its sign-in hosts, never a storage key or a signed host. */
+function panelBrowserAuth(auth: BrowserAuthSpec): { origin: string; signInOrigins?: readonly string[] } {
+  return { origin: auth.origin, ...(auth.signInOrigins === undefined ? {} : { signInOrigins: auth.signInOrigins }) };
+}

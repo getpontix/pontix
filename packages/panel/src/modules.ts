@@ -16,6 +16,7 @@ import {
   readBrowserOrigins,
   readHumanCheck,
   type HumanCheckSpec,
+  MAX_BROWSER_AUTH_HOSTS,
 } from "@pontix/core";
 import { ID, bareToolName, consentState, type ConsentState, type PanelConfig } from "./config.js";
 import {
@@ -243,10 +244,11 @@ function readSignInOrigins(value: unknown): readonly string[] | undefined {
   const { signInOrigins } = value as { signInOrigins?: unknown };
   if (!Array.isArray(signInOrigins)) return undefined;
   const origins: string[] = [];
-  for (const entry of signInOrigins.slice(0, 4)) {
+  for (const entry of signInOrigins.slice(0, MAX_BROWSER_AUTH_HOSTS)) {
     try {
+      // A trailing slash is accepted, as core does; anything with a path, query or fragment is not an origin.
       const url = new URL(entry as string);
-      if (url.protocol === "https:" && url.origin === entry) origins.push(url.origin);
+      if (url.protocol === "https:" && url.pathname === "/" && url.search === "" && url.hash === "" && !origins.includes(url.origin)) origins.push(url.origin);
     } catch {
       // not a URL: dropped
     }

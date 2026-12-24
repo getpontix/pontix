@@ -62,7 +62,7 @@ describe("validateBrowserAuth", () => {
     ["localhost", { hosts: ["https://localhost"] }, [APP, "https://localhost"]],
     ["a host that is not a browser origin", { hosts: ["https://elsewhere.example.test"] }, ORIGINS],
     ["a host twice", { hosts: [API, `${API}/`] }, ORIGINS],
-    ["no signInOrigins", { signInOrigins: [] }, ORIGINS],
+    ["an empty signInOrigins", { signInOrigins: [] }, ORIGINS],
     ["an http signInOrigin", { signInOrigins: ["http://auth.example.test"] }, ORIGINS],
     ["a signInOrigin with a path", { signInOrigins: ["https://auth.example.test/oauth"] }, ORIGINS],
     ["an IP signInOrigin", { signInOrigins: ["https://10.0.0.5"] }, ORIGINS],
