@@ -580,7 +580,7 @@ async function describeModule(id: string) {
     ...(adapter.humanCheck === undefined ? {} : { humanCheck: adapter.humanCheck }),
     // Only the site the owner's own session lives on and the hosts its sign-in
     // passes through, so the panel can open or focus the Pontix browser there when
-    // a test finds no session. Storage keys and hosts stay out: the panel never needs them.
+    // a test finds no session. Storage keys and the API hosts tokens are sent to stay out: the panel never needs them.
     ...(adapter.browserAuth === undefined ? {} : { browserAuth: panelBrowserAuth(adapter.browserAuth) }),
     credentials: adapter.credentials.fields.map((field) => ({
       // The logical name the adapter reads (`context.credentials["email"]`)
