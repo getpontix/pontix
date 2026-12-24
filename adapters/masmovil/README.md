@@ -62,7 +62,7 @@ returns `amountBeforeTax`, `taxRate`, `taxAmount` and `total`, for invoices and 
 The "+ Servicios" energy section is a separate web app (`nuevosservicios.masmovil.es`) that the customer
 area opens with a one-time **magic link**. The connector does what the site does, all inside the real browser:
 it asks the API for the link (a call signed by the runtime with your yosoymas token, as any other),
-opens a page of the energy portal, trades the link there for the portal's own access token
+opens a page of the energy portal, trades the link's `token` parameter (the API answers a link, `https://<auth host>/v1/<id>?token=...`, which is only read, never opened) there for the portal's own access token
 (`/app/api/auth/magic-link-exchange`), and reads the contracts with it. The calls run on that page,
 same-origin, so no cross-origin permission is needed. The portal origin is in `browserOrigins` but
 deliberately **not** a `browserAuth` host: your yosoymas token never goes to it. The portal's token

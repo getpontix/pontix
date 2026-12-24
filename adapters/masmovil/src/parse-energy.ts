@@ -65,9 +65,22 @@ export function parseAccessToken(raw: unknown): string {
   return token;
 }
 
-/** `credentials-api/magiclinks`'s answer: only the one-time value is read. */
+/**
+ * `credentials-api/magiclinks`'s answer. Its `value` is not the token itself but
+ * a link (`https://<auth host>/v1/<id>?token=<token>`) that the site's page puts
+ * in the energy portal's address; the exchange wants only that `token` parameter.
+ * The link is never opened, only read, and only the token is returned.
+ */
 export function parseMagicLink(raw: unknown): string {
   const value = isObj(raw) ? str(raw["value"]) : null;
   if (value === null) throw changed("energy magic link");
-  return value;
+  let token: string | null = null;
+  try {
+    const link = new URL(value);
+    if (link.protocol === "https:") token = link.searchParams.get("token");
+  } catch {
+    // Not a link: the shape changed.
+  }
+  if (token === null || token === "") throw changed("energy magic link");
+  return token;
 }

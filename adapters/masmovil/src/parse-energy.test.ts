@@ -54,6 +54,13 @@ describe("price list, invoice, consumption", () => {
 });
 
 describe("the sign-in answers", () => {
+  it("takes the token parameter of the magic link, and refuses a value that is not such a link", () => {
+    expect(parseMagicLink({ value: "https://auth.example.test/v1/abc?token=t-1&x=2" })).toBe("t-1");
+    for (const value of ["plain-token", "http://auth.example.test/v1/abc?token=t", "https://auth.example.test/v1/abc", "https://auth.example.test/v1/abc?token="]) {
+      expect(() => parseMagicLink({ value }), value).toThrowError(changed);
+    }
+  });
+
   it("reads only the magic link and the access token", () => {
     expect(parseMagicLink(MAGIC_LINK_FIXTURE)).toBe("magic-link-secret-1");
     expect(parseAccessToken(EXCHANGE_FIXTURE)).toBe("energy-access-secret-2");
