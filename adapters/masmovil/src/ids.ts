@@ -37,3 +37,13 @@ export const NEEDS_SESSION_EN =
 export const NEEDS_SESSION_ES =
   "No necesita credencial guardada, pero el propietario debe haber iniciado sesión en yosoymas.masmovil.es en el navegador de Pontix (hasta entonces la llamada falla con auth_required) y debe haber un navegador real configurado. Solo lectura. ";
 export const ATTRIBUTION_ES = "Datos: MásMóvil (yosoymas.masmovil.es), de la cuenta con sesión iniciada del propietario";
+
+/** The energy portal (MásMóvil Energía), embedded in the customer area under "+ Servicios". Declared in the manifest too. */
+export const ENERGY_SITE = "https://nuevosservicios.masmovil.es";
+
+/** The page opened on the energy portal: its own origin is where the sign-in exchange and the data calls run, same-origin. */
+export const ENERGY_HOME = `${ENERGY_SITE}/app/`;
+
+/** What every energy tool says, once, about where the data comes from. */
+export const ENERGY_ATTRIBUTION = "Data: MásMóvil Energía (nuevosservicios.masmovil.es), from the owner's own signed-in account";
+export const ENERGY_ATTRIBUTION_ES = "Datos: MásMóvil Energía (nuevosservicios.masmovil.es), de la cuenta con sesión iniciada del propietario";

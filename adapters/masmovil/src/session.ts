@@ -1,10 +1,20 @@
 import { PontixError, type AdapterContext, type AdapterSession, type BrowserPage } from "@pontix/core/adapter";
-import { ADAPTER_ID, API, HOME, USAGE_LINE_TYPES } from "./ids.js";
+import { ADAPTER_ID, API, ENERGY_HOME, HOME, USAGE_LINE_TYPES } from "./ids.js";
+import { parseAuthToken, parseEnergyConsumption, parseEnergyContracts, parseEnergyInvoice, parseEnergyPriceList, parseMagicLink } from "./parse-energy.js";
 import { isPdf, joinPlan, parseAccounts, parseBonuses, parseInvoices, parseProducts, parseUsage } from "./parse.js";
-import type { Account, InvoiceList, Line, Plan, Usage } from "./shapes.js";
+import type { Account, EnergyConsumption, EnergyContractDetail, EnergySupply, EnergySupplyDetail, InvoiceList, Line, Plan, Usage } from "./shapes.js";
 
 /** Without these three the API answers 400: they are what the site's own web app sends. */
 export const API_HEADERS = { "x-brand": "masmovil", "x-front-platform": "ecare", accept: "application/json" } as const;
+
+export const MAGIC_LINK_URL = `${API}/credentials-api/magiclinks`;
+/** Paths on the energy portal, run on a page of the portal itself (same origin). */
+export const EXCHANGE_PATH = "/app/api/auth/magic-link-exchange";
+export const ENERGY_CONTRACTS_PATH = "/app/api/energy/contracts";
+export type EnergyKind = "electricity" | "gas";
+export const priceListPath = (kind: EnergyKind, id: string): string => `/app/api/energy/${kind}/${id}/price-list`;
+export const lastInvoicePath = (kind: EnergyKind, id: string): string => `/app/api/energy/${kind}/${id}/last-invoice`;
+export const consumptionPath = (id: string): string => `/app/api/energy/electricity/${id}/current-consumption`;
 
 export const ACCOUNTS_URL = `${API}/customers-api/accounts`;
 // `consumptions-api` is plural; the other services are singular. That is the API's, not a typo.
@@ -31,6 +41,16 @@ export interface MasmovilSession extends AdapterSession {
   /** One account when `accountId` is given, otherwise every account. */
   invoices(accountId?: string): Promise<readonly { readonly accountId: string; readonly list: InvoiceList }[]>;
   invoicePdf(invoiceNumber: string, accountId?: string): Promise<InvoicePdf>;
+  /** The energy contracts, each supply with its price list and last invoice. */
+  energy(): Promise<readonly EnergyContractDetail[]>;
+  /** This month's electricity consumption: one supply when `supplyId` is given, otherwise every electricity supply. */
+  energyConsumption(supplyId?: string): Promise<readonly EnergyConsumptionOf[]>;
+}
+
+export interface EnergyConsumptionOf {
+  readonly supplyId: string;
+  readonly code: string | null;
+  readonly consumption: EnergyConsumption;
 }
 
 function error(code: "upstream_unavailable" | "upstream_changed" | "invalid_input" | "rate_limited" | "auth_required", message: string, status?: number): PontixError {
@@ -39,6 +59,17 @@ function error(code: "upstream_unavailable" | "upstream_changed" | "invalid_inpu
 
 /** Failures that belong to one line or one answer, not to the whole connection: a line may show them while the others answer. */
 const LOCAL = new Set<PontixError["code"]>(["upstream_unavailable", "upstream_changed", "invalid_input"]);
+
+/** Turns a non-2xx answer into the connector's error; a 2xx passes. 401 and 403 are the owner's session being over. */
+function checkStatus(status: number, what: string, missing: "invalid_input" | "upstream_changed"): void {
+  if (status === 401 || status === 403) {
+    throw error("auth_required", `MásMóvil did not accept the session while ${what}. Sign in at ${HOME} in the Pontix browser, then ask again.`, status);
+  }
+  if (status === 429) throw error("rate_limited", `MásMóvil is limiting requests (while ${what}). Try again in a few minutes.`, status);
+  if (status === 404) throw error(missing, `MásMóvil has no such thing (HTTP 404) while ${what}.`, status);
+  if (status >= 500) throw error("upstream_unavailable", `MásMóvil answered HTTP ${status} while ${what}.`, status);
+  if (status < 200 || status >= 300) throw error("upstream_changed", `MásMóvil answered HTTP ${status} while ${what}: the API no longer accepts this request.`, status);
+}
 
 /** One page of the real browser on the customer area; the runtime signs its calls to the API with the site's own token. */
 class MasmovilPage {
@@ -51,14 +82,7 @@ class MasmovilPage {
    */
   private async fetch(url: string, what: string, responseType: "text" | "base64", missing: "invalid_input" | "upstream_changed") {
     const result = await this.page.fetch(url, { method: "GET", headers: API_HEADERS, responseType });
-    const status = result.status;
-    if (status === 401 || status === 403) {
-      throw error("auth_required", `MásMóvil did not accept the session while ${what}. Sign in at ${HOME} in the Pontix browser, then ask again.`, status);
-    }
-    if (status === 429) throw error("rate_limited", `MásMóvil is limiting requests (while ${what}). Try again in a few minutes.`, status);
-    if (status === 404) throw error(missing, `MásMóvil has no such thing (HTTP 404) while ${what}.`, status);
-    if (status >= 500) throw error("upstream_unavailable", `MásMóvil answered HTTP ${status} while ${what}.`, status);
-    if (status < 200 || status >= 300) throw error("upstream_changed", `MásMóvil answered HTTP ${status} while ${what}: the API no longer accepts this request.`, status);
+    checkStatus(result.status, what, missing);
     return result;
   }
 
@@ -78,10 +102,73 @@ class MasmovilPage {
     return bytes;
   }
 
+  /** The one-time link the site itself uses to hand the owner's session to the energy portal. Signed by the runtime like any call to the API. */
+  magicLink = async (): Promise<string> => parseMagicLink(await this.json(MAGIC_LINK_URL, "asking for the energy sign-in link"));
+
   accounts = async (): Promise<Account[]> => parseAccounts(await this.json(ACCOUNTS_URL, "listing the accounts"));
 
   close(): Promise<void> {
     return this.page.close();
+  }
+}
+
+/**
+ * One page of the real browser on the energy portal, signed in by its own
+ * magic-link exchange. The portal's access token lives only in this object, in
+ * memory, for one tool call: it is sent as the `authorization` header of this
+ * page's same-origin calls (the runtime signs only calls from a yosoymas page, so
+ * this header is passed through as given), and is scrubbed from any error text.
+ */
+class EnergyPage {
+  #token = "";
+  readonly #secrets: string[] = [];
+
+  constructor(private readonly page: BrowserPage) {}
+
+  #scrub(text: string): string {
+    return this.#secrets.reduce((clean, secret) => clean.split(secret).join("[redacted]"), text);
+  }
+
+  async #send(path: string, what: string, init: { method: "GET" | "POST"; headers: Record<string, string>; body?: string }) {
+    try {
+      return await this.page.fetch(path, { ...init, responseType: "text" });
+    } catch (caught) {
+      if (caught instanceof PontixError) throw new PontixError(caught.code, this.#scrub(caught.message), { adapterId: ADAPTER_ID });
+      throw error("upstream_unavailable", `MásMóvil Energía could not be reached while ${what}: ${this.#scrub(caught instanceof Error ? caught.message : String(caught))}`);
+    }
+  }
+
+  /** Trades the one-time magic link's token for the portal's auth token (kept here, never returned). */
+  async signIn(magicLink: string): Promise<void> {
+    this.#secrets.push(magicLink);
+    const result = await this.#send(EXCHANGE_PATH, "signing in to the energy portal", {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ token: magicLink }),
+    });
+    checkStatus(result.status, "signing in to the energy portal", "upstream_changed");
+    this.#token = parseAuthToken(parseText(result.text, "signing in to the energy portal", result.status));
+    this.#secrets.push(this.#token);
+  }
+
+  /** The answer parsed as JSON; `null` when the portal has nothing there (HTTP 404) and the caller allowed it. */
+  async json(path: string, what: string, absent: "error" | "null" = "error"): Promise<unknown> {
+    const result = await this.#send(path, what, { method: "GET", headers: { accept: "application/json", authorization: `Bearer ${this.#token}` } });
+    if (absent === "null" && result.status === 404) return null;
+    checkStatus(result.status, what, "invalid_input");
+    return parseText(result.text, what, result.status);
+  }
+
+  close(): Promise<void> {
+    return this.page.close();
+  }
+}
+
+function parseText(text: string, what: string, status: number): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw error("upstream_changed", `MásMóvil did not answer JSON while ${what}.`, status);
   }
 }
 
@@ -156,6 +243,53 @@ export async function createSession(context: AdapterContext): Promise<MasmovilSe
     return out;
   }
 
+  /**
+   * Signs in to the energy portal and runs `use` on it. The magic link comes from
+   * a page of the customer area (signed with the site's own token by the runtime);
+   * the exchange and the data calls then run on a page of the portal itself, so
+   * they are same-origin and need no cross-origin permission. Both pages are
+   * closed whatever happens.
+   */
+  async function withEnergy<T>(use: (page: EnergyPage) => Promise<T>): Promise<T> {
+    const magicLink = await withPage((page) => page.magicLink());
+    const browser = context.browser as NonNullable<typeof context.browser>; // `withPage` above already refused when there is none
+    let page: EnergyPage | undefined;
+    try {
+      page = new EnergyPage(await browser.open(ENERGY_HOME));
+      await page.signIn(magicLink);
+      return await use(page);
+    } catch (caught) {
+      if (caught instanceof PontixError) throw caught;
+      const reason = caught instanceof Error ? caught.message : String(caught);
+      throw error("upstream_unavailable", `MásMóvil Energía could not be reached through the browser: ${reason}`);
+    } finally {
+      await page?.close().catch(() => undefined);
+    }
+  }
+
+  async function readContracts(page: EnergyPage): Promise<ReturnType<typeof parseEnergyContracts>> {
+    return parseEnergyContracts(await page.json(ENERGY_CONTRACTS_PATH, "listing the energy contracts"));
+  }
+
+  /** One supply with its price list and last invoice; a part that fails on its own is null and named, the rest still answers. */
+  async function supplyDetail(page: EnergyPage, kind: EnergyKind, supply: EnergySupply | null): Promise<EnergySupplyDetail | null> {
+    if (supply === null) return null;
+    const failures: string[] = [];
+    const part = async <T>(path: string, what: string, parse: (raw: unknown) => T): Promise<T | null> => {
+      try {
+        const raw = await page.json(path, `reading the ${what} of the ${kind} supply`, "null");
+        return raw === null ? null : parse(raw);
+      } catch (caught) {
+        if (!(caught instanceof PontixError) || !LOCAL.has(caught.code)) throw caught;
+        failures.push(caught.message);
+        return null;
+      }
+    };
+    const priceList = await part(priceListPath(kind, supply.id), "price list", parseEnergyPriceList);
+    const lastInvoice = await part(lastInvoicePath(kind, supply.id), "last invoice", parseEnergyInvoice);
+    return { ...supply, priceList, lastInvoice, ...(failures.length === 0 ? {} : { error: failures.join(" ") }) };
+  }
+
   /** Which account holds an invoice number, when the owner did not say. */
   async function findAccount(page: MasmovilPage, invoiceNumber: string): Promise<string> {
     const accounts = await page.accounts();
@@ -194,6 +328,32 @@ export async function createSession(context: AdapterContext): Promise<MasmovilSe
         const account = accountId ?? (await findAccount(page, invoiceNumber));
         const bytes = await page.pdf(invoiceDocumentUrl(account, invoiceNumber), `downloading invoice ${invoiceNumber}`);
         return { accountId: account, invoiceNumber, bytes };
+      }),
+    energy: () =>
+      withEnergy(async (page) => {
+        const out: EnergyContractDetail[] = [];
+        for (const contract of await readContracts(page)) {
+          out.push({
+            ...contract,
+            electricity: await supplyDetail(page, "electricity", contract.electricity),
+            gas: await supplyDetail(page, "gas", contract.gas),
+          });
+        }
+        return out;
+      }),
+    energyConsumption: (supplyId) =>
+      withEnergy(async (page) => {
+        const supplies = (await readContracts(page)).flatMap((contract) => (contract.electricity === null ? [] : [contract.electricity]));
+        const chosen = supplyId === undefined ? supplies : supplies.filter((supply) => supply.id === supplyId);
+        if (supplyId !== undefined && chosen.length === 0) {
+          throw error("invalid_input", `Supply ${supplyId} is not one of this account's electricity supplies; list them with masmovil_get_energy.`);
+        }
+        const out: EnergyConsumptionOf[] = [];
+        for (const supply of chosen) {
+          const consumption = parseEnergyConsumption(await page.json(consumptionPath(supply.id), `reading the consumption of electricity supply ${supply.id}`));
+          out.push({ supplyId: supply.id, code: supply.code, consumption });
+        }
+        return out;
       }),
     async healthcheck(): Promise<void> {
       // Nothing to prove here: the session is the owner's, in the browser, and opening a page at start would hold up every server start.

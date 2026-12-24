@@ -23,7 +23,7 @@ describe("the manifest", () => {
   });
 
   it("declares the origins it opens in a browser and where the site keeps its token, and needs no credential", () => {
-    expect(adapter.browserOrigins).toEqual(["https://yosoymas.masmovil.es", "https://api-masmovil.masmovil.es"]);
+    expect(adapter.browserOrigins).toEqual(["https://yosoymas.masmovil.es", "https://api-masmovil.masmovil.es", "https://nuevosservicios.masmovil.es"]);
     expect(adapter.browserAuth).toEqual({
       origin: "https://yosoymas.masmovil.es",
       storage: "localStorage",
@@ -34,6 +34,8 @@ describe("the manifest", () => {
       hosts: ["https://api-masmovil.masmovil.es"],
       signInOrigins: ["https://auth.masmovil.es"],
     });
+    // The yosoymas token is signed only onto the API: the energy portal gets its own token from its own magic-link exchange.
+    expect(adapter.browserAuth?.hosts).not.toContain("https://nuevosservicios.masmovil.es");
     expect(adapter.humanCheck).toBeUndefined();
     expect(adapter.credentials.fields).toEqual([]);
     expect(adapter.sourceKind).toBe("private_api");
@@ -57,13 +59,13 @@ describe("the manifest", () => {
   });
 
   it("describes every tool in English and Spanish, read-only, with the source line and the sign-in it needs", () => {
-    expect(adapter.tools.map((tool) => tool.name).sort()).toEqual(["get_invoice_pdf", "get_plan", "get_usage", "list_invoices", "list_lines"]);
+    expect(adapter.tools.map((tool) => tool.name).sort()).toEqual(["get_energy", "get_energy_consumption", "get_invoice_pdf", "get_plan", "get_usage", "list_invoices", "list_lines"]);
     for (const tool of adapter.tools) {
       expect(tool.readOnly, tool.name).toBe(true);
       expect(tool.thirdPartyData, tool.name).toBeUndefined();
-      expect(tool.description, tool.name).toContain("Data: MásMóvil (yosoymas.masmovil.es)");
+      expect(tool.description, tool.name).toMatch(/Data: MásMóvil( Energía)? \((yosoymas|nuevosservicios)\.masmovil\.es\)/);
       expect(tool.description, tool.name).toContain("auth_required");
-      expect(tool.descriptions?.["es"], tool.name).toContain("Datos: MásMóvil (yosoymas.masmovil.es)");
+      expect(tool.descriptions?.["es"], tool.name).toMatch(/Datos: MásMóvil( Energía)? \((yosoymas|nuevosservicios)\.masmovil\.es\)/);
     }
   });
 });

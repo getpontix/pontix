@@ -465,6 +465,13 @@ the first, applying to an offer and company pages. See
 | `get_plan` | plan products (data and voice included) and add-ons with their allowance and price (amount before tax, tax, total) of one line, or every mobile and landline line | none |
 | `list_invoices` | invoices with date, period, number, status and amounts (before tax, tax, total; MásMóvil's own names for these are swapped, so they are renamed), for one account or every account | none |
 | `get_invoice_pdf` | saves one invoice's PDF in the file store and returns a link the owner opens in the panel | none |
+| `get_energy` | the electricity and gas contracted through MásMóvil Energía: supply address, and per supply its code, state, price list (with telco discount) and last invoice | none |
+| `get_energy_consumption` | this month's daily electricity consumption (kWh, with the portal's accuracy flag) of one supply or every electricity supply | none |
+
+The energy tools reach the separate energy portal (`https://nuevosservicios.masmovil.es`) the way the site does:
+a one-time magic link asked from the API (signed with the yosoymas token), traded on a page of the portal for the
+portal's own access token, which stays in memory for the call. The portal is a declared origin but not a `browserAuth`
+host. The full energy invoice history lives on another portal and is not covered.
 
 No credential is stored. You sign in once, by hand, at `https://yosoymas.masmovil.es` in the Pontix
 browser (the sign-in has a reCAPTCHA, which nothing automates); the web app keeps its short-lived token

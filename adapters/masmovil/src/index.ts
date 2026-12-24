@@ -1,6 +1,8 @@
 import { defineAdapter } from "@pontix/core/adapter";
-import { ADAPTER_ID, API, SITE } from "./ids.js";
+import { ADAPTER_ID, API, ENERGY_SITE, SITE } from "./ids.js";
 import { createSession, type MasmovilSession } from "./session.js";
+import { getEnergyConsumptionTool } from "./tools/get-energy-consumption.js";
+import { getEnergyTool } from "./tools/get-energy.js";
 import { getInvoicePdfTool } from "./tools/get-invoice-pdf.js";
 import { getPlanTool } from "./tools/get-plan.js";
 import { getUsageTool } from "./tools/get-usage.js";
@@ -19,6 +21,13 @@ import { listLinesTool } from "./tools/list-lines.js";
  * adapter never sees the token, and when it is gone the call fails with
  * `auth_required`.
  *
+ * The "+ Servicios" energy portal (MásMóvil Energía, nuevosservicios.masmovil.es)
+ * is a separate app. The site itself hands it the owner's session with a one-time
+ * magic link; this connector does the same inside the real browser: it asks the API
+ * for the link (signed by the runtime), opens a page of the portal, trades the link
+ * for the portal's access token there, and reads the contracts with it. That token
+ * stays in memory for one call, is never returned or logged, and is scrubbed from errors.
+ *
  * Deliberately not here: the customer record (name, address, email, ID number),
  * any change to the account, and signing in.
  *
@@ -34,7 +43,9 @@ export default defineAdapter<MasmovilSession>({
   country: "ES",
   verifiedAt: "2026-12-14",
   credentials: { fields: [] },
-  browserOrigins: [SITE, API],
+  // ENERGY_SITE is deliberately not a `browserAuth` host: the yosoymas token must never reach it.
+  // The connector opens a page there and signs in with the site's own one-time magic link.
+  browserOrigins: [SITE, API, ENERGY_SITE],
   browserAuth: {
     origin: SITE,
     storage: "localStorage",
@@ -46,6 +57,6 @@ export default defineAdapter<MasmovilSession>({
     // The site's sign-in moves this tab to the OAuth host; recognizing it keeps one tab while signing in
     signInOrigins: ["https://auth.masmovil.es"],
   },
-  tools: [listLinesTool, getUsageTool, getPlanTool, listInvoicesTool, getInvoicePdfTool],
+  tools: [listLinesTool, getUsageTool, getPlanTool, listInvoicesTool, getInvoicePdfTool, getEnergyTool, getEnergyConsumptionTool],
   createSession,
 });
